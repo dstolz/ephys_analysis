@@ -1833,7 +1833,10 @@ detection*, *Erase in the signals*) is ticked:
   or the cache has it already. With the `artifacts` step in the Run and
   background sorting, the two go dataset by dataset: each dataset's sort
   starts as soon as its artifacts are found, while the next datasets' are
-  found ([With the artifacts step](EphysPipeline.md#with-the-artifacts-step)).
+  found. With **Parallel** ticked too, each dataset's `.bin` is written on a
+  worker of the process pool, so the next dataset's artifacts are found
+  while it is written
+  ([With the artifacts step](EphysPipeline.md#with-the-artifacts-step)).
 - **Signals** draws a straight line across each before LFP / MUA / SPIKE are
   derived, and records them in every file, while the Signals tab's *Erase the
   artifact periods first* is ticked ([Signals](#signals)). The analysis and
@@ -2181,7 +2184,8 @@ those clusters is therefore the ids in `cluster_info.tsv` beyond the sorter's
   even for a background run (and is cached afterwards). With the
   `artifacts` step in the same Run and background execution, the two steps
   go dataset by dataset, so the first dataset sorts while the next
-  datasets' artifacts are found.
+  datasets' artifacts are found; with **Parallel** ticked, each `.bin` is
+  written on the process pool while the next dataset's artifacts are found.
 - **Disk space.** `<Name>.bin` is as large as the recording, and Kilosort4
   leaves its own filtered copy (`temp_wh.dat`). The sorted units need neither;
   the [Clean up](#clean-up) tab removes them. To keep the `.bin` out of the
@@ -2813,7 +2817,9 @@ or `Selection: all 4 dataset(s).` (none ticked).
   when Execution is blocking.
 - **Parallel: chunks on the process pool** and **Max workers** (blank =
   automatic): `Parallel.Enabled` / `MaxWorkers`, used by the artifacts step,
-  the Artifacts tab's **Detect / Preview** and spike detection. The results
+  the Artifacts tab's **Detect / Preview** and spike detection, and, with
+  background sorting next to the artifacts step, to write each sorting
+  `.bin` on a worker while the next dataset's artifacts are found. The results
   are the same with and without the pool, and the number of chunks in flight
   is capped by free memory. Without the Parallel Computing Toolbox, or when
   memory allows fewer than two workers, the steps run serially and warn; see

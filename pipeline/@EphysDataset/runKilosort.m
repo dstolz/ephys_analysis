@@ -67,6 +67,17 @@ function result = runKilosort(obj, opts)
 %                    ds.launchSorting(result) starts the run later
 %                    (EphysPipeline.runSorting waits for a free slot in
 %                    between).
+%     BinWritten     (1,1) logical  ds.BinFile was written for this run
+%                    already, by ds.writeSortBin (default false): it is
+%                    not written again (EphysDataset:runKilosort:BinMissing
+%                    when it is not there), and everything else is as
+%                    without it. EphysPipeline.runSorting writes the .bin
+%                    on a worker of the process pool that way, then
+%                    writes the run's files here.
+%
+%   Writing the .bin (unless BinFile is given) is ds.writeSortBin: blanking
+%   that would erase more than EphysDataset.MaxSilencedFraction of the
+%   recording is refused (EphysDataset:runKilosort:MostlySilenced).
 %
 %   Whether blocking or not, the generated run_ks4.py writes a small
 %   ks4_status.json (state "done" or "error") in the results dir on completion,
@@ -133,6 +144,7 @@ arguments
     opts.Wait (1,1) logical = true
     opts.Device (1,1) string = ""
     opts.Launch (1,1) logical = true
+    opts.BinWritten (1,1) logical = false
     opts.Provenance = []   % ephysProvenance() of the run writing it ([] = made here)
 end
 prov = opts.Provenance;
@@ -203,22 +215,17 @@ if ~opts.DryRun
     lockGuard = onCleanup(@() releaseIfFailed(obj, finished)); %#ok<NASGU>
 end
 
-% Write the .bin from the recording, blanking the artifact intervals.
+% Write the .bin from the recording, blanking the artifact intervals
+% (unless writeSortBin wrote it for this run already: BinWritten).
 if ~binGiven && ~opts.DryRun
-    [iv, given] = explicitIntervals(opts.ArtifactIntervals);
-    if ~given
-        iv = obj.artifactIntervals();
+    if opts.BinWritten
+        if ~isfile(binFile)
+            error('EphysDataset:runKilosort:BinMissing', '.bin not found: %s', binFile);
+        end
+    else
+        obj.writeSortBin(ArtifactIntervals=opts.ArtifactIntervals, Provenance=prov, ...
+            Caller="runKilosort", What=EphysDataset.sorterLabel("kilosort4"));
     end
-    if isnan(obj.Fs) || isempty(obj.PerFile); obj.refreshMetadata(); end
-    [share, covered] = EphysDataset.silencedFraction(iv, obj.NumSamples / obj.Fs);
-    if share > EphysDataset.MaxSilencedFraction
-        error('EphysDataset:runKilosort:MostlySilenced', ...
-            ['Artifact blanking would erase %.0f%% of the recording (%d period(s), %.4g of %.4g s; ' ...
-             'limit %.0f%%). Kilosort4 would find no spikes. Check the artifact detector settings ' ...
-             'or turn off artifact silencing for this dataset.'], 100 * share, size(iv, 1), ...
-            covered, obj.NumSamples / obj.Fs, 100 * EphysDataset.MaxSilencedFraction);
-    end
-    obj.toBin(ArtifactIntervals=iv, Provenance=prov, Reuse=true);   % a .bin of these data and settings is kept
 end
 
 % Absolute paths (KS4 + system() want absolute, double-quoted paths)

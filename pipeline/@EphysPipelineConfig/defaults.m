@@ -41,7 +41,7 @@ switch section
 
     case "Parallel"
         s = struct( ...
-            'Enabled',    false, ...  % artifacts + spike detection chunks on a process pool
+            'Enabled',    false, ...  % artifacts + spike detection chunks, and the background sorting .bin, on a process pool
             'MaxWorkers', NaN);       % cap on chunks in flight; NaN = from free memory
 
     case "Probe"

@@ -17,7 +17,10 @@ function test_SortingConcurrency()
 %   runs, and a run() of the artifacts and sorting steps together, dataset
 %   by dataset (overlapSorting: each sort starts once its dataset's
 %   artifacts are found, a run held while the slot is taken, a cancel
-%   while one is held). Windows only (the stand-ins are batch files).
+%   while one is held), and the .bin written apart from the run's files
+%   (writeSortBin, runKilosort BinWritten) and, with Parallel on, on a
+%   worker of the process pool while the next datasets' artifacts are
+%   found. Windows only (the stand-ins are batch files).
 %
 %   Usage:  test_SortingConcurrency
 
@@ -501,6 +504,52 @@ st = @(step, k) R.Status(R.Step == step & R.Dataset == O.names(k));
 check(O.canceled && isscalar(O.launched) && st("sorting", 1) == "launched" && st("sorting", 2) == "canceled" ...
     && st("sorting", 3) == "canceled" && st("artifacts", 3) == "canceled", ...
     'a cancel while a run is held: the run going carries on, the held one and the datasets after it are canceled');
+
+fprintf('\n== 20. the .bin written apart (writeSortBin, BinWritten), on the process pool ==\n');
+d20 = EphysDataset(fullfile(proj, 'M2_260101_120000'));
+d20.OutputDir = fullfile(root, 'out20');
+d20.ProbeFile = probeFile;
+d20.PythonExe = makeFake(root, 'fake20.cmd', fullfile(root, 'timeline20.txt'), true, 1);
+check(strcmp(errorIdOf(@() d20.runKilosort(Launch=false, BinWritten=true)), 'EphysDataset:runKilosort:BinMissing') ...
+    && ~isfile(d20.BinFile) && ~isfile(RunLock.file(d20, "sort")), ...
+    'BinWritten without the .bin: BinMissing, nothing written, the sort lock given up');
+check(strcmp(errorIdOf(@() d20.writeSortBin(ArtifactIntervals=[0 1e6], Caller="runSpikeInterface")), ...
+    'EphysDataset:runSpikeInterface:MostlySilenced') && ~isfile(d20.BinFile), ...
+    'writeSortBin refuses a recording mostly erased, under its caller''s identifier');
+rec20 = d20.writeSortBin(ArtifactIntervals=zeros(0, 2));
+[bd, bn] = fileparts(d20.BinFile);
+sidecar = fullfile(bd, bn + ".json");
+delete(sidecar);   % a .bin that toBin's Reuse would not keep: runKilosort must not write it again
+res = d20.runKilosort(Launch=false, BinWritten=true);
+check(isstruct(rec20) && isequal(rec20, d20.Processing.bin) && isfile(d20.BinFile) && ~isfile(sidecar) ...
+    && isfile(res.settingsPath) && ~res.launched, ...
+    'writeSortBin writes the .bin and returns its record; runKilosort BinWritten=true writes the run files only');
+RunLock.release(d20, "sort");
+
+if license('test', 'Distrib_Computing_Toolbox') && exist('gcp', 'file')
+    hadPool = ~isempty(gcp('nocreate'));
+    tl20 = fullfile(root, 'timeline20p.txt');
+    cfg.Project.OutputRoot = fullfile(root, 'out20p');
+    cfg.Parallel.Enabled = true;
+    cfg.Sorting.MaxConcurrent = 1;
+    cfg.Sorting.PythonExe = makeFake(root, 'fake20p.cmd', tl20, true, 2);
+    O = overlapScenario(cfg, "");
+    R = O.results;
+    sortRows = R(R.Step == "sorting", :);
+    check(O.errorId == "" && height(sortRows) == 3 && all(sortRows.Status == "launched") && numel(O.launched) == 3, ...
+        'Parallel on: every dataset''s .bin written on a worker, then its run launched');
+    check(nnz(contains(O.logged, "its .bin is written on a parallel worker")) == 3, ...
+        'the log says each .bin went to a worker');
+    check(all(arrayfun(@(x) isfile(x.BinFile) && isstruct(x.Processing.bin), O.pipe.selected())), ...
+        'each .bin is there, and its record came back from the worker into the dataset''s Processing.bin');
+    [maxRun, nEvents] = concurrency(tl20);
+    check(nEvents == 6 && maxRun == 1, sprintf('still one run at a time (max %d over %d events)', maxRun, nEvents));
+    if ~hadPool
+        delete(gcp('nocreate'));
+    end
+else
+    fprintf('  (pool scenario skipped: no Parallel Computing Toolbox)\n');
+end
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

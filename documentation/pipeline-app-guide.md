@@ -139,7 +139,10 @@ Three ideas make the rest easy:
    per dataset. If some datasets failed, a message names them and the
    reason. When a run finds artifacts and sorts in the background, each
    recording starts sorting as soon as its artifacts are found, while the
-   next recordings' artifacts are found.
+   next recordings' artifacts are found. Tick **Parallel** on the Run tab
+   too, and the large file the sorter reads is also written in the
+   background, so the artifacts of the next recording are found without
+   waiting for it.
 8. **Save the config** (**File → Save config**), so the next batch runs the
    same way.
 9. **Review.** Look at the sorted units and their quality, add notes, or open

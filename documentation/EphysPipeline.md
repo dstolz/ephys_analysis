@@ -48,7 +48,7 @@ returns the defaults and is the single source of truth for field names.
 | --- | --- | --- |
 | `Project` | – | `Root`, `Recursive` (`true`: search every sub-folder of `Root` for recordings; `false`: only `Root` and the folders directly in it), `OutputRoot` (`""` = outputs next to each recording), `Selection` (`"all"` or `"list"`), `Datasets` (root-relative keys, see [Dataset keys](#dataset-keys)), `NamePattern` (`"{SubjectID}_{Date:yyMMdd}_{Time:HHmmss}"`, see [Dataset name tokens](#dataset-name-tokens); also labels sorted units, see [Unit labels](#unit-labels)), `TokenColumns` (list text, `"SubjectID"`: tokens shown as app table columns), `SaveScript` (`true`: each run saves its standalone script as `<Root>/pipeline_<name>.m`, see [Run](#run)), `AutoTag` (`false`) with `NewDatasetTags` (list, none): a refresh gives these tags to each dataset found for the first time, one with no manifest yet ([Tags for new datasets](EphysPipelineApp.md#tags-for-new-datasets)) |
 | `Acquisition` | – | reader options, see [Acquisition](#acquisition): `OpenEphys.Recordings` (`"concatenate"`), `OpenEphys.RecordNode` (`""`), `OpenEphys.Stream` (`""`), `OpenEphys.EventStream` (`""`), `TDT.Stream` (`""`), `TDT.GainToMicrovolts` (`NaN`) |
-| `Parallel` | – | `Enabled` (run the chunks of the artifacts and spike-detection steps on a process pool), `MaxWorkers` (`NaN` = automatic; always capped by free memory); see [Parallel execution](#parallel-execution) |
+| `Parallel` | – | `Enabled` (run the chunks of the artifacts and spike-detection steps on a process pool, and, with background sorting dataset by dataset, write each sorting `.bin` on it), `MaxWorkers` (`NaN` = automatic; always capped by free memory); see [Parallel execution](#parallel-execution) |
 | `Probe` | `probe` (always runs) | `DefaultProbeFile` (used for datasets without a probe of their own: for sorting, to place the derived signals' bad channels, and for the app's Artifacts lanes), `WriteDefaultToManifest` (`true`: also assign it to them and save it to their manifests), `AutoAssign` with `RuleSubjects` / `RuleProbes` (probe rules: the first subject pattern matching a dataset's `SubjectID` gives it that probe file; with `AutoAssign` the probe check assigns it and saves it to the manifest, before the default is used) |
 | `Reference` | – | the common reference, a setting for every step that reads the recording: `Mode` (`"none"`, `"car"`, `"cmr"` or `"wcar"`, the [adaptive weighted CAR](EphysDataset.md#adaptive-weighted-car) of Khorasani et al. 2019: subtracted once from each read of the recording: artifact detection, the noise level of the artifact fill, the sorting `.bin` (Kilosort4's own `do_CAR`, or a SpikeInterface sorter's own common reference, is then off), spike detection, the derived signals of `Signals.<TYPE>_Reference` and the app's Visualize *As the pipeline*), `BadLow`, `BadHigh` (0.3 and 2: the noise band, as a multiple of the median, outside which a channel is suggested to stay out of the reference), and the weighted CAR's parameters `WCAR_Order` (1, an integer in 1-16), `WCAR_Alpha1k` (1, in (0, 1]), `WCAR_DriftPerSec` (1, > 0), `WCAR_Q` (`NaN` = automatic, else > 0 µV²), `WCAR_HighpassHz` (0.5, >= 0) and `WCAR_Estimate` (`"prior"` or `"posterior"`). Carried onto every dataset's `ArtifactConfig` as `Reference`, `ReferenceBadLow`, `ReferenceBadHigh` and `ReferenceWCAR` (`artifactConfig(A, R)`; `wcarOptions(R)` maps the `WCAR_*` fields). With `"wcar"`, each dataset's weighted-CAR state is worked out once, before the first step that streams the recording (`EphysDataset.prepareWCAR`: one pass over every channel, about 8 s per channel-hour at 30 kHz, and a pass before it for an automatic `Q`), and kept in `<Name>_wcar.mat`. `Local` (`false`: subtract each dataset's [local reference](EphysDataset.md#local-reference-a-channel-per-shank-or-probe), its `LocalReferenceMap`, before `Mode`; carried as `ArtifactConfig.LocalReference`), `LocalAutoAssign` (`false`: a dataset without a local reference of its own takes its probe's default, see [A probe's default local reference](#a-probes-default-local-reference)), `LocalDefaultProbes` / `LocalDefaultMaps` (one entry each per probe: the probe file, matched by its name, and its default map as one line, `"17: 1-16; 40: 33-48"`, on the probe's channels) |
 | `Behavior` | `behavior` | `Enabled`, `Search` (`true`; `false`: no search or matching, only the sessions already associated), `SearchDirs`, `Match` (`"prefix"`, `"time"`, `"prefix-then-time"`), `MaxStartOffsetMin` (30), `Overwrite`, `WriteFile` (`true`: write `<Name>_behavior.mat` for every associated dataset), `PairTrials` (`true`), `AutoApprove` (`false`: approve a pairing whose trial and interval counts match without cuts), `TrialLine` (`"InTrial"`), `DerivedEvents` (none: new lines from a line's intervals in the trials that meet conditions, see [Derived events](#derived-events)) |
@@ -863,6 +863,28 @@ on. With `QueueFcn` set, nothing is held: each prepared run is handed over
 as soon as it is ready. Blocking runs hold MATLAB while they sort, so with
 `Execution = "blocking"` the steps go one after the other.
 
+**The `.bin` on a worker.** Writing a dataset's `.bin` (the whole recording,
+its artifact periods erased) is most of what its sort waits for before it
+can start. With `Parallel.Enabled` as well, the detection does not wait for
+it either: each dataset's `.bin` is written on a worker of the process pool
+(`EphysDataset.writeSortBin`, through `parfeval`; the open pool, else a new
+one), and the next dataset's artifacts are found while it is written. The
+log says `<name>: its .bin is written on a parallel worker; Kilosort4 starts
+once it is there, while the next datasets go on`. The sort lock is taken
+first, on the client. When the worker is done (checked between datasets and
+every 2 s, as for held runs), the `.bin`'s record goes into the dataset's
+`Processing.bin`, its run files are written
+(`runKilosort(..., BinWritten=true)`, which does not write the `.bin` again),
+and the run starts, is held or is handed to `QueueFcn` as above. Its
+`sorting` row is added then, so it can come after later datasets'
+`artifacts` rows. Once the last dataset's artifacts are found, the step waits
+for the `.bin` files still being written. A failure on the worker is the
+dataset's `error` row with the worker's message; a cancel stops the writes
+still going (rows `canceled while its .bin was written`; `toBin` keeps no
+partial `.bin`). Without the Parallel Computing Toolbox, or with a thread
+pool open, each `.bin` is written before its run starts, as with `Parallel`
+off. The worker and the next dataset's detection read the disk at once.
+
 `EphysDataset.stopSortRun(statusFile)` stops a background run that is going:
 its status becomes `"canceled"` and its slot frees.
 
@@ -919,9 +941,12 @@ With `Parallel.Enabled`, the two steps that stream the recording chunk by
 chunk — `artifacts` (`artifactIntervals`) and detection in `spikes`
 (`detectSpikes`) — process their chunks on a **process pool**: the open pool
 when there is one, otherwise a pool started with as many workers as the cap
-below. The signals, sorting and export steps are unaffected: signals holds the
-whole recording in memory and its filters are already multithreaded, sorting is
-an external Python process, export is file bound. An artifact detection that
+below. The signals and export steps are unaffected: signals holds the whole
+recording in memory and its filters are already multithreaded, export is file
+bound. Sorting is an external Python process, but when it goes dataset by
+dataset with the artifacts step in the background, each dataset's `.bin` is
+written on a worker of the pool while the next dataset's artifacts are found
+([The `.bin` on a worker](#with-the-artifacts-step)). An artifact detection that
 Sorting or Signals runs for want of a cached one goes through the same
 `artifactIntervals` call, and so uses the pool. A step's result is
 **identical** with and without the pool, so the artifact cache is shared

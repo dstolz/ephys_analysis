@@ -442,6 +442,7 @@ classdef EphysDataset < handle
         setArtifactAdjustment(obj, detected, bounds)
         info   = toBin(obj, opts)
         info   = matrixToBin(obj, X, opts)
+        rec    = writeSortBin(obj, opts)
         result = runKilosort(obj, opts)
         result = runSpikeInterface(obj, opts)
         result = launchSorting(obj, result, opts)

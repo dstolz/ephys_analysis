@@ -28,8 +28,10 @@ function R = run(obj, opts)
 %   are found, and sorts while the next datasets' artifacts are found. A
 %   run that finds every Sorting.MaxConcurrent slot taken is held
 %   ("queued") and starts when one frees, the detection going on
-%   meanwhile. The log names the two steps together; each still has its
-%   own rows and progress events.
+%   meanwhile. With Parallel.Enabled too, each dataset's .bin is written
+%   on a worker of the process pool, so the detection does not wait for
+%   it either (see runSorting). The log names the two steps together; each
+%   still has its own rows and progress events.
 %
 %   Provenance: every output of the run records the code version, MATLAB,
 %   host, user, the config and the run's id (pipe.provenance(), stored in

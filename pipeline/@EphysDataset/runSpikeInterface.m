@@ -69,7 +69,7 @@ function result = runSpikeInterface(obj, opts)
 %                    computer's cores)
 %     PythonExe, CondaEnv, ProbeFile, ExcludeChannels, BinFile,
 %     ArtifactIntervals, NChanBin, Fs, DryRun, Wait, Device, Launch,
-%     Provenance     as for runKilosort; Device is passed on as --device
+%     BinWritten, Provenance  as for runKilosort; Device is passed on as --device
 %                    and not used by the SpikeInterface sorters run here
 %     ResultsDir     run folder (default ds.sortRunDir(Sorter):
 %                    <output folder>\si_<sorter>)
@@ -105,6 +105,7 @@ arguments
     opts.Wait (1,1) logical = true
     opts.Device (1,1) string = ""
     opts.Launch (1,1) logical = true
+    opts.BinWritten (1,1) logical = false
     opts.Provenance = []   % ephysProvenance() of the run writing it ([] = made here)
 end
 prov = opts.Provenance;
@@ -169,22 +170,17 @@ if ~opts.DryRun
     lockGuard = onCleanup(@() releaseIfFailed(obj, finished)); %#ok<NASGU>
 end
 
-% Write the .bin from the recording, blanking the artifact intervals.
+% Write the .bin from the recording, blanking the artifact intervals
+% (unless writeSortBin wrote it for this run already: BinWritten).
 if ~binGiven && ~opts.DryRun
-    [iv, given] = explicitIntervals(opts.ArtifactIntervals);
-    if ~given
-        iv = obj.artifactIntervals();
+    if opts.BinWritten
+        if ~isfile(binFile)
+            error('EphysDataset:runSpikeInterface:BinMissing', '.bin not found: %s', binFile);
+        end
+    else
+        obj.writeSortBin(ArtifactIntervals=opts.ArtifactIntervals, Provenance=prov, ...
+            Caller="runSpikeInterface", What=what);
     end
-    if isnan(obj.Fs) || isempty(obj.PerFile); obj.refreshMetadata(); end
-    [share, covered] = EphysDataset.silencedFraction(iv, obj.NumSamples / obj.Fs);
-    if share > EphysDataset.MaxSilencedFraction
-        error('EphysDataset:runSpikeInterface:MostlySilenced', ...
-            ['Artifact blanking would erase %.0f%% of the recording (%d period(s), %.4g of %.4g s; ' ...
-             'limit %.0f%%). %s would find no spikes. Check the artifact detector settings ' ...
-             'or turn off artifact silencing for this dataset.'], 100 * share, size(iv, 1), ...
-            covered, obj.NumSamples / obj.Fs, what, 100 * EphysDataset.MaxSilencedFraction);
-    end
-    obj.toBin(ArtifactIntervals=iv, Provenance=prov, Reuse=true);   % a .bin of these data and settings is kept
 end
 
 binFile   = absPath(binFile);

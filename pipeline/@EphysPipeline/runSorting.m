@@ -61,6 +61,23 @@ function runSorting(obj, opts)
 %   "canceled"). With QueueFcn, nothing is held: each prepared run goes to
 %   QueueFcn as it is ready.
 %
+%   Writing the .bin is most of what a dataset's sort waits for before it
+%   can start. With Artifacts=true, background sorting and the Parallel
+%   section on (Parallel.Enabled), it is not waited for either: each
+%   dataset's .bin is written on a worker of the process pool
+%   (EphysDataset.writeSortBin, parfeval; the open pool, else a new one),
+%   and the next dataset's artifacts are found meanwhile. The sort lock is
+%   taken here first. Once the worker is done (checked between datasets
+%   and every 2 s, as for held runs) the .bin's record goes into the
+%   dataset's Processing.bin, its run files are written (runKilosort /
+%   runSpikeInterface BinWritten=true) and the run is queued or held as
+%   above; its row is added then. Once the last dataset's artifacts are
+%   found, the step waits for the .bin files still being written. A
+%   failure on the worker is the dataset's "error" row, its message the
+%   worker's; a cancel stops the writes still going (rows "canceled"; no
+%   partial .bin is kept). Without the Parallel Computing Toolbox or a
+%   process pool, the .bin is written here, as with Parallel off.
+%
 %   Options: Datasets (indices), DryRun (write settings.json + the driver
 %   only; no .bin, so no artifact detection), Artifacts (see above).
 
@@ -94,18 +111,29 @@ blocking = S.Execution == "blocking";
 queued = ~blocking && ~isempty(obj.QueueFcn);
 dry = opts.DryRun || logical(S.DryRun);   % the config's DryRun applies to direct calls too
 holdRuns = opts.Artifacts && ~blocking && ~queued && ~dry;   % a run that finds no slot waits while the next datasets go on
+% With the Parallel section on, each .bin goes to a worker of the process
+% pool (writeSortBin), so the next dataset's artifacts are found meanwhile.
+asyncBin = opts.Artifacts && ~blocking && ~dry && c.Parallel.Enabled;
+binPool = [];   % opened at the first .bin (binPoolFor); [] = written here
 ds = obj.selected(opts.Datasets);
 n = numel(ds);
 if opts.Artifacts && n > 0 && ~opts.DryRun; obj.logParallel("artifacts"); end
 
 % The runs held for a slot (holdRuns), in dataset order; heldRun starts those
 % a free slot lets start, from this loop and from progress() (SortPoll).
+% The .bin files being written on the pool (asyncBin), in dataset order;
+% finishBins prepares and starts (or queues, or holds) each run whose .bin
+% is written.
 held = struct('d', {}, 'res', {}, 'k', {});
-if holdRuns
-    obj.SortPoll = @() heldRun();
+pending = struct('d', {}, 'k', {}, 'future', {}, 't0', {});
+kNow = 0;   % the dataset the loop is on (SortingWaiting)
+if holdRuns || asyncBin
+    obj.SortPoll = @() pollSorts();
     obj.SortPollTick = [];
 end
 unpoll = onCleanup(@() obj.stopSortPoll());   % holds OBJ itself: this workspace is gone by then
+binFutures = containers.Map(); binFutures('all') = {};   % a handle: the cleanup below reads it later
+unpend = onCleanup(@() cancelFutures(binFutures('all')));   % an error out of the step: no worker writes on
 
 % Decide the skips up front, so a background step can say how many
 % datasets are still waiting to start.
@@ -117,6 +145,7 @@ end
 obj.SortingWaiting = nnz(why == "");
 
 for k = 1:n
+    kNow = k;
     d = ds(k);
     if opts.Artifacts
         obj.artifactsOf(d, k, n, opts.DryRun);   % its row; a cancel during it is recorded there
@@ -125,7 +154,7 @@ for k = 1:n
         obj.addResult("sorting", d.Name, "canceled", "not run");
         continue
     end
-    heldRun();   % a slot that freed meanwhile goes to the runs held before this dataset's
+    pollSorts();   % a .bin written or a slot freed meanwhile: those runs go first
     t0 = tic;
     if why(k) ~= ""
         obj.addResult("sorting", d.Name, "skipped", why(k), whyOut(k), toc(t0));
@@ -145,17 +174,20 @@ for k = 1:n
             lo = 1 + 0.5 * obj.prepareWCARFor(d, @(done, total, msg) obj.progress("sorting", d.Name, k, n, ...
                 1 + done / max(total, 1), 2, msg), [0 0.5]);
         end
-        obj.progress("sorting", d.Name, k, n, lo, 2, ternary(dry, "writing run files", "writing the .bin and run files"));
-        if si
-            if ~dry; d.prepareBadChannels(); end   % settled first: the options hash holds the channels left out
-            res = d.runSpikeInterface(Sorter=S.Sorter, Params=EphysPipelineConfig.siParams(S), ...
-                Quality=S.Quality, NJobs=nJobs, ProbeFile=obj.probeFor(d), ArtifactIntervals=iv, ...
-                DryRun=dry, Launch=false, Provenance=obj.provenanceFor("sorting", d));
-        else
-            if ~dry; d.prepareBadChannels(); end
-            res = d.runKilosort(ProbeFile=obj.probeFor(d), ExtraSettings=ks4, ArtifactIntervals=iv, ...
-                DryRun=dry, Launch=false, Provenance=obj.provenanceFor("sorting", d));
+        if ~dry; d.prepareBadChannels(); end   % settled first: the options hash (and the .bin's fingerprint) holds the channels left out
+        if asyncBin && submitBin(d, k, iv, t0)
+            % The .bin is written on the pool; finishBins starts the run
+            % (its row, its manifest) once it is there.
+            obj.SortingWaiting = waiting();
+            try
+                obj.progress("sorting", d.Name, k, n, 2, 2, "the .bin is being written in the background");
+            catch
+                % A cancel here: the .bin is dropped at the end (CancelRequested).
+            end
+            continue
         end
+        obj.progress("sorting", d.Name, k, n, lo, 2, ternary(dry, "writing run files", "writing the .bin and run files"));
+        res = prepareRun(d, iv, false);
         if dry
             obj.log("[sorting] %s: dry run, wrote %s", d.Name, res.settingsPath);
             obj.addResult("sorting", d.Name, "dry run", ternary(si, "wrote settings.json, si_params.json + driver", ...
@@ -173,19 +205,8 @@ for k = 1:n
                 obj.addResult("sorting", d.Name, "error", sprintf("exit status %d (see %s)", res.status, res.stdoutLog), ...
                     res.resultsDir, toc(t0));
             end
-        elseif queued
-            obj.QueueFcn(d, res);
-            obj.log("[sorting] %s: queued, starts when a %s slot is free -> %s", d.Name, what, res.resultsDir);
-            obj.addResult("sorting", d.Name, "queued", "waiting for a free " + what + " slot", res.resultsDir, toc(t0));
-        elseif holdRuns
-            held(end+1) = struct('d', d, 'res', res, 'k', k); %#ok<AGROW>
-            obj.addResult("sorting", d.Name, "queued", "waiting for a free " + what + " slot", res.resultsDir, toc(t0));
-            heldRun();   % at once when a slot is free
-            isHeld = ~isempty(held) && held(end).k == k;
-            if isHeld
-                obj.log("[sorting] %s: every %s slot is taken; it starts when one frees, while the next datasets go on", ...
-                    d.Name, what);
-            end
+        elseif queued || holdRuns
+            isHeld = queueOrHold(d, k, res, toc(t0));
         else
             device = waitForSlot(obj, S, d.Name, k, n, lo, what);
             obj.progress("sorting", d.Name, k, n, lo, 2, "launching " + what + onDevice(device));
@@ -197,7 +218,7 @@ for k = 1:n
                 obj.LaunchFcn(run);
             end
         end
-        obj.SortingWaiting = nnz(why(k+1:end) == "") + numel(held);
+        obj.SortingWaiting = waiting();
         if ~dry && ~isHeld; d.writeManifest(); end   % a dry run writes nothing; a held run's once it starts
         try
             obj.progress("sorting", d.Name, k, n, 2, 2, "done");
@@ -207,7 +228,7 @@ for k = 1:n
             % to start (CancelRequested).
         end
     catch ME
-        obj.SortingWaiting = nnz(why(k+1:end) == "") + numel(held);   % whether or not it launched
+        obj.SortingWaiting = waiting();   % whether or not it launched
         if strcmp(ME.identifier, 'EphysPipeline:Canceled')
             obj.addResult("sorting", d.Name, "canceled", "canceled before launch", "", toc(t0));
             continue
@@ -216,10 +237,30 @@ for k = 1:n
         obj.addResult("sorting", d.Name, "error", string(ME.message), "", toc(t0));
     end
 end
-% The runs still held wait for slots now, in order. progress() no longer
-% starts them: the wait below does, so it never waits for a slot a tick
-% has just taken.
+kNow = n;
+% The .bin files still being written, then the runs still held: progress()
+% no longer starts them, the waits below do, so a wait is never for a slot
+% a tick has just taken. Each run whose .bin is there goes on as it would
+% have in the loop (queued, or held for a slot).
 obj.SortPoll = [];
+while ~isempty(pending) && ~obj.CancelRequested
+    pollSorts();
+    if isempty(pending); break; end
+    try
+        obj.progress("sorting", pending(1).d.Name, pending(1).k, n, 2, 2, ...
+            sprintf("waiting for %d .bin file(s) being written in the background", numel(pending)));
+    catch ME
+        if ~strcmp(ME.identifier, 'EphysPipeline:Canceled'); rethrow(ME); end
+        break
+    end
+    wait(pending(1).future, 'finished', 1);   % at most 1 s: a failed future is seen at the next pass
+end
+for c2 = pending   % canceled while their .bin was written: the worker stops, no partial .bin is kept (toBin)
+    cancelFutures({c2.future});
+    RunLock.release(c2.d, "sort");
+    obj.addResult("sorting", c2.d.Name, "canceled", "canceled while its .bin was written", "", toc(c2.t0));
+end
+pending = pending([]);
 while ~isempty(held) && ~obj.CancelRequested
     heldRun();
     if isempty(held); break; end
@@ -265,6 +306,177 @@ end
             end
         end
     end
+
+    function pollSorts()
+        %pollSorts  The runs whose .bin is written go on (finishBins), then the held runs a free slot lets start.
+        finishBins();
+        heldRun();
+    end
+
+    function n2 = waiting()
+        %waiting  The datasets still to start: those after the one the loop is on, held, or with their .bin being written.
+        n2 = nnz(why(kNow+1:end) == "") + numel(held) + numel(pending);
+    end
+
+    function pRes = prepareRun(pD, pIv, pBinWritten)
+        %prepareRun  Dataset pD's run files and, unless pBinWritten, its .bin; not launched.
+        if si
+            pRes = pD.runSpikeInterface(Sorter=S.Sorter, Params=EphysPipelineConfig.siParams(S), ...
+                Quality=S.Quality, NJobs=nJobs, ProbeFile=obj.probeFor(pD), ArtifactIntervals=pIv, ...
+                DryRun=dry, Launch=false, BinWritten=pBinWritten, Provenance=obj.provenanceFor("sorting", pD));
+        else
+            pRes = pD.runKilosort(ProbeFile=obj.probeFor(pD), ExtraSettings=ks4, ArtifactIntervals=pIv, ...
+                DryRun=dry, Launch=false, BinWritten=pBinWritten, Provenance=obj.provenanceFor("sorting", pD));
+        end
+    end
+
+    function qHeld = queueOrHold(qD, qK, qRes, qSeconds)
+        %queueOrHold  Hand a prepared background run on: to QueueFcn, or held for a slot.
+        %   Its row says "queued" either way. QHELD is true when it is held
+        %   (holdRuns) and did not start at once: heldRun writes its
+        %   manifest when it starts.
+        qHeld = false;
+        if queued
+            obj.QueueFcn(qD, qRes);
+            obj.log("[sorting] %s: queued, starts when a %s slot is free -> %s", qD.Name, what, qRes.resultsDir);
+            obj.addResult("sorting", qD.Name, "queued", "waiting for a free " + what + " slot", qRes.resultsDir, qSeconds);
+            return
+        end
+        held(end+1) = struct('d', qD, 'res', qRes, 'k', qK);
+        obj.addResult("sorting", qD.Name, "queued", "waiting for a free " + what + " slot", qRes.resultsDir, qSeconds);
+        heldRun();   % at once when a slot is free
+        qHeld = ~isempty(held) && held(end).k == qK;
+        if qHeld
+            obj.log("[sorting] %s: every %s slot is taken; it starts when one frees, while the next datasets go on", ...
+                qD.Name, what);
+        end
+    end
+
+    function ok = submitBin(bD, bK, bIv, bT0)
+        %submitBin  Write dataset bD's .bin on a worker of the process pool (writeSortBin).
+        %   The sort lock is taken here, as runKilosort takes it, since a
+        %   lock belongs to the MATLAB process that holds it (RunLock). OK
+        %   is false when no process pool can be had: the caller writes the
+        %   .bin itself, and so do the datasets after it.
+        ok = false;
+        if isempty(binPool)
+            binPool = binPoolFor(obj);
+            if isempty(binPool)
+                asyncBin = false;
+                return
+            end
+        end
+        % The reference's channels settled here (a suggestion is written to
+        % the manifest), so the worker's copy of the dataset changes nothing
+        % but the .bin and its record.
+        bD.prepareReference();
+        bProv = obj.provenanceFor("sorting", bD);
+        RunLock.acquire(bD, "sort", "sort of " + bD.Name + " (" + what + ")", RunId=string(bProv.runId));
+        try
+            bF = parfeval(binPool, @writeSortBin, 1, bD, "ArtifactIntervals", bIv, "Provenance", bProv, ...
+                "Caller", ternary(si, "runSpikeInterface", "runKilosort"), "What", what);
+        catch bErr
+            RunLock.release(bD, "sort");
+            rethrow(bErr);
+        end
+        binFutures('all') = [binFutures('all'), {bF}];
+        pending(end+1) = struct('d', bD, 'k', bK, 'future', bF, 't0', bT0);
+        obj.log("[sorting] %s: its .bin is written on a parallel worker; %s starts once it is there, " + ...
+            "while the next datasets go on", bD.Name, what);
+        ok = true;
+    end
+
+    function finishBins()
+        %finishBins  For each .bin the pool has finished: the run's files written, the run queued or held (started when a slot is free).
+        fj = 1;
+        while fj <= numel(pending)
+            if ismember(string(pending(fj).future.State), ["pending" "queued" "running"])
+                fj = fj + 1;
+                continue
+            end
+            fP = pending(fj);
+            pending(fj) = [];
+            fD = fP.d;
+            fErr = [];
+            if ~isempty(fP.future.Error)
+                fErr = workerError(fP.future.Error);
+                RunLock.release(fD, "sort");
+            else
+                try
+                    fRec = fetchOutputs(fP.future);
+                    if isstruct(fRec) && isscalar(fRec)
+                        fD.Processing.bin = fRec;   % recorded on the worker's copy of the dataset
+                    end
+                    fRes = prepareRun(fD, [], true);   % the run's files; the .bin is there
+                    if ~queueOrHold(fD, fP.k, fRes, toc(fP.t0))
+                        fD.writeManifest();
+                    end
+                catch fErr
+                    fErr = workerError(fErr);
+                    RunLock.release(fD, "sort");   % nothing started (runKilosort gives it up itself)
+                end
+            end
+            if ~isempty(fErr)
+                obj.log("[sorting] %s: ERROR %s", fD.Name, fErr.message);
+                obj.addResult("sorting", fD.Name, "error", string(fErr.message), "", toc(fP.t0));
+            end
+            obj.SortingWaiting = waiting();
+        end
+    end
+end
+
+
+function pool = binPoolFor(obj)
+%binPoolFor  The process pool the sorting .bin files are written on, [] for none.
+%   The open pool, else a new one ("Processes" profile); [] without the
+%   Parallel Computing Toolbox or when the open pool is not a process pool
+%   (each .bin is then written by runSorting itself, as with the Parallel
+%   section off).
+pool = [];
+if ~(license('test', 'Distrib_Computing_Toolbox') && exist('gcp', 'file'))
+    obj.log("[sorting] no Parallel Computing Toolbox: each .bin is written before its run starts");
+    return
+end
+try
+    p = gcp('nocreate');
+    if isempty(p)
+        obj.log("[sorting] opening a process pool for the .bin files");
+        p = parpool("Processes");
+    end
+catch ME
+    obj.log("[sorting] no process pool (%s): each .bin is written before its run starts", ME.message);
+    return
+end
+if ~isa(p, 'parallel.ProcessPool')
+    obj.log("[sorting] the open pool is a %s, not a process pool: each .bin is written before its run starts", class(p));
+    return
+end
+pool = p;
+end
+
+
+function cancelFutures(F)
+%cancelFutures  Stop the .bin writes of the futures in cell F still going.
+%   A canceled write leaves no partial .bin (toBin writes <bin>.partial and
+%   renames it once whole).
+for i = 1:numel(F)
+    try
+        if ismember(string(F{i}.State), ["pending" "queued" "running"])
+            cancel(F{i});
+        end
+    catch
+        % gone with its pool: nothing writes
+    end
+end
+end
+
+
+function ME = workerError(ME)
+%workerError  The worker's own error inside the ParallelException that carries it.
+%   Its identifier is then the one the dataset's method raised.
+if isa(ME, 'ParallelException') && ~isempty(ME.remotecause) && isa(ME.remotecause{1}, 'MException')
+    ME = ME.remotecause{1};
+end
 end
 
 

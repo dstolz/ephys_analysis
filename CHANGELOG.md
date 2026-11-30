@@ -48,6 +48,11 @@ says how to cut a release.
   `queued`) and starts when one frees, the detection going on meanwhile. The Run tab's diagram shows both steps
   underway, its headline names both, and the time left counts them as one. Blocking sorting and rehearsals keep the
   steps one after the other.
+- With the Parallel section on as well, the artifacts detection no longer waits for each dataset's sorting `.bin` to
+  be written either: it is written on a worker of the process pool (`EphysDataset.writeSortBin`, `parfeval`), and
+  the next dataset's artifacts are found meanwhile. Once the worker is done, the run's files are written
+  (`runKilosort` / `runSpikeInterface` take `BinWritten=true`) and the run starts, is held for a slot or is queued,
+  as before. A failure on the worker is the dataset's `error` row; a cancel stops the writes still going.
 - The lab database client moved out to the CarasLabDB repository, as its `+labclient` package, so every toolbox of
   the lab (this one, EPsych) records through one client: one settings struct, one vault password, one storage-root
   map, one outbox and one lamp per computer. `LabDB`, `LabDBSettings`, `LabDBSecrets`, `LabRoots`, `LabBundles`,

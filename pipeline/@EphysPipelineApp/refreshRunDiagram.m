@@ -84,11 +84,13 @@ switch M.phase
     case "idle"
         t = "Ready: " + plural(n, "step") + " will run";
     case "running"
-        j = find([run.state] == "running", 1);
+        j = find([run.state] == "running");
         if isempty(j)
             t = "Starting...";
-        else
+        elseif isscalar(j)
             t = sprintf("Step %d of %d: %s", j, n, run(j).title);
+        else   % steps that run together (artifacts and background sorting)
+            t = sprintf("Steps %s of %d: %s", join(string(j), " and "), n, join([run(j).title], " and "));
         end
         if M.dryRun; t = "Dry run, " + lowerFirst(t); end
     case "done"

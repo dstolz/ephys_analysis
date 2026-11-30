@@ -46,13 +46,29 @@ function runSorting(obj, opts)
 %   started yet; a run already launched, queued or finished carries on and
 %   keeps its row.
 %
+%   With Artifacts=true the artifacts step goes dataset by dataset with
+%   this one (run() does so for background sorting, see
+%   EphysPipeline.overlapSorting): each dataset's artifacts are found
+%   (its "artifacts" row, as runArtifacts records it), then its run files
+%   written and its run started, so the first dataset sorts while the next
+%   ones' artifacts are found. A background run that finds every slot
+%   taken is not waited for: it is held, its row "queued" ("waiting for a
+%   free <sorter> slot"), and the next dataset goes on. Held runs start in
+%   order as slots free, checked between datasets and every 2 s while the
+%   next ones report progress (pollHeldSorts); their rows then say
+%   "launched". Once the last dataset's files are written, the step waits
+%   for slots for the runs still held. A cancel drops the held runs (rows
+%   "canceled"). With QueueFcn, nothing is held: each prepared run goes to
+%   QueueFcn as it is ready.
+%
 %   Options: Datasets (indices), DryRun (write settings.json + the driver
-%   only; no .bin, so no artifact detection).
+%   only; no .bin, so no artifact detection), Artifacts (see above).
 
 arguments
     obj (1,1) EphysPipeline
     opts.Datasets (1,:) double = []
     opts.DryRun (1,1) logical = false
+    opts.Artifacts (1,1) logical = false
 end
 
 c = obj.Config;
@@ -77,8 +93,19 @@ end
 blocking = S.Execution == "blocking";
 queued = ~blocking && ~isempty(obj.QueueFcn);
 dry = opts.DryRun || logical(S.DryRun);   % the config's DryRun applies to direct calls too
+holdRuns = opts.Artifacts && ~blocking && ~queued && ~dry;   % a run that finds no slot waits while the next datasets go on
 ds = obj.selected(opts.Datasets);
 n = numel(ds);
+if opts.Artifacts && n > 0 && ~opts.DryRun; obj.logParallel("artifacts"); end
+
+% The runs held for a slot (holdRuns), in dataset order; heldRun starts those
+% a free slot lets start, from this loop and from progress() (SortPoll).
+held = struct('d', {}, 'res', {}, 'k', {});
+if holdRuns
+    obj.SortPoll = @() heldRun();
+    obj.SortPollTick = [];
+end
+unpoll = onCleanup(@() obj.stopSortPoll());   % holds OBJ itself: this workspace is gone by then
 
 % Decide the skips up front, so a background step can say how many
 % datasets are still waiting to start.
@@ -91,15 +118,20 @@ obj.SortingWaiting = nnz(why == "");
 
 for k = 1:n
     d = ds(k);
+    if opts.Artifacts
+        obj.artifactsOf(d, k, n, opts.DryRun);   % its row; a cancel during it is recorded there
+    end
     if obj.CancelRequested
         obj.addResult("sorting", d.Name, "canceled", "not run");
         continue
     end
+    heldRun();   % a slot that freed meanwhile goes to the runs held before this dataset's
     t0 = tic;
     if why(k) ~= ""
         obj.addResult("sorting", d.Name, "skipped", why(k), whyOut(k), toc(t0));
         continue
     end
+    isHeld = false;
     try
         if dry
             iv = [];   % a dry run writes no .bin: nothing to blank, so nothing to detect
@@ -145,13 +177,19 @@ for k = 1:n
             obj.QueueFcn(d, res);
             obj.log("[sorting] %s: queued, starts when a %s slot is free -> %s", d.Name, what, res.resultsDir);
             obj.addResult("sorting", d.Name, "queued", "waiting for a free " + what + " slot", res.resultsDir, toc(t0));
+        elseif holdRuns
+            held(end+1) = struct('d', d, 'res', res, 'k', k); %#ok<AGROW>
+            obj.addResult("sorting", d.Name, "queued", "waiting for a free " + what + " slot", res.resultsDir, toc(t0));
+            heldRun();   % at once when a slot is free
+            isHeld = ~isempty(held) && held(end).k == k;
+            if isHeld
+                obj.log("[sorting] %s: every %s slot is taken; it starts when one frees, while the next datasets go on", ...
+                    d.Name, what);
+            end
         else
             device = waitForSlot(obj, S, d.Name, k, n, lo, what);
             obj.progress("sorting", d.Name, k, n, lo, 2, "launching " + what + onDevice(device));
-            res = d.launchSorting(res, Wait=false, Device=device);
-            obj.log("[sorting] %s: launched in the background%s -> %s%s", d.Name, onDevice(device), ...
-                res.resultsDir, asideNote(res));
-            run = EphysPipeline.sortRun(d.Name, res);
+            [res, run] = launchRun(obj, d, res, device);
             obj.LaunchedRuns(end+1) = run;
             obj.addResult("sorting", d.Name, "launched", "background run" + onDevice(device) + asideNote(res), ...
                 res.resultsDir, toc(t0));
@@ -159,8 +197,8 @@ for k = 1:n
                 obj.LaunchFcn(run);
             end
         end
-        obj.SortingWaiting = nnz(why(k+1:end) == "");
-        if ~dry; d.writeManifest(); end   % a dry run writes nothing
+        obj.SortingWaiting = nnz(why(k+1:end) == "") + numel(held);
+        if ~dry && ~isHeld; d.writeManifest(); end   % a dry run writes nothing; a held run's once it starts
         try
             obj.progress("sorting", d.Name, k, n, 2, 2, "done");
         catch
@@ -169,7 +207,7 @@ for k = 1:n
             % to start (CancelRequested).
         end
     catch ME
-        obj.SortingWaiting = nnz(why(k+1:end) == "");   % whether or not it launched
+        obj.SortingWaiting = nnz(why(k+1:end) == "") + numel(held);   % whether or not it launched
         if strcmp(ME.identifier, 'EphysPipeline:Canceled')
             obj.addResult("sorting", d.Name, "canceled", "canceled before launch", "", toc(t0));
             continue
@@ -178,10 +216,65 @@ for k = 1:n
         obj.addResult("sorting", d.Name, "error", string(ME.message), "", toc(t0));
     end
 end
+% The runs still held wait for slots now, in order. progress() no longer
+% starts them: the wait below does, so it never waits for a slot a tick
+% has just taken.
+obj.SortPoll = [];
+while ~isempty(held) && ~obj.CancelRequested
+    heldRun();
+    if isempty(held); break; end
+    try
+        waitForSlot(obj, S, held(1).d.Name, held(1).k, n, 2, what);
+    catch ME
+        if ~strcmp(ME.identifier, 'EphysPipeline:Canceled'); rethrow(ME); end
+    end
+end
+for c1 = held   % canceled before they started
+    obj.updateResult("sorting", c1.d.Name, c1.res.resultsDir, "canceled", "canceled before launch");
+end
+held = held([]);
 obj.SortingWaiting = 0;
 if obj.CancelRequested
     error('EphysPipeline:Canceled', 'Canceled by user.');
 end
+
+    function heldRun()
+        %heldRun  Start the held runs, first held first, while slots are free.
+        %   Nested, so it shares HELD; its own variables are named apart
+        %   from runSorting's.
+        while ~isempty(held)
+            hGoing = [obj.PriorRuns(:); obj.LaunchedRuns(:)];
+            hGoing = hGoing(~[hGoing.queued]);
+            [hFree, hDevice] = sortingSlot(hGoing, S.MaxConcurrent, S.Devices);
+            if ~hFree; return; end
+            hRun = held(1);
+            held(1) = [];
+            obj.SortingWaiting = max(obj.SortingWaiting - 1, 0);
+            try
+                [hRes, hLaunched] = launchRun(obj, hRun.d, hRun.res, hDevice);
+                obj.LaunchedRuns(end+1) = hLaunched;
+                obj.updateResult("sorting", hRun.d.Name, hRun.res.resultsDir, "launched", ...
+                    "background run" + onDevice(hDevice) + asideNote(hRes));
+                if ~isempty(obj.LaunchFcn)
+                    obj.LaunchFcn(hLaunched);
+                end
+                hRun.d.writeManifest();
+            catch hErr
+                obj.log("[sorting] %s: ERROR %s", hRun.d.Name, hErr.message);
+                obj.updateResult("sorting", hRun.d.Name, hRun.res.resultsDir, "error", string(hErr.message));
+            end
+        end
+    end
+end
+
+
+function [res, run] = launchRun(obj, d, res, device)
+%launchRun  Start dataset D's prepared background run RES on DEVICE.
+%   RES is then what launchSorting returned, RUN its LaunchedRuns entry.
+res = d.launchSorting(res, Wait=false, Device=device);
+obj.log("[sorting] %s: launched in the background%s -> %s%s", d.Name, onDevice(device), ...
+    res.resultsDir, asideNote(res));
+run = EphysPipeline.sortRun(d.Name, res);
 end
 
 

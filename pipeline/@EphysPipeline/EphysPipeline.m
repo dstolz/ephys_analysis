@@ -68,6 +68,11 @@ classdef EphysPipeline < handle
     %     d.launchSorting(res, Wait=false, Device=...). The step then
     %     returns without waiting for a slot. updateResult restates a row
     %     once such a run starts or ends.
+    %     When run() has the artifacts step too, the two go dataset by
+    %     dataset (overlapSorting, runSorting Artifacts=true): each
+    %     dataset's run starts once its artifacts are found, so the first
+    %     sorts while the next ones' artifacts are found; a run that finds
+    %     no free slot is held ("queued") while the detection goes on.
     %
     %   Copying the outputs elsewhere (the Transfer section)
     %     With Transfer.Enabled, run() copies or moves each dataset's
@@ -152,6 +157,11 @@ classdef EphysPipeline < handle
         % are queued for the transfer as the row is recorded (addResult).
         TransferStep (1,1) logical = false
         TransferTick = []   % when progress() last polled the transfer
+        % While runSorting (Artifacts=true) holds prepared runs for a
+        % slot: SortPoll() starts those a free slot lets start;
+        % progress() calls it (pollHeldSorts). [] otherwise.
+        SortPoll = []
+        SortPollTick = []
     end
 
     methods
@@ -331,6 +341,7 @@ classdef EphysPipeline < handle
                 error('EphysPipeline:Canceled', 'Canceled by user.');
             end
             obj.pollTransfer();
+            obj.pollHeldSorts();
             for held = obj.LockedDatasets   % the run locks stay live while the run reports progress
                 RunLock.touch(held, "run");
             end
@@ -910,41 +921,8 @@ classdef EphysPipeline < handle
             ds = obj.selected(opts.Datasets);
             n = numel(ds);
             if n > 0 && ~opts.DryRun; obj.logParallel("artifacts"); end
-            A = obj.Config.Artifacts;
             for k = 1:n
-                d = ds(k);
-                if obj.CancelRequested
-                    obj.addResult("artifacts", d.Name, "canceled", "not run");
-                    continue
-                end
-                t0 = tic;
-                if opts.DryRun
-                    out = obj.outputPathFor("artifacts", d);
-                    if ~A.Enabled
-                        what = "would use the manual periods only (auto-detection off)";
-                    elseif A.CacheIntervals && isfile(out)
-                        what = "would reuse the cached detection when the settings match, else detect";
-                    else
-                        what = "would detect artifacts over the whole recording";
-                    end
-                    obj.log("[artifacts] %s: dry run - %s", d.Name, what);
-                    obj.addResult("artifacts", d.Name, "dry run", what, out, toc(t0));
-                    continue
-                end
-                try
-                    obj.progress("artifacts", d.Name, k, n, 0, 1, "artifact intervals");
-                    [iv, src] = obj.artifactIntervalsFor(d, ...
-                        @(done, total, msg) obj.progress("artifacts", d.Name, k, n, done, total, msg));
-                    obj.addResult("artifacts", d.Name, "done", sprintf("%d interval(s), %s", size(iv, 1), src), ...
-                        obj.outputPathFor("artifacts", d), toc(t0));
-                catch ME
-                    if strcmp(ME.identifier, 'EphysPipeline:Canceled')
-                        obj.addResult("artifacts", d.Name, "canceled", "canceled during detection", "", toc(t0));
-                        continue
-                    end
-                    obj.log("[artifacts] %s: ERROR %s", d.Name, ME.message);
-                    obj.addResult("artifacts", d.Name, "error", string(ME.message), "", toc(t0));
-                end
+                obj.artifactsOf(ds(k), k, n, opts.DryRun);
             end
             if obj.CancelRequested
                 error('EphysPipeline:Canceled', 'Canceled by user.');
@@ -1109,9 +1087,87 @@ classdef EphysPipeline < handle
         end
     end
 
+    methods (Access = private)
+        function artifactsOf(obj, d, k, n, dryRun)
+            %artifactsOf  The artifacts step on one dataset, D (K of N), and its result row.
+            %   runArtifacts calls it for each dataset, and runSorting
+            %   (Artifacts=true) just before it sorts each one. A
+            %   failure, or a cancel during the detection, is recorded in
+            %   the row ("error", "canceled"), never thrown.
+            if obj.CancelRequested
+                obj.addResult("artifacts", d.Name, "canceled", "not run");
+                return
+            end
+            t0 = tic;
+            if dryRun
+                A = obj.Config.Artifacts;
+                out = obj.outputPathFor("artifacts", d);
+                if ~A.Enabled
+                    what = "would use the manual periods only (auto-detection off)";
+                elseif A.CacheIntervals && isfile(out)
+                    what = "would reuse the cached detection when the settings match, else detect";
+                else
+                    what = "would detect artifacts over the whole recording";
+                end
+                obj.log("[artifacts] %s: dry run - %s", d.Name, what);
+                obj.addResult("artifacts", d.Name, "dry run", what, out, toc(t0));
+                return
+            end
+            try
+                obj.progress("artifacts", d.Name, k, n, 0, 1, "artifact intervals");
+                [iv, src] = obj.artifactIntervalsFor(d, ...
+                    @(done, total, msg) obj.progress("artifacts", d.Name, k, n, done, total, msg));
+                obj.addResult("artifacts", d.Name, "done", sprintf("%d interval(s), %s", size(iv, 1), src), ...
+                    obj.outputPathFor("artifacts", d), toc(t0));
+            catch ME
+                if strcmp(ME.identifier, 'EphysPipeline:Canceled')
+                    obj.addResult("artifacts", d.Name, "canceled", "canceled during detection", "", toc(t0));
+                    return
+                end
+                obj.log("[artifacts] %s: ERROR %s", d.Name, ME.message);
+                obj.addResult("artifacts", d.Name, "error", string(ME.message), "", toc(t0));
+            end
+        end
+
+        function pollHeldSorts(obj)
+            %pollHeldSorts  Start the sorting runs held for a slot (every 2 s at most).
+            %   runSorting (Artifacts=true) sets SortPoll while it holds
+            %   prepared runs, so a slot that frees while the next dataset's
+            %   artifacts are detected is taken at once. A failure is
+            %   logged, never thrown into the step that reported progress.
+            if isempty(obj.SortPoll); return; end
+            if ~isempty(obj.SortPollTick) && toc(obj.SortPollTick) < 2; return; end
+            obj.SortPollTick = tic;
+            try
+                obj.SortPoll();
+            catch ME
+                obj.log("[sorting] %s", ME.message);
+            end
+        end
+
+        function stopSortPoll(obj)
+            %stopSortPoll  Stop starting held sorting runs from progress() (runSorting's cleanup).
+            obj.SortPoll = [];
+        end
+    end
+
     methods (Static)
         h = configHash(c, step, d)
         [write, status, message, state] = outputDecision(c, step, d, overwrite, overwriteStale)
+
+        function tf = overlapSorting(cfg, steps)
+            %overlapSorting  Whether run() sorts each dataset as soon as its artifacts are found.
+            %   TF = EphysPipeline.overlapSorting(CFG, STEPS) is true when
+            %   STEPS hold both "artifacts" and "sorting" and CFG's sorting
+            %   runs in the background (Sorting.Execution "background", not
+            %   Sorting.DryRun). run() (not a dry run) then takes the two
+            %   steps dataset by dataset (runSorting with Artifacts=true):
+            %   the first dataset's sort starts once its artifacts are found,
+            %   and goes on while the next datasets' are. A blocking sort
+            %   holds MATLAB, so the steps then go one after the other.
+            tf = all(ismember(["artifacts" "sorting"], string(steps))) && ...
+                cfg.Sorting.Execution == "background" && ~logical(cfg.Sorting.DryRun);
+        end
 
         function applyConfigToDatasets(cfg, P)
             %applyConfigToDatasets  Push the config's shared settings onto every dataset.

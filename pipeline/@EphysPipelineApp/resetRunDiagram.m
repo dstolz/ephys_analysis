@@ -14,7 +14,10 @@ function resetRunDiagram(obj, steps, dryRun)
 %   entry per step: key, title, what it does under this config, whether it
 %   is in the run, its state (off | queued | running | done | canceled |
 %   notrun | failed), its percentage and the dataset (index of count) and
-%   message of its last event. refreshRunDiagram draws it.
+%   message of its last event. refreshRunDiagram draws it. TOGETHER names
+%   the steps that run at once, dataset by dataset (artifacts and sorting
+%   when the sorting runs in the background, EphysPipeline.overlapSorting;
+%   empty otherwise): updateRunDiagram keeps both underway.
 
 cfg = obj.Config;
 running = nargin >= 2;
@@ -25,7 +28,12 @@ if nargin < 3; dryRun = false; end
 
 names = EphysPipelineConfig.StepNames;
 titles = ["Probe check" "Behavior" "Artifacts" "Sorting" "Signals" "Spikes" "Export" "Analysis"];
-S = struct('key', num2cell(names), 'title', num2cell(titles), 'what', num2cell(stepWhat(cfg, queueOn(obj))), ...
+together = strings(1, 0);
+if ~dryRun && EphysPipeline.overlapSorting(cfg, steps)
+    together = ["artifacts" "sorting"];
+end
+S = struct('key', num2cell(names), 'title', num2cell(titles), ...
+    'what', num2cell(stepWhat(cfg, queueOn(obj), ~isempty(together))), ...
     'inRun', num2cell(ismember(names, string(steps))), 'state', "queued", 'pct', 0, ...
     'index', 0, 'count', 0, 'dataset', "", 'message', "");
 for k = find(~[S.inRun])
@@ -42,14 +50,15 @@ phase = "idle";
 if running; phase = "running"; end
 obj.RunDiagram = struct('phase', phase, 'dryRun', logical(dryRun), 'name', cfg.Name, ...
     'nDatasets', nDatasets, 'started', started, 'finished', NaT, 'note', "", ...
-    'results', EphysPipeline.emptyResults(), 'steps', S);
+    'results', EphysPipeline.emptyResults(), 'together', together, 'steps', S);
 obj.refreshRunDiagram();
 end
 
 
-function w = stepWhat(cfg, queued)
+function w = stepWhat(cfg, queued, overlap)
 %stepWhat  What each step does under CFG, in a few words (StepNames order).
 %   QUEUED: the Run queues the background runs that wait for a slot.
+%   OVERLAP: each sort starts once its dataset's artifacts are found.
 w = strings(1, 8);
 
 w(1) = "assigned probes vs channel counts";
@@ -87,6 +96,9 @@ else
     w(4) = EphysDataset.sorterLabel(S.Sorter) + ", launched in the background, " + S.MaxConcurrent + " at a time";
     if queued
         w(4) = w(4) + "; the rest queued";
+    end
+    if overlap
+        w(4) = w(4) + "; each starts once its dataset's artifacts are found";
     end
 end
 if ~isempty(S.Devices); w(4) = w(4) + ", on " + strjoin(S.Devices, " / "); end

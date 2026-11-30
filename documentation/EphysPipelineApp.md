@@ -1830,7 +1830,10 @@ detection*, *Erase in the signals*) is ticked:
   that cover more than half of the recording refuse the dataset, because
   Kilosort4 would find no spikes. The detection runs in MATLAB before
   Kilosort4 starts, even for a background run, unless the `artifacts` step
-  or the cache has it already.
+  or the cache has it already. With the `artifacts` step in the Run and
+  background sorting, the two go dataset by dataset: each dataset's sort
+  starts as soon as its artifacts are found, while the next datasets' are
+  found ([With the artifacts step](EphysPipeline.md#with-the-artifacts-step)).
 - **Signals** draws a straight line across each before LFP / MUA / SPIKE are
   derived, and records them in every file, while the Signals tab's *Erase the
   artifact periods first* is ticked ([Signals](#signals)). The analysis and
@@ -2175,8 +2178,10 @@ those clusters is therefore the ids in `cluster_info.tsv` beyond the sorter's
   ([Python drivers](python-drivers.md#channel-numbering-caveat)).
 - **Artifact scan before launch.** With automatic artifact detection on, each
   dataset's scan runs **in MATLAB, synchronously**, before Python is launched,
-  even for a background run (and is cached afterwards). Running the
-  `artifacts` step first fills the cache.
+  even for a background run (and is cached afterwards). With the
+  `artifacts` step in the same Run and background execution, the two steps
+  go dataset by dataset, so the first dataset sorts while the next
+  datasets' artifacts are found.
 - **Disk space.** `<Name>.bin` is as large as the recording, and Kilosort4
   leaves its own filtered copy (`temp_wh.dat`). The sorted units need neither;
   the [Clean up](#clean-up) tab removes them. To keep the `.bin` out of the
@@ -2785,7 +2790,10 @@ or `Selection: all 4 dataset(s).` (none ticked).
   `Sorting.MaxConcurrent`. With background execution, a run sorts this many
   datasets at a time and starts the next as one finishes. It writes each
   dataset's run files first (the `.bin` included), so the next
-  one is ready to go. The run stays busy until the last dataset has started;
+  one is ready to go. With the Artifacts step in the Run, a dataset whose
+  artifacts are found while every slot is taken waits as `queued`, and the
+  next datasets' artifacts are found meanwhile; it starts when a slot frees.
+  The run stays busy until the last dataset has started;
   **Cancel** stops the wait (runs already started carry on). The current-step
   line says how many are running, finished and still to start. Runs from an
   earlier Run that are still going count too. With two or more at once and
@@ -3080,7 +3088,12 @@ what it does under the working config.
   monitor sees it end), red when any row is an error.
 - A cancel leaves its step at the percentage it reached and the later steps
   `not run`. Steps outside the run are dashed.
-- The headline says which step of how many is underway and for how long, or
+- With background sorting, Artifacts and Sorting run together, dataset by
+  dataset: both are underway at once (the Sorting box says *each starts once
+  its dataset's artifacts are found*), Artifacts is done once the last
+  dataset's sort is being prepared, and the time left counts the two as one.
+- The headline says which step of how many is underway (*Steps 3 and 4 of 5:
+  Artifacts and Sorting* while the two run together) and for how long, or
   how the run ended.
 
 Before the first run the diagram previews the ticked steps and follows the
@@ -4093,7 +4106,7 @@ block's stream list and status, an integer stream asking for a gain), plan, the 
 missing parameter file, including a probe map without positions, loading the
 file, the default-probe fallback, the Probe tab's listing and info) and Reset to defaults, one step through the pipeline,
 the run diagram (always shown, its quarter of the right side, the last run, a run's steps and percentages
-event by event, a cancel, the preview that follows the checklist),
+event by event, a cancel, Artifacts and background Sorting underway together, the preview that follows the checklist),
 resource monitoring (the panel always shown, a sample's figures and colors, n/a readings, the sampler starting when the Run tab is shown, live samples from it, the sampler
 exiting and removing its folder when stopped), the Clean up tab's preview (every file listed, a raw
 recording without a copy record kept, nothing deleted, the Keep rows hidden on request, a changed tick box discarding it,

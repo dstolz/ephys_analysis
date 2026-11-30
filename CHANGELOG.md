@@ -10,6 +10,13 @@ says how to cut a release.
 
 ### Changed
 
+- A pipeline run with the Artifacts step and background sorting no longer waits for every dataset's artifacts
+  before sorting starts. The two steps go dataset by dataset (`EphysPipeline.overlapSorting`,
+  `runSorting(Artifacts=true)`): each dataset's sort starts as soon as its artifacts are found, and sorts while the
+  next datasets' artifacts are found. A run that finds every `Sorting.MaxConcurrent` slot taken is held (row
+  `queued`) and starts when one frees, the detection going on meanwhile. The Run tab's diagram shows both steps
+  underway, its headline names both, and the time left counts them as one. Blocking sorting and rehearsals keep the
+  steps one after the other.
 - The lab database client moved out to the CarasLabDB repository, as its `+labclient` package, so every toolbox of
   the lab (this one, EPsych) records through one client: one settings struct, one vault password, one storage-root
   map, one outbox and one lamp per computer. `LabDB`, `LabDBSettings`, `LabDBSecrets`, `LabRoots`, `LabBundles`,

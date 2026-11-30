@@ -21,6 +21,16 @@ function R = run(obj, opts)
 %              writes its config / script only (runKilosort DryRun);
 %              Analysis draws nothing.
 %
+%   Artifacts and background sorting: when the run has both steps and
+%   the sorting runs in the background (EphysPipeline.overlapSorting; not
+%   a dry run), they go dataset by dataset (runSorting with
+%   Artifacts=true): each dataset's sort starts as soon as its artifacts
+%   are found, and sorts while the next datasets' artifacts are found. A
+%   run that finds every Sorting.MaxConcurrent slot taken is held
+%   ("queued") and starts when one frees, the detection going on
+%   meanwhile. The log names the two steps together; each still has its
+%   own rows and progress events.
+%
 %   Provenance: every output of the run records the code version, MATLAB,
 %   host, user, the config and the run's id (pipe.provenance(), stored in
 %   each file's conversion / export struct, or its JSON). When the run ends,
@@ -124,16 +134,34 @@ t0 = tic;
 outcome = "finished";
 failure = [];
 obj.TransferStep = transfer && c.Transfer.When == "step";   % addResult queues each row's outputs
+overlap = ~opts.DryRun && EphysPipeline.overlapSorting(c, steps);   % artifacts + sorting, dataset by dataset
 for step = steps
-    obj.log("--- step: %s ---", step);
+    if overlap && step == "sorting"
+        continue   % went with the artifacts step
+    end
+    together = step;
+    if overlap && step == "artifacts"
+        together = ["artifacts" "sorting"];
+        obj.log("--- steps: artifacts + sorting, dataset by dataset: each %s run starts once its dataset's artifacts are found ---", ...
+            EphysDataset.sorterLabel(c.Sorting.Sorter));
+    else
+        obj.log("--- step: %s ---", step);
+    end
     try
         if ~obj.CancelRequested   % once canceled, the step records its datasets as "canceled" itself
-            obj.progress(step, "", 0, numel(obj.DatasetIdx), 0, 1, "starting");
+            for s = together
+                obj.progress(s, "", 0, numel(obj.DatasetIdx), 0, 1, "starting");
+            end
         end
         switch step
             case "probe";     obj.checkProbes(DryRun=opts.DryRun);
             case "behavior";  obj.checkBehavior(DryRun=opts.DryRun);
-            case "artifacts"; obj.runArtifacts(DryRun=opts.DryRun);
+            case "artifacts"
+                if overlap
+                    obj.runSorting(Artifacts=true);
+                else
+                    obj.runArtifacts(DryRun=opts.DryRun);
+                end
             case "sorting";   obj.runSorting(DryRun=opts.DryRun || c.Sorting.DryRun);
             case "signals";   obj.runSignals(DryRun=opts.DryRun);
             case "spikes";    obj.runSpikeDetection(DryRun=opts.DryRun);
@@ -142,7 +170,7 @@ for step = steps
         end
     catch ME
         if strcmp(ME.identifier, 'EphysPipeline:Canceled')
-            obj.log("=== canceled during %s after %.1f s ===", step, toc(t0));
+            obj.log("=== canceled during %s after %.1f s ===", strjoin(together, " + "), toc(t0));
             outcome = "canceled";
         else
             outcome = "failed";

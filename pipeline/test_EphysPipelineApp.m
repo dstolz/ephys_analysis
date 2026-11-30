@@ -3313,6 +3313,31 @@ if S.sec("4b3", "Run tab: the run diagram")
         && D.steps(6).state == "notrun" && D.steps(5).summary == "1 done, 1 canceled" ...
         && startsWith(D.headline, "Canceled during Signals"), ...
         'a cancel leaves its step at the percentage reached, with its counts, and the later steps not run');
+    % Artifacts and background sorting run together, dataset by dataset.
+    sKeep = app.Config.Sorting;
+    sBg = sKeep; sBg.Execution = "background"; sBg.DryRun = false;
+    app.Config.Sorting = sBg;
+    app.resetRunDiagram(["artifacts" "sorting" "signals"], false);
+    D = app.RunDiagramHTML.Data;
+    check(contains(D.steps(4).what, "each starts once its dataset's artifacts are found"), ...
+        'background sorting with the artifacts step: the Sorting box says each sort starts once its artifacts are found');
+    app.updateRunDiagram(ev("artifacts", "", 0, 2, 0, 1, "starting"));
+    app.updateRunDiagram(ev("sorting", "", 0, 2, 0, 1, "starting"));
+    app.updateRunDiagram(ev("artifacts", "recA", 1, 2, 1, 1, "detecting"));
+    app.updateRunDiagram(ev("sorting", "recA", 1, 2, 1, 2, "writing the .bin"));
+    app.updateRunDiagram(ev("artifacts", "recB", 2, 2, 0, 1, "detecting"));
+    D = app.RunDiagramHTML.Data;
+    check(all([D.steps(3:4).state] == "running") && D.steps(3).now == "Dataset 2 of 2: recB" ...
+        && D.headline == "Steps 1 and 2 of 3: Artifacts and Sorting", ...
+        'a sorting event leaves the artifacts step underway: both run, and the headline names both');
+    app.updateRunDiagram(ev("sorting", "recB", 2, 2, 1, 2, "launching"));
+    D = app.RunDiagramHTML.Data;
+    check(D.steps(3).state == "done" && D.steps(3).pct == 100 && D.steps(4).state == "running", ...
+        'the sort of the last dataset: its artifacts step is done');
+    app.Config.Sorting = sKeep;
+    app.resetRunDiagram(["artifacts" "sorting"], true);
+    app.updateRunDiagram(ev("sorting", "recA", 1, 2, 0, 2, "writing run files"));
+    check(app.RunDiagramHTML.Data.steps(3).state == "done", 'a rehearsal runs the steps one after the other');
     app.resetRunDiagram();
     app.RunSignalsCheckBox.Value = true;
     app.RunSignalsCheckBox.ValueChangedFcn(app.RunSignalsCheckBox, []);   % as a click would

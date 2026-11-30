@@ -137,7 +137,9 @@ Three ideas make the rest easy:
    question, and turn it back on in **Run → Ask before running**). The Run tab
    shows the progress, the computer's load and, at the end, a row of results
    per dataset. If some datasets failed, a message names them and the
-   reason.
+   reason. When a run finds artifacts and sorts in the background, each
+   recording starts sorting as soon as its artifacts are found, while the
+   next recordings' artifacts are found.
 8. **Save the config** (**File → Save config**), so the next batch runs the
    same way.
 9. **Review.** Look at the sorted units and their quality, add notes, or open

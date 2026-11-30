@@ -13,8 +13,11 @@ function test_SortingConcurrency()
 %   counting its processes (sortRunProcesses), runs whose paths hold & ^
 %   ( ) and spaces (ks4_launch.cmd), a new sort setting an earlier sort's
 %   curation aside (previous_*), the warning for several runs at once
-%   on one GPU, and the run record of a run() that launched background
-%   runs. Windows only (the stand-ins are batch files).
+%   on one GPU, the run record of a run() that launched background
+%   runs, and a run() of the artifacts and sorting steps together, dataset
+%   by dataset (overlapSorting: each sort starts once its dataset's
+%   artifacts are found, a run held while the slot is taken, a cancel
+%   while one is held). Windows only (the stand-ins are batch files).
 %
 %   Usage:  test_SortingConcurrency
 
@@ -445,6 +448,60 @@ check(sortRunLive(deadStatus) == "error" && isfile(fullfile(deadDir, EphysDatase
 [free, ~, nRun] = sortingSlot(struct('statusFile', char(deadStatus), 'device', ""), 1);
 check(free && nRun == 0, 'sortingSlot no longer counts it as running');
 
+fprintf('\n== 19. run(): artifacts and background sorting go dataset by dataset ==\n');
+cfg = EphysPipelineConfig();
+cfg.Project.Root = proj;
+cfg.Project.SaveScript = false;
+cfg.Probe.DefaultProbeFile = probeFile;
+% Detection on, its threshold above the fixture's noise (uniform over the
+% full ADC range): every dataset is scanned, nothing found, so sorting
+% does not refuse a recording that is all artifact.
+cfg.Artifacts.Enabled = true; cfg.Artifacts.Method = "microvolts"; cfg.Artifacts.Threshold = 1e5; cfg.Artifacts.MinChannels = 1;
+cfg.Sorting.Enabled = true;
+cfg.Sorting.MaxConcurrent = 1;
+check(EphysPipeline.overlapSorting(cfg, ["artifacts" "sorting"]) && ~EphysPipeline.overlapSorting(cfg, "sorting"), ...
+    'overlapSorting: both steps, background sorting');
+cB = cfg; cB.Sorting.Execution = "blocking";
+cD = cfg; cD.Sorting.DryRun = true;
+check(~EphysPipeline.overlapSorting(cB, ["artifacts" "sorting"]) && ~EphysPipeline.overlapSorting(cD, ["artifacts" "sorting"]), ...
+    'not with blocking sorting, nor with the Sorting step''s DryRun');
+
+% One slot and 6-s runs: the first sort starts right after the first
+% dataset's artifacts, and the other two datasets' artifacts are found
+% while it sorts (their runs held for the slot).
+tl19 = fullfile(root, 'timeline19.txt');
+cfg.Project.OutputRoot = fullfile(root, 'out19');
+cfg.Sorting.PythonExe = makeFake(root, 'fake19.cmd', tl19, true, 6);
+O = overlapScenario(cfg, "");
+R = O.results;
+artRows = R(R.Step == "artifacts", :);
+sortRows = R(R.Step == "sorting", :);
+check(O.errorId == "" && height(artRows) == 3 && all(artRows.Status == "done") ...
+    && height(sortRows) == 3 && all(sortRows.Status == "launched"), ...
+    'every dataset''s artifacts found and its sort launched, one row each');
+check(any(contains(O.logged, "--- steps: artifacts + sorting, dataset by dataset")) ...
+    && ~any(contains(O.logged, "--- step: sorting ---")), 'the log names the two steps together');
+check(numel(O.artRowsAtLaunch) == 3 && O.artRowsAtLaunch(1) == 1, ...
+    'the first sort starts once the first dataset''s artifacts are found, before the next dataset''s');
+check(numel(O.artRowsAtLaunch) == 3 && all(O.artRowsAtLaunch(2:3) == 3), ...
+    'the detection does not wait for a slot: every dataset''s artifacts are found before the second sort starts');
+check(O.sawQueued && any(contains(O.logged, "every Kilosort4 slot is taken")), ...
+    'a run that finds the slot taken is held, its row "queued", and restated "launched" when it starts');
+[maxRun, nEvents] = concurrency(tl19);
+check(nEvents == 6 && maxRun == 1, sprintf('still one run at a time (max %d over %d events)', maxRun, nEvents));
+check(O.allExited && all(arrayfun(@(r) EphysDataset.sortRunState(r.statusFile) == "done", O.launched)) ...
+    && O.pipe.SortingWaiting == 0, 'every run reports done; SortingWaiting is 0');
+
+% A cancel while a run is held: it never starts.
+cfg.Project.OutputRoot = fullfile(root, 'out19c');
+cfg.Sorting.PythonExe = makeFake(root, 'fake19c.cmd', fullfile(root, 'timeline19c.txt'), true, 6);
+O = overlapScenario(cfg, "queued");
+R = O.results;
+st = @(step, k) R.Status(R.Step == step & R.Dataset == O.names(k));
+check(O.canceled && isscalar(O.launched) && st("sorting", 1) == "launched" && st("sorting", 2) == "canceled" ...
+    && st("sorting", 3) == "canceled" && st("artifacts", 3) == "canceled", ...
+    'a cancel while a run is held: the run going carries on, the held one and the datasets after it are canceled');
+
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0
     error('test_SortingConcurrency:Failures', '%d checks failed.', nFail);
@@ -522,6 +579,50 @@ S.allExited = waitForExits(S.launched);
         end
         if toc(started) > 120   % a stuck slot must not hang the suite
             S.timedOut = true;
+            pipe.cancel();
+        end
+    end
+end
+
+
+function O = overlapScenario(cfg, cancelOn)
+%overlapScenario  run() the artifacts and sorting steps; wait for every run to end.
+%   CANCELON "queued": cancel once a sorting row says "queued". O holds
+%   the Results, the runs launched, for each launch the number of
+%   artifacts rows then, whether a row was seen "queued", the log lines.
+pipe = EphysPipeline(cfg);
+O = struct('pipe', pipe, 'results', [], 'launched', EphysPipeline.emptyRuns(), 'artRowsAtLaunch', [], ...
+    'sawQueued', false, 'logged', strings(0, 1), 'errorId', "", 'canceled', false, 'allExited', false, ...
+    'names', string({pipe.selected().Name}));
+started = tic;
+pipe.LogFcn = @(msg) noteLine(msg);
+pipe.LaunchFcn = @(run) onLaunch(run);
+pipe.ProgressFcn = @(evt) onProgress();
+try
+    pipe.run(Steps=["artifacts" "sorting"]);
+catch ME
+    O.errorId = string(ME.identifier);
+end
+O.canceled = pipe.CancelRequested;
+O.results = pipe.Results;
+waitForSortingSlot(O.launched, 1, Period=0.25);
+O.allExited = waitForExits(O.launched);
+
+    function noteLine(msg)
+        O.logged(end+1, 1) = string(msg);
+    end
+
+    function onLaunch(run)
+        O.launched(end+1) = run;
+        O.artRowsAtLaunch(end+1) = nnz(pipe.Results.Step == "artifacts");
+    end
+
+    function onProgress()
+        if any(pipe.Results.Status == "queued")
+            O.sawQueued = true;
+            if cancelOn == "queued"; pipe.cancel(); end
+        end
+        if toc(started) > 120   % a stuck slot must not hang the suite
             pipe.cancel();
         end
     end

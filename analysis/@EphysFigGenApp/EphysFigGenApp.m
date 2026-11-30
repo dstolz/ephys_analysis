@@ -98,7 +98,9 @@ classdef EphysFigGenApp < handle
     %                computeSessionFigure; a probe figure every tile:
     %                computeProbeFigure; the Auto slider: an edit redraws it
     %                while that is predicted to take under the slider's
-    %                limit, autoFigurePreview), with its own badge (setFigurePreviewState), drawn
+    %                limit, autoFigurePreview), with its own badge (setFigurePreviewState:
+    %                Drawn only while the drawing's key is the figure's,
+    %                figureViewFresh: figureViewKey, its page included), drawn
     %                in the design picked above it (Design, PlotDesign; Save
     %                look as design...: onSaveDesign; Edit aesthetics...: the
     %                aesthetics editor without a right-click,
@@ -214,6 +216,20 @@ classdef EphysFigGenApp < handle
     %   Open analysis app), the app takes the last config again with its
     %   source switched to them (openSource).
     %
+    %   Command line: app.Plots (a PlotConsole) changes the figures from
+    %   the command window or a script, as a tree of objects: a figure, its
+    %   panels, the parts drawn in them and their properties.
+    %     app = EphysFigGenApp.current();     % the app open now
+    %     p = app.Plots;                      % typed alone: lists the figures
+    %     p.Figure("unit_card").Panel("psth_1").rateFill.FaceColor = "red";
+    %     p.Figure("unit_card").xlabel.FontSize = 11;      % every panel's
+    %     p.Immediate = false;                % collect the changes ...
+    %     p.apply();                          % ... and make them at once
+    %   With Immediate on (the default) each change is made at once: it
+    %   goes into the config as one undo step and the preview follows
+    %   (changeFigures). Off, the changes wait (p.Pending) for p.apply(),
+    %   or p.discard(). See PlotConsole.
+    %
     %   Usage
     %     EphysFigGenApp                      % the last config, or defaults
     %     EphysFigGenApp("D:\EPHYS")          % a pipeline project root, with the last config's figures
@@ -223,9 +239,10 @@ classdef EphysFigGenApp < handle
     %     EphysFigGenApp("am_quicklook.json") % an analysis config
     %     EphysFigGenApp(..., Splash=false)   % no startup window
     %     app = EphysFigGenApp(...);          % keep a handle
+    %     app = EphysFigGenApp.current();     % the handle of the app open now
     %
     %   See also EphysAnalysisConfig, EphysAnalysisRunner, EphysAnalysisScript,
-    %   EphysPipelineApp.
+    %   EphysPipelineApp, PlotConsole.
 
     properties
         Fig   matlab.ui.Figure
@@ -384,10 +401,12 @@ classdef EphysFigGenApp < handle
     end
 
     properties
+        Plots = []                          % the figures from the command line (a PlotConsole, made with the window): app.Plots.Figure(id).Panel(id).rateFill.FaceColor = "red"
         Config EphysAnalysisConfig = EphysAnalysisConfig()   % working copy
         SavedConfigStruct struct = struct()                   % last saved / opened state
         Applying (1,1) logical = false      % applyConfig is pushing values (suppresses onConfigChanged)
         Closing (1,1) logical = false       % onClose is under way: another close request is ignored
+        CloseWhenRunEnds (1,1) logical = false % Close was asked while a run went: the run is canceled, the window hidden, and closed when the run has ended (onRunExport)
         RecentConfigs (1,:) string = string.empty(1,0)
         ScriptFolder (1,1) string = ""
         PreviewMaxMB (1,1) double = 500     % larger signal extracts are previewed only on request
@@ -397,8 +416,10 @@ classdef EphysFigGenApp < handle
         ScannedSource struct = struct()     % Config.Source when the runner last scanned
         ActiveIdx (1,1) double = 0          % the active dataset (index into Runner.Outputs)
         Ticked (1,:) logical = logical.empty(1, 0)   % datasets ticked to run
+        TickedNotListed (1,:) string = string.empty(1, 0)   % keys a config opened without its scan ticks that the datasets listed lack (tickConfigSelection): kept in its selection (gatherSourceSection) until a scan
         DatasetsSort (1,1) struct = TableSort.none()   % the datasets table's header click (a TableSort state), kept as it is filled again
         HoldDatasetViews (1,1) logical = false   % onScan: refreshDatasetsTable and refreshDatasetLabels do nothing (onScan fills both once, after the stars and notes)
+        DatasetFileMarks = []               % which files each dataset has, read once per Runner (datasetFileMarks): struct Runner, Marks
         Favorites = []                      % the scanned datasets' stars: a DatasetFavorites each, in Runner order (read on Scan)
         FavoriteEntries = []                % the Favorites drop-downs' entries: table dataset, level, id, label (refreshFavorites)
         Notes = []                          % the scanned datasets' notes: a DatasetNotes each, in Runner order (read on Scan)
@@ -430,9 +451,10 @@ classdef EphysFigGenApp < handle
         FigureIdRenames = []                % figures renamed (an automatic id that followed an edit): containers.Map, old id -> new (trackFigureIds)
         FigurePreviewResult = []            % the shown figure's last preview result (computeFigure's F)
         FigurePreviewDrawn = []             % what the shown figure's preview was drawn from (figureViewKey), once drawn
+        FigurePreviewTried = []             % what the shown figure's last preview was for (figureViewKey as it began): its Cannot draw, Failed, Canceled or Press Preview, and an Inf FigurePreviewSeconds, hold for that key alone (previewFigureView, markStaleOutcome)
         FigurePreviewSeconds (1,1) double = 0   % time the shown figure's last preview took (0: forgotten, the next edit redraws; Inf: failed, canceled or waiting)
         FigurePreviewCost (1,1) struct = struct('compute', 0, 'draw', 0, 'key', {[]})   % its two parts, s, and the data key computed (previewDataKey): what previewCost predicts from
-        FigureViews struct = struct([])     % one preview container per figure kept (syncFigureView): Id, Panel, State, Result, Drawn, Seconds, Cost, Sessions, Label, Used; "" = none selected
+        FigureViews struct = struct([])     % one preview container per figure kept (syncFigureView): Id, Panel, State, Result, Drawn, Tried, Seconds, Cost, Sessions, Label, Used; "" = none selected
         FigureViewId (1,1) string = ""      % the figure whose container shows: its State, Result, ... are the FigurePreview* properties meanwhile
         FigureViewTick (1,1) double = 0     % counts the containers shown (FigureViews.Used: the least recently used goes over MaxFigureViews)
         FigurePreviewGeneration (1,1) double = 0   % a scan adds one: every preview drawn before is out of date (figureViewKey)
@@ -455,7 +477,7 @@ classdef EphysFigGenApp < handle
         FigureCorners = []                  % Set corners: struct what ("set", "new", "block"), payload (the panel's id, or onNewPanel's options) and first (the first corner, [] until clicked), else []
         FigureArrangeFocus (1,1) logical = false   % the overlay was clicked last: the arrow keys nudge the selected panel (cleared by an editor edit)
         FigurePanelExtra (1,:) string = strings(1, 0)   % the panels selected with Shift+click (on the preview, or Arrange's boxes) besides SelectedPanel (the primary): the editor shows the rows they share, an edit goes to them all (spreadPanelEdit), Arrange moves, resizes, nudges and removes them with it (selectedPanelIds); cleared by a click selecting one panel, Escape, another figure, a panel added, removed or renamed
-        FigurePanelIds (1,:) string = strings(1, 0)     % the selected figure's panel ids when the editor last showed them (syncFigureEditor): a change lets FigurePanelExtra go
+        FigurePanelIds (1,:) string = strings(1, 0)     % the figure's id, its panel ids and their types when the editor last showed them (syncFigureEditor): a change lets FigurePanelExtra go
         FigureArrangeClick = []             % Arrange: a click on one of several selected boxes waiting for its release (id, the window's oldUp): no drag, and that one alone is selected (onArrangeClicked)
         FigureRectUnits (1,1) string = "cm"  % the Layout section's units for a rect, padding and snap step (EphysAnalysisConfig.RectUnits; pref FigureRectUnits)
         FigureSnap (1,1) logical = true     % Arrange snaps the panels to edges, centers and the step (pref FigureSnap)
@@ -528,6 +550,8 @@ classdef EphysFigGenApp < handle
             unfinished = onCleanup(@() abandonStartup(obj)); %#ok<NASGU>
             obj.Splash.step("window", "Building the window ...");
             obj.buildUI();
+            obj.Plots = PlotConsole(obj);                    % the figures from the command line
+            setappdata(obj.Fig, 'EphysFigGenApp', obj);      % EphysFigGenApp.current() finds the app by its window
             obj.Splash.step("prefs", "Restoring the preferences ...");
             obj.loadPreferences(source == "");
             if source ~= ""
@@ -727,12 +751,15 @@ classdef EphysFigGenApp < handle
         onFigureSizeEdited(obj, part)
         showFigureSize(obj, z)
         fitFigureViews(obj)
-        ok = redrawFigurePreview(obj)
+        ok = redrawFigurePreview(obj, opts)
         onFigurePanelClicked(obj, id, panel, ctrl, fromWindow, shift)
         files = onExportPreview(obj)
         txt = onFigureCode(obj, file)
         setFigurePreviewState(obj, state, opts)
-        rememberFigureAesthetics(obj, id, rules)
+        rememberFigureAesthetics(obj, id, rules, opts)
+        changed = changeFigures(obj, cfg, label)
+        [k, id] = figureIndexOf(obj, id)
+        [P, look] = figureDrawing(obj, id)
         onFigureAxisEdited(obj, id, panel, change)
         onPickFigureDatasets(obj, opts)
         onBrowseFigureMapping(obj, file)
@@ -763,6 +790,26 @@ classdef EphysFigGenApp < handle
         onReportIssue(obj, kind)
         body = issueReport(obj, kind, opts)
         [url, truncated] = issueURL(obj, kind, title, body)
+    end
+
+    methods (Static)
+        function app = current()
+            %current  The analysis app open now, for the command line: app = EphysFigGenApp.current().
+            %   The app whose window is open (the first found when several
+            %   are: the one made or shown last), found by its window, so
+            %   an app started without keeping its handle (from the
+            %   pipeline app, or EphysFigGenApp typed alone) can be reached:
+            %   EphysFigGenApp.current().Plots. Empty (0x0) when none is open.
+            app = EphysFigGenApp.empty;
+            for f = reshape(findall(groot, '-depth', 1, 'Type', 'figure'), 1, [])
+                if ~isappdata(f, 'EphysFigGenApp'); continue; end
+                a = getappdata(f, 'EphysFigGenApp');
+                if isa(a, 'EphysFigGenApp') && isscalar(a) && isvalid(a)
+                    app = a;
+                    return
+                end
+            end
+        end
     end
 
     methods (Static, Hidden)

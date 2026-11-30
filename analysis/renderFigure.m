@@ -130,7 +130,10 @@ function [h, how] = renderFigure(F, spec, target, opts)
 %            (the figure's own), the later winning. In a visible figure
 %            (Editable) a right-click on any component opens the aesthetics
 %            editor on the figure (context kind "figure"; its redraw draws
-%            F again with the new SPEC.aesthetics). A panel's box ("on" /
+%            F again with the new SPEC.aesthetics). A rule of
+%            SPEC.aesthetics that names a panel (its panel field: a
+%            panel's id) reaches that panel's components alone
+%            (PlotAesthetics.apply). A panel's box ("on" /
 %            "off"; "auto" leaves the looks' Box) is set last, over all of them.
 %            The trial panels' right-click menus also get "Copy data table"
 %            and "Export data (CSV)..." (TrialDataExport.attach: their
@@ -148,6 +151,14 @@ function [h, how] = renderFigure(F, spec, target, opts)
 %     Design          "" (default): the user's design (PlotDesign.current;
 %                     none when UserAesthetics is false); a name; a design
 %     UserAesthetics  the user's design and remembered rules (default true)
+%     UserRules       the user's remembered rules to draw with instead of
+%                     the preferences: a struct, a field per kind, as
+%                     PlotAesthetics' preference group reads whole
+%                     (PlotAesthetics.userRules FROM); [] (default) = the
+%                     preferences. EphysAnalysisRunner draws every page of
+%                     a run with the rules (and the Design) as they were
+%                     when it started, so a look remembered meanwhile is
+%                     the next run's
 %     Editable        "auto" (default: in a visible figure), true or false
 %     OnRemember      called with the figure's new aesthetics rules when the
 %                     editor saves them with the figure (the app puts them
@@ -357,6 +368,7 @@ arguments
     target
     opts.Design = ""
     opts.UserAesthetics (1,1) logical = true
+    opts.UserRules = []
     opts.Editable = "auto"
     opts.OnRemember = []
     opts.OnGoto = []
@@ -674,7 +686,7 @@ PlotAesthetics.apply(root, design.rules);
 kRules = cell(1, np);
 for k = find(drawn)
     r = figureKindRules(design, types(k));
-    if opts.UserAesthetics && isvarname(types(k)); r = [r PlotAesthetics.userRules(types(k))]; end %#ok<AGROW>
+    if opts.UserAesthetics && isvarname(types(k)); r = [r PlotAesthetics.userRules(types(k), opts.UserRules)]; end %#ok<AGROW>
     if types(k) == "raster" && isfield(panels(k).options, 'tickWidth') && panels(k).options.tickWidth > 0
         % the panel's tick width wins over the design's and the user's kind rules (the figure's own rules still win)
         r = [r PlotAesthetics.normalizeRules(struct('role', "rasterTicks", 'group', "", 'property', "LineWidth", ...
@@ -688,7 +700,7 @@ for k = find(drawn)
 end
 PlotDesign.paint(root, design);
 r = figureKindRules(design, "figure");
-if opts.UserAesthetics; r = [r PlotAesthetics.userRules("figure")]; end
+if opts.UserAesthetics; r = [r PlotAesthetics.userRules("figure", opts.UserRules)]; end
 % a panel's note and overlays: their own looks after the design's and the user's, before the figure's own
 ownRules = cell(1, np);
 for k = find(drawn)
@@ -711,8 +723,12 @@ else
 end
 for k = find(drawn)   % a note in a band beside the axes: that band is no tile, so its looks are given to it here
     if isempty(bands{k}) || isempty(notes{k}) || isempty(notes{k}.text); continue; end
-    bandRules = [design.rules kRules{k} r notes{k}.rules specRules];
-    if ~isempty(bandRules); PlotAesthetics.apply(bands{k}, bandRules([bandRules.role] == "note")); end
+    bandRules = [PlotAesthetics.normalizeRules(design.rules) kRules{k} r notes{k}.rules specRules];   % (a design given as a struct: its rules as given)
+    if ~isempty(bandRules)   % (a rule of one panel: this panel's alone; the band is no tile, so it is given without its panel)
+        bandRules = bandRules([bandRules.role] == "note" & ismember([bandRules.panel], ["" panels(k).id]));
+        for i = 1:numel(bandRules); bandRules(i).panel = ""; end
+        PlotAesthetics.apply(bands{k}, bandRules);
+    end
 end
 for k = find(drawn)   % a panel's own box wins over the design's, the remembered looks' and the figure's rules
     if panels(k).box ~= "auto"; set([axs(k) reshape(extra{k}, 1, [])], 'Box', char(panels(k).box)); end
@@ -1369,7 +1385,7 @@ Fg = rmfield(F, intersect({'panels' 'id' 'created' 'spec' 'latency'}, fieldnames
 Sg = rmfield(spec, intersect({'panels' 'id' 'autoId' 'enabled' 'title' 'latency' 'layout'}, fieldnames(spec)));
 Sg.titled = spec.title ~= "";
 rules = PlotAesthetics.emptyRules();
-if opts.UserAesthetics; rules = PlotAesthetics.userRules("figure"); end
+if opts.UserAesthetics; rules = PlotAesthetics.userRules("figure", opts.UserRules); end
 sz = [0 0];
 try
     q = getpixelposition(target);
@@ -1387,7 +1403,7 @@ K.start = cell(1, np);
 K.ownTime = false(1, np);
 for k = 1:np
     kind = PlotAesthetics.emptyRules();
-    if opts.UserAesthetics && isvarname(P(k).type); kind = PlotAesthetics.userRules(P(k).type); end
+    if opts.UserAesthetics && isvarname(P(k).type); kind = PlotAesthetics.userRules(P(k).type, opts.UserRules); end
     column = false;   % (drawHeatmapPanel, drawPsthPanel's heat map, drawSpectrogramPanel: a color bar inside)
     heat = P(k).type == "psth" && isfield(P(k).options, 'display') && string(P(k).options.display) == "heatmap";
     if P(k).sharesTime && (ismember(P(k).type, ["heatmap" "spectrogram"]) || heat)

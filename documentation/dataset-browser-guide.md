@@ -47,6 +47,9 @@ DatasetBrowser("D:\EPHYS")      % your project folder
 `DatasetBrowser` alone opens the project you used last, with your last
 ticks, settings and result.
 
+A small start-up window shows while it opens. It stays in front of your
+other windows, and it says whether a newer version is on GitHub.
+
 ## The window
 
 - **Top row:** the project folder (**Project root**), the dataset name

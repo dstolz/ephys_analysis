@@ -10,6 +10,13 @@ says how to cut a release.
 
 ### Fixed
 
+- The apps' startup window (`AppSplash`) stays above all other windows. On Windows it opened behind MATLAB's desktop:
+  Windows lets a process change the z-order only when it may take the foreground, and since R2025a the desktop is a
+  process of its own, so the window's TopMost was ignored without an error. The window now runs on a thread of its
+  own (`pipeline/private/AppSplashHost.cs`, compiled once into `tempdir`), puts itself back on top twice a second
+  (borrowing the foreground thread's input when refused; the focus stays where it is), and answers Windows while
+  MATLAB is busy (never "Not Responding"; **Skip scan** takes a click at once). The uifigure used elsewhere is
+  `"alwaysontop"`.
 - EphysFigGenApp, review backlog: Undo of Duplicate figure selects the figure that was copied, not the one after it;
   a preview that was canceled or failed, or waits for a large signal extract, waits for Preview when its figure is
   shown again, for the dataset, observation, scan and settings it was tried for (it was computed, and failed or
@@ -41,6 +48,8 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp: the **Phy command** field moved from the Sorting tab to the Review tab, below its **Open in
+  phy**. It is still the preference `PhyCmd` and still sets the command both tabs' **Open in phy** run.
 - A pipeline run with the Artifacts step and background sorting no longer waits for every dataset's artifacts
   before sorting starts. The two steps go dataset by dataset (`EphysPipeline.overlapSorting`,
   `runSorting(Artifacts=true)`): each dataset's sort starts as soon as its artifacts are found, and sorts while the
@@ -84,6 +93,10 @@ says how to cut a release.
 
 ### Added
 
+- The apps' startup window says whether a newer version is on GitHub (`ephysUpdateCheck`: GitHub's compare API
+  between this commit and `main`, or the `VERSION` release numbers without git). It asks once a MATLAB session, on a
+  `backgroundPool` thread, so the startup does not wait; a newer version is also written in the Command Window with
+  the `git pull` command for this folder.
 - EphysFigGenApp from the command line. Every app has a console, `app.Plots` (`PlotConsole`), and
   `EphysFigGenApp.current()` gives the handle of the app that is open. The figures are a tree of objects, each
   saying what it holds when typed alone: a figure (`p.Figure("unit_card")`, by id, number, or none for the one

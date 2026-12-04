@@ -47,6 +47,10 @@ Type in the MATLAB command window:
 EphysPipelineApp
 ```
 
+A small start-up window shows while the app opens. It stays in front of
+your other windows, and it says whether a newer version is on GitHub. If
+there is one, the MATLAB command window also shows the command that gets it.
+
 It opens the settings you used last. No data yet? Choose **File → Create
 synthetic test project...**: it writes a small made-up project, with
 recordings, behavior and sorted units, and opens it, so you can try every

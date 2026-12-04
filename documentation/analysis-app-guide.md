@@ -48,6 +48,9 @@ EphysFigGenApp("D:\EPHYS")       % your project folder, the one the pipeline sca
 Or, from the pipeline app, **File → Open analysis app...** (it opens on the
 pipeline's project). `EphysFigGenApp` alone opens your last config.
 
+A small start-up window shows while the app opens. It stays in front of
+your other windows, and it says whether a newer version is on GitHub.
+
 ## The five tabs
 
 | Tab | Use it to |

@@ -46,7 +46,8 @@ B = DatasetBrowser(root, Scan=false);     % only read the result file: B.Result,
 | `Workers` | the process workers **Compute** and `forEach` use ([Workers](#workers)). Default: all workers of a process pool already open, else the last one set, else 0 |
 
 While the window opens, a small startup window (the name, the version with the
-commit's date and time, and a progress bar) shows the steps: the window is built hidden, the last session restored and
+commit's date and time, whether a newer version is on GitHub, and a progress bar;
+[`AppSplash`](EphysPipelineApp.md#launching)) shows the steps above all other windows: the window is built hidden, the last session restored and
 the root scanned, then the browser appears. `Splash=false` starts without it
 (the default with `Visible=false` and under `-batch`).
 

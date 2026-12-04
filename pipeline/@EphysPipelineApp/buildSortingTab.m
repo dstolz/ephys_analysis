@@ -89,14 +89,9 @@ obj.ExecModeDropDown.ValueChangedFcn = changed;
 obj.ExecModeDropDown.Layout.Row = r; obj.ExecModeDropDown.Layout.Column = [4 5];
 
 r = r + 1;
-l = lab(cg, "Phy command:", r);
-l.Tooltip = "Command used to launch phy (a preference, not part of the config). Blank uses phy.exe from the 'phy' conda env (found next to the Python exe's conda install), else 'conda run -n phy phy'.";
-obj.PhyCmdField = uieditfield(cg, "text", "Placeholder", "blank = default", ...
-    "ValueChangedFcn", @(~,~) obj.savePreferences());
-obj.PhyCmdField.Layout.Row = r; obj.PhyCmdField.Layout.Column = 2;
 obj.DryRunCheckBox = uicheckbox(cg, "Text", "Dry run (write the run files only)", ...
     "ValueChangedFcn", changed);
-obj.DryRunCheckBox.Layout.Row = r; obj.DryRunCheckBox.Layout.Column = [3 5];
+obj.DryRunCheckBox.Layout.Row = r; obj.DryRunCheckBox.Layout.Column = [1 3];
 
 r = r + 1;
 l = lab(cg, "Bin folder:", r);

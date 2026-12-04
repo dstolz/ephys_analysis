@@ -1020,7 +1020,7 @@ PIPE_GROUPS = [
     ("Folders and network shares", ["folderReachable", "listTree", "matchFiles", "useCarasLabDB"]),
     ("File I/O", ["addToManifest", "writeManifestTags", "writeManifestVariables", "readJsonFile", "writeJsonFile", "stringifyNonFinite", "readNPY", "writeNPY", "readNPZ",
                   "writeNPZ", "readNewLines", "read_Intan_RHD2000_file_modified"]),
-    ("Version and provenance", ["ephysVersion", "ephysProvenance", "provenanceForJson"]),
+    ("Version and provenance", ["ephysVersion", "ephysUpdateCheck", "ephysProvenance", "provenanceForJson"]),
     ("Platforms", ["platformSupport", "openInSystem"]),
     ("App helpers", ["showAbout", "styleButton", "fitToScreen", "copyFilesToClipboard"]),
     ("Tests", ["run_all_tests", "findTestSuites"]),

@@ -79,9 +79,9 @@ obj.ReviewSummaryLabel = uilabel(sg, ...
     "FontName", "monospaced", "FontColor", [0.2 0.2 0.2]);
 
 % =================== left column: source + criteria + units ===================
-left = uigridlayout(g, [6 1]);
+left = uigridlayout(g, [7 1]);
 left.Layout.Row = 2; left.Layout.Column = 1;
-left.RowHeight = {30, 30, 30, 'fit', '1x', 30};
+left.RowHeight = {30, 30, 30, 30, 'fit', '1x', 30};
 left.Padding   = [0 0 0 0];
 left.RowSpacing = 6;
 
@@ -118,10 +118,20 @@ obj.ReviewPhyButton = uibutton(br, "Text", "Open in phy", ...
     "ButtonPushedFcn", @(~,~) obj.onReviewOpenPhy(), ...
     "Tooltip", "Run 'phy template-gui params.py' in the sorted-output folder above");
 
+% The command both tabs' Open in phy buttons run (launchPhy): an app
+% preference (PhyCmd), not part of the config.
+pr = uigridlayout(left, [1 2]);
+pr.ColumnWidth = {'fit', '1x'};
+pr.Padding = [0 0 0 0];
+phyTip = "Command used to launch phy (a preference, not part of the config). Blank uses phy.exe from the 'phy' conda env (found next to the Python exe's conda install), else 'conda run -n phy phy'.";
+uilabel(pr, "Text", "Phy command:", "Tooltip", phyTip);
+obj.PhyCmdField = uieditfield(pr, "text", "Placeholder", "blank = default", ...
+    "Tooltip", phyTip, "ValueChangedFcn", @(~,~) obj.savePreferences());
+
 % Good-unit criteria (the config's Sorting.Quality, unitQualityPass): the QC
 % column and the QC report judge the units by them.
 cp = uipanel(left, "Title", "Good-unit criteria (Sorting.Quality; blank = not applied)");
-cp.Layout.Row = 4;
+cp.Layout.Row = 5;
 cg = uigridlayout(cp, [2 6]);
 cg.RowHeight = {24, 24};
 cg.ColumnWidth = {'fit', '1x', 'fit', '1x', 'fit', '1x'};
@@ -161,10 +171,10 @@ obj.ReviewUnitsTable = uitable(left, ...
     "CellEditCallback", @(~, evt) obj.onReviewNoteEdited(evt), ...
     "DisplayDataChangedFcn", @(~, evt) obj.onTableSorted("Review", evt), ...
     "ContextMenu", uicontextmenu(obj.Fig, "ContextMenuOpeningFcn", @(m, ~) obj.onTableSortMenu(m, "Review")));
-obj.ReviewUnitsTable.Layout.Row = 5;
+obj.ReviewUnitsTable.Layout.Row = 6;
 
 ub = uigridlayout(left, [1 3]);
-ub.Layout.Row = 6;
+ub.Layout.Row = 7;
 ub.ColumnWidth = {'1x', '1.2x', '1x'};
 ub.Padding = [0 0 0 0];
 obj.ReviewAllUnitsButton = uibutton(ub, "Text", "Show all units", ...

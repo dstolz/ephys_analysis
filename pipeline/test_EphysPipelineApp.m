@@ -233,6 +233,29 @@ if S.sec("1", "build + open")
         && held == 1 && isempty(sp.Alerts) && ~sp.isActive() && ~sp.isOpen() && sp.Window == "" && ~spE.isActive(), ...
         'AppSplash: steps fill the bar by their weights (an unknown step only its text), an alert waits for close, calls on an empty one do nothing');
     delete(hidden);
+    u0 = ephysUpdateCheck(struct('Version', "", 'Commit', ""));
+    check(isempty(sp.Update) && u0.State == "unknown" && isnan(u0.Behind) && contains(u0.Message, "not known"), ...
+        'no window, no question to GitHub; a copy of no known version or commit is not compared (ephysUpdateCheck)');
+    if ispc
+        spW = AppSplash("test", ["a" "b"], [1 1]);
+        spW.step("a", "first");
+        topW = false;
+        tW = tic;
+        while ~topW && toc(tW) < 3   % the window's thread pins it within half a second
+            topW = spW.isTopmost();
+            pause(0.1);
+        end
+        spW.offerSkip("Skip scan");
+        openW = spW.isOpen();
+        spW.close();
+        check(spW.Window == "forms" && openW && ~spW.isOpen() && ~spW.skipRequested(), ...
+            'AppSplash on Windows: the Forms window on its own thread opens, takes a Skip button and closes');
+        if EphysAnalysis.AppSplashHost.DesktopHasForeground
+            check(topW, 'AppSplash on Windows: it shows above the other windows, MATLAB''s desktop included (WS_EX_TOPMOST)');
+        else   % Run-Tests' hidden desktop takes no input: Windows makes no window topmost there
+            fprintf('  (not checked: AppSplash above the other windows; this desktop has no foreground window)\n');
+        end
+    end
     check(isvalid(app.Fig) && numel(app.Tabs.Children) == 16 && app.Tabs.Children(1) == app.TabCopy ...
         && app.Tabs.Children(3) == app.TabTrials && app.Tabs.Children(10) == app.TabAnalysis ...
         && app.Tabs.Children(9) == app.TabExport && app.Tabs.Children(end - 1) == app.TabSynthetic ...

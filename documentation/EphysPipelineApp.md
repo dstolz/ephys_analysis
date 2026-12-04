@@ -56,18 +56,35 @@ opens on the Project tab.
 
 **Startup window.** While the app starts, a small window in the middle of
 the screen shows its name, its version (the release, the commit and the
-commit's date and time), the step under way (each tab
-built, the preferences, the config opened, the scan's datasets) and a
-progress bar. The main window is built hidden and shows when it is ready;
+commit's date and time), whether a newer version is on GitHub, the step
+under way (each tab built, the preferences, the config opened, the scan's
+datasets) and a progress bar. It stays above all other windows, MATLAB's
+included, without taking the focus. The main window is built hidden and
+shows when it is ready;
 the small one then closes. Alerts raised meanwhile (a config that cannot
 be opened, datasets scanned with a problem) show on the main window once it
 is up, and a [sorting queue kept](#queued-sorting-runs) for the scanned
 root is offered then. `Splash=false` starts without the small window; that
 is the default under `matlab -batch` (the test runs). The class is
 `AppSplash` (`pipeline/AppSplash.m`), shared with the analysis app and the
-channel mapper: on Windows a Windows Forms window (it paints without
-`drawnow`, so the hidden main window is not pushed to the screen piece by
-piece), elsewhere a uifigure. Most of a start is MATLAB making the window's
+channel mapper: on Windows a Windows Forms window on a thread of its own
+(`pipeline/private/AppSplashHost.cs`, compiled once into `tempdir`; it
+paints without `drawnow`, so the hidden main window is not pushed to the
+screen piece by piece, and it answers Windows while MATLAB is busy),
+elsewhere a uifigure kept on top (`WindowStyle` `"alwaysontop"`).
+
+**Newer version.** The first startup window of a MATLAB session asks GitHub,
+in the background (`backgroundPool`), whether the repository's `main` has
+commits this copy lacks (`ephysUpdateCheck`, GitHub's compare API; a copy
+without git compares the `VERSION` release numbers). The line under the
+version reads *Checking GitHub for a newer version ...* until the answer is
+in, then *This is the latest version on GitHub.* or *A newer version is on
+GitHub: N commits newer. Update with git pull.*; offline it says GitHub
+could not be reached. A newer version is also written in the Command Window,
+with the `git pull` command for this folder. Later startups in the session
+reuse the answer. Nothing is fetched or changed. `Splash=false` asks nothing.
+
+Most of a start is MATLAB making the window's
 components, so the hidden window is laid out once, when it shows (the
 status bar is not painted before), with the Project tab's contents alone:
 each other tab is laid out the first time it is shown.
@@ -1917,7 +1934,6 @@ executable to be sorted.
 | Enable the Sorting step, Skip datasets already sorted (on by default: a re-sort takes hours and sets the earlier sort's curation aside) | `Sorting.Enabled`, `SkipExisting` |
 | Sorter, **Find SpikeInterface sorters** | `Sorting.Sorter`: Kilosort4 (`"kilosort4"`, the default), or a SpikeInterface sorter the button found in the Python env ([SpikeInterface sorters](#spikeinterface-sorters)) |
 | Python exe (+ Browse), Conda env | `Sorting.PythonExe`, `CondaEnv` (optional: when set, commands run as `conda run -n <env> "<Python exe>" ...`). A new config starts with the Python exe last set in the app (the `PythonExe` preference), else the `kilosort` conda env's `python.exe` found under `CONDA_EXE` or a `miniconda3`, `anaconda3`, `miniforge3` or `mambaforge` folder in `%LOCALAPPDATA%`, `%USERPROFILE%`, `%ProgramData%` or `C:\` |
-| Phy command | preference `PhyCmd`, not part of the config. Blank = the `phy` executable of the `phy` conda env, found in the conda install that holds the Python exe, the one `CONDA_EXE` names, or `%LOCALAPPDATA%\miniconda3`, `%USERPROFILE%\miniconda3` or `%USERPROFILE%\anaconda3`; else `conda run -n phy phy`. phy is started in the sorted-output folder with `pushd` and delayed expansion, so a folder whose path holds `&` or spaces, or a UNC folder, works |
 | Execution (background / blocking), Dry run | `Sorting.Execution`, `DryRun`. How many background runs go at once is set on the [Run](#run) tab |
 | Bin folder (+ Browse) | `Sorting.BinDir`: the folder the sorting `.bin` and its `.json` sidecar are written to, as `<Bin folder>/<Name>.bin`. The `.bin` is as large as the recording, so this keeps it out of the per-dataset output folders you copy. Blank (the default) = the dataset's output folder, `<output root>/<Name>`. Only the `.bin` moves: the `kilosort4` folder and every other output stay under the output root. Kilosort4 is given the `.bin`'s full path. Two recordings with the same name would write the same `.bin`, so the plan refuses the second (`error: .bin shared with <key>`) |
 | note about artifact periods | read-only: the periods set on the Artifacts tab are erased in the `.bin` Kilosort4 sorts |
@@ -2095,7 +2111,7 @@ step, the Review tab, phy and the analysis read the units from there.
 | phy lamp + line, **Refresh** | what phy did in that folder ([What phy changed](#what-phy-changed)). **Refresh** reads the folder again, for instance after you save in phy |
 | **Use folder...** | pick any folder holding sorted (phy) output (`params.py`), or a folder whose `kilosort4` subfolder holds it. Saved as `manual`, and kept while that folder is not there (a disk not connected): the steps then report it missing, and no other sort stands in for it. The [Review](#review) tab's **Use this sort** does the same for the sort it shows |
 | **Use auto** | back to automatic: `kilosort4/` in the dataset's output folder, where the step writes |
-| **Open in phy** | opens the associated output in phy with the **Phy command**. Once the sort is curated in phy (the green state of [What phy changed](#what-phy-changed)) the button is green and reads **Open in phy (curated)**, with the save time in its tooltip |
+| **Open in phy** | opens the associated output in phy with the **Phy command** (set on the [Review](#review) tab). Once the sort is curated in phy (the green state of [What phy changed](#what-phy-changed)) the button is green and reads **Open in phy (curated)**, with the save time in its tooltip |
 
 ### Watching background runs
 
@@ -3421,6 +3437,14 @@ dataset whose name does not match `Project.NamePattern`, is read with
   folder or a `kilosort4` folder (the folder itself, else its `kilosort4`
   subfolder); one that is not among the dataset's sorts is added to
   **Sort** as **other**. **Open folder in explorer**, **Open in phy** (green, **Open in phy (curated)**, for a sort curated in phy).
+- **Phy command** (below them): the command both tabs' **Open in phy**
+  run; preference `PhyCmd`, not part of the config. Blank = the `phy`
+  executable of the `phy` conda env, found in the conda install that holds
+  the Sorting tab's Python exe, the one `CONDA_EXE` names, or
+  `%LOCALAPPDATA%\miniconda3`, `%USERPROFILE%\miniconda3` or
+  `%USERPROFILE%\anaconda3`; else `conda run -n phy phy`. phy is started in
+  the sorted-output folder with `pushd` and delayed expansion, so a folder
+  whose path holds `&` or spaces, or a UNC folder, works.
 - **Summary** (beside the Datasets table; it scrolls): the dataset key and label form (or the folder and why labels
   are short), the sorter and where the groups come from (curated in phy,
   Kilosort4's `KSLabel`, or a SpikeInterface sort's `SILabel`: good / mua by
@@ -4085,7 +4109,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `stopTimers.m` | stops the app's timers (Kilosort4, copy and resource monitors, the scheduled copy's refresh) on close, and when the figure is deleted any other way |
 | `helpURL.m`, `onHelp.m` | Help menu (wiki pages) |
 | `onReportIssue.m`, `issueReport.m`, `issueURL.m`; `pipeline/IssueReport.m` | Help menu (GitHub issue / feature request; the dialog, address and system lines are shared with EphysFigGenApp) |
-| `pipeline/showAbout.m`, `pipeline/ephysVersion.m` | Help menu (About; shared with EphysFigGenApp). The release number is the repository's `VERSION` file, which `ephysVersion` reads |
+| `pipeline/showAbout.m`, `pipeline/ephysVersion.m`, `pipeline/ephysUpdateCheck.m` | Help menu (About; shared with EphysFigGenApp). The release number is the repository's `VERSION` file, which `ephysVersion` reads; `ephysUpdateCheck` asks GitHub for a newer version (the startup window) |
 
 Messages shared with the other apps live in `pipeline/AppDialog.m` (`failure`,
 `alertFailure`, `noProject`, `alertNoProject`, `alert`, `showText`; `capture`

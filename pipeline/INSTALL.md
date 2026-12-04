@@ -200,9 +200,10 @@ Python is used.
    - **Conda env**: leave blank, since the Python exe above already points
      inside the `kilosort` env. When it is set, the drivers run through
      `conda run -n <env>`, which needs `conda` on `PATH`.
+3. Go to the **Review** tab:
    - **Phy command**: leave blank for the default, the `phy` executable of
      the `phy` env from step 5 (`envs\phy\Scripts\phy.exe`). It is looked
-     for in the conda install that holds the Python exe, the one
+     for in the conda install that holds the Sorting tab's Python exe, the one
      `CONDA_EXE` names, `%LOCALAPPDATA%\miniconda3`,
      `%USERPROFILE%\miniconda3` and `%USERPROFILE%\anaconda3`; when none has
      it, the default is `conda run -n phy phy`, which needs `conda` on

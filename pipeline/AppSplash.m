@@ -2,13 +2,16 @@ classdef AppSplash < handle
 %AppSplash  The small window an app shows while it starts: its name, version, step and a progress bar.
 %   S = AppSplash(NAME, STEPS, WEIGHTS) opens a small window centered on
 %   the screen with the app's NAME, its version and the date and time of
-%   its commit (ephysVersion), the text of
-%   the step under way and a progress bar. STEPS (string keys) are the
-%   startup steps in order; WEIGHTS (one each, the seconds the step takes,
-%   as measured) set the share of the bar each one fills, so the bar moves
-%   at an even pace. The app builds its own figure hidden meanwhile, then
-%   shows it and closes the splash (EphysPipelineApp, EphysFigGenApp,
-%   ChannelMapperApp).
+%   its commit (ephysVersion), whether a newer version is on GitHub, the
+%   text of the step under way and a progress bar. STEPS (string keys) are
+%   the startup steps in order; WEIGHTS (one each, the seconds the step
+%   takes, as measured) set the share of the bar each one fills, so the bar
+%   moves at an even pace. The app builds its own figure hidden meanwhile,
+%   then shows it and closes the splash (EphysPipelineApp, EphysFigGenApp,
+%   ChannelMapperApp, DatasetBrowser).
+%
+%   The window stays above all other windows, MATLAB's included, until it
+%   closes; it does not take the focus.
 %
 %   S.step(KEY, TEXT) starts step KEY: the bar jumps to the end of the
 %   steps before it (a step skipped is passed over) and TEXT shows. A KEY
@@ -19,35 +22,48 @@ classdef AppSplash < handle
 %   later calls do nothing. Calls on an empty AppSplash do nothing too, so
 %   an app calls them whether or not it is starting (isActive).
 %
+%   Newer version: the first splash of a MATLAB session asks GitHub
+%   (ephysUpdateCheck) on a thread of the backgroundPool, so the startup
+%   does not wait for it. The line under the version says "Checking GitHub
+%   ..." until the answer is in (seen at the next step), then whether a
+%   newer version is there (Update). A newer version is also written in the
+%   Command Window, with the git command that gets it, once the answer is
+%   in, even when the splash has closed by then. Later splashes of the
+%   session show the same answer without asking again.
+%
 %   S.offerSkip(TEXT) adds a button (default "Skip scan") under the bar,
 %   for a startup step that can take long (reading a project from a slow
 %   network share). S.skipRequested() says whether it was pressed: the
 %   step asks between its units of work (a dataset), and leaves what it
-%   was doing undone. The click is taken when the window next repaints (the
-%   next S.progress call), so a step answers within one unit of work.
-%   Without a window (Show=false) nothing is offered and skipRequested is
-%   false.
+%   was doing undone. Without a window (Show=false) nothing is offered and
+%   skipRequested is false.
 %
 %   S.alert(FIG, MESSAGE, TITLE, ...) is uialert held back while the app
 %   starts (uialert refuses a hidden figure): close() shows the alerts
 %   held, on the app's window shown by then. Closed or empty, S.alert is
 %   uialert.
 %
-%   On Windows the window is a Windows Forms form (.NET), painted at each
-%   step on its own: a uifigure would need drawnow, which also pushes the
-%   app's hidden figure to the screen piece by piece and made the startup
-%   a third slower. Elsewhere, or when .NET fails, it is a uifigure
-%   (Window says which).
+%   On Windows the window is a Windows Forms form on a thread of its own
+%   (pipeline/private/AppSplashHost.cs, compiled once into tempdir): it
+%   paints and answers Windows while MATLAB is busy, the Skip button takes
+%   a click at once, and no drawnow is needed (which would also push the
+%   app's hidden figure to the screen piece by piece). It puts itself back
+%   on top twice a second, past Windows' refusal to let MATLAB.exe change
+%   the z-order while MATLAB's desktop (a process of its own since R2025a)
+%   has the foreground: that refusal left it behind the desktop. isTopmost
+%   says whether it is. Elsewhere, or when .NET fails, it is a uifigure
+%   with WindowStyle "alwaysontop" (Window says which).
 %
-%   S = AppSplash(..., Show=false) opens no window: the steps are only
-%   recorded. The apps start that way under -batch (the test runs), where
-%   no one watches; their Splash= option sets it.
+%   S = AppSplash(..., Show=false) opens no window and asks GitHub
+%   nothing: the steps are only recorded. The apps start that way under
+%   -batch (the test runs), where no one watches; their Splash= option sets
+%   it.
 %
 %   S.History lists the steps taken: Step, Text and Seconds (since the
 %   splash opened, when the step started); the time spent in each step is
 %   what WEIGHTS should hold.
 %
-%   See also EphysPipelineApp, EphysFigGenApp, ephysVersion.
+%   See also EphysPipelineApp, EphysFigGenApp, ephysVersion, ephysUpdateCheck.
 
     properties (SetAccess = private)
         Name (1,1) string = ""
@@ -62,27 +78,31 @@ classdef AppSplash < handle
             'VariableNames', ["Step" "Text" "Seconds"])
         Alerts cell = {}                           % the alerts held back until close (alert)
         Skipped (1,1) logical = false              % the Skip button was pressed (offerSkip)
+        Update = []                                % ephysUpdateCheck's answer once shown ([] before, or with no window)
     end
 
     properties (Hidden, SetAccess = private)
-        Form = []         % the Windows Forms form (Window "forms")
+        Host = []         % the Windows Forms window on its own thread (EphysAnalysis.AppSplashHost; Window "forms")
         Fig = []          % the uifigure (Window "figure")
-        StepLabel = []    % the step's text: a Forms Label or a uilabel
-        BarFill = []      % the bar's filled part, sized to Value: a Forms Panel or a uipanel
+        StepLabel = []    % the uifigure's step text
+        NoteLabel = []    % the uifigure's line on the newer version
+        BarFill = []      % the uifigure's filled part of the bar, sized to Value
         BarWidth (1,1) double = 0
         BarHeight (1,1) double = 0
         Clock = []        % tic at construction
-        SkipButton = []   % the Skip button (offerSkip): a Forms CheckBox looking like a button, or a uibutton
-        Inner = []        % the Forms panel inside the form's edge (the skip button is added to it)
+        SkipButton = []   % offerSkip's button: a uibutton, or true on the Forms window
         Grid = []         % the uifigure's grid (the skip button takes a row of it)
-        Scale (1,1) double = 1   % the screen's scale (Forms)
+        Checking (1,1) logical = false   % the line says "Checking GitHub ..." (pollUpdate)
     end
 
     properties (Constant, Hidden)
-        Size = [440 150]                     % the window, px (scaled by the screen's DPI on Windows)
+        Size = [440 164]                     % the window, px (scaled by the screen's DPI on Windows)
         Background = [0.97 0.97 0.98]
+        Edge = [0.72 0.74 0.80]              % the Forms window's thin edge
         BarColor = [0.15 0.45 0.80]          % styleButton's "primary" blue
         TrackColor = [0.84 0.86 0.90]
+        NoteColors = struct('unknown', [0.40 0.40 0.45], 'current', [0.18 0.49 0.20], 'newer', [0.78 0.36 0.00])
+        SkipRow = 46                         % the px the Skip button's row adds (96 dpi)
     end
 
     methods
@@ -102,15 +122,18 @@ classdef AppSplash < handle
             v = versionText();
             if ispc
                 try
-                    obj.buildForm(v);
+                    obj.buildHost(v);
                     obj.Window = "forms";
-                    return
                 catch
-                    obj.closeForm();   % no .NET here: a uifigure instead
+                    obj.closeHost();   % no .NET here, or the window would not compile: a uifigure instead
                 end
             end
-            obj.buildFigure(v);
-            obj.Window = "figure";
+            if obj.Window == ""
+                obj.buildFigure(v);
+                obj.Window = "figure";
+            end
+            sessionUpdate(true);   % asks GitHub once a session, in the background
+            obj.pollUpdate();
         end
 
         function step(obj, key, text)
@@ -122,6 +145,7 @@ classdef AppSplash < handle
             end
             if ~isActive(obj); return; end
             obj.History(end+1, :) = {key, text, toc(obj.Clock)};
+            obj.pollUpdate();
             k = find(obj.Steps == key, 1);
             if isempty(k)   % not a step of the list: the text only, the bar stays
                 obj.show(obj.Value, text);
@@ -153,8 +177,19 @@ classdef AppSplash < handle
 
         function tf = isOpen(obj)
             %isOpen  True while the window shows.
-            tf = ~isempty(obj) && isvalid(obj) && ((~isempty(obj.Form) && ~obj.Form.IsDisposed) ...
+            tf = ~isempty(obj) && isvalid(obj) && ((~isempty(obj.Host) && obj.Host.IsOpen) ...
                 || (~isempty(obj.Fig) && isvalid(obj.Fig)));
+        end
+
+        function tf = isTopmost(obj)
+            %isTopmost  True while the window shows above the other windows (as Windows has it, on the Forms window).
+            tf = false;
+            if ~obj.isOpen(); return; end
+            if ~isempty(obj.Host)
+                try tf = logical(obj.Host.IsTopmost); catch; end
+            else
+                tf = obj.Fig.WindowStyle == "alwaysontop";
+            end
         end
 
         function offerSkip(obj, text)
@@ -167,40 +202,17 @@ classdef AppSplash < handle
             end
             if ~isActive(obj) || ~isempty(obj.SkipButton); return; end
             obj.Skipped = false;
-            extra = 46;   % the row the button takes, px at 96 dpi
-            sz = obj.Size;
-            pad = 20;
-            if obj.Window == "forms" && ~isempty(obj.Form) && ~obj.Form.IsDisposed
+            if obj.Window == "forms" && ~isempty(obj.Host)
                 try
-                    s = obj.Scale;
-                    px = @(x) int32(round(x * s));
-                    obj.Form.ClientSize = System.Drawing.Size(px(sz(1)), px(sz(2) + extra));
-                    obj.Inner.Size = System.Drawing.Size(px(sz(1)) - 2, px(sz(2) + extra) - 2);
-                    % A CheckBox drawn as a button keeps its pressed state in the form itself, so a click
-                    % is seen without MATLAB running a callback while it is busy reading files.
-                    b = System.Windows.Forms.CheckBox();
-                    b.Appearance = System.Windows.Forms.Appearance.Button;
-                    b.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-                    b.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-                    b.Location = System.Drawing.Point(px(sz(1) - pad - 150), px(sz(2) - 4));
-                    b.Size = System.Drawing.Size(px(150), px(34));
-                    b.Font = System.Drawing.Font('Segoe UI', single(double(px(14))), System.Drawing.FontStyle.Bold, ...
-                        System.Drawing.GraphicsUnit.Pixel);
-                    b.BackColor = color(obj.BarColor);
-                    b.ForeColor = color([1 1 1]);
-                    b.Text = char(text);
-                    obj.Inner.Controls.Add(b);
-                    obj.SkipButton = b;
-                    obj.Form.Refresh();
-                    System.Windows.Forms.Application.DoEvents();
+                    obj.Host.OfferSkip(char(text), int32(obj.SkipRow));
+                    obj.SkipButton = true;
                 catch
-                    obj.SkipButton = [];
                 end
             elseif ~isempty(obj.Fig) && isvalid(obj.Fig)
-                obj.Fig.Position(4) = obj.Fig.Position(4) + extra;
+                obj.Fig.Position(4) = obj.Fig.Position(4) + obj.SkipRow;
                 obj.Grid.RowHeight = [obj.Grid.RowHeight, {34}];
                 b = uibutton(obj.Grid, "Text", text, "ButtonPushedFcn", @(~, ~) obj.markSkipped());
-                b.Layout.Row = 5;
+                b.Layout.Row = numel(obj.Grid.RowHeight);
                 styleButton(b, "primary");
                 obj.SkipButton = b;
                 drawnow;
@@ -209,16 +221,11 @@ classdef AppSplash < handle
 
         function tf = skipRequested(obj)
             %skipRequested  True once the Skip button (offerSkip) was pressed.
-            %   Asks the window to process its clicks first, so a click made
-            %   while the app was busy is seen now.
             tf = false;
             if isempty(obj) || ~isvalid(obj); return; end
-            if ~obj.Skipped && ~isempty(obj.SkipButton)
+            if ~obj.Skipped && obj.Window == "forms" && ~isempty(obj.Host)
                 try
-                    if obj.Window == "forms" && ~obj.Form.IsDisposed
-                        System.Windows.Forms.Application.DoEvents();
-                        if logical(obj.SkipButton.Checked); obj.markSkipped(); end
-                    end
+                    if obj.Host.SkipRequested; obj.Skipped = true; end   % the window's thread says "Skipping ..." itself
                 catch
                 end
             end
@@ -243,7 +250,7 @@ classdef AppSplash < handle
             %close  Close the window: the startup is over. The alerts held back show.
             if isempty(obj) || ~isvalid(obj); return; end
             obj.Active = false;
-            obj.closeForm();
+            obj.closeHost();
             if ~isempty(obj.Fig) && isvalid(obj.Fig)
                 delete(obj.Fig);
             end
@@ -258,7 +265,7 @@ classdef AppSplash < handle
         end
 
         function delete(obj)
-            obj.closeForm();
+            obj.closeHost();
             if ~isempty(obj.Fig) && isvalid(obj.Fig)
                 delete(obj.Fig);
             end
@@ -267,69 +274,25 @@ classdef AppSplash < handle
 
     methods (Access = private)
         function markSkipped(obj)
-            %markSkipped  The Skip button was pressed: remember it and say so on the button.
+            %markSkipped  The uifigure's Skip button was pressed: remember it and say so on the button.
             obj.Skipped = true;
-            try
-                if obj.Window == "forms"
-                    obj.SkipButton.Text = 'Skipping ...';
-                elseif ~isempty(obj.SkipButton) && isvalid(obj.SkipButton)
-                    obj.SkipButton.Text = "Skipping ...";
-                    obj.SkipButton.Enable = "off";
-                end
-            catch
+            if ~isempty(obj.SkipButton) && isvalid(obj.SkipButton)
+                obj.SkipButton.Text = "Skipping ...";
+                obj.SkipButton.Enable = "off";
             end
         end
 
-        function buildForm(obj, v)
-            %buildForm  The window as a borderless Windows Forms form, centered, a thin gray edge.
-            NET.addAssembly('System.Windows.Forms');
-            NET.addAssembly('System.Drawing');
-            F = System.Windows.Forms.Form();
-            obj.Form = F;
-            g = F.CreateGraphics();
-            s = double(g.DpiX) / 96;   % the screen's scale: sizes below are at 96 dpi
-            g.Dispose();
-            obj.Scale = s;
-            px = @(x) int32(round(x * s));
+        function buildHost(obj, v)
+            %buildHost  The window as a borderless Windows Forms form on its own thread (AppSplashHost.cs).
+            NET.addAssembly(splashAssembly());
             sz = obj.Size;
-            F.AutoScaleMode = System.Windows.Forms.AutoScaleMode.None;
-            F.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
-            F.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            F.ClientSize = System.Drawing.Size(px(sz(1)), px(sz(2)));
-            F.Text = char(obj.Name);
-            F.ShowInTaskbar = true;
-            F.TopMost = true;
-            F.BackColor = color([0.72 0.74 0.80]);   % the edge
-            inner = System.Windows.Forms.Panel();
-            inner.Location = System.Drawing.Point(1, 1);
-            inner.Size = System.Drawing.Size(px(sz(1)) - 2, px(sz(2)) - 2);
-            inner.BackColor = color(obj.Background);
-            F.Controls.Add(inner);
-            obj.Inner = inner;
-            pad = 20;
-            addLabel(inner, obj.Name, 22, true, [0.10 0.10 0.10], [pad 14 sz(1) - 2 * pad 32], px);
-            addLabel(inner, v, 12, false, [0.40 0.40 0.45], [pad 48 sz(1) - 2 * pad 20], px);
-            obj.StepLabel = addLabel(inner, "Starting ...", 14, false, [0.15 0.15 0.15], [pad 88 sz(1) - 2 * pad 22], px);
-            track = System.Windows.Forms.Panel();
-            track.Location = System.Drawing.Point(px(pad), px(116));
-            track.Size = System.Drawing.Size(px(sz(1) - 2 * pad), px(12));
-            track.BackColor = color(obj.TrackColor);
-            inner.Controls.Add(track);
-            fill = System.Windows.Forms.Panel();
-            fill.Location = System.Drawing.Point(0, 0);
-            fill.Size = System.Drawing.Size(0, px(12));
-            fill.BackColor = color(obj.BarColor);
-            track.Controls.Add(fill);
-            obj.BarFill = fill;
-            obj.BarWidth = double(px(sz(1) - 2 * pad));
-            obj.BarHeight = double(px(12));
-            F.Show();
-            F.Refresh();
-            System.Windows.Forms.Application.DoEvents();
+            obj.Host = EphysAnalysis.AppSplashHost(char(obj.Name), char(v), int32(sz(1)), int32(sz(2)), ...
+                rgbInt(obj.Background), rgbInt(obj.Edge), rgbInt(obj.BarColor), rgbInt(obj.TrackColor));
+            obj.Host.Open(int32(5000));
         end
 
         function buildFigure(obj, v)
-            %buildFigure  The window as a small uifigure, centered on the screen.
+            %buildFigure  The window as a small uifigure, centered on the screen, above the other windows.
             sz = obj.Size;
             pad = 20;
             pos = [100 100 sz];
@@ -339,13 +302,14 @@ classdef AppSplash < handle
             catch
             end
             obj.Fig = uifigure("Name", obj.Name, "Position", pos, "Resize", "off", ...
-                "Visible", "off", "Tag", "AppSplash", "Color", obj.Background);
+                "Visible", "off", "Tag", "AppSplash", "Color", obj.Background, "WindowStyle", "alwaysontop");
             obj.Fig.CloseRequestFcn = @(~,~) [];   % it closes when the app is up
-            g = uigridlayout(obj.Fig, [4 1], "Padding", [pad 16 pad 18], "RowSpacing", 6, ...
-                "RowHeight", {28, 18, '1x', 12}, "ColumnWidth", {'1x'}, "BackgroundColor", obj.Background);
+            g = uigridlayout(obj.Fig, [5 1], "Padding", [pad 16 pad 18], "RowSpacing", 6, ...
+                "RowHeight", {28, 18, 18, '1x', 12}, "ColumnWidth", {'1x'}, "BackgroundColor", obj.Background);
             obj.Grid = g;
             uilabel(g, "Text", obj.Name, "FontSize", 20, "FontWeight", "bold", "FontColor", [0.10 0.10 0.10]);
             uilabel(g, "Text", v, "FontSize", 11, "FontColor", [0.40 0.40 0.45]);
+            obj.NoteLabel = uilabel(g, "Text", "", "FontSize", 11, "FontColor", obj.NoteColors.unknown);
             obj.StepLabel = uilabel(g, "Text", "Starting ...", "FontSize", 12, ...
                 "FontColor", [0.15 0.15 0.15], "VerticalAlignment", "bottom");
             track = uipanel(g, "BorderType", "none", "BackgroundColor", obj.TrackColor, ...
@@ -363,16 +327,13 @@ classdef AppSplash < handle
             if nargin < 4; limited = false; end
             obj.Value = value;
             obj.Text = text;
-            w = round(value * obj.BarWidth);
-            if obj.Window == "forms" && ~isempty(obj.Form) && ~obj.Form.IsDisposed
+            if obj.Window == "forms" && ~isempty(obj.Host)
                 try
-                    if text ~= ""; obj.StepLabel.Text = char(text); end
-                    obj.BarFill.Width = int32(w);
-                    obj.Form.Refresh();
-                    System.Windows.Forms.Application.DoEvents();   % keeps it answering Windows (no "not responding")
+                    obj.Host.SetStep(char(text), value);   % painted by the window's own thread
                 catch
                 end
             elseif ~isempty(obj.Fig) && isvalid(obj.Fig)
+                w = round(value * obj.BarWidth);
                 if text ~= ""; obj.StepLabel.Text = text; end
                 obj.BarFill.Position = [1 1 max(w, 1) obj.BarHeight];
                 obj.BarFill.Visible = w >= 1;
@@ -384,16 +345,45 @@ classdef AppSplash < handle
             end
         end
 
-        function closeForm(obj)
-            if isempty(obj.Form); return; end
-            try
-                if ~obj.Form.IsDisposed
-                    obj.Form.Close();
-                    obj.Form.Dispose();
+        function pollUpdate(obj)
+            %pollUpdate  Show the session's check for a newer version: "Checking ..." until it is in, then its answer.
+            if ~isempty(obj.Update) || ~obj.isOpen(); return; end
+            u = sessionUpdate(false);
+            if isempty(u)
+                if ~obj.Checking
+                    obj.Checking = true;
+                    obj.note("Checking GitHub for a newer version ...", "unknown");
                 end
+                return
+            end
+            obj.Update = u;
+            obj.note(u.Message, u.State);
+        end
+
+        function note(obj, text, state)
+            %note  The line under the version, in the color of STATE ("unknown", "current", "newer").
+            if ~isfield(obj.NoteColors, state); state = "unknown"; end
+            rgb = obj.NoteColors.(state);
+            bold = state == "newer";
+            if obj.Window == "forms" && ~isempty(obj.Host)
+                try
+                    obj.Host.SetNote(char(text), rgbInt(rgb), bold);
+                catch
+                end
+            elseif ~isempty(obj.NoteLabel) && isvalid(obj.NoteLabel)
+                obj.NoteLabel.Text = text;
+                obj.NoteLabel.FontColor = rgb;
+                if bold; obj.NoteLabel.FontWeight = "bold"; else; obj.NoteLabel.FontWeight = "normal"; end
+            end
+        end
+
+        function closeHost(obj)
+            if isempty(obj.Host); return; end
+            try
+                obj.Host.Close(int32(2000));
             catch
             end
-            obj.Form = [];
+            obj.Host = [];
         end
     end
 end
@@ -401,40 +391,116 @@ end
 
 function v = versionText()
 %versionText  "Version 0.1.0, commit 29f8451, 2026-11-10 08:46" (ephysVersion), "" when it cannot tell.
-%   The date and time are the commit's. Read once a session: git takes a
-%   moment, and a splash is no place to wait.
+%   The date and time are the commit's.
+info = localVersion();
+v = "";
+if isempty(info); return; end
+parts = ["Version " + info.Version, "commit " + info.Commit, strtrim(info.CommitDate + " " + info.CommitTime)];
+v = strjoin(parts([info.Version info.Commit info.CommitDate] ~= ""), ", ");
+end
+
+
+function info = localVersion()
+%localVersion  ephysVersion, read once a session: git takes a moment, and a splash is no place to wait ([] when it fails).
 persistent cached
 if isempty(cached)
-    cached = "";
     try
-        info = ephysVersion();
-        parts = ["Version " + info.Version, "commit " + info.Commit, strtrim(info.CommitDate + " " + info.CommitTime)];
-        cached = strjoin(parts([info.Version info.Commit info.CommitDate] ~= ""), ", ");
+        cached = ephysVersion();
     catch
+        cached = struct([]);
     end
 end
-v = cached;
+info = cached;
 end
 
 
-function c = color(rgb)
-%color  A System.Drawing.Color from MATLAB RGB (0-1).
-c = System.Drawing.Color.FromArgb(int32(round(255 * rgb(1))), int32(round(255 * rgb(2))), int32(round(255 * rgb(3))));
+function u = sessionUpdate(start)
+%sessionUpdate  The session's check for a newer version (ephysUpdateCheck): its answer, [] while it runs.
+%   START begins it on the backgroundPool when it has not begun (git cannot
+%   run on a thread worker: this copy's version is read here and passed
+%   in). Once in, the answer is kept for the session; a newer version is
+%   also written in the Command Window then (announceUpdate).
+persistent future answer
+u = answer;
+if ~isempty(answer); return; end
+if isempty(future)
+    if ~start; return; end
+    info = localVersion();
+    try
+        if isempty(info); error('AppSplash:NoVersion', 'The version of this copy is not known.'); end
+        future = parfeval(backgroundPool, @ephysUpdateCheck, 1, info);
+        afterEach(future, @announceUpdate, 0);
+    catch
+        answer = struct('State', "unknown", 'Behind', NaN, 'Latest', "", ...
+            'Message', "Could not check GitHub for a newer version.");
+        u = answer;
+        return
+    end
+end
+if future.State == "finished"
+    if isempty(future.Error)
+        answer = fetchOutputs(future);
+    else
+        answer = struct('State', "unknown", 'Behind', NaN, 'Latest', "", ...
+            'Message', "Could not check GitHub for a newer version.");
+    end
+    u = answer;
+end
 end
 
 
-function L = addLabel(parent, text, sizePx, bold, rgb, box, px)
-%addLabel  A Forms Label in PARENT: TEXT at SIZEPX (96 dpi px), BOX [x y w h] (96 dpi px; PX scales).
-L = System.Windows.Forms.Label();
-L.AutoSize = false;
-L.AutoEllipsis = true;
-L.Location = System.Drawing.Point(px(box(1)), px(box(2)));
-L.Size = System.Drawing.Size(px(box(3)), px(box(4)));
-style = System.Drawing.FontStyle.Regular;
-if bold; style = System.Drawing.FontStyle.Bold; end
-L.Font = System.Drawing.Font('Segoe UI', single(double(px(sizePx))), style, System.Drawing.GraphicsUnit.Pixel);
-L.ForeColor = color(rgb);
-L.BackColor = System.Drawing.Color.Transparent;
-L.Text = char(text);
-parent.Controls.Add(L);
+function announceUpdate(u)
+%announceUpdate  A newer version on GitHub, written in the Command Window with the command that gets it.
+if u.State ~= "newer"; return; end
+info = localVersion();
+fprintf('ephys_analysis: %s\n', u.Message);
+if ~isempty(info) && info.Commit ~= ""
+    fprintf('  To update, run in a terminal:  git -C "%s" pull\n', info.Folder);
+end
+end
+
+
+function dll = splashAssembly()
+%splashAssembly  AppSplashHost.cs compiled once (CSharpCodeProvider) into tempdir\ephys_analysis, named by a hash of its text.
+%   A new text compiles to a new file; two MATLABs compiling at once each
+%   write their own and keep the first one moved into place.
+persistent loaded
+if ~isempty(loaded); dll = loaded; return; end
+src = fileread(fullfile(fileparts(mfilename('fullpath')), 'private', 'AppSplashHost.cs'));
+sha = System.Security.Cryptography.SHA256.Create();
+h = uint8(sha.ComputeHash(unicode2native(src, 'UTF-8')));
+key = lower(reshape(dec2hex(h(1:6))', 1, []));
+folder = fullfile(tempdir, 'ephys_analysis');
+dll = fullfile(folder, "AppSplashHost_" + key + ".dll");
+if ~isfile(dll)
+    if ~isfolder(folder); mkdir(folder); end
+    tmp = fullfile(folder, "AppSplashHost_" + key + "_" + string(feature('getpid')) + ".dll");
+    NET.addAssembly('System');
+    cp = System.CodeDom.Compiler.CompilerParameters();
+    cp.ReferencedAssemblies.Add('System.dll');
+    cp.ReferencedAssemblies.Add('System.Drawing.dll');
+    cp.ReferencedAssemblies.Add('System.Windows.Forms.dll');
+    cp.GenerateInMemory = false;
+    cp.OutputAssembly = char(tmp);
+    cp.CompilerOptions = '/optimize';
+    srcs = NET.createArray('System.String', 1);
+    srcs(1) = src;
+    res = Microsoft.CSharp.CSharpCodeProvider().CompileAssemblyFromSource(cp, srcs);
+    if res.Errors.HasErrors
+        error('AppSplash:Compile', 'AppSplashHost.cs did not compile: %s', char(res.Errors.Item(0).ToString()));
+    end
+    if ~isfile(dll)
+        movefile(tmp, dll);
+    else
+        delete(tmp);
+    end
+end
+loaded = dll;
+end
+
+
+function n = rgbInt(rgb)
+%rgbInt  MATLAB RGB (0-1) as 0xRRGGBB (int32), for AppSplashHost.
+c = round(255 * rgb);
+n = int32(c(1) * 65536 + c(2) * 256 + c(3));
 end

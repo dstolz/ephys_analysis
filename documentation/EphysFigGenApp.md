@@ -102,9 +102,12 @@ after the folder (`<folder> quick look`, or after the one dataset of
 
 **Startup window.** While the app starts, a small window in the middle of
 the screen shows its name, its version (the release, the commit and the
-commit's date and time), the step under way (each tab
+commit's date and time), whether a newer version is on GitHub (asked once a
+session in the background: [Newer version](EphysPipelineApp.md#launching)),
+the step under way (each tab
 built, the preferences, the config opened, the scan, the first dataset
-loaded) and a progress bar; the main window is built hidden and shows when
+loaded) and a progress bar, above all other windows (MATLAB's included,
+without taking the focus); the main window is built hidden and shows when
 it is ready, and alerts raised meanwhile show on it then. `Splash=false`
 starts without the small window, the default under `matlab -batch`. Most of
 a start is MATLAB making the window's components (the Figures tab holds

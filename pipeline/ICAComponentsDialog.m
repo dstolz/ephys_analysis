@@ -309,7 +309,7 @@ classdef ICAComponentsDialog < handle
             pd = [];
             if obj.Fig.Visible
                 pd = uiprogressdlg(obj.Fig, "Title", "Fit again", "Indeterminate", "on", ...
-                    "Message", "Fitting the components again on a sample of the recording...");
+                    "Message", "Fitting the components again on the recording's evenly spaced fit stretches...");
             end
             closer = onCleanup(@() closeProgress(pd));
             try
@@ -680,10 +680,11 @@ classdef ICAComponentsDialog < handle
                 end
             end
             switch obj.Refitted
-                case "new";  t = t + " Fitted again, a new model: the ticks were cleared, because component " + ...
-                        "numbers do not carry over to a new fit; a choice saved on the old model no longer " + ...
-                        "applies, even if you cancel.";
-                case "same"; t = t + " Fitted again: the same model, so the ticks are kept.";
+                case "new";  t = t + " Fitted again, a new model (the settings, the channels fitted or the " + ...
+                        "recording changed): the ticks were cleared, because component numbers do not carry " + ...
+                        "over to a new fit; a choice saved on the old model no longer applies, even if you cancel.";
+                case "same"; t = t + " Fitted again: the same settings, channels and recording give the same " + ...
+                        "model, so the ticks are kept.";
             end
             if obj.Changed
                 t = t + " Not saved yet: press Save to keep this choice.";

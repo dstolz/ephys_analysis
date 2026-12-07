@@ -15,6 +15,17 @@ function X = applyICA(obj, X)
 %   taken channel by channel in a fixed order (element-wise), so a row of
 %   Y is the same, to the last bit, whatever the rows read with it.
 %
+%   The projection is computed as (all in double; g = numel(ch), r =
+%   numel(ICARemove); no matrix product, whose rounding can depend on the
+%   number of rows):
+%       Xg = double(X(:, ch));  S = zeros(n, r);
+%       for k = 1:g, S = S + Xg(:, k) .* UR(:, k).'; end
+%       for i = 1:r, Xg = Xg - S(:, i) .* AR(:, i).'; end
+%       X(:, ch) = cast(Xg, class(X));
+%   Each element is one IEEE multiply and one add per term, in that
+%   order: S(t, i) = (...((0 + x1*u1) + x2*u2) ...) + xg*ug, then
+%   y(t, j) = (...(x(t, j) - s1*a1) ...) - sr*ar. deriveSignals repeats it.
+%
 %   X is returned unchanged while ICA is off or no component is removed.
 %   It settles the model and the choice first (prepareICA: it may fit the
 %   model, void a choice made on another model, or suggest the components

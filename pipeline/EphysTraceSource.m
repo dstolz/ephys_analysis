@@ -172,24 +172,26 @@ classdef EphysTraceSource < handle
         function [h, nRemoved] = appliedICA(obj)
             %appliedICA  What decides the ICA projection read() takes out: a hash H, and the number of components removed.
             %   H is "" (and NREMOVED 0) unless the recording is read
-            %   "pipeline", its dataset has ICA on and some component is
-            %   removed or may be (components chosen, or ICA.Selection
-            %   "auto" for a dataset never reviewed, which the first read
-            %   suggests); the other kinds carry the recording as stored or
-            %   already denoised in their samples. Otherwise H hashes what
-            %   decides the projection: the dataset's whole ICA section, the
-            %   channels fitted (all but excludedChannels), the model the
-            %   choice was made on (ICAModelKey) and the choice (ICARemove,
-            %   ICARemoveSource). The ICA fit is deterministic, so the same
-            %   H means the same projection, and a cache keyed on it (key,
-            %   stamp; the stamp also has the files' times) is never served
-            %   after the model or the choice changes. Nothing is fitted or
-            %   read here (unlike EphysDataset.icaHash): a key is built on
-            %   every redraw; read() settles the model and the choice
-            %   (EphysDataset.prepareICA). NREMOVED is numel(ICARemove): 0
-            %   with H not "" while the first read is still to suggest them.
+            %   "pipeline", its dataset has ICA on and a component is
+            %   removed (EphysDataset.icaHash not "") or may be (ICA.Selection
+            %   "auto", a dataset never chosen for: ICARemove empty,
+            %   ICARemoveSource "" and ICAModelKey "", which the first read
+            %   suggests for); the other kinds carry the recording as stored
+            %   or already denoised in their samples. Otherwise H hashes
+            %   icaHash (the model the choice was made on and ICARemove),
+            %   ICARemoveSource, the dataset's ICA section and the channels
+            %   fitted (all but excludedChannels): what decides the model and
+            %   the choice, so a settings or channel change changes H at once,
+            %   before read() fits again and settles the choice
+            %   (EphysDataset.prepareICA). The fit is deterministic, so the
+            %   same H means the same projection, and a cache keyed on it
+            %   (key, stamp; the stamp also has the files' times) is never
+            %   served after the model or the choice changes. Nothing is
+            %   fitted, read or written here: a key is built on every redraw.
+            %   NREMOVED is numel(ICARemove): 0 with H not "" while the first
+            %   read is still to suggest them.
             %
-            %   See also appliedReference, EphysDataset.prepareICA, EphysDataset.icaHash.
+            %   See also appliedReference, EphysDataset.icaHash, EphysDataset.prepareICA.
             h = "";
             nRemoved = 0;
             if obj.Kind ~= "recording" || obj.Reference ~= "pipeline" || isempty(obj.Dataset)
@@ -197,17 +199,19 @@ classdef EphysTraceSource < handle
             end
             d = obj.Dataset;
             c = EphysDataset.normalizeArtifactConfig(d.ArtifactConfig).ICA;
-            if ~c.Enabled
+            if ~isequal(c.Enabled, true)
                 return
             end
-            R = d.ICARemove;
-            if isempty(R) && ~(c.Selection == "auto" && d.ICARemoveSource == "")
+            choice = string(d.icaHash());
+            pending = isempty(d.ICARemove) && c.Selection == "auto" && d.ICARemoveSource == "" ...
+                && d.ICAModelKey == "";   % never chosen for: the first read suggests (as EphysDataset's icaMayApply)
+            if choice == "" && ~pending
                 return   % nothing removed and nothing to suggest: read() takes nothing out (and fits nothing)
             end
             ch = reshape(setdiff(1:d.NumChannels, d.excludedChannels()), 1, []);
-            h = EphysDataset.optionsHash(struct('ica', c, 'channels', ch, 'model', d.ICAModelKey, ...
-                'remove', R, 'source', d.ICARemoveSource));
-            nRemoved = numel(R);
+            h = EphysDataset.optionsHash(struct('choice', choice, 'source', d.ICARemoveSource, ...
+                'ica', c, 'channels', ch));
+            nRemoved = numel(d.ICARemove);
         end
 
         function [mode, ch, wcar, local] = appliedReference(obj)

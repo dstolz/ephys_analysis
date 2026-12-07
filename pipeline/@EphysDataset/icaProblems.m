@@ -1,9 +1,10 @@
 function p = icaProblems(obj)
 %icaProblems  Why a run cannot take the ICA denoising of this dataset as it stands.
 %   P = ds.icaProblems() returns a sentence per problem (a string row; none
-%   when a run may go on, and none while ArtifactConfig.ICA.Enabled is off
-%   or the recording is not there):
-%     - an ICA option out of its range (EphysDataset.validateICA);
+%   when a run may go on, and none while ArtifactConfig.ICA.Enabled is off,
+%   the recording is not there or an ICA option is out of its range, which
+%   EphysPipelineConfig.validate reports and prepareICA refuses,
+%   EphysDataset.validateICA):
 %     - the model is neither held nor cached and the reader cannot read a
 %       window of the recording, which the fit needs;
 %     - the components were chosen on another model than the one a run
@@ -42,9 +43,8 @@ if isequal(c.Enabled, false) || ~obj.hasRecording()
 end
 try
     c = EphysDataset.validateICA(c);
-catch ME
-    p(end + 1) = sprintf('The ICA options of %s cannot be used: %s', obj.Name, ME.message);
-    return
+catch
+    return   % an option out of range: the config's validate reports it, prepareICA refuses it
 end
 if isnan(obj.Fs) || isempty(obj.PerFile)
     obj.refreshMetadata();

@@ -1907,6 +1907,15 @@ if S.sec("3a0e", "Artifacts tab: the ICA denoising panel")
     app.refreshReferencePanel();
     check(contains(string(app.ICAStatusLabel.Text), "none removed (reviewed)"), 'reviewed, none removed: said so');
     dA.ICARemoveSource = "";
+    app.ICASelectionDropDown.Value = 'auto';
+    app.onArtifactControlsChanged();
+    dA.ICAModelKey = "an_older_model";   % "waiting": a hand-made choice a refit voided under Selection "auto"
+    app.refreshReferencePanel();
+    t = string(app.ICAStatusLabel.Text);
+    check(contains(t, "voided by a new fit") && contains(t, "A run would stop") && ~contains(t, "rules pick") ...
+        && isequal(app.ICAStatusLabel.FontColor, [0.75 0.1 0.1]), ...
+        'Selection auto, a hand-made choice voided by a refit: no suggestion promised, a run would stop (in red)');
+    dA.ICAModelKey = "";
 
     % the tab state and the issues: ICA issues (step "reference") are the Artifacts tab's
     app.ICASelectionDropDown.Value = 'auto';

@@ -144,7 +144,7 @@ src = v.Source;
 icaAlert = "";   % said once the progress dialog is closed
 if ~isempty(src) && src.Kind == "recording" && src.Reference == "pipeline"
     dlg.Message = "Reading " + d.Name + "...";
-    p = icaReviewProblems(d, obj.Config.ICA.Selection);
+    p = d.icaProblems();   % nothing fitted or loaded
     if ~isempty(p)   % ICA on, its components not reviewed: the traces take none out (said, not fitted here)
         icaAlert = "ICA denoising: a run would stop: " + strjoin(p, " ") + ...
             " The traces are shown without ICA denoising until then.";

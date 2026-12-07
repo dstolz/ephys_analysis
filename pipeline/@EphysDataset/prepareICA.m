@@ -167,7 +167,8 @@ t0 = tic;
 
 if given
     model = givenModel(opts.Model, nGood, c, obj.Name);
-    [~, ~, fp, key] = icaFingerprint(obj, c, givenTag(model));
+    [~, ~, fp] = icaFingerprint(obj, c, true);
+    tag = "given";
     fit = struct('segments', 0, 'segmentSamples', NaN, 'samplesWanted', NaN, 'starts', zeros(1, 0), ...
         'excludedIntervals', zeros(0, 2), 'highpassHz', NaN);
     fprintf('ICA of %s: a model given over %d channel(s), %d component(s).\n', obj.Name, nGood, size(model.U, 1));
@@ -177,7 +178,8 @@ else
             ['The ICA model of %s cannot be fitted: its reader cannot read a window of the recording, ' ...
              'which the fit sample (segments spread over the recording) needs. Turn ICA off for it.'], obj.Name);
     end
-    [~, ~, fp, key] = icaFingerprint(obj, c, "fit");
+    [~, ~, fp] = icaFingerprint(obj, c, true);
+    tag = "fit";
 
     % The segments: FitSegmentSec each, enough for the rows wanted, spread
     % evenly; the whole recording (cut into segments) when it is shorter.
@@ -242,6 +244,7 @@ else
 end
 
 st = model;
+key = modelKey(fp, tag, ch, model.U);
 st.key = key;
 st.fingerprint = fp;
 st.inputs = inputs;
@@ -368,14 +371,20 @@ if ~isfield(model, 'options'); model.options = struct('Method', c.Method); end
 end
 
 
-function tag = givenTag(model)
-%givenTag  The text a given model's key is made with: its size and sums,
-%   so two different models given for one recording have two keys.
-U = model.U;
-A = model.A;
-w = @(M) sum((1:numel(M)).' .* M(:));
-tag = "given " + string(jsonencode(struct('U', size(U), 'A', size(A), ...
-    'sums', [sum(U(:)), sum(U(:).^2), w(U), sum(A(:)), sum(A(:).^2), w(A)])));
+function key = modelKey(fp, tag, ch, U)
+%modelKey  The model's key: optionsHash of the fingerprint FP, TAG ("fit"
+%   or "given"), the channels fitted CH and the unmixing matrix U. U enters
+%   as a chain of optionsHash over its rows (each row's jsonencode text, so
+%   to jsonencode's digits; optionsRecord would reduce a whole U over
+%   64 kB to its size), so a model that differs in any weight, order or
+%   sign has another key, and a fit that reproduces the model bit for bit
+%   (the same input, machine and release) the same one.
+h = "";
+for k = 1:size(U, 1)
+    h = EphysDataset.optionsHash(struct('previous', h, 'row', double(U(k, :))));
+end
+key = EphysDataset.optionsHash(struct('fingerprint', string(fp), 'model', string(tag), ...
+    'channels', ch, 'nComponents', size(U, 1), 'U', h));
 end
 
 

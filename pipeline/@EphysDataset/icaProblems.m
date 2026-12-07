@@ -7,9 +7,12 @@ function p = icaProblems(obj)
 %     - the model is neither held nor cached and the reader cannot read a
 %       window of the recording, which the fit needs;
 %     - the components were chosen on another model than the one a run
-%       takes (ICAModelKey not "" and not the key of the model held,
-%       cached or, when it must be fitted, the one the fit will have): a
-%       run voids the choice (prepareICA). With Selection "auto" a voided
+%       takes (ICAModelKey not "" and not the key of the model held or
+%       cached): a run voids the choice (prepareICA). When the model must
+%       be fitted its key is not known before the fit (it is made from the
+%       model, see prepareICA), so this is not reported then: the entry
+%       points that write call requireICA again after prepareICA, which
+%       catches a voided choice. With Selection "auto" a voided
 %       suggestion is made again, so only a choice made by hand (source
 %       "manual", or components set without a source) counts;
 %     - with Selection "auto", a choice made by hand that a refit voided
@@ -51,13 +54,9 @@ if ~(isfinite(obj.NumSamples) && isfinite(obj.NumChannels))
 end
 st = icaStateAtHand(obj, c, false);
 if isempty(st)
-    [~, ~, fp, key] = icaFingerprint(obj, c, "fit");   % the key the fit will have
-    nComp = NaN;
-    [cKey, cComp] = cachedSummary(obj, fp);
-    if cKey ~= ""
-        key = cKey;
-        nComp = cComp;
-    elseif ~obj.supportsRandomAccess()
+    [~, ~, fp] = icaFingerprint(obj, c, true);
+    [key, nComp] = cachedSummary(obj, fp);   % "": no model yet, its key unknown until the fit
+    if key == "" && ~obj.supportsRandomAccess()
         p(end + 1) = sprintf(['The ICA model of %s cannot be fitted: its reader cannot read a window ' ...
             'of the recording. Turn ICA off for it.'], obj.Name);
     end
@@ -67,7 +66,7 @@ else
 end
 R = obj.ICARemove;
 chosen = ~isempty(R) || obj.ICARemoveSource ~= "";
-void = chosen && obj.ICAModelKey ~= "" && obj.ICAModelKey ~= key;
+void = chosen && obj.ICAModelKey ~= "" && key ~= "" && obj.ICAModelKey ~= key;
 byHand = obj.ICARemoveSource ~= "suggested";
 waiting = ~chosen && obj.ICAModelKey ~= "";   % a hand-made choice a refit voided (prepareICA)
 if void && (c.Selection == "manual" || byHand)

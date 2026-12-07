@@ -11,7 +11,7 @@ if isempty(d)
     return
 end
 if isnan(d.Fs) || isempty(d.PerFile); d.refreshMetadata(); end
-p = icaReviewProblems(d, obj.Config.ICA.Selection);   % ICA on, its components not reviewed: a run would stop
+p = d.icaProblems();   % ICA on and a run would stop (chiefly: components not reviewed); nothing fitted
 if ~isempty(p)
     uialert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Spikes preview");
     return

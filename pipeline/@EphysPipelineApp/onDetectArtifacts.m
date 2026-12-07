@@ -36,7 +36,7 @@ obj.applyArtifactConfigToProject();
 % ICA on and the components never reviewed (Selection "manual"): a run would
 % stop on it, and the preview would read the recording without them; said
 % before any fit.
-p = icaReviewProblems(d, obj.Config.ICA.Selection);
+p = d.icaProblems();   % cheap: nothing fitted or loaded
 if ~isempty(p)
     uialert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Detect artifacts");
     obj.setStatus("Detect / Preview: " + d.Name + "'s ICA components need a look first.", ...

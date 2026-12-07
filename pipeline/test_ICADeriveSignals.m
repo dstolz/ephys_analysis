@@ -42,11 +42,13 @@ function test_ICADeriveSignals()
 %        components were never reviewed (Selection "manual") is refused
 %        (EphysDataset:ICA:Problems)
 %   What it assumes of the dataset's ICA (prepareICA): the Model option
-%   keeps the given U and A as the state (ICAState, its channels all but
-%   excludedChannels), later prepareICA() calls return that held state while
-%   the fitted channels and the ICA options stay as they are (the
-%   reference settings are not in its fingerprint), and the choice made
-%   after it (ICARemove, ICARemoveSource "manual") is kept.
+%   keeps the given U and A (finite; no measures or channelShare, so
+%   info.ica.varianceRemoved is NaN) as the state (ICAState, its channels
+%   all but excludedChannels), later prepareICA() calls return that held
+%   state while the fitted channels and the ICA options stay as they are
+%   (the reference settings are not in its fingerprint), and the choice
+%   made after it as prepareICA's help says (ICARemove, ICARemoveSource
+%   "manual", ICAModelKey the state's key) is kept.
 %   Needs the Signal Processing Toolbox (and MAD for the weighted CAR);
 %   no Intan files, no Picard (nothing is fitted).
 %
@@ -349,6 +351,7 @@ check(strcmp(errorId(@() dsI.deriveSignals(lfpA{:}, icaSignals="AUX")), 'EphysDa
     'icaSignals takes LFP / MUA / SPIKE only');
 dsU = icaDataset(recDir, fullfile(root, 'out_unreviewed'), A, double.empty(1, 0), @(d) excludeChannel8(d));
 dsU.ICARemoveSource = "";
+dsU.ICAModelKey = "";                                % never chosen: no model a choice was made on
 check(strcmp(errorId(@() dsU.deriveSignals(lfpA{:})), 'EphysDataset:ICA:Problems') ...
     && isempty(errorId(@() dsU.deriveSignals(lfpA{:}, icaSignals=none))), ...
     'components never reviewed (Selection "manual"): refused while a signal takes ICA, not otherwise');
@@ -392,9 +395,10 @@ a = ds.ArtifactConfig;
 a.ICA.Enabled = true;
 a.ICA.Selection = "manual";
 ds.ArtifactConfig = a;
-ds.prepareICA(Model=struct('U', A \ eye(size(A, 1)), 'A', A));
-ds.ICARemove = remove;
-ds.ICARemoveSource = "manual";
+st = ds.prepareICA(Model=struct('U', A \ eye(size(A, 1)), 'A', A));
+ds.ICARemove = remove;                 % chosen from a script, as prepareICA's help says:
+ds.ICARemoveSource = "manual";         % the components, where they came from
+ds.ICAModelKey = string(st.key);       % and the model they were chosen on
 end
 
 

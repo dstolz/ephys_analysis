@@ -39,7 +39,14 @@ function h = configHash(c, step, d)
 %   Nothing is fitted or read: the components are D's as they stand
 %   (ICARemove, ICAModelKey), so a run settles them first
 %   (EphysPipeline.prepareICAFor) and records the hash after it; the next
-%   plan, reading them back from D's manifest, gives the same hash.
+%   plan, reading them back from D's manifest, gives the same hash. The ICA
+%   part is hashed whenever ICA.Enabled is on, also while ICARemove is
+%   empty (the reads then equal those without ICA): a dataset not settled
+%   yet (never fitted, or a voided suggestion, under Selection "auto")
+%   also has none, so an output made without ICA must read stale until a
+%   run has settled it; and the outputs' records note ICA as on
+%   (icaRecord) whatever is removed. A choice reviewed with nothing
+%   removed hashes with the key of the model it was made on.
 %
 %   See also EphysPipeline.stepHash, EphysPipeline.outputDecision, EphysPipeline.plan,
 %   EphysPipeline.prepareICAFor, EphysDataset.optionsHash.

@@ -1,5 +1,5 @@
-function [inputs, ch, fp, key] = icaFingerprint(obj, c, tag)
-%icaFingerprint  What decides dataset DS's ICA model, and the model's key.
+function [inputs, ch, fp] = icaFingerprint(obj, c, ~)
+%icaFingerprint  What decides dataset DS's ICA model.
 %   [INPUTS, CH] = icaFingerprint(DS, C), C the ICA options
 %   (ArtifactConfig.ICA, normalized): CH the recording channels fitted
 %   (1-based, ascending: all NumChannels but excludedChannels, as they
@@ -12,13 +12,13 @@ function [inputs, ch, fp, key] = icaFingerprint(obj, c, tag)
 %   (ICAState.inputs) is used while INPUTS match, as WCARState is; the
 %   files are not looked at on every read.
 %
-%   [INPUTS, CH, FP, KEY] = icaFingerprint(DS, C, TAG) also looks at the
+%   [INPUTS, CH, FP] = icaFingerprint(DS, C, true) also looks at the
 %   files: FP is INPUTS with their modified times (a file written again is
-%   fitted again), the fingerprint <Name>_ica.mat is reused under, and KEY
-%   optionsHash of FP and TAG ("fit" for a model icaFit fitted; another
-%   text for a model given to prepareICA), the model's key (ICAModelKey).
-%   icaFit is deterministic, so a model fitted again from the same FP has
-%   the same KEY and keeps the choice made on it; any other has another.
+%   fitted again), the fingerprint <Name>_ica.mat is reused under. The
+%   model's key (ICAModelKey) is not made here: prepareICA makes it from FP
+%   and the fitted model itself (its U, to jsonencode's digits), so a
+%   refit that does not reproduce the model has another key and voids the
+%   choice.
 %
 %   See also EphysDataset.prepareICA, EphysDataset.icaProblems.
 
@@ -32,7 +32,6 @@ s = struct('schema', "ica-state/1", 'reader', string(obj.Reader.Kind), ...
     'FitHighpassHz', c.FitHighpassHz, 'FitSegmentSec', c.FitSegmentSec, 'FitSamples', c.FitSamples);
 inputs = string(jsonencode(s));
 fp = "";
-key = "";
 if nargout < 3
     return
 end
@@ -42,5 +41,4 @@ for k = 1:numel(obj.Files)
     if isscalar(f); modified(k) = round(f.datenum * 86400); end
 end
 fp = string(jsonencode(struct('inputs', inputs, 'modified', modified)));
-key = EphysDataset.optionsHash(struct('fingerprint', fp, 'model', string(tag)));
 end

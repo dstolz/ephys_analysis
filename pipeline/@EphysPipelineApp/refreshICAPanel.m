@@ -72,7 +72,9 @@ elseif inFile
 else
     txt = d.Name + ": not fitted yet (fitted on the first read, or open ICA components...)";
 end
-if how == "" && selection == "auto"
+if how == "" && d.ICAModelKey ~= ""   % a hand-made choice a refit voided ("waiting": no suggestion replaces it)
+    txt = txt + "; none removed (the choice made by hand was voided by a new fit).";
+elseif how == "" && selection == "auto"
     txt = txt + "; the suggestion rules pick the components on the first read.";
 elseif how == ""
     txt = txt + ".";

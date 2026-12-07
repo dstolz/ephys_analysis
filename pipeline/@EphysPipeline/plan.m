@@ -76,11 +76,15 @@ function T = plan(obj, opts)
 %                                  EphysDataset.icaProblems: with
 %                                  ICA.Selection "manual", its components
 %                                  were never chosen; a choice made on
-%                                  another model; no random access); rows of
+%                                  another model; with Selection "auto", a
+%                                  choice made by hand that a refit voided;
+%                                  no random access); rows of
 %                                  the steps that read the recording through
 %                                  it. Nothing is fitted to tell: a dataset
 %                                  without a model under "auto" is fitted and
-%                                  its components suggested when it runs
+%                                  its components suggested when it runs.
+%                                  An ICA value out of range is left to
+%                                  validate (checkRun), not marked per row
 %     error: ...                   a setting cannot apply to this dataset
 %                                  (e.g. LFP_Fs above the recording rate)
 %     error: analysis config       the Analysis step's config cannot be
@@ -459,8 +463,17 @@ end
 % here, before any step. Only the rows that read through it: detection when
 % it is on, the signals when one of them takes it or they erase the periods
 % the detection found. Nothing is fitted:
-% icaProblems looks at the dataset as it stands.
-if c.ICA.Enabled
+% icaProblems looks at the dataset as it stands (a hand-made choice a refit
+% voided under Selection "auto", waiting for a person, is one of its
+% problems). An ICA value out of its range is validate()'s to report, once:
+% the rows are not marked for it per dataset.
+icaValid = true;
+try
+    EphysDataset.validateICA(c.ICA);
+catch
+    icaValid = false;
+end
+if c.ICA.Enabled && icaValid
     G = c.Signals;
     reads = startsWith(T.Status, ["ready" "exists: overwrite" "exists: will re-sort"]) & ...
         (T.Step == "sorting" | T.Step == "spikes" | (T.Step == "artifacts" & c.Artifacts.Enabled) | ...

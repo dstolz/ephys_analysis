@@ -231,8 +231,10 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        recorded, while ICA is off, ICARemove is empty or
 %                        no signal derived is listed; a dataset ICA cannot
 %                        be applied to (icaProblems: components not
-%                        reviewed, a model they were not chosen on) is an
-%                        error (EphysDataset:ICA:Problems). The projection
+%                        reviewed, a model they were not chosen on, a
+%                        choice made by hand that a refit voided) is an
+%                        error (EphysDataset:ICA:Problems), before the
+%                        read and before any fit. The projection
 %                        spans every fitted channel, so with it all
 %                        channels are read and keepAmpChannels picks
 %                        from them; a channel the

@@ -25,7 +25,7 @@ cacheFile = fullfile(obj.outputFolder(), obj.Name + "_ica.mat");
 if ~isfile(cacheFile)
     return
 end
-[~, ~, fp] = icaFingerprint(obj, c, "");
+[~, ~, fp] = icaFingerprint(obj, c, true);
 try
     C = load(cacheFile, 'icaState');
     if isfield(C, 'icaState') && isstruct(C.icaState) && isscalar(C.icaState) ...

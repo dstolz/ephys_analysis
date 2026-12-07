@@ -151,7 +151,8 @@ function model = icaFit(X, opts)
 %
 %   Errors: icaFit:Fs, :Method, :NumComponents, :Exclude, :SegmentSamples,
 %   :LineHz, :MaxIterations, :Tolerance, :NonFinite, :TooFewSamples, :Rank
-%   (no variance), :NoPicard, :NoRica, :NotConverged.
+%   (no variance), :NoPicard, :NoRica, :NotConverged, :Rica (rica's
+%   weights not Z * TransformWeights, as its transform checks them).
 %
 %   Requires the Statistics and Machine Learning Toolbox (pca, kurtosis,
 %   corr; rica for Method "rica") and the Signal Processing Toolbox
@@ -438,7 +439,7 @@ while ~settled && rounds < 5
         error('icaFit:NotConverged', ['rica did not converge in %d iterations (fit %d)%s. Raise ' ...
             'MaxIterations, or fit on more samples.'], maxIter, rounds, warnText(wmsg));
     end
-    Wt = mdl.TransformWeights;
+    Wt = ricaWeights(mdl, Z, k);
     newSigma = ones(k, 1);
     newSigma(kurtosis(Z * Wt).' < 3) = -1;   % sub-Gaussian features
     settled = isequal(newSigma, sigma);
@@ -461,6 +462,31 @@ if iters == 0; iters = NaN; end      % FitInfo had no iteration count
 solver = struct('function', "rica", 'ContrastFcn', "logcosh", 'Lambda', lambda, 'Standardize', false, ...
     'InitialTransformWeights', "eye", 'IterationLimit', maxIter, 'GradientTolerance', tol, ...
     'NonGaussianityIndicator', sigma.', 'fits', rounds, 'orthonormalized', true);
+end
+
+
+function Wt = ricaWeights(mdl, Z, k)
+%ricaWeights  rica's TransformWeights [k x k] as features = Z * Wt, checked
+%   against its own transform on a few rows: a square matrix does not tell
+%   its orientation, so one that maps Z the other way round is transposed,
+%   and anything else is an error rather than a silent wrong rotation.
+Wt = double(mdl.TransformWeights);
+if ~isequal(size(Wt), [k k]) || ~all(isfinite(Wt), 'all')
+    error('icaFit:Rica', 'rica returned TransformWeights of size %s (expected %d x %d), or not finite.', ...
+        mat2str(size(Wt)), k, k);
+end
+rows = Z(1:min(size(Z, 1), 1000), :);
+F = double(transform(mdl, rows));
+scale = max(abs(F), [], 'all') + realmin;
+if max(abs(F - rows * Wt), [], 'all') <= 1e-8 * scale
+    return
+end
+if max(abs(F - rows * Wt.'), [], 'all') <= 1e-8 * scale
+    Wt = Wt.';
+    return
+end
+error('icaFit:Rica', ['rica''s transform is not Z * TransformWeights in either orientation: ' ...
+    'its model cannot be read as a rotation here.']);
 end
 
 

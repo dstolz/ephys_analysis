@@ -142,8 +142,8 @@ or MUA and SPIKE, should default to off.
     as recorded, then ICA, then ICA with the reference. The fourth, a signal that takes the
     reference but not ICA while another signal takes ICA, needs the recording as stored again:
     it is read a second time rather than rebuilt by adding the removed part back, which would
-    not be exact in single precision. The plan row and the progress say so; `checkMemory`
-    counts S_R and the passes.
+    not be exact in single precision. The progress says so; `checkMemory` counts S_R and the
+    passes.
   - The line-noise removal stays where it is, before every pass. The model was fitted on the
     recording with its line noise; this is documented.
   - `info.ica` records the method, the fit options, the model key, the components removed, their
@@ -168,8 +168,7 @@ or MUA and SPIKE, should default to off.
 - `validate.m`: member values; ranges; `Method` `"picard"` without `picard` on the path, or
   `"rica"` without the toolbox, is an error that names what to install; a warning for `"auto"`
   with every rule off; a warning for `ICA.Enabled` with a Signals step that ticks no signal for
-  it (the other reads still take it); a note in the plan row when the combination of ticks
-  costs a second read of the recording.
+  it (the other reads still take it).
 - `artifactConfig(a, r)` takes the section as a third, optional argument; `signalOptions.m`
   maps the three ticks to `icaSignals`. Older configs get the section from `normalizeSection`.
 

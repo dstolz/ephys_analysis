@@ -279,7 +279,7 @@ dlg.tick(2);
 dlg.fitAgain();
 check(isequal(dlg.remove(), 2) && contains(string(dlg.Ctl.Summary.Text), "same model"), ...
     'the same model (same key): the ticks kept');
-dlg = openDlg(st, ReadFcn=@readX, FitFcn=@() error('test:Fit', 'the fit did not converge'));
+dlg = openDlg(st, ReadFcn=@readX, FitFcn=@fitFails);   % not @() error(...): asked for an output, that is "Too many output arguments"
 dlg.tick(2);
 dlg.fitAgain();
 check(dlg.State.key == "modelA" && isequal(dlg.remove(), 2) ...
@@ -349,6 +349,10 @@ end
 
     function X = readFails(~, ~) %#ok<STOUT>
         error('test:ReadFails', 'the disk is gone');
+    end
+
+    function s = fitFails() %#ok<STOUT>
+        error('test:Fit', 'the fit did not converge');
     end
 
     function onSave(r)

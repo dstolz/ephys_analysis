@@ -78,7 +78,8 @@ check(contains(htmlD0, "common CAR referenced") && contains(htmlD0, "data-nav=""
     'ICA off: the signal heads and the recording box read as before');
 src = EphysTraceSource.recording(d);
 [mode, ch] = src.appliedReference();
-old = src.Kind + "|" + src.File + "|" + src.SignalType + "|" + src.Reference + "|" + d.Folder + "|" + mode + "|" + strjoin(string(ch), ",");
+% "": a recording source has no signal type (EphysTraceSource.SignalType is private)
+old = src.Kind + "|" + src.File + "|" + "" + "|" + src.Reference + "|" + d.Folder + "|" + mode + "|" + strjoin(string(ch), ",");
 check(src.key() == old && ~contains(src.key(), "ica") && ~isfield(src.stamp(), 'ica'), ...
     'ICA off: the source key is the one built the old way, and the stamp has no ica field');
 [h, nr] = src.appliedICA();
@@ -121,7 +122,7 @@ check(contains(htmlA, "components picked automatically: global, line noise, spik
 d.ICAModelKey = "an_older_model";   % "waiting": a hand-made choice a refit voided (Selection "auto")
 htmlW = string(PipelineDiagram.detail(cfgA, d));
 check(contains(htmlW, "choice voided by a new fit: a run stops until components are picked") ...
-    && ~contains(htmlW, "suggested at the first read"), ...
+    && ~contains(htmlW, "not reviewed: suggested at the first read"), ...   % the reference box says "its own Left out: suggested ..."
     'automatic picking, a hand-made choice voided by a refit: the box says it needs review, not a suggestion');
 d.ICAModelKey = "";
 check(contains(string(PipelineDiagram.detail(cfg1)), ">ICA denoising</div>") && ~contains(string(PipelineDiagram.detail(cfg1)), "removed:"), ...
@@ -198,7 +199,7 @@ end
 
 function writeRecording(recDir, name, X, Fs)
 %writeRecording  A universal-binary recording (float32, microvolts) of X.
-fid = fopen(fullfile(recDir, [name '.bin']), 'w', 'ieee-le');
+fid = fopen(fullfile(recDir, char(name + ".bin")), 'w', 'ieee-le');   % NAME is a string: [name '.bin'] would be two
 fwrite(fid, single(X.'), 'single');
 fclose(fid);
 BinaryReader.writeDescriptor(recDir, struct('data_file', string(name) + ".bin", 'dtype', "float32", ...

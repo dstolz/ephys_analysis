@@ -11,7 +11,12 @@ function runSorting(obj, opts)
 %   (probeFor: its own, else Probe.DefaultProbeFile) and the artifact
 %   intervals (manual periods always; the cached automatic detection when
 %   Artifacts.ApplyToSorting) blanked in the .bin. The manifest is rewritten
-%   after each launch / completion.
+%   after each launch / completion. With ICA.Enabled the .bin is written
+%   denoised: the dataset's ICA model and components are settled first
+%   (prepareICAFor, before the weighted CAR's state; a dataset whose
+%   components a run must not take, EphysDataset.icaProblems, is an
+%   "error" row). Kilosort4's own CAR (do_CAR) is decided by the
+%   reference alone, as without ICA (runKilosort).
 %
 %   Each dataset's run files and .bin are written first (Launch=false), then
 %   the run starts

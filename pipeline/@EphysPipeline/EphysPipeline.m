@@ -1418,7 +1418,7 @@ classdef EphysPipeline < handle
 
         function t = icaChoiceText(d)
             %icaChoiceText  The ICA components dataset D's reads take out, and who chose them, in words.
-            %   "removes component(s) 1, 3 (chosen by hand)" / "(suggested)",
+            %   "removes component(s) 1,3 (chosen by hand)" / "(suggested)",
             %   or "removes no component (...)". For the log (prepareICAFor).
             switch d.ICARemoveSource
                 case "manual";    who = "chosen by hand";

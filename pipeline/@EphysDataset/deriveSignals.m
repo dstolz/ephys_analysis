@@ -1318,15 +1318,23 @@ function SR = icaSources(X, ch, UR)
 %icaSources  The removed components' time courses S_R = X(:, CH) * UR'
 %   ([nRows x r] double), a block of rows at a time (the copy of a block in
 %   double is bounded). X is single; its values are exact in double and the
-%   product is taken in double, so S_R carries no single-precision rounding
+%   sums are taken in double, so S_R carries no single-precision rounding
 %   (r is small: S_R costs 8 bytes x r per sample, against 4 x nChannels
-%   for the recording).
+%   for the recording). The product is summed channel by channel in a
+%   fixed order, element by element, as EphysDataset.applyICA sums it, so
+%   with icaClean the cleaned columns are those of readChunkUV /
+%   readWindowUV to the last bit, whatever the blocks.
 nRows = size(X, 1);
 SR = zeros(nRows, size(UR, 1));
 blk = max(1, floor(2^24 / max(1, numel(ch))));   % about 16M samples per block
 for r0 = 1:blk:nRows
     r = r0:min(nRows, r0 + blk - 1);
-    SR(r, :) = double(X(r, ch)) * UR.';
+    Xb = double(X(r, ch));
+    S = zeros(numel(r), size(UR, 1));
+    for j = 1:numel(ch)
+        S = S + Xb(:, j) .* UR(:, j).';
+    end
+    SR(r, :) = S;
 end
 end
 
@@ -1337,10 +1345,11 @@ function B = icaClean(B, chans, ica, rows)
 %   x - S_R(rows, :) * AR(row of c, :)', worked in double and stored in B's
 %   class; the others are left as they are. In place (call as B =
 %   icaClean(B, ...)). The product is taken one component at a time, element
-%   by element (no matrix product, whose summation order may depend on the
-%   shape), so a sample is computed the same way whichever rows are cleaned
-%   together: the kept columns, the blocks of the reference, the local
-%   reference's columns and the kept periods take the same values.
+%   by element (no matrix product, whose rounding may depend on the
+%   shape), in EphysDataset.applyICA's order, so a sample is computed the
+%   same way whichever rows are cleaned together: the kept columns, the
+%   blocks of the reference, the local reference's columns and the kept
+%   periods take the same values, and those of the streamed reads.
 for j = find(ica.rowOf(chans) > 0)
     a = ica.AR(ica.rowOf(chans(j)), :);
     x = double(B(:, j));

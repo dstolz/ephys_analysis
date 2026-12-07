@@ -612,7 +612,11 @@ classdef ICAComponentsDialog < handle
                     strjoin(string(obj.Missing), ", "), n);
             end
             obj.Problems = p;
-            obj.Ctl.Problems.Text = strjoin(p, " ");
+            if isempty(p)
+                obj.Ctl.Problems.Text = "";
+            else
+                obj.Ctl.Problems.Text = strjoin(p, " ");
+            end
             obj.Ctl.Summary.Text = obj.summary();
             obj.Ctl.Save.Enable = matlab.lang.OnOffSwitchState(isempty(p));
             obj.Ctl.Suggest.Enable = matlab.lang.OnOffSwitchState(~isempty(obj.Rules) && n > 0 && obj.SuggestError == "");

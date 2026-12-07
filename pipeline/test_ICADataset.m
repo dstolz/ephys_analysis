@@ -1,0 +1,420 @@
+function test_ICADataset()
+%test_ICADataset  ICA denoising in EphysDataset's read path (prepareICA, applyICA).
+%   Builds universal-binary recordings (recording.json + a float32 or
+%   float64 .bin) and checks:
+%     1. ICA off: readChunkUV / readWindowUV, the manifest, referenceInfo,
+%        detectionSettings and the weighted CAR's state key are those of a
+%        dataset whose ArtifactConfig has no ICA at all, also with
+%        components chosen while ICA is off
+%     2. the projection in the read: readWindowUV of the whole recording is
+%        the recording times P' on the fitted channels (to 1e-9 of its
+%        scale) and the recording itself on the excluded and bad channels;
+%        readChunkUV over the stream plan, for several chunk sizes, laid
+%        end to end, is the window read exactly
+%     3. the order with the references: CAR, CMR, the weighted CAR and the
+%        local reference of the denoised read equal the same reference over
+%        a second recording, projected beforehand and written to disk;
+%        Reference=false reads as stored, Reference=false with Denoise=true
+%        the projected recording without a reference; a weighted-CAR read
+%        without the projection is refused
+%     4. the state (icaFit with Method "rica"): a second prepareICA and a new
+%        object reuse the model (no fit), a fit option fits again and voids
+%        the choice with a warning, the manifest round trip, Selection
+%        "auto" suggests and writes the manifest, Selection "manual" with no
+%        choice is a problem (icaProblems) that toBin refuses while a read
+%        returns the recording without ICA; Picard when it is on the path
+%     5. icaRecord and icaHash: off, the hash following ICARemove and the
+%        model's key, UR and AR rebuilding P, the compact record
+%     6. toBin end to end: its .bin is the projected, referenced recording
+%        times its scale, and a .bin made under another ICARemove is not
+%        reused
+%   Sections 1-3, 5 and 6 use a model given to prepareICA (its Model
+%   option), so they do not depend on the fit; section 4 fits.
+%   No Intan files or Python are needed (the Signal Processing and the
+%   Statistics and Machine Learning Toolboxes are).
+%
+%   Usage:  test_ICADataset
+
+here = fileparts(mfilename('fullpath'));
+addpath(here);
+addpath(fileparts(here));
+
+root = fullfile(tempdir, sprintf('ICADataset_test_%s', char(datetime('now', 'Format', 'yyyyMMdd_HHmmssSSS'))));
+mkdir(root);
+cleanup = onCleanup(@() rmdir(root, 's'));
+
+nPass = 0; nFail = 0;
+    function check(cond, msg)
+        if cond
+            nPass = nPass + 1;
+            fprintf('  PASS: %s\n', msg);
+        else
+            nFail = nFail + 1;
+            fprintf(2, '  FAIL: %s\n', msg);
+            LegacySuiteTest.checkFailed(msg);   % one failure per check in run_all_tests' report
+        end
+    end
+nFits = 0;
+    function countProgress(~, ~, ~)
+        nFits = nFits + 1;   % prepareICA reports only while it fits
+    end
+
+% --- fixture ----------------------------------------------------------------
+Fs = 2000;
+nS = 20 * Fs;
+nC = 8;
+t = (0:nS-1).' / Fs;
+rng(7);
+common = 150 * sin(2*pi*60*t) + 30 * randn(nS, 1);               % line noise and a broad common noise
+X = 6 * randn(nS, nC) + common .* linspace(0.5, 1.5, nC) + [40 -20 0 15 5 -10 25 0];
+X(round(7 * Fs) + (1:30), [2 5]) = X(round(7 * Fs) + (1:30), [2 5]) + [500 700];   % a local burst
+X = double(single(X));                                            % what the float32 file holds
+scale = max(abs(X), [], 'all');
+recDir = writeRecording(root, 'icarec', X, Fs, "float32");
+
+% The fitted channels: all but channel 7 (excluded) and 3 (bad).
+ch = [1 2 4 5 6 8];
+g = numel(ch);
+U = eye(g) + 0.3 * randn(g);                                      % a hand-made model
+A = inv(U);
+M = struct('U', U, 'A', A, 'method', "given");
+R = [2 5];
+P = eye(g) - A(:, R) * U(R, :);
+Xp = X;
+Xp(:, ch) = X(:, ch) - (X(:, ch) * U(R, :).') * A(:, R).';       % projected beforehand, independently
+projDir = writeRecording(root, 'icaproj', Xp, Fs, "double");      % double: stored as computed
+
+fprintf('\n== 1. ICA off ==\n');
+dsA = EphysDataset(recDir);                % a dataset whose config has never heard of ICA
+dsA.OutputDir = fullfile(root, 'outA');
+aA = rmfield(EphysDataset.defaultArtifactConfig(), 'ICA');
+dsA.ArtifactConfig = aA;
+dsB = EphysDataset(recDir);                % ICA in the config, off
+dsB.OutputDir = fullfile(root, 'outA');
+aB = EphysDataset.defaultArtifactConfig();
+aB.ICA.Method = "rica";
+aB.ICA.Selection = "auto";
+dsB.ArtifactConfig = aB;
+for d = [dsA dsB]
+    d.ReferenceExclude = double.empty(1, 0);
+    d.ReferenceExcludeSource = "manual";
+end
+plan = dsA.streamPlan(MaxChunkSamples=round(3.3 * Fs));
+same = true;
+for i = 1:numel(plan)
+    same = same && isequal(dsA.readChunkUV(plan(i)), dsB.readChunkUV(plan(i)));
+end
+check(same && isequal(dsA.readWindowUV(123, 4567), dsB.readWindowUV(123, 4567)) ...
+    && isequal(dsB.readWindowUV(0, nS), X) && isempty(dsB.ICAState), ...
+    'readChunkUV / readWindowUV: the recording as stored, as without ICA; nothing fitted');
+mA = rmfield(dsA.manifestStruct(), 'updated');
+mB = rmfield(dsB.manifestStruct(), 'updated');
+check(isequaln(mA, mB) && ~isfield(mB, 'ica'), 'the manifest is the same, with no ica block');
+check(isequaln(dsA.referenceInfo(), dsB.referenceInfo()) && ~isfield(dsB.referenceInfo(), 'ica') ...
+    && isequaln(EphysDataset.detectionSettings(aA), EphysDataset.detectionSettings(aB)) ...
+    && ~isfield(EphysDataset.detectionSettings(aB), 'ICA'), ...
+    'referenceInfo and detectionSettings are the same, without ICA');
+for d = [dsA dsB]
+    setRef(d, "car", false);
+end
+check(isequal(dsA.readWindowUV(0, nS), dsB.readWindowUV(0, nS)), 'CAR reads are the same');
+wcarOpts = struct('Order', 1, 'Alpha1k', 1, 'DriftPerSec', 1, 'Q', 30, 'HighpassHz', 0, 'Estimate', "prior");
+for d = [dsA dsB]
+    setRef(d, "wcar", false);
+    a = d.ArtifactConfig; a.ReferenceWCAR = wcarOpts; d.ArtifactConfig = a;
+end
+stA = dsA.prepareWCAR(Cache=false);
+stB = dsB.prepareWCAR(Cache=false);
+check(stA.key == stB.key && ~contains(stB.key, "ica") && isequal(dsA.readWindowUV(100, 999), dsB.readWindowUV(100, 999)), ...
+    'the weighted CAR''s state key and reads are the same');
+dsB.ICARemove = [1 2];                     % a choice kept while ICA is off
+dsB.ICARemoveSource = "manual";
+stB2 = dsB.prepareWCAR(Cache=false);
+check(stB2.key == stA.key && isequal(dsA.readWindowUV(0, nS), dsB.readWindowUV(0, nS)) ...
+    && dsB.icaHash() == "" && isequal(dsB.icaRecord(), struct('enabled', false)) && isempty(dsB.ICAState), ...
+    'components chosen while ICA is off change no read, key or record');
+check(isfield(dsB.manifestStruct(), 'ica'), 'the choice itself is kept in the manifest');
+
+fprintf('\n== 2. the projection in the read ==\n');
+dsP = EphysDataset(recDir);
+dsP.OutputDir = fullfile(root, 'outP');
+dsQ = EphysDataset(projDir);               % the recording projected beforehand, no ICA
+dsQ.OutputDir = fullfile(root, 'outQ');
+for d = [dsP dsQ]
+    d.ExcludeChannels = 7;
+    d.BadChannels = 3;
+    d.BadChannelsSource = "manual";
+    d.ReferenceExclude = double.empty(1, 0);
+    d.ReferenceExcludeSource = "manual";
+    a = d.ArtifactConfig; a.ExcludeBadChannels = true; a.ReferenceWCAR = wcarOpts; d.ArtifactConfig = a;
+end
+setICA(dsP, struct('Enabled', true, 'Method', "rica"));
+dsP.ICARemove = R;
+dsP.ICARemoveSource = "manual";
+stP = dsP.prepareICA(Model=M);
+check(isstruct(stP) && isequal(stP.channels, ch) && isequal(stP.U, U) && dsP.ICAModelKey == stP.key ...
+    && isfile(fullfile(dsP.OutputDir, "icarec_ica.mat")) && isequal(dsP.ICARemove, R), ...
+    'prepareICA(Model=): the given model over the channels kept, cached, the choice on its key');
+Y = dsP.readWindowUV(0, nS);
+check(isequal(size(Y), [nS nC]) && max(abs(Y(:, ch) - X(:, ch) * P.'), [], 'all') < 1e-9 * scale, ...
+    'readWindowUV: the fitted channels times P'' (to 1e-9 of the scale)');
+check(isequal(Y(:, [3 7]), X(:, [3 7])), 'the bad and the excluded channel pass through unchanged');
+ok = true;
+for mcs = [round(1.7 * Fs), 4999, nS]
+    planP = dsP.streamPlan(MaxChunkSamples=mcs);
+    C = cell(numel(planP), 1);
+    for i = 1:numel(planP)
+        C{i} = dsP.readChunkUV(planP(i));
+    end
+    ok = ok && isequal(vertcat(C{:}), Y);
+end
+check(ok, 'readChunkUV over the stream plan (chunks of 1.7 s, 4999 samples, the whole), laid end to end, is the window read exactly');
+check(isequal(dsP.readWindowUV(12345, 678), Y(12345 + (1:678), :)), 'any window is the same rows of the whole read');
+
+fprintf('\n== 3. the order with the references ==\n');
+modes = ["car" "cmr" "wcar" "car"];
+locals = [false false false true];
+for k = 1:numel(modes)
+    for d = [dsP dsQ]
+        setRef(d, modes(k), locals(k));
+        d.LocalReferenceMap = struct('reference', 1, 'channels', [2 4 5 6 8]);
+    end
+    YP = dsP.readWindowUV(0, nS);
+    YQ = dsQ.readWindowUV(0, nS);
+    planP = dsP.streamPlan(MaxChunkSamples=round(2.9 * Fs));
+    C = cell(numel(planP), 1);
+    for i = 1:numel(planP)
+        C{i} = dsP.readChunkUV(planP(i));
+    end
+    what = upper(modes(k));
+    if locals(k); what = "local reference, then CAR"; end
+    check(max(abs(YP - YQ), [], 'all') < 1e-9 * scale && max(abs(vertcat(C{:}) - YQ), [], 'all') < 1e-9 * scale, ...
+        what + ": ICA, then the reference, is the reference over the recording projected beforehand (window and chunks)");
+end
+setRef(dsP, "car", false);
+check(isequal(dsP.readWindowUV(0, nS, Reference=false), X), 'Reference=false: the recording as stored');
+check(max(abs(dsP.readWindowUV(0, nS, Reference=false, Denoise=true) - Xp), [], 'all') < 1e-9 * scale, ...
+    'Reference=false, Denoise=true: the projected recording, without a reference');
+check(max(abs(dsP.readWindowUV(0, nS, Denoise=false) - (X - mean(X(:, ch), 2))), [], 'all') < 1e-9 * scale, ...
+    'Denoise=false: the reference over the recording as stored');
+setRef(dsP, "wcar", false);
+check(strcmp(errorId(@() dsP.readWindowUV(0, 10, Denoise=false)), 'EphysDataset:readChunkUV:WCARWithoutICA'), ...
+    'a weighted-CAR read without the projection its state was worked out with is refused');
+stW = dsP.prepareWCAR();
+check(contains(stW.key, dsP.icaHash()), 'the weighted CAR''s state key holds icaHash');
+setRef(dsP, "none", false);
+
+fprintf('\n== 5. icaRecord and icaHash ==\n');
+check(dsA.icaHash() == "" && isequal(dsA.icaRecord(), struct('enabled', false)), 'off: no hash, enabled false');
+h1 = dsP.icaHash();
+r = dsP.icaRecord();
+check(strlength(h1) == 16 && r.enabled && r.key == stP.key && isequal(r.remove, R) && r.source == "manual" ...
+    && isequal(r.channels, ch) && max(abs((eye(g) - r.AR * r.UR) - P), [], 'all') < 1e-12 ...
+    && isequal(size(r.varianceRemoved), [1 g]), ...
+    'icaRecord: key, remove, source, channels, and UR / AR that rebuild P');
+ri = dsP.referenceInfo();
+rr = EphysDataset.referenceRecord(ri);
+check(isfield(ri, 'ica') && isequal(ri.ica, r) && isfield(rr, 'ica') && rr.ica.key == stP.key ...
+    && rr.ica.remove == "2,5" && ~isfield(rr.ica, 'UR') && ~isfield(rr.ica, 'AR'), ...
+    'referenceInfo carries the record; referenceRecord its compact form (key, remove, no UR / AR)');
+dsP.ICARemove = 2;
+h2 = dsP.icaHash();
+dsP.ICARemove = R;
+check(h2 ~= h1 && dsP.icaHash() == h1, 'the hash follows ICARemove');
+M2 = M;
+M2.U = U + 0.01;
+M2.A = inv(M2.U);
+lastwarn('');
+st2 = dsP.prepareICA(Model=M2);
+[~, wid] = lastwarn();
+check(st2.key ~= stP.key && strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') && isempty(dsP.ICARemove) ...
+    && dsP.ICARemoveSource == "" && dsP.ICAModelKey == st2.key && dsP.icaHash() == "", ...
+    'another model: another key, the choice voided with a warning, no hash');
+dsP.ICARemove = R;
+check(dsP.ICARemoveSource == "" && dsP.icaHash() ~= h1 && dsP.ICARemoveSource == "manual", ...
+    'the same components on another model: another hash (a choice set without a source is "manual")');
+dsP.prepareICA(Model=M);                   % back to the first model
+dsP.ICARemove = R;
+dsP.ICARemoveSource = "manual";
+check(dsP.icaHash() == h1, 'the first model again: its key, its hash');
+
+fprintf('\n== 6. toBin ==\n');
+setRef(dsP, "car", false);
+binP = fullfile(root, 'binP', 'p.bin');
+info = dsP.toBin(BinFile=binP, Dtype="float32", Scale=4, Reuse=true);
+B = readBin(binP, nC);
+refCh = dsP.referenceChannels();
+Yexp = Xp - mean(Xp(:, refCh), 2);
+meta = readJsonFile(fullfile(root, 'binP', 'p.json'));
+check(~info.reused && isequal(size(B), [nS nC]) && max(abs(B / 4 - Yexp), [], 'all') < 1e-6 * scale ...
+    && isfield(info.reference, 'ica') && isfield(meta.reference, 'ica'), ...
+    'toBin: the projected, referenced recording times its scale; the sidecar records the projection');
+info2 = dsP.toBin(BinFile=binP, Dtype="float32", Scale=4, Reuse=true);
+check(info2.reused, 'the same settings and choice: the .bin is reused');
+dsP.ICARemove = 2;
+info3 = dsP.toBin(BinFile=binP, Dtype="float32", Scale=4, Reuse=true);
+B3 = readBin(binP, nC);
+X2 = X;
+X2(:, ch) = X(:, ch) - (X(:, ch) * U(2, :).') * A(:, 2).';
+check(~info3.reused && max(abs(B3 / 4 - (X2 - mean(X2(:, refCh), 2))), [], 'all') < 1e-6 * scale, ...
+    'another ICARemove: the .bin is written again, with that projection');
+dsP.ICARemove = R;
+
+fprintf('\n== 4. the state (fitted with rica) ==\n');
+nF = 8;
+S = randn(nS, nF).^3;                       % heavy-tailed sources
+XF = S * (eye(nF) + 0.5 * randn(nF)).' * 10 + 0.5 * randn(nS, nF);
+XF = double(single(XF));
+fitDir = writeRecording(root, 'icafit', XF, Fs, "float32");
+fitOut = fullfile(root, 'outF');
+cacheF = fullfile(fitOut, "icafit_ica.mat");
+icaF = struct('Enabled', true, 'Method', "rica", 'FitSamples', 4000, 'FitSegmentSec', 0.5);
+dsF = EphysDataset(fitDir);
+dsF.OutputDir = fitOut;
+setICA(dsF, icaF);
+dsF.ManualArtifacts = [6.4 6.6];            % inside the second segment (6.5-7 s)
+nFits = 0;
+st1 = dsF.prepareICA(ProgressFcn=@countProgress);
+check(isstruct(st1) && nFits == 5 && isfile(cacheF) && st1.fit.segments == 4 && st1.fit.segmentSamples == 1000 ...
+    && isequal(st1.fit.starts, [0 13000 26000 39000]) && isequal(st1.fit.excludedIntervals, [6.4 6.6]) ...
+    && isequal(st1.channels, 1:nF) && size(st1.U, 2) == nF && dsF.ICAModelKey == st1.key, ...
+    'prepareICA: four segments of 0.5 s spread evenly, the manual period noted, cached, the key kept');
+nFits = 0;
+stR = dsF.prepareICA(ProgressFcn=@countProgress);
+check(nFits == 0 && stR.created == st1.created && isequal(stR.U, st1.U), 'a second call: the model held, no fit');
+dsF2 = EphysDataset(fitDir);
+dsF2.OutputDir = fitOut;
+setICA(dsF2, icaF);
+nFits = 0;
+stC = dsF2.prepareICA(ProgressFcn=@countProgress);
+check(nFits == 0 && stC.created == st1.created && stC.key == st1.key && isequal(stC.U, st1.U), ...
+    'a new object: the model read from <Name>_ica.mat, no fit');
+dsF.ManualArtifacts = zeros(0, 2);
+setICA(dsF, struct('LineHz', 50, 'Selection', "manual", 'Suggest_Breadth', 0.5));
+nFits = 0;
+dsF.prepareICA(ProgressFcn=@countProgress);
+check(nFits == 0, 'the manual periods, LineHz, Selection and the rules keep the model');
+dsF.ICARemove = 1;
+dsF.ICARemoveSource = "manual";
+dsF.prepareICA();
+check(isequal(dsF.ICARemove, 1), 'the model held: the choice kept');
+setICA(dsF, struct('FitSamples', 6000));
+lastwarn('');
+nFits = 0;
+st3 = dsF.prepareICA(ProgressFcn=@countProgress);
+[~, wid] = lastwarn();
+check(nFits > 0 && st3.key ~= st1.key && st3.fit.samplesWanted == 6000 && strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') ...
+    && isempty(dsF.ICARemove) && dsF.ICARemoveSource == "" && dsF.ICAModelKey == st3.key, ...
+    'FitSamples changed: fitted again, another key, the choice voided with a warning');
+dsF.ICARemove = [1 3];
+dsF.ICARemoveSource = "manual";
+dsF.writeManifest();
+m = EphysDataset.readManifest(dsF.manifestFile());
+dsN = EphysDataset(fitDir);
+dsN.applyManifest();
+check(isfield(m, 'ica') && string(m.ica.remove) == "1,3" && string(m.ica.source) == "manual" ...
+    && string(m.ica.model) == st3.key && isequal(dsN.ICARemove, [1 3]) && dsN.ICARemoveSource == "manual" ...
+    && dsN.ICAModelKey == st3.key, 'the manifest round trip: remove, source, model');
+icaAuto = icaF;
+icaAuto.FitSamples = 6000;
+icaAuto.Selection = "auto";
+dsAu = EphysDataset(fitDir);
+dsAu.OutputDir = fitOut;
+setICA(dsAu, icaAuto);
+nFits = 0;
+stAu = dsAu.prepareICA(ProgressFcn=@countProgress);
+c = dsAu.ArtifactConfig.ICA;
+rules = struct('Breadth', c.Suggest_Breadth, 'CarCorr', c.Suggest_CarCorr, 'LineRatio', c.Suggest_LineRatio, ...
+    'Kurtosis', c.Suggest_Kurtosis, 'ArtifactRatio', c.Suggest_ArtifactRatio);
+mAu = EphysDataset.readManifest(dsAu.manifestFile());
+check(nFits == 0 && dsAu.ICARemoveSource == "suggested" && isequal(dsAu.ICARemove, reshape(double(icaSuggest(stAu, rules)), 1, [])) ...
+    && string(mAu.ica.source) == "suggested" && string(mAu.ica.model) == stAu.key && isempty(dsAu.icaProblems()), ...
+    'Selection "auto": icaSuggest chooses, marked "suggested", the manifest written; no problem');
+icaMan = icaAuto;
+icaMan.Selection = "manual";
+dsM = EphysDataset(fitDir);
+dsM.OutputDir = fitOut;
+setICA(dsM, icaMan);
+pM = dsM.icaProblems();
+check(isscalar(pM) && contains(pM, "not chosen"), 'Selection "manual", nothing chosen: icaProblems says so');
+check(isequal(dsM.readWindowUV(0, 500), XF(1:500, :)), ...
+    'a read of it is the recording without ICA (nothing is removed until components are chosen)');
+check(strcmp(errorId(@() dsM.toBin(BinFile=fullfile(root, 'binM', 'm.bin'))), 'EphysDataset:ICA:Problems') ...
+    && ~isfile(fullfile(root, 'binM', 'm.bin')), 'toBin refuses to write it (EphysDataset:ICA:Problems)');
+dsM.ICARemove = 2;
+dsM.ICARemoveSource = "manual";
+dsM.ICAModelKey = "another-model";
+pM = dsM.icaProblems();
+check(isscalar(pM) && contains(pM, "another model"), 'a choice made on another model: icaProblems says so');
+dsM.ICAModelKey = "";
+setICA(dsM, struct('Method', "picard"));
+if usePicard()
+    dsPic = EphysDataset(fitDir);
+    dsPic.OutputDir = fullfile(root, 'outPicard');
+    setICA(dsPic, struct('Enabled', true, 'Method', "picard", 'FitSamples', 4000, 'FitSegmentSec', 0.5));
+    stPic = dsPic.prepareICA();
+    check(string(stPic.method) == "picard" && size(stPic.U, 2) == nF && stPic.key ~= st1.key, ...
+        'Method "picard": fitted with Picard, under a key of its own');
+else
+    fprintf('  (skipped: Picard is not on the path, usePicard)\n');
+end
+
+fprintf('\n%d passed, %d failed\n', nPass, nFail);
+if nFail > 0
+    error('test_ICADataset:Failures', '%d checks failed.', nFail);
+end
+end
+
+
+function recDir = writeRecording(root, name, X, Fs, dtype)
+%writeRecording  A universal-binary recording of X (microvolts), stored as
+%   DTYPE: "float32" (single) or "double" (as computed).
+recDir = fullfile(root, name);
+mkdir(recDir);
+fid = fopen(fullfile(recDir, [name '.bin']), 'w', 'ieee-le');
+if dtype == "double"
+    fwrite(fid, X.', 'double');
+else
+    fwrite(fid, single(X.'), 'single');
+end
+fclose(fid);
+BinaryReader.writeDescriptor(recDir, struct('data_file', string(name) + ".bin", 'dtype', dtype, ...
+    'n_chan', size(X, 2), 'fs', Fs, 'gain_to_uV', 1, 'offset', 0));
+end
+
+
+function B = readBin(file, nChan)
+%readBin  A float32 .bin as [nSamples x nChan] double.
+fid = fopen(file, 'r', 'ieee-le');
+B = fread(fid, [nChan, Inf], 'single=>double').';
+fclose(fid);
+end
+
+
+function setICA(ds, fields)
+%setICA  Set FIELDS of DS's ArtifactConfig.ICA.
+a = EphysDataset.normalizeArtifactConfig(ds.ArtifactConfig);
+for f = string(fieldnames(fields)).'
+    a.ICA.(f) = fields.(f);
+end
+ds.ArtifactConfig = a;
+end
+
+
+function setRef(ds, mode, local)
+%setRef  DS's common reference MODE and its local reference (on: LOCAL).
+a = ds.ArtifactConfig;
+a.Reference = mode;
+a.LocalReference = local;
+ds.ArtifactConfig = a;
+end
+
+
+function id = errorId(fcn)
+id = '';
+try
+    fcn();
+catch ME
+    id = ME.identifier;
+end
+end

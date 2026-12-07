@@ -143,7 +143,9 @@ end
 
 function tf = signalsTakeICA(G)
 %signalsTakeICA  Whether a derived signal the Signals section G writes takes the ICA projection.
-tf = any([G.LFP & G.LFP_ICA, G.MUA & G.MUA_ICA, G.SPIKE & G.SPIKE_ICA]);
+%   A tick G lacks is on, as the section's defaults have it.
+tick = @(t) ~isfield(G, t) || logical(G.(t));
+tf = any([G.LFP && tick('LFP_ICA'), G.MUA && tick('MUA_ICA'), G.SPIKE && tick('SPIKE_ICA')]);
 end
 
 

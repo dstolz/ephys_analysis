@@ -78,7 +78,7 @@ or MUA and SPIKE, should default to off.
 
 ### 1. Core: `pipeline/icaFit.m`, `icaProjection.m`, `icaSuggest.m` (new, public so tests call them directly)
 
-- `model = icaFit(X, Fs=..., Method=..., NumComponents=NaN, Seed=0)`: X is the fit sample
+- `model = icaFit(X, Fs=..., Method=..., NumComponents=NaN, Exclude=..., SegmentSamples=...)`: X is the fit sample
   [nSamples x nGood], already high-passed.
   1. Center; whiten with `pca` (Statistics and Machine Learning Toolbox). `NumComponents` NaN =
      the numerical rank, so a null direction is dropped and reported, never inverted.
@@ -107,10 +107,12 @@ or MUA and SPIKE, should default to off.
 - `prepareICA(Refresh=, ProgressFcn=)` (new, modeled on `prepareWCAR`):
   - The channels fitted: all but `ExcludeChannels` and the bad channels in force
     (`excludedChannels`). The others pass through unchanged.
-  - The fit sample: windows of `FitWindowSec` spread evenly over the recording
+  - The fit sample: segments of `FitSegmentSec` spread evenly over the recording
     (`readWindowUV`, as stored), each high-passed at `FitHighpassHz` with
     `EphysDataset.filterContinuous` and its edges trimmed, the manual artifact periods left out,
-    thinned to `FitSamples` rows. Needs random access, as the weighted CAR does.
+    enough of them for `FitSamples` rows (at least 30 x channels^2). The segments stay
+    contiguous, so the components' spectra are taken within them. Needs random access, as the
+    weighted CAR does.
   - Kept as `<outputFolder>/<Name>_ica.mat` with a fingerprint (reader, files and their modified
     times, sample count, rate, channels fitted, the fit options, the method and its version).
     A refit whose key differs from `ICAModelKey` voids the choice: `ICARemoveSource` goes back
@@ -158,8 +160,8 @@ or MUA and SPIKE, should default to off.
 ### 3. Config (`pipeline/@EphysPipelineConfig`)
 
 - `defaults.m`, new section `ICA`: `Enabled` false, `Method` `"picard"`, `NumComponents` NaN,
-  `FitHighpassHz` 1, `FitWindowSec` 10, `FitSamples` 2^20 (at least 30 x components^2; a
-  starting value), `Seed` 0, `Selection` `"manual"`, the suggestion rules `Suggest_*`
+  `FitHighpassHz` 1, `FitSegmentSec` 2, `FitSamples` 2^20 (at least 30 x channels^2; a
+  starting value), `Selection` `"manual"`, the suggestion rules `Suggest_*`
   (thresholds for breadth with common-average correlation, line ratio, kurtosis, artifact
   share; each NaN = rule off), `LineHz` 60. `Signals.LFP_ICA`, `MUA_ICA`, `SPIKE_ICA`, each true
   (decision 5): which derived signals take it while `ICA.Enabled` is on.
@@ -226,7 +228,9 @@ or MUA and SPIKE, should default to off.
 
 ### 7. Tests
 
-New `pipeline/test_ICADenoise.m` (function style, `check()`, as `test_WeightedCAR.m`):
+New suites (function style, `check()`, as `test_WeightedCAR.m`): `pipeline/test_ICADenoise.m`
+(the core), `test_ICADataset.m` (the read path and the state) and `test_ICADeriveSignals.m`.
+Between them:
 1. Recovery: known sources through a known mixing matrix; each method's Amari index below a
    bound, and a refit gives the same model bit for bit.
 2. Projection: removing component k zeroes source k's share (to the estimate's accuracy) and
@@ -267,7 +271,7 @@ a dialog suite `test_ICAComponentsDialog` (as `test_LocalReferenceDialog`),
 
 - Suites named by `python .github/scripts/select_suites.py --worktree --sections --why --expect`
   once the change is finished, run through `tools\Run-Tests.ps1 -Select`. Expected:
-  `test_ICADenoise`, `test_ICAComponentsDialog`, `test_CommonReference`, `test_WeightedCAR`,
+  `test_ICADenoise`, `test_ICADataset`, `test_ICADeriveSignals`, `test_ICAComponentsDialog`, `test_CommonReference`, `test_WeightedCAR`,
   `test_DeriveSignals`, `test_EphysDataset`, `test_EphysPipelineConfig`, `test_EphysPipeline`,
   `test_EphysPipelineScript`, `test_PipelineScriptSave`, `test_ClassdefDeclarations`,
   `test_EphysTraceViewer`, `test_Provenance`, and the sections of `test_EphysPipelineApp` that

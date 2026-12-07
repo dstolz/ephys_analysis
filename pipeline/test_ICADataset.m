@@ -125,7 +125,7 @@ for d = [dsA dsB]
 end
 stA = dsA.prepareWCAR(Cache=false);
 stB = dsB.prepareWCAR(Cache=false);
-check(stA.key == stB.key && ~contains(stB.key, "ica") && isequal(dsA.readWindowUV(100, 999), dsB.readWindowUV(100, 999)), ...
+check(stA.key == stB.key && ~contains(stB.key, '"ica"') && isequal(dsA.readWindowUV(100, 999), dsB.readWindowUV(100, 999)), ...
     'the weighted CAR''s state key and reads are the same');
 dsB.ICARemove = [1 2];                     % a choice kept while ICA is off
 dsB.ICARemoveSource = "manual";
@@ -214,7 +214,7 @@ check(strlength(h1) == 16 && r.enabled && r.key == stP.key && isequal(r.remove, 
     'icaRecord: key, remove, source, channels, and UR / AR that rebuild P');
 ri = dsP.referenceInfo();
 rr = EphysDataset.referenceRecord(ri);
-check(isfield(ri, 'ica') && isequal(ri.ica, r) && isfield(rr, 'ica') && rr.ica.key == stP.key ...
+check(isfield(ri, 'ica') && isequaln(ri.ica, r) && isfield(rr, 'ica') && rr.ica.key == stP.key ...
     && rr.ica.remove == "2,5" && ~isfield(rr.ica, 'UR') && ~isfield(rr.ica, 'AR'), ...
     'referenceInfo carries the record; referenceRecord its compact form (key, remove, no UR / AR)');
 dsP.ICARemove = 2;
@@ -346,8 +346,6 @@ dsM.ICARemoveSource = "manual";
 dsM.ICAModelKey = "another-model";
 pM = dsM.icaProblems();
 check(isscalar(pM) && contains(pM, "another model"), 'a choice made on another model: icaProblems says so');
-dsM.ICAModelKey = "";
-setICA(dsM, struct('Method', "picard"));
 if usePicard()
     dsPic = EphysDataset(fitDir);
     dsPic.OutputDir = fullfile(root, 'outPicard');

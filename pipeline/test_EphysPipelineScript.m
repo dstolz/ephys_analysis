@@ -9,8 +9,10 @@ function test_EphysPipelineScript()
 %   session (behavior step pairing and approving the trials) and requires
 %   the same pairing and behavior file. Also checks that disabled steps are
 %   commented out in the compact script, that it stops on run()'s checks, that
-%   the standalone script never uses the EphysPipeline runner, and that
-%   literal(v) round-trips through eval.
+%   the standalone script never uses the EphysPipeline runner, that
+%   literal(v) round-trips through eval, and that ICA denoising is written
+%   into the script only while it is on (its stepOptions then hash as the
+%   pipeline does).
 %
 %   Usage:  test_EphysPipelineScript
 
@@ -198,6 +200,32 @@ check(isempty(mS) || ~any(isErr(mS)), 'standalone script has no checkcode errors
 if ~isempty(mS) && any(isErr(mS)); disp(mS(isErr(mS))); end
 mG = checkcode(gpuFile, '-id');
 check(isempty(mG) || ~any(isErr(mG)), 'the standalone script with background runs on two GPUs has no checkcode errors');
+% ICA denoising: nothing of it is written while it is off, whatever its
+% settings; with it on, the script carries the section, stops where a run
+% stops and settles each dataset's model before the steps.
+cfgIoff = cfgB; cfgIoff.ICA.Method = "rica"; cfgIoff.ICA.NumComponents = 3; cfgIoff.Signals.LFP_ICA = false;
+check(isequal(scriptBody(txtS), scriptBody(EphysPipelineScript.standalone(cfgIoff))) ...
+    && ~contains(txtS, "artifactConfig.ICA") && ~contains(txtS, "stepOptions.ICA") && ~contains(txtS, "_ICA = ") ...
+    && ~contains(txtS, "prepareICA") && ~contains(txtS, "requireICA"), ...
+    'ICA off: the standalone script holds nothing of it but the config listing');
+cfgIon = cfgB; cfgIon.ICA.Enabled = true; cfgIon.ICA.Method = "rica";
+icaFile = fullfile(root, 'scripts', 'run_ica.m');
+txtI = EphysPipelineScript.standalone(cfgIon, File=icaFile);
+check(contains(txtI, "artifactConfig.ICA.Enabled = true;") && contains(txtI, "artifactConfig.ICA.Method = ""rica"";") ...
+    && contains(txtI, "stepOptions.ICA.Method = ""rica"";") && contains(txtI, "stepOptions.Signals.LFP_ICA = true;") ...
+    && contains(txtI, "EphysPipeline.requireICA(d)") && contains(txtI, "d.prepareICA();") ...
+    && strfind(txtI, "d.prepareICA();") < strfind(txtI, "%% Probe (preflight)"), ...
+    'ICA on: the script carries the section, stops on a dataset a run must not read and settles each model before the steps');
+mI = checkcode(icaFile, '-id');
+check(isempty(mI) || ~any(isErr(mI)), 'the standalone script with ICA has no checkcode errors');
+d.ICARemove = 1; d.ICARemoveSource = "manual"; d.ICAModelKey = "model-a";   % set by hand: nothing is fitted
+soOff = scriptStepOptions(txtS);
+soOn = scriptStepOptions(txtI);
+check(EphysPipeline.configHash(soOff, "spikes", d) == EphysPipeline.configHash(cfgB, "spikes", d) ...
+    && EphysPipeline.configHash(soOn, "spikes", d) == EphysPipeline.configHash(cfgIon, "spikes", d) ...
+    && EphysPipeline.configHash(soOn, "spikes", d) ~= EphysPipeline.configHash(soOff, "spikes", d), ...
+    'the script''s stepOptions give the hash a pipeline run with the config records, with ICA off and on');
+d.ICARemove = []; d.ICARemoveSource = ""; d.ICAModelKey = "";
 
 fprintf('\n== 3. run both ==\n');
 outC = runScript(compactFile);
@@ -342,6 +370,23 @@ fprintf('\n================  %d passed, %d failed  ================\n', nPass, n
 if nFail > 0
     error('test_EphysPipelineScript:Failures', '%d checks failed.', nFail);
 end
+end
+
+
+function L = scriptBody(txt)
+%scriptBody  A script's lines but the date and the config listing of its header.
+L = splitlines(string(txt));
+L = L(~startsWith(L, "%   ") & ~startsWith(L, "% Generated "));
+end
+
+
+function s = scriptStepOptions(txt)
+%scriptStepOptions  The stepOptions struct a standalone script's text builds.
+L = splitlines(string(txt));
+L = L(startsWith(L, "stepOptions = ") | startsWith(L, "stepOptions."));
+stepOptions = struct(); %#ok<NASGU> built by the lines below
+eval(char(strjoin(L, newline)));
+s = stepOptions;
 end
 
 

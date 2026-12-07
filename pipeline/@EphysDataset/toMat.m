@@ -14,7 +14,11 @@ function out = toMat(obj, opts)
 %   Every file carries info.artifacts, the artifact periods erased before
 %   the signals were derived (SignalOptions.artifactIntervals; see
 %   deriveSignals), so whatever reads one signal knows which of its rows
-%   they cover.
+%   they cover. When a signal took the ICA projection (deriveSignals'
+%   icaSignals, ArtifactConfig.ICA), every file carries info.ica (the
+%   model's key, the components removed and the UR / AR that rebuild the
+%   projection, and the signals that took it) and info.<TYPE>.ica; a run
+%   without it writes neither.
 %   The events are the recording's digital lines plus the derived events
 %   of the behavior file marked InDataset (readDerivedEvents; deriveEvents),
 %   which info.derivedEvents lists; the behavior step keeps them up to date
@@ -22,7 +26,9 @@ function out = toMat(obj, opts)
 %   AUX (the accelerometer inputs) is written only when the recording has
 %   them: a requested AUX that is absent gets no _AUX file.
 %   ds.Processing.signals records how the signals were made (every option as
-%   run, the reference and the signals it was subtracted from, the channels
+%   run, the reference and the signals it was subtracted from, the ICA
+%   projection when one was taken out (icaCompactRecord: method, key,
+%   components, source, channels, plus the signals), the channels
 %   interpolated, the artifact periods erased) for the manifest's
 %   processing block.
 %
@@ -196,8 +202,10 @@ function r = signalsRecord(files, info, opts, prov)
 %   (info.importOptions: the rates produced, the filters, the channels kept
 %   and interpolated, the line names, ...) with toMat's own, the signal
 %   types written, the common reference and the signals it was subtracted
-%   from, the LFP filters as designed, how the bad channels were filled and
-%   the artifact periods erased.
+%   from, the ICA projection taken out first (only when a signal took it,
+%   so a record made without it is as it was), the LFP filters as
+%   designed, how the bad channels were filled and the artifact periods
+%   erased.
 o = info.importOptions;
 o.MatVersion = opts.MatVersion;
 o.SeparateFiles = opts.SeparateFiles;
@@ -206,6 +214,10 @@ types = ["LFP" "MUA" "SPIKE" "AUX"];
 r.types = cellstr(types(isfield(info, cellstr(types))));
 r.orig_fs = info.origFs;
 r.reference = EphysDataset.referenceRecord(info.reference);
+if isfield(info, 'ica')
+    r.ica = EphysDataset.icaCompactRecord(info.ica);   % without UR / AR: the files keep them
+    r.ica.signals = cellstr(string(info.ica.signals));   % a JSON list, also of one
+end
 if isfield(info, 'LFP'); r.lfp_filter = string(info.LFP.filter); end
 r.bad_channels = struct('channels', EphysDataset.formatChannelList(info.badChannels.channels), ...
     'method', {cellstr(string(info.badChannels.method))});

@@ -1147,7 +1147,9 @@ reference channels of `(1.4826 * MAD(z_i - c))²`, the residual high-passed at
 `HighpassHz`, the MAD over at most 2^22 evenly spaced samples; the robust
 variance of the plain-CAR residual, the paper's `q = E[s_i²]`.
 `info.reference.wcar` holds `weightedCAR`'s `info`, with the `Q` used and
-`QAuto`. The order is as for CAR: reference first, then the artifact-period
+`QAuto`. A signal that takes [ICA](#ica-denoising) takes the weighted CAR over the
+ICA-cleaned channels, the automatic `Q` too; when other signals take the
+weighted CAR without ICA, their run is `info.reference.wcarNoICA`. The order is as for CAR: reference first, then the artifact-period
 erase. The weights are tracked through the periods before they are erased, so
 a large artifact can leave a weight transient that outlasts its erased period
 by the adaptation time.
@@ -2795,7 +2797,28 @@ from; `mode` is `"none"` when there are none), and each signal's
 per-type file carries its own. With `ArtifactConfig.Reference` `"wcar"`, or
 `referenceMethod="weighted"`, those signals take the
 [adaptive weighted CAR](#adaptive-weighted-car) instead (`ReferenceWCAR`, with
-`wcarOptions` over it). With `artifactIntervals` (`[k x 2]` recording-relative seconds, half-open;
+`wcarOptions` over it). While `ArtifactConfig.ICA` is on and the dataset removes
+components (`ICARemove`), the signals `icaSignals` names (default
+`["LFP" "MUA" "SPIKE"]`; the pipeline sets it from `Signals.LFP_ICA`, `MUA_ICA`
+and `SPIKE_ICA`) take [ICA denoising](#ica-denoising) first, on the recording as
+stored: after the line-noise removal, before the local and the common
+reference, which are then taken over the cleaned channels. The projection spans
+every fitted channel, so with it every channel is read and `keepAmpChannels`
+picks from them. The removed components' time courses (`[nSamples x r]` double)
+are held from the read until the kept columns are cleaned. A signal that takes the
+reference but not ICA, next to one that takes ICA, costs a second read of the
+recording (the removed share cannot be added back exactly in single precision),
+and the progress names that read. `info.ica` holds `icaRecord` (method, key,
+components removed, their source, channels, `UR` and `AR`, which rebuild the
+projection, the ICA options and `varianceRemoved`) with `signals`, the signals
+that took it, and `info.<TYPE>.ica` says per signal whether it did; all are
+absent when no signal took it, so those files are as they were. A dataset ICA
+cannot be applied to (`icaProblems`: components never chosen, or chosen on another
+model) is the error `EphysDataset:ICA:Problems`; an unknown name in `icaSignals`
+is `EphysDataset:deriveSignals:icaSignals`. With a reference, the automatic
+bad-channel detection runs first, on the LFP as recorded (before ICA too); with
+none, it waits for the finished LFP, which is ICA-cleaned when the LFP takes ICA.
+With `artifactIntervals` (`[k x 2]` recording-relative seconds, half-open;
 default none) the samples those periods cover (`artifactSamples`) are replaced
 in the amplifier data, per channel, by a straight line from the mean of 1 ms
 before the period to the mean of 1 ms after it, before any signal is

@@ -1866,6 +1866,77 @@ reference first** says that it will, and what the map is. Saving an empty map
 default. See [A probe's default local reference](EphysPipeline.md#a-probes-default-local-reference)
 for scripts.
 
+### ICA components
+
+**ICA components...** opens a modal window on the active dataset, where you
+decide which components to remove. The button is on only while **Enable ICA
+denoising** is ticked and a dataset is active, and the ICA settings as shown in
+the panel go onto the datasets first. The first time, the model is fitted on a sample of the recording
+(short segments spread evenly over it, as stored), under a progress bar that
+says how far it is and the time left; this can take minutes. A model already
+kept in `<Name>_ica.mat` is read back instead. The window is titled *ICA
+components: <dataset name>*.
+
+<!-- wiki: ![The ICA components window: the table, one component's weights on the probe, its time course and spectrum, and the channels before and after](images/app-ica-components.png) -->
+
+- **The table**, on the left, has one row per component: **Remove** (tick it
+  to take the component out), **#** (its number in this model), **Variance
+  (%)** (its share of the fit sample's variance), **Breadth** (how evenly it
+  spreads over the channels: 1 when every channel carries it alike),
+  **Kurtosis** (how spiky it is: 3 for noise), **Line ratio** (its power at the
+  line frequency over the frequencies beside it: about 1 without line noise),
+  **CAR corr.** (its correlation with the average of the channels),
+  **Artifact ratio** (its energy in the manual artifact periods over their
+  share of the recording) and **Suggested** (the rule or
+  rules it meets, in amber). A click on a header sorts the table; a click on a
+  row shows that component on the right and below.
+- **The line under the table** gives the number of components and of channels
+  fitted (and the rank, when the channels hold fewer independent signals than
+  there are channels), how many are ticked and the share of the fit sample's
+  variance they carry, how the ticks came about (*not reviewed yet*, *set by
+  hand*, *as the rules suggest*), which components the rules suggest and, when
+  the ticks are not saved, *Not saved yet: press Save to keep this choice.* In
+  red, it lists what keeps **Save** off: no component was found, or ticked
+  numbers that this model does not have (press **Clear** or **Suggest**).
+- **The selected component**, on the right: its weight on each channel, drawn
+  on the probe at the true site positions (blue negative, white zero, red
+  positive; by channel number when the dataset has no probe), its time course
+  over the stretch below and its power spectrum.
+- **Time (s)**, **Window (s)** and **Channels** pick the stretch drawn (its
+  middle and its length, in seconds from the start of the recording) and how
+  many channels the plot at the bottom shows: the ones that carry most of the
+  selected component, each as stored (gray) and with the ticked components
+  removed (color). It is what every step reads once ICA is on, before any
+  reference, so you see what ticking does to your signal.
+
+**How to judge a component.** These are guides, not rules; look at the
+recording before and after.
+
+- Weights spread broadly over the probe, with a high **CAR corr.**, suggest
+  noise that every channel shares: movement, or the reference electrode's own
+  signal.
+- A strong **Line ratio**, with a spectrum peaked at the mains frequency
+  (60 Hz, or 50 Hz; and its multiples), suggests mains pickup.
+- Weights concentrated on a few neighboring sites are more likely neural.
+- Removing a component removes its share of every channel's signal, spikes
+  included. If the *after* traces lose spikes you want, untick it.
+
+| Button | What it does |
+| --- | --- |
+| **Suggest** | ticks the components the suggestion rules pick (the **Suggested** column), in place of the ticks there are. Off while there are no rules to apply |
+| **Clear** | unticks every component: remove nothing |
+| **Fit again** | fits the model again on the recording's sample, and shows it in place of this one at once, **even if you then press Cancel**. The sample is the same segments, so with the same settings and recording it is the same model and the ticks are kept (*Fitted again: the same model, so the ticks are kept.*); a different model clears the ticks, since component numbers do not carry over to a new fit, and voids the choice the dataset had saved |
+| **Cancel** | closes the window and saves nothing (so does closing it) |
+| **Save** | keeps the ticked components as this dataset's choice, in its manifest, as reviewed (*by hand*, also when they came from **Suggest**), with the model they were chosen on, and closes. Every step then removes them. Saving none is a choice too: the dataset counts as reviewed, with nothing removed. It is off while a problem is listed in red. The status bar says *<name>: ICA component(s) 1, 4 removed (saved).* Save and **Fit again** are refused while a run is under way |
+
+A dataset's choice belongs to the model it was made on: a model fitted again
+with other settings (the method, the number of components, the fit settings),
+other channels (bad channels settled since) or a changed recording voids it,
+and the dataset is unreviewed again. Each dataset has its own components, so
+open the window for each one, or use *Automatically* above. See
+[ICA denoising](EphysDataset.md#ica-denoising) for the measures and the
+suggestion rules.
+
 ### In a run
 
 While **Enable automatic detection** is ticked, the pipeline's `artifacts`

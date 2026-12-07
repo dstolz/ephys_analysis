@@ -150,6 +150,9 @@ else
     obj.ArtView.free = [s0, s0 + m - 1] / Fs;   % as read (a chunk may clip it)
 end
 w.view = viewNote(acfg);
+if ~isempty(icaReviewProblems(d, obj.Config.ICA.Selection))   % ICA on, not reviewed: read without it
+    w.view = w.view + ", NOT ICA denoised (components not reviewed)";
+end
 w.acfg = acfg;            % the settings it was read with (measureArtifactSelection)
 obj.ArtView.win = w;
 obj.drawArtifactView();

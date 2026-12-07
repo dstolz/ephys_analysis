@@ -74,6 +74,9 @@ end
 function clearResults(obj)
 %clearResults  Forget the results shown for the previously active dataset.
 obj.clearTrialsView();
+if ~isempty(obj.ICADialog) && isvalid(obj.ICADialog)
+    delete(obj.ICADialog);   % the ICA components window belongs to the dataset it was opened on
+end
 d = obj.currentDataset();
 if isempty(d)
     obj.ArtSummaryLabel.Text = "Scan a project, then press Detect / Preview.";

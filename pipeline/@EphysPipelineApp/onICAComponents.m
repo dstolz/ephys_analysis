@@ -60,9 +60,11 @@ end
 voided = "";
 if before.model ~= "" && before.model ~= d.ICAModelKey && (~isempty(before.remove) || before.source ~= "")
     % prepareICA voided a choice made on another model (and wrote the manifest): said, not only warned
+    was = "none";
+    if ~isempty(before.remove); was = EphysDataset.formatChannelList(before.remove); end
     voided = sprintf("The components chosen before (%s, %s) belonged to another model; the model was " + ...
         "fitted again (other settings, channels or recording), so that choice is void (saved so): pick them again.", ...
-        EphysDataset.formatChannelList(before.remove), before.source);
+        was, before.source);
     obj.setStatus(d.Name + ": " + voided, "Pick the components to remove again, and Save.");
 end
 
@@ -120,6 +122,10 @@ d.ICAModelKey = key;
 obj.saveManifests(d);
 obj.refreshICAPanel();
 obj.drawArtifactView();   % a preview read with the old choice is out of date
+shown = obj.currentVizDataset();
+if ~isempty(shown) && shown == d
+    obj.applyVizSettings("processing");   % Visualize's Reference box: "without ICA" no longer
+end
 if isempty(remove)
     msg = d.Name + ": no ICA component is removed (reviewed and saved).";
 else

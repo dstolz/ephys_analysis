@@ -19,7 +19,9 @@ if selection == "manual" && d.ICARemoveSource == "" && isempty(d.ICARemove)
     p(end+1) = "its ICA components were never reviewed: open ICA components..., tick the ones to remove and Save.";
 end
 st = d.ICAState;
-if d.ICAModelKey ~= "" && isstruct(st) && isfield(st, 'key') && string(st.key) ~= d.ICAModelKey
+chosen = ~isempty(d.ICARemove) || d.ICARemoveSource ~= "";
+byHand = selection == "manual" || d.ICARemoveSource == "manual";   % under "auto" a voided suggestion is made again (icaProblems)
+if chosen && byHand && d.ICAModelKey ~= "" && isstruct(st) && isfield(st, 'key') && string(st.key) ~= d.ICAModelKey
     p(end+1) = "its components were chosen on another model (fitted again since): review them again in ICA components....";
 end
 end

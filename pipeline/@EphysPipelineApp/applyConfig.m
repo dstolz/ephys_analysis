@@ -19,6 +19,9 @@ arguments
     opts.MarkSaved (1,1) logical = false
 end
 prev = obj.Config;
+if ~isempty(obj.ICADialog) && isvalid(obj.ICADialog)
+    delete(obj.ICADialog);   % the ICA components window shows a model of the settings it was opened with
+end
 obj.Applying = true;
 restore = onCleanup(@() setApplying(obj, false));
 obj.ApplyRejected = string.empty(1, 0);

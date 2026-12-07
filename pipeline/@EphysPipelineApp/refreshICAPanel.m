@@ -62,6 +62,9 @@ switch d.ICARemoveSource
     case "suggested", how = "suggested by the rules";
     otherwise,        how = "";
 end
+if how == "" && ~isempty(d.ICARemove)
+    how = "set by hand";   % set without a source (a script): the first read marks it "manual" (prepareICA)
+end
 if ~isnan(nComp)
     txt = sprintf("%s: %d components", d.Name, nComp);
 elseif inFile

@@ -40,8 +40,10 @@ the readers take both. Probe maps are the exception
 ├─ <Name>_behavior.mat                  Epsych2 session data, the only copy (behaviorToMat; the behavior step)
 ├─ <Name>_events.mat                    digital-input events cache (digitalEvents; trial pairing)
 ├─ <Name>_wcar.mat                      weighted CAR state cache (prepareWCAR; Reference.Mode "wcar")
+├─ <Name>_ica.mat                       ICA model, a record of the components the manifest's ica block numbers
+│                                       (prepareICA; ICA.Enabled)
 ├─ <Name>_envelope_<what>.dat           min / max envelope of one signal for the Visualize tab (EphysTraceEnvelope):
-│                                       <what> recording, recording_car / _cmr / _wcar, bin, LFP, MUA, SPIKE or AUX
+│                                       <what> recording[_ica][_local][_car / _cmr / _wcar], bin, LFP, MUA, SPIKE or AUX
 ├─ <Name>.nwb, <Name>_nwbinspector.json NWB export and its nwbinspector findings (exportNWB; the Export step)
 ├─ analysis/                            analysis figures (an analysis config's default Export.Folder)
 ├─ <Name>.bin + <Name>.json             EphysDataset.toBin (the Sorting step); <Name>_ks4.bin + <Name>_ks4.json
@@ -432,6 +434,9 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
                     "source": "" | "suggested" | "manual",
                     "low": <x median>, "high": <x median>,   the noise band that suggests them
                     "excluded": <compact list or ""> },      every channel the steps leave out
+  "ica": { "remove": <compact list or "">,              ICA components taken out of every read (ICA.Enabled)
+           "source": "" | "suggested" | "manual",
+           "model": <key of the model they were chosen on, or ""> },   only once one of them is set
   "manual_artifacts": [[<t0>, <t1>], ...],          seconds, recording-relative
   "artifact_adjustments": [[<det0>, <det1>, <t0>, <t1>], ...],   detected artifacts moved by hand, seconds
   "artifacts": {
@@ -461,7 +466,9 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
                    "own_reference": <bool>,   the sorter's own common reference on top (Kilosort4's do_CAR)
                    "exclude_channels": <compact list> },
     "signals":   { "files": [<paths>], "options": <deriveSignals' importOptions, MatVersion, SeparateFiles>,
-                   "types": [<written>], "orig_fs", "reference": <ref, with "signals">, "lfp_filter": <text>,
+                   "types": [<written>], "orig_fs", "reference": <ref, with "signals">,
+                   "ica": <ICA record, with "signals">,   only when a signal took the ICA projection
+                   "lfp_filter": <text>,
                    "bad_channels": { "channels", "method": [...] }, "artifacts": { "periods", "erased_s", "fill" } },
     "spikes":    { "file", "options": <detectSpikes' as run, ArtifactMode, MatVersion>, "reference": <ref>,
                    "channels": <compact list>, "threshold_input": <what Threshold stood for>,
@@ -561,6 +568,13 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
   `"suggested"` (by the noise-floor rule, `suggestReferenceExclude`),
   `"manual"` (typed on the Artifacts tab), or `""` (never set: the first
   referenced read suggests it).
+- `ica` is the dataset's choice of [ICA denoising](EphysDataset.md#ica-denoising)
+  components: `remove` the component numbers (a compact list), `source`
+  `"suggested"` (by `icaSuggest`), `"manual"` (chosen by hand) or `""` (never
+  chosen), and `model` the key of the model the numbers belong to (the `key` in
+  [`<Name>_ica.mat`](#ica-model-name_icamat)). The block is written only once
+  one of the three is set, so the manifest of a dataset that never used ICA is
+  as it was. A block that is not complete is not applied.
 - `bad_channels` lists the dataset's bad channels (1-based) and whether they
   are left out (`enabled`, the config's `Artifacts.ExcludeBadChannels`).
   `source` is `"suggested"` (by the noise-floor rule with the `low` / `high`
@@ -642,7 +656,12 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
   the value used, `QAuto` true when it was worked out; for a detection read
   from the cache, `Q` is as configured, `"NaN"` when automatic); the
   `signals` record adds `"signals": [...]`, the derived signals it was
-  subtracted from. While the local reference was subtracted first
+  subtracted from. While [ICA](EphysDataset.md#ica-denoising) was on, `<ref>` also
+  holds `"ica": { "enabled": true, "method", "key", "remove", "channels" }`: the
+  model's key and the components taken out before both references (`remove` and
+  `channels` compact lists); it is absent while ICA is off. The `signals`
+  record's own `ica` has the same fields plus `"signals": [...]`, the signals that
+  took it, and is there only when one did. While the local reference was subtracted first
   (`Reference.Local`), `<ref>` also holds `"local": [ { "reference",
   "channels" }, ... ]` (as `local_reference.groups`), and `mode` is the
   common reference that followed it (`"none"` for the local reference alone).
@@ -653,7 +672,7 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
   writes (and so do the generated scripts and the Trials tab's **Write
   behavior .mat**); a writer called on its own leaves that to its caller.
 - `applyManifest()` restores `probe.file`, `exclude_channels`, `tags`,
-  `reference_exclude`, `local_reference`, `manual_artifacts`, `artifact_adjustments`, a `"manual"`
+  `reference_exclude`, `local_reference`, `ica`, `manual_artifacts`, `artifact_adjustments`, a `"manual"`
   `sorting.results_dir`, `behavior.file`, `behavior.pairing` and the
   `processing` records, the
   associations as recorded even while their file or folder is not there (the
@@ -698,6 +717,8 @@ which holds `H64LP_4x16.json` as a starting point.
   "Parallel":  { "Enabled", "MaxWorkers" },
   "Probe":     { "DefaultProbeFile", "WriteDefaultToManifest", "AutoAssign", "RuleSubjects", "RuleProbes" },
   "Reference": { "Mode", "BadLow", "BadHigh", "WCAR_...", "Local", "LocalAutoAssign", "LocalDefaultProbes", "LocalDefaultMaps" },
+  "ICA":       { "Enabled", "Method", "NumComponents", "FitHighpassHz", "FitSegmentSec", "FitSamples", "Selection",
+                 "LineHz", "Suggest_Breadth", "Suggest_CarCorr", "Suggest_LineRatio", "Suggest_Kurtosis", "Suggest_ArtifactRatio" },
   "Behavior":  { "Enabled", "Search", "SearchDirs", "Match", "MaxStartOffsetMin", "Overwrite", "WriteFile",
                  "PairTrials", "AutoApprove", "TrialLine",
                  "DerivedEvents": [ { "Name", "Line", "Conditions", "Combine", "InDataset" }, ... ] },
@@ -749,7 +770,8 @@ The manual periods are not stored here: they are merged in when the cache is
 read. `fingerprint` is `jsonencode` of the schema, the detector settings (the
 dataset's `ArtifactConfig`, its reference fields from the config's `Reference`
 section included; the fill fields left out), the channels of the common reference, `ExcludeChannels`
-and the recording files; a cache whose fingerprint differs from the current
+and the recording files, and, while `ICA.Enabled` is on and components are taken out, the ICA model's key and those
+components; a cache whose fingerprint differs from the current
 settings (including one written under an earlier schema) is recomputed.
 `EphysPipeline.cachedDetection` compares the same fingerprint without
 detecting (the Visualize tab says whether the last run's periods are those the
@@ -861,7 +883,7 @@ state out runs the weighted CAR over the whole recording. One variable,
 | Field | Contents |
 | --- | --- |
 | `schema` | `"wcar-state/1"` |
-| `key`, `fingerprint` | what the state depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the reference channels and the options but `Estimate`; the fingerprint adds the files' modified times |
+| `key`, `fingerprint` | what the state depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the reference channels, the [ICA projection](EphysDataset.md#with-the-weighted-car) (`ica`: a hash of the model's key and the components removed; only while one is taken) and the options but `Estimate`; the fingerprint adds the files' modified times |
 | `Fs`, `nSamples`, `nChannels`, `channels` | the recording's rate, length and channel count, and the channels the plain CAR is taken over |
 | `grid`, `pad`, `window` | samples between checkpoints (1 s, or more for a large state), the high-pass padding of every read, and the samples of a pass's window |
 | `options`, `Q`, `QAuto` | `Order`, `Alpha1k`, `DriftPerSec`, `HighpassHz`, `Estimate`; the `Q` used (µV²) and whether it was automatic |
@@ -874,11 +896,51 @@ or call `prepareWCAR(Refresh=true)`, to work it out again anyway.
 
 ---
 
+## ICA model (`<Name>_ica.mat`)
+
+Path: `<outputFolder>/<Name>_ica.mat`. Written by `EphysDataset.prepareICA` with
+a plain `save` when `ArtifactConfig.ICA.Enabled` is on and the model has been
+fitted. One variable, `icaState`. It is a record, not only a cache: the component
+numbers in the manifest's [`ica` block](#dataset-manifest) are the model's, so
+keep the file with the manifest. The fields are those of `icaFit`'s model plus
+what `prepareICA` adds:
+
+| Field | Contents |
+| --- | --- |
+| `schema` | `1` |
+| `method`, `options` | `"picard"` or `"rica"`; the options as run: `Method`, `NumComponents`, `SegmentSamples`, `LineHz`, `MaxIterations`, `Tolerance`, `RankTolerance`, `nExcluded` (rows left out of the fit) and `Solver` (the solver's settings: for Picard `function`, `mode`, `whiten`, `w_init`, `maxiter`, `tol`) |
+| `Fs`, `nSamples`, `nChannels` | the sample rate, the rows the fit used (those not in a manual artifact period) and the channels fitted |
+| `nComponents`, `rank` | the components kept, and the numerical rank of the sample (the directions above it were fitted) |
+| `mean` | `[1 x nChannels]`, the fit rows' mean (subtracted by the fit, not by a read) |
+| `U`, `A` | the unmixing matrix `[nComponents x nChannels]` and the mixing matrix `[nChannels x nComponents]`, `A = pinv(U)`; components ordered by `measures.varShare`, largest first |
+| `converged`, `iterations`, `convergence` | `true` (a fit that did not converge is an error and is never saved); the iterations (`NaN` for Picard, which does not report them); `criterion`, `value` and `threshold` of the test applied |
+| `measures` | one `[nComponents x 1]` column each: `varShare`, `breadth`, `kurtosis`, `lineRatio`, `carCorr`, `artifactRatio` ([definitions](EphysDataset.md#the-measures-and-the-suggestion)) |
+| `channelShare` | `[nChannels x nComponents]`: the share of each channel's variance each component carries |
+| `key` | a hash (16 hexadecimal digits) of the fingerprint: what names the model. The manifest's `ica.model` is this |
+| `fingerprint`, `inputs` | what the model depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the channels fitted, and `Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec` and `FitSamples`; the fingerprint adds the files' modified times, and `inputs` is the part without them |
+| `channels` | the 1-based recording channels fitted: the columns of `U`, the rows of `A` |
+| `fit` | the fit sample: `segments`, `segmentSamples`, `samplesWanted` (rows asked for), `starts` (each segment's first sample, 0-based), `excludedIntervals` (`[k x 2]` seconds: the manual periods in the sample, left out of the fit) and `highpassHz` |
+| `seconds`, `created` | how long the fit took, and when |
+
+The file is used while its fingerprint matches. Another method or fit option,
+other channels fitted, or a recording written again fit again, to a model with
+another `key`, and the choice made on the old one is voided. The manual artifact
+periods, `Selection`, `LineHz` and the suggestion rules are not in the
+fingerprint: changing them keeps the model. Deleting the file costs a fit: the
+same fingerprint gives the same `key`, so the choice stays valid.
+`prepareICA(Refresh=true)` fits again anyway. A model given to `prepareICA`
+(`Model=`) is saved the same way, with `method` `"given"` and a `fit` of zero segments.
+
+---
+
 ## Signal envelope (`<Name>_envelope_<what>.dat`)
 
 Path: `<outputFolder>/<Name>_envelope_<what>.dat`, one file per signal the
 Visualize tab shows: `<what>` is `recording` (as stored), `recording_car` /
-`recording_cmr` (with the dataset's common reference, as every step reads it),
+`recording_cmr` / `recording_wcar` (with the dataset's common reference, as every
+step reads it), with `_ica` after `recording` (`recording_ica`, `recording_ica_car`)
+while the read takes out [ICA components](EphysDataset.md#ica-denoising), and
+`_local` next (`recording_ica_local_car`) while it takes the local reference,
 `bin` (the Sorting `.bin`), or `LFP` / `MUA` / `SPIKE` / `AUX`. A bare `.bin`
 or extract file without a dataset gets `<stem>_envelope_<what>.dat` beside it.
 Written by `EphysTraceEnvelope` (built in the background the first time the tab
@@ -912,7 +974,8 @@ AUX): the reference, and in the `.bin` the filled artifact periods, are those
 of the full-rate view. `fingerprint` is `jsonencode` of the schema, the
 signal's stamp (`EphysTraceSource.stamp`: the files read with their sizes and
 modified times, rows, channels, rate, the reference and the channels it is
-taken over, the `.bin`'s type / scale / offset) and the block sizes; a file
+taken over, the hash of the ICA projection while one is taken out, the `.bin`'s
+type / scale / offset) and the block sizes; a file
 whose fingerprint differs, or that is not whole, is never read, and a new one
 is built in its place. A build writes `<file>.<token>.partial` and renames it
 when the last block is in; a partial file an hour old (a build MATLAB left) is
@@ -1120,8 +1183,8 @@ Path: `<outputFolder>/<Name>.json` (`<Name>_ks4.json` beside a
 | `artifact_fill` | `"noise"` or `"zero"`: what replaced the artifact samples |
 | `noise_fill` | `bandHz`, `seed`, `sigma` (per channel, the SD of the fill's noise) and `center` (per channel, the level of a period with no clean sample on either side); `[]` for a zero fill |
 | `auto_artifacts` | `enabled`, `method`, `threshold`, `rmsWindowMs`, `mergeGapMs`, `minChannels`, `padMs`, `nBlanked`, `fraction`, `pctDuration`, `nIntervals`, `channelCounts` |
-| `reference` | `mode` (`"none"`, `"car"`, `"cmr"` or `"wcar"`) and `channels`, the 1-based channels the common reference was taken over (`[]` for none); for `"wcar"` also `wcar`: `Order`, `Alpha1k`, `DriftPerSec`, `HighpassHz`, `Estimate`, `Q` and `QAuto`. `runKilosort` reads `mode` and, for `"car"` / `"cmr"` / `"wcar"`, sets Kilosort4's `do_CAR = false` (`runSpikeInterface` passes it on as `reference`, and `run_si.py` keeps the sorter's own common reference out) |
-| `fingerprint` | a hash of the recording's files and sizes, the chunks, channel order, dtype, scale, offset, write filter, the periods erased (listed, automatic settings, fill, noise band and seed) and the common reference: `toBin(Reuse=true)`, which `runKilosort` sets, keeps a `.bin` whose sidecar has the fingerprint of the call. Never reused when the fill's noise seed is `NaN` |
+| `reference` | `mode` (`"none"`, `"car"`, `"cmr"` or `"wcar"`) and `channels`, the 1-based channels the common reference was taken over (`[]` for none); for `"wcar"` also `wcar`: `Order`, `Alpha1k`, `DriftPerSec`, `HighpassHz`, `Estimate`, `Q` and `QAuto`. `runKilosort` reads `mode` and, for `"car"` / `"cmr"` / `"wcar"`, sets Kilosort4's `do_CAR = false` (`runSpikeInterface` passes it on as `reference`, and `run_si.py` keeps the sorter's own common reference out). While `ICA.Enabled` is on, also `ica`, the projection taken out before the references, whose samples the `.bin` holds: `enabled`, `method`, `key`, `remove` (the component numbers), `source`, `channels` (the 1-based channels fitted), `UR` and `AR` (the removed components' rows of `U` and columns of `A`, so the file alone rebuilds the projection: a fitted channel's value is `x - (x(channels) * UR') * AR(row, :)'`), `options` (the ICA options) and `varianceRemoved` (per fitted channel, the share of the fit sample's variance the removed components carry). Kilosort4's `do_CAR` depends on `mode` alone |
+| `fingerprint` | a hash of the recording's files and sizes, the chunks, channel order, dtype, scale, offset, write filter, the periods erased (listed, automatic settings, fill, noise band and seed) and the common reference, with the ICA model's key and the components removed while ICA is on: `toBin(Reuse=true)`, which `runKilosort` sets, keeps a `.bin` whose sidecar has the fingerprint of the call. Never reused when the fill's noise seed is `NaN` |
 | `created` | timestamp |
 | `provenance` | the code and config that wrote it ([Provenance](#provenance), as JSON) |
 
@@ -1249,7 +1312,7 @@ inputs), each holding only that signal in `Y` and `info`:
 | --- | --- |
 | `Y` | struct with `LFP`, `MUA`, `SPIKE` (`single`, `[nSamples x nChan]`, µV) and `AUX` (volts); unrequested fields are `single([])`. Row k of a signal is at `(k-1)/info.<type>.Fs` |
 | `events` | struct, one field per digital-input line, `[k x 2]` `[t_on t_off]` seconds; onset = rising edge, or falling edge for the lines in `info.invertedLines` (`Signals.InvertedLines`). Plus the [derived events](EphysPipeline.md#derived-events) marked `InDataset`, which `info.derivedEvents` lists (`name`, `line`, `conditions`, `combine`, `expression`, `description`); the behavior step keeps them up to date |
-| `info` | per signal `Fs` and `nSamples` (the row count; there are no time vectors), `origFs`, `labels`, `invertedLines`, `badChannels` (the columns interpolated, their recording channels, the method per column and the weights), `reference` (the common reference: `mode`, `channels`, and `signals`, the ones it was subtracted from; each signal's own `info.<TYPE>.reference` says `"none"`, `"car"` or `"cmr"`), `artifacts` (the periods erased before any signal was derived: `intervals` `[k x 2]` `[tStart tEnd)` s on the continuous clock, `fill` `"line"`, `nSamples` replaced; in every file, combined or per type), `importOptions`, ...; see [intan2matlab.md](intan2matlab.md#outputs) |
+| `info` | per signal `Fs` and `nSamples` (the row count; there are no time vectors), `origFs`, `labels`, `invertedLines`, `badChannels` (the columns interpolated, their recording channels, the method per column and the weights), `reference` (the common reference: `mode`, `channels`, and `signals`, the ones it was subtracted from; each signal's own `info.<TYPE>.reference` says `"none"`, `"car"` or `"cmr"`), `artifacts` (the periods erased before any signal was derived: `intervals` `[k x 2]` `[tStart tEnd)` s on the continuous clock, `fill` `"line"`, `nSamples` replaced; in every file, combined or per type), `ica` (only when a signal took [ICA](EphysDataset.md#ica-denoising): the model's `key`, the components removed (`remove`) and their `source`, `channels`, `UR` and `AR`, which rebuild the projection, `options`, `varianceRemoved`, and `signals`, the signals that took it; each signal's own `info.<TYPE>.ica` is `true` or `false`; a run without it writes neither), `importOptions`, ...; see [intan2matlab.md](intan2matlab.md#outputs) |
 | `conversion` | `tool`, `created`, `dataset`, `tags` (the dataset's tags, a cellstr, `{}` when none), `variables` (the dataset's [variables](#dataset-manifest) as a struct of values, `struct()` when none) and `variableInfo` (the same as a table: `Name`, `Label`, `Value`, `Units`, `Description`, `Created`, `Updated`), `sourceFolder`, `recordingFormat`, `matFileVersion`, `matlabVersion`, `provenance` ([Provenance](#provenance)) |
 
 ## Spikes `.mat` (`EphysDataset.spikesToMat`; the Spikes step)
@@ -1259,7 +1322,7 @@ is rewritten as a whole. Sorted units are not in it; they stay in the sorting fo
 
 | Variable | Contents |
 | --- | --- |
-| `detected` | `ts {1 x nChan}` spike times (s, `(index-1)/Fs`, recording-relative, `double`); `wf {1 x nChan}` `[nSpikes x nWin]` µV (`single`) or `[]`; `info` (`detectSpikes` info filtered to the kept events: `index {1 x nChan}` the 1-based sample of each event as `int32` - `double` for a recording of 2^31 samples or more - and `amplitude` `double`, so a reader that does arithmetic on `index` or `wf` casts with `double()`; `chunkThreshold`: per chunk the start time, threshold, noise, event count and rate, for a QC plot of the threshold over time; `info.coincidence`: one spike's copies on neighboring sites, `mode` (`"remove"`, `"tag"` or `"none"`), `radiusUm`, `jitterMs`, `positions` (the sites, µm), `neighbors`, `nCopies` per channel; with `"tag"` also `info.eventId {1 x nChan}` (each event's spike number, shared by its copies) and `info.primary {1 x nChan}` (true for the deepest copy)); `channels` (1-based recording channels); `channelNames`; `reference` (the common reference detection ran on: `mode`, `channels`, and `wcar` for the weighted CAR, as in the [`.bin` sidecar](#bin-json-sidecar)); `detection` (options used, `artifactMode` (`"reject"`, `"erase"` or `"none"`), artifact intervals applied, `nRejectedArtifact` per channel, `coincidence` (`requested`, `probeFile` the sites came from, `note` when it could not run, e.g. `"no probe"`); after an erase `info.artifacts` gives the periods and the samples erased) |
+| `detected` | `ts {1 x nChan}` spike times (s, `(index-1)/Fs`, recording-relative, `double`); `wf {1 x nChan}` `[nSpikes x nWin]` µV (`single`) or `[]`; `info` (`detectSpikes` info filtered to the kept events: `index {1 x nChan}` the 1-based sample of each event as `int32` - `double` for a recording of 2^31 samples or more - and `amplitude` `double`, so a reader that does arithmetic on `index` or `wf` casts with `double()`; `chunkThreshold`: per chunk the start time, threshold, noise, event count and rate, for a QC plot of the threshold over time; `info.coincidence`: one spike's copies on neighboring sites, `mode` (`"remove"`, `"tag"` or `"none"`), `radiusUm`, `jitterMs`, `positions` (the sites, µm), `neighbors`, `nCopies` per channel; with `"tag"` also `info.eventId {1 x nChan}` (each event's spike number, shared by its copies) and `info.primary {1 x nChan}` (true for the deepest copy)); `channels` (1-based recording channels); `channelNames`; `reference` (the common reference detection ran on: `mode`, `channels`, `wcar` for the weighted CAR, and `ica` while ICA is on, as in the [`.bin` sidecar](#bin-json-sidecar)); `detection` (options used, `artifactMode` (`"reject"`, `"erase"` or `"none"`), artifact intervals applied, `nRejectedArtifact` per channel, `coincidence` (`requested`, `probeFile` the sites came from, `note` when it could not run, e.g. `"no probe"`); after an erase `info.artifacts` gives the periods and the samples erased) |
 | `conversion` | `tool`, `created`, `dataset`, `tags`, `variables`, `variableInfo` (as in the extract's `conversion`), `sourceFolder`, `recordingFormat`, `fs`, `matFileVersion`, `matlabVersion`, `provenance` ([Provenance](#provenance)) |
 
 ## Behavior `.mat` (`EphysDataset.behaviorToMat`; the behavior step)

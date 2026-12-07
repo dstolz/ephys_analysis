@@ -116,10 +116,11 @@ fprintf('\n== 2. with a probe: the sites colored by the signed weight ==\n');
 dlg = openDlg(st, Probe=probe, ReadFcn=@readX);
 check(~isempty(dlg.Picker) && height(dlg.Picker.Sites) == 8, 'the probe drawn, 8 sites');
 check(isequal(dlg.Picker.siteColors(), ones(8, 3)), 'nothing picked: every site white');
-dlg.select(2);
+k2 = find(any(A > 0, 1) & any(A < 0, 1), 1);   % a component with weights of both signs
+dlg.select(k2);
 C = dlg.Picker.siteColors();
 Sx = dlg.Picker.Sites;
-w = A(:, 2);
+w = A(:, k2);
 [~, ip] = max(w);
 [~, in] = min(w);
 cp = C(Sx.channel == ch(ip), :);
@@ -321,7 +322,8 @@ end
 check(~threw && isempty(saved), 'no components: pick, Suggest and Clear do not error');
 id = '';
 try
-    ICAComponentsDialog(struct('U', 1), Visible=false);
+    bad = ICAComponentsDialog(struct('U', 1), Visible=false);
+    delete(bad);
 catch ME
     id = ME.identifier;
 end

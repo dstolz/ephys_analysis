@@ -16,13 +16,22 @@ function buildArtifactsTab(obj)
 %   artifacts on (under the periods table) a drag over the plot adds a
 %   manual period and a click on one removes it (onArtViewInput).
 %
-%   The common reference (CAR / CMR) comes first, in a panel of its own: it
+%   The left column holds the settings on tabs (ArtSettingsTabs), in the
+%   order a read of the recording applies them: Bad channels, ICA, Reference,
+%   Detection (shown first). Above the tabs, the active dataset (the Dataset
+%   box), which every tab and the manual periods act on; below them, Detect
+%   / Preview with its status line, then the manual periods. A tab that
+%   needs attention carries the main tab strip's sign after its name
+%   (syncArtSettingsTabs), and a setting opened from the Diagram or the
+%   Run tab's issues shows its tab (openSetting).
+%
+%   The common reference (CAR / CMR) has a tab of its own: it
 %   is the config's Reference section (gatherReferenceSection /
 %   applyReferenceSection), not part of Artifacts, since every step that
 %   reads the recording subtracts it (artifact detection, the sorting .bin,
 %   spike detection, the signals ticked on the Signals tab, Visualize "As
 %   the pipeline"). It sits here because detection is the first of those
-%   reads and the viewer shows its effect. The panel also holds the active
+%   reads and the viewer shows its effect. The tab also holds the active
 %   dataset's channels left out of the reference, suggested by the
 %   noise-floor rule of Ludwig et al. 2009 (onSuggestReferenceExclude) or
 %   typed in (onReferenceExcludeEdited). At its top, the local reference
@@ -32,17 +41,17 @@ function buildArtifactsTab(obj)
 %   beside it, Give new datasets their probe's default
 %   (Reference.LocalAutoAssign: saveLocalReferenceDefault makes a probe's).
 %
-%   Between the two, ICA denoising (the config's ICA section:
+%   Before it, on a tab of its own, ICA denoising (the config's ICA section:
 %   gatherICASection / applyICASection; refreshICAPanel): a model fitted
 %   once per recording on a sample of it (EphysDataset.prepareICA, kept in
 %   <Name>_ica.mat), whose chosen components are removed from every read
 %   of the recording, as stored, before the local and the common
 %   reference. Which components is each dataset's own, kept in its
 %   manifest (EphysDataset.ICARemove), picked in ICA components...
-%   (onICAComponents, ICAComponentsDialog). The panel is compact: its
-%   settings take no room while ICA is off.
+%   (onICAComponents, ICAComponentsDialog). Its settings take no room
+%   while ICA is off.
 %
-%   Above them, the bad channels (Artifacts.ExcludeBadChannels): with the box
+%   Before that, the bad channels (Artifacts.ExcludeBadChannels): with the box
 %   ticked, the active dataset's channels whose noise floor lies outside
 %   the reference's Good noise band are left out of every step - the
 %   reference, artifact detection, spike detection, the sorter's chanMap
@@ -53,7 +62,7 @@ function buildArtifactsTab(obj)
 %   and so does a right-click on a channel's lane in the viewer (laneMenu),
 %   which draws them gray (drawArtifactView), as the table grays their rows.
 %
-%   Three columns: the bad channels, ICA, the reference and the detection settings with the manual
+%   Three columns: the settings' tabs with the manual
 %   periods below them, the viewer (the plot takes the full height), and the preview's
 %   summary with its per-channel table. With a probe assigned to the
 %   dataset the viewer and the table can follow the probe layout, show one
@@ -79,160 +88,42 @@ g.ColumnWidth = {400, '1x', 350};
 g.Padding     = [10 10 10 10];
 changed = @(~,~) obj.onArtifactControlsChanged();
 
-% =========== left: bad channels, the reference, the controls, then the manual periods ===========
+% =========== left: the dataset, the settings' tabs, Detect / Preview, then the manual periods ===========
 left = uigridlayout(g, [5 1]);
 left.Layout.Column = 1;
 left.Padding = [0 0 0 0];
-left.RowHeight = {'fit', 'fit', 'fit', '1x', 210};
+left.RowSpacing = 6;
+left.RowHeight = {'fit', '1x', 30, 'fit', 210};
 
-buildBadChannelsPanel(obj, left, changed);
-buildICAPanel(obj, left, changed);
-buildReferencePanel(obj, left, changed);
+% the active dataset: every tab below and the manual periods act on it
+dg = uigridlayout(left, [1 2]);
+dg.Layout.Row = 1;
+dg.Padding = [0 0 0 0]; dg.ColumnSpacing = 6;
+dg.ColumnWidth = {'fit', '1x'};
+uilabel(dg, "Text", "Dataset:");
+obj.ArtDatasetDropDown = obj.datasetPicker(dg);
 
-ctrl = uipanel(left, "Title", "Automatic artifact detection");
-ctrl.Layout.Row = 4;
+% the settings, a tab each, in the order a read applies them
+obj.ArtSettingsTabs = uitabgroup(left);
+obj.ArtSettingsTabs.Layout.Row = 2;
+buildBadChannelsPanel(obj, settingsTab(obj, "Bad channels", "badchannels", ...
+    "Bad channels, left out before every step (Artifacts.ExcludeBadChannels)."), changed);
+buildICAPanel(obj, settingsTab(obj, "ICA", "ica", ...
+    "ICA denoising, before the references and every step that reads the recording (the config's ICA section)."), changed);
+buildReferencePanel(obj, settingsTab(obj, "Reference", "reference", ...
+    "The local and the common reference, for every step that reads the recording (the config's Reference section)."), changed);
+det = settingsTab(obj, "Detection", "detection", ...
+    "Automatic artifact detection (the config's Artifacts section), and the steps its periods reach.");
+buildDetectionPanel(obj, det, changed);
+obj.ArtSettingsTabs.SelectedTab = det;
 
-nRows = 19;
-cg = uigridlayout(ctrl, [nRows 2]);
-cg.RowHeight   = [repmat({'fit'}, 1, nRows - 1), {'1x'}];
-cg.ColumnWidth = {'fit', '1x'};
-cg.RowSpacing  = 6;
-cg.Scrollable  = "on";
-
-row = 1;
-obj.ArtEnableCheckBox = uicheckbox(cg, "Text", "Enable automatic detection", "FontWeight", "bold", "Value", false, ...
-    "Tooltip", "Manual periods (Mark artifacts, below) always apply, whether or not this is on.", ...
-    "ValueChangedFcn", changed);
-obj.ArtEnableCheckBox.Layout.Row = row; obj.ArtEnableCheckBox.Layout.Column = [1 2];
-
-row = row + 1;
-lab(cg, "Dataset:", row);
-obj.ArtDatasetDropDown = obj.datasetPicker(cg);
-obj.ArtDatasetDropDown.Layout.Row = row; obj.ArtDatasetDropDown.Layout.Column = 2;
-
-row = row + 1;
-lab(cg, "Method:", row);
-obj.ArtMethodDropDown = uidropdown(cg);
-obj.ArtMethodDropDown.Items = {'Running RMS (per-channel SD)', 'MAD (per-channel SD)', ...
-              'Absolute microvolts', 'Common-mode (mean)'};
-obj.ArtMethodDropDown.ItemsData = {'rms', 'mad', 'microvolts', 'commonmode'};
-obj.ArtMethodDropDown.Value = 'rms';
-obj.ArtMethodDropDown.ValueChangedFcn = changed;
-obj.ArtMethodDropDown.Layout.Row = row; obj.ArtMethodDropDown.Layout.Column = 2;
-
-row = row + 1;
-lab(cg, "Threshold:", row);
-obj.ArtThresholdField = uieditfield(cg, "numeric", "Value", 9, "Limits", [0 Inf], ...
-    "Tooltip", "Robust SDs above the per-channel baseline (microvolts for the absolute method).", ...
-    "ValueChangedFcn", changed);
-obj.ArtThresholdField.Layout.Row = row; obj.ArtThresholdField.Layout.Column = 2;
-
-row = row + 1;
-lab(cg, "RMS window (ms):", row);
-obj.ArtRmsWindowField = uieditfield(cg, "numeric", "Value", 1, "Limits", [0 Inf], ...
-    "Tooltip", "Running-RMS window length (ms). 0 = auto (~1 ms). RMS method only.", ...
-    "ValueChangedFcn", changed);
-obj.ArtRmsWindowField.Layout.Row = row; obj.ArtRmsWindowField.Layout.Column = 2;
-
-row = row + 1;
-lab(cg, "Stitch gap (ms):", row);
-obj.ArtMergeGapField = uieditfield(cg, "numeric", "Value", 0, "Limits", [0 Inf], ...
-    "Tooltip", "Merge artifacts separated by at most this much clean signal.", ...
-    "ValueChangedFcn", changed);
-obj.ArtMergeGapField.Layout.Row = row; obj.ArtMergeGapField.Layout.Column = 2;
-
-row = row + 1;
-lab(cg, "Pad (ms):", row);
-obj.ArtPadField = uieditfield(cg, "numeric", "Value", 0, "Limits", [0 Inf], ...
-    "Tooltip", "Expand each flagged region by this much on both sides.", ...
-    "ValueChangedFcn", changed);
-obj.ArtPadField.Layout.Row = row; obj.ArtPadField.Layout.Column = 2;
-
-row = row + 1;
-lab(cg, "Min channels:", row);
-obj.ArtMinChannelsField = uieditfield(cg, "numeric", "Value", 2, "Limits", [1 Inf], ...
-    "RoundFractionalValues", "on", "Tooltip", ...
-    "Channels that must exceed the threshold at the same sample (ignored for common-mode).", ...
-    "ValueChangedFcn", changed);
-obj.ArtMinChannelsField.Layout.Row = row; obj.ArtMinChannelsField.Layout.Column = 2;
-
-row = row + 1;
-obj.ArtCommonModeUnrefCheckBox = uicheckbox(cg, "Text", "Also test the unreferenced signal for common-mode artifacts", "Value", true, ...
-    "Tooltip", ["Under a common or a local reference, broad artifacts the reference cancels (movement, chewing) would never be flagged for the unreferenced LFP; this runs the common-mode test on the signal as recorded too." ...
-        "Script name: Artifacts.CommonModeUnreferenced"], ...
-    "ValueChangedFcn", changed);
-obj.ArtCommonModeUnrefCheckBox.Layout.Row = row; obj.ArtCommonModeUnrefCheckBox.Layout.Column = [1 2];
-
-row = row + 1;
-obj.ArtFilterCheckBox = uicheckbox(cg, "Text", "High-pass before detecting", "Value", false, ...
-    "Tooltip", "Detect on the high-pass-filtered signal instead of broadband (applies to runs and previews alike).", ...
-    "ValueChangedFcn", changed);
-obj.ArtFilterCheckBox.Layout.Row = row; obj.ArtFilterCheckBox.Layout.Column = [1 2];
-
-row = row + 1;
-lab(cg, "High-pass (Hz):", row);
-obj.ArtHighpassField = uieditfield(cg, "numeric", "Value", 300, "Limits", [0 Inf], "Enable", "off", ...
-    "ValueChangedFcn", changed);
-obj.ArtHighpassField.Layout.Row = row; obj.ArtHighpassField.Layout.Column = 2;
-
-row = row + 1;
-lab(cg, "Erase with:", row);
-obj.ArtFillDropDown = uidropdown(cg);
-obj.ArtFillDropDown.Items = {'Gaussian noise (recording level)', 'Zeros'};
-obj.ArtFillDropDown.ItemsData = {'noise', 'zero'};
-obj.ArtFillDropDown.Value = 'noise';
-obj.ArtFillDropDown.Tooltip = "What replaces the artifact samples, manual periods included. " + ...
-    "A sorter such as Kilosort4 reads a block of zeros across every channel as a signal discontinuity, " + ...
-    "so the periods are filled with per-channel Gaussian noise at the recording's own " + ...
-    "level (measured over the whole recording, above 300 Hz; the band and the random " + ...
-    "seed are the config's NoiseBandHz and NoiseSeed).";
-obj.ArtFillDropDown.ValueChangedFcn = changed;
-obj.ArtFillDropDown.Layout.Row = row; obj.ArtFillDropDown.Layout.Column = 2;
-
-row = row + 1;
-obj.ArtApplySortingCheckBox = uicheckbox(cg, "Text", "Erase in sorting (in the .bin the sorter sorts)", ...
-    "Value", true, "ValueChangedFcn", changed);
-obj.ArtApplySortingCheckBox.Layout.Row = row; obj.ArtApplySortingCheckBox.Layout.Column = [1 2];
-row = row + 1;
-obj.ArtApplySpikesCheckBox = uicheckbox(cg, "Text", "Apply in spike detection (reject or erase: Spikes tab)", ...
-    "Value", true, "Tooltip", "Spike detection takes these periods as the Spikes tab's ""Artifact periods"" " + ...
-    "says: rejecting the events inside them, or erasing them before detection so it runs on the cleaned " + ...
-    "recording. Manual periods always apply unless that setting ignores the periods.", ...
-    "ValueChangedFcn", changed);
-obj.ArtApplySpikesCheckBox.Layout.Row = row; obj.ArtApplySpikesCheckBox.Layout.Column = [1 2];
-row = row + 1;
-obj.ArtApplySignalsCheckBox = uicheckbox(cg, "Text", "Erase in the signals (LFP / MUA / SPIKE, before filtering)", ...
-    "Value", true, "Tooltip", "The Signals step erases the periods in the recording before it derives " + ...
-    "any signal, so no filter spreads an artifact into its neighbors, and records them in every " + ...
-    "signal file; the analysis and Export's epochs (Artifact periods: drop) drop the epochs that touch one. Manual periods always " + ...
-    "apply while the Signals tab's erase switch is on.", "ValueChangedFcn", changed);
-obj.ArtApplySignalsCheckBox.Layout.Row = row; obj.ArtApplySignalsCheckBox.Layout.Column = [1 2];
-row = row + 1;
-obj.ArtCacheCheckBox = uicheckbox(cg, "Text", "Cache intervals (<Name>_artifacts.json)", ...
-    "Value", true, "Tooltip", "Reuse detected intervals across steps and runs while the settings and manual periods are unchanged.", ...
-    "ValueChangedFcn", changed);
-obj.ArtCacheCheckBox.Layout.Row = row; obj.ArtCacheCheckBox.Layout.Column = [1 2];
-
-% Display only (the detectors treat every channel alike), so it is not part
-% of the config; syncArtProbeControls sets it per dataset.
-row = row + 1;
-obj.ArtProbeOrderCheckBox = uicheckbox(cg, "Text", "Order channels by probe layout", ...
-    "Value", false, "Enable", "off", "Tooltip", ...
-    "Show the channels in the plot and the per-channel table as they sit on the probe: " + ...
-    "by shank, then from the top of each shank down. Needs a probe assigned to the dataset " + ...
-    "(Probe tab), and is on by default when it has one. Detection is the same either way.", ...
-    "ValueChangedFcn", @(~,~) probeOrderChanged(obj));
-obj.ArtProbeOrderCheckBox.Layout.Row = row; obj.ArtProbeOrderCheckBox.Layout.Column = [1 2];
-
-row = row + 1;
-obj.ArtDetectButton = uibutton(cg, "Text", "Detect / Preview", ...
+obj.ArtDetectButton = uibutton(left, "Text", "Detect / Preview", ...
+    "Tooltip", "Analyze the active dataset with these settings (read-only): the summary and per-channel " + ...
+    "table on the right, the detected artifacts in the viewer.", ...
     "ButtonPushedFcn", @(~,~) obj.onDetectArtifacts());
-obj.ArtDetectButton.Layout.Row = row; obj.ArtDetectButton.Layout.Column = [1 2];
-cg.RowHeight{row} = 30;
-
-row = row + 1;
-obj.ArtStatusLabel = uilabel(cg, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
-obj.ArtStatusLabel.Layout.Row = row; obj.ArtStatusLabel.Layout.Column = [1 2];
+obj.ArtDetectButton.Layout.Row = 3;
+obj.ArtStatusLabel = uilabel(left, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
+obj.ArtStatusLabel.Layout.Row = 4;
 
 manual = uipanel(left);
 manual.Layout.Row = 5;
@@ -540,29 +431,167 @@ obj.drawArtifactView();
 end
 
 
+function buildDetectionPanel(obj, parent, changed)
+% Automatic artifact detection (the config's Artifacts section): whether it
+% runs, the detector's settings, what fills the periods and which steps
+% they reach, then the display-only probe order. The Dataset box, Detect /
+% Preview and its status line sit outside the tabs (buildArtifactsTab).
+nRows = 16;
+cg = uigridlayout(parent, [nRows 2]);
+cg.RowHeight   = repmat({'fit'}, 1, nRows);
+cg.ColumnWidth = {'fit', '1x'};
+cg.RowSpacing  = 6;
+cg.Scrollable  = "on";
+
+row = 1;
+obj.ArtEnableCheckBox = uicheckbox(cg, "Text", "Enable automatic detection", "FontWeight", "bold", "Value", false, ...
+    "Tooltip", "Manual periods (Mark artifacts, below) always apply, whether or not this is on.", ...
+    "ValueChangedFcn", changed);
+obj.ArtEnableCheckBox.Layout.Row = row; obj.ArtEnableCheckBox.Layout.Column = [1 2];
+
+row = row + 1;
+lab(cg, "Method:", row);
+obj.ArtMethodDropDown = uidropdown(cg);
+obj.ArtMethodDropDown.Items = {'Running RMS (per-channel SD)', 'MAD (per-channel SD)', ...
+              'Absolute microvolts', 'Common-mode (mean)'};
+obj.ArtMethodDropDown.ItemsData = {'rms', 'mad', 'microvolts', 'commonmode'};
+obj.ArtMethodDropDown.Value = 'rms';
+obj.ArtMethodDropDown.ValueChangedFcn = changed;
+obj.ArtMethodDropDown.Layout.Row = row; obj.ArtMethodDropDown.Layout.Column = 2;
+
+row = row + 1;
+lab(cg, "Threshold:", row);
+obj.ArtThresholdField = uieditfield(cg, "numeric", "Value", 9, "Limits", [0 Inf], ...
+    "Tooltip", "Robust SDs above the per-channel baseline (microvolts for the absolute method).", ...
+    "ValueChangedFcn", changed);
+obj.ArtThresholdField.Layout.Row = row; obj.ArtThresholdField.Layout.Column = 2;
+
+row = row + 1;
+lab(cg, "RMS window (ms):", row);
+obj.ArtRmsWindowField = uieditfield(cg, "numeric", "Value", 1, "Limits", [0 Inf], ...
+    "Tooltip", "Running-RMS window length (ms). 0 = auto (~1 ms). RMS method only.", ...
+    "ValueChangedFcn", changed);
+obj.ArtRmsWindowField.Layout.Row = row; obj.ArtRmsWindowField.Layout.Column = 2;
+
+row = row + 1;
+lab(cg, "Stitch gap (ms):", row);
+obj.ArtMergeGapField = uieditfield(cg, "numeric", "Value", 0, "Limits", [0 Inf], ...
+    "Tooltip", "Merge artifacts separated by at most this much clean signal.", ...
+    "ValueChangedFcn", changed);
+obj.ArtMergeGapField.Layout.Row = row; obj.ArtMergeGapField.Layout.Column = 2;
+
+row = row + 1;
+lab(cg, "Pad (ms):", row);
+obj.ArtPadField = uieditfield(cg, "numeric", "Value", 0, "Limits", [0 Inf], ...
+    "Tooltip", "Expand each flagged region by this much on both sides.", ...
+    "ValueChangedFcn", changed);
+obj.ArtPadField.Layout.Row = row; obj.ArtPadField.Layout.Column = 2;
+
+row = row + 1;
+lab(cg, "Min channels:", row);
+obj.ArtMinChannelsField = uieditfield(cg, "numeric", "Value", 2, "Limits", [1 Inf], ...
+    "RoundFractionalValues", "on", "Tooltip", ...
+    "Channels that must exceed the threshold at the same sample (ignored for common-mode).", ...
+    "ValueChangedFcn", changed);
+obj.ArtMinChannelsField.Layout.Row = row; obj.ArtMinChannelsField.Layout.Column = 2;
+
+row = row + 1;
+obj.ArtCommonModeUnrefCheckBox = uicheckbox(cg, "Text", "Also test the unreferenced signal for common-mode artifacts", "Value", true, ...
+    "Tooltip", ["Under a common or a local reference, broad artifacts the reference cancels (movement, chewing) would never be flagged for the unreferenced LFP; this runs the common-mode test on the signal as recorded too." ...
+        "Script name: Artifacts.CommonModeUnreferenced"], ...
+    "ValueChangedFcn", changed);
+obj.ArtCommonModeUnrefCheckBox.Layout.Row = row; obj.ArtCommonModeUnrefCheckBox.Layout.Column = [1 2];
+
+row = row + 1;
+obj.ArtFilterCheckBox = uicheckbox(cg, "Text", "High-pass before detecting", "Value", false, ...
+    "Tooltip", "Detect on the high-pass-filtered signal instead of broadband (applies to runs and previews alike).", ...
+    "ValueChangedFcn", changed);
+obj.ArtFilterCheckBox.Layout.Row = row; obj.ArtFilterCheckBox.Layout.Column = [1 2];
+
+row = row + 1;
+lab(cg, "High-pass (Hz):", row);
+obj.ArtHighpassField = uieditfield(cg, "numeric", "Value", 300, "Limits", [0 Inf], "Enable", "off", ...
+    "ValueChangedFcn", changed);
+obj.ArtHighpassField.Layout.Row = row; obj.ArtHighpassField.Layout.Column = 2;
+
+row = row + 1;
+lab(cg, "Erase with:", row);
+obj.ArtFillDropDown = uidropdown(cg);
+obj.ArtFillDropDown.Items = {'Gaussian noise (recording level)', 'Zeros'};
+obj.ArtFillDropDown.ItemsData = {'noise', 'zero'};
+obj.ArtFillDropDown.Value = 'noise';
+obj.ArtFillDropDown.Tooltip = "What replaces the artifact samples, manual periods included. " + ...
+    "A sorter such as Kilosort4 reads a block of zeros across every channel as a signal discontinuity, " + ...
+    "so the periods are filled with per-channel Gaussian noise at the recording's own " + ...
+    "level (measured over the whole recording, above 300 Hz; the band and the random " + ...
+    "seed are the config's NoiseBandHz and NoiseSeed).";
+obj.ArtFillDropDown.ValueChangedFcn = changed;
+obj.ArtFillDropDown.Layout.Row = row; obj.ArtFillDropDown.Layout.Column = 2;
+
+row = row + 1;
+obj.ArtApplySortingCheckBox = uicheckbox(cg, "Text", "Erase in sorting (in the .bin the sorter sorts)", ...
+    "Value", true, "ValueChangedFcn", changed);
+obj.ArtApplySortingCheckBox.Layout.Row = row; obj.ArtApplySortingCheckBox.Layout.Column = [1 2];
+row = row + 1;
+obj.ArtApplySpikesCheckBox = uicheckbox(cg, "Text", "Apply in spike detection (reject or erase: Spikes tab)", ...
+    "Value", true, "Tooltip", "Spike detection takes these periods as the Spikes tab's ""Artifact periods"" " + ...
+    "says: rejecting the events inside them, or erasing them before detection so it runs on the cleaned " + ...
+    "recording. Manual periods always apply unless that setting ignores the periods.", ...
+    "ValueChangedFcn", changed);
+obj.ArtApplySpikesCheckBox.Layout.Row = row; obj.ArtApplySpikesCheckBox.Layout.Column = [1 2];
+row = row + 1;
+obj.ArtApplySignalsCheckBox = uicheckbox(cg, "Text", "Erase in the signals (LFP / MUA / SPIKE, before filtering)", ...
+    "Value", true, "Tooltip", "The Signals step erases the periods in the recording before it derives " + ...
+    "any signal, so no filter spreads an artifact into its neighbors, and records them in every " + ...
+    "signal file; the analysis and Export's epochs (Artifact periods: drop) drop the epochs that touch one. Manual periods always " + ...
+    "apply while the Signals tab's erase switch is on.", "ValueChangedFcn", changed);
+obj.ArtApplySignalsCheckBox.Layout.Row = row; obj.ArtApplySignalsCheckBox.Layout.Column = [1 2];
+row = row + 1;
+obj.ArtCacheCheckBox = uicheckbox(cg, "Text", "Cache intervals (<Name>_artifacts.json)", ...
+    "Value", true, "Tooltip", "Reuse detected intervals across steps and runs while the settings and manual periods are unchanged.", ...
+    "ValueChangedFcn", changed);
+obj.ArtCacheCheckBox.Layout.Row = row; obj.ArtCacheCheckBox.Layout.Column = [1 2];
+
+% Display only (the detectors treat every channel alike), so it is not part
+% of the config; syncArtProbeControls sets it per dataset.
+row = row + 1;
+obj.ArtProbeOrderCheckBox = uicheckbox(cg, "Text", "Order channels by probe layout", ...
+    "Value", false, "Enable", "off", "Tooltip", ...
+    "Show the channels in the plot and the per-channel table as they sit on the probe: " + ...
+    "by shank, then from the top of each shank down. Needs a probe assigned to the dataset " + ...
+    "(Probe tab), and is on by default when it has one. Detection is the same either way.", ...
+    "ValueChangedFcn", @(~,~) probeOrderChanged(obj));
+obj.ArtProbeOrderCheckBox.Layout.Row = row; obj.ArtProbeOrderCheckBox.Layout.Column = [1 2];
+end
+
+
 function buildBadChannelsPanel(obj, parent, changed)
-% The bad channels: whether they are left out (the config's
-% Artifacts.ExcludeBadChannels) and the active dataset's list (manifest).
-% refreshReferencePanel fills the dataset part.
-p = uipanel(parent, "Title", "Bad channels, before every step");
-p.Layout.Row = 1;
-bg = uigridlayout(p, [4 2]);
-bg.RowHeight   = {'fit', 30, 30, 'fit'};
+% The bad channels, on the tab PARENT: whether they are left out (the
+% config's Artifacts.ExcludeBadChannels) and the active dataset's list
+% (manifest). refreshReferencePanel fills the dataset part.
+bg = uigridlayout(parent, [5 2]);
+bg.RowHeight   = {'fit', 'fit', 30, 30, 'fit'};
 bg.ColumnWidth = {'fit', '1x'};
 bg.RowSpacing  = 6;
+bg.Scrollable  = "on";
+
+note = uilabel(bg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", ...
+    "Left out before every step: the reference, artifact detection, spike detection, the sorter and " + ...
+    "the signals. Bad means a noise floor outside the Good noise band on the Reference tab.");
+note.Layout.Row = 1; note.Layout.Column = [1 2];
 
 obj.ArtBadCheckBox = uicheckbox(bg, "Text", "Leave out bad channels", "FontWeight", "bold", "Value", false, ...
     "Tooltip", "Leave out bad channels: the channels whose noise floor lies outside the Good noise band " + ...
-    "below (Reference.BadLow / BadHigh, x the median across channels; Ludwig et al. 2009) take no part in any " + ...
+    "on the Reference tab (Reference.BadLow / BadHigh, x the median across channels; Ludwig et al. 2009) take no part in any " + ...
     "step: the common reference, artifact detection, spike detection and the sorter (dropped from its chanMap; " + ...
     "they stay in the .bin), and the Signals step drops them, so no export holds them. A run suggests them for a " + ...
     "dataset whose list was never set, whatever the reference. The recording is never changed." + newline + "Script name: Artifacts.ExcludeBadChannels", ...
     "ValueChangedFcn", changed);
-obj.ArtBadCheckBox.Layout.Row = 1; obj.ArtBadCheckBox.Layout.Column = [1 2];
+obj.ArtBadCheckBox.Layout.Row = 2; obj.ArtBadCheckBox.Layout.Column = [1 2];
 
-lab(bg, "Bad:", 2);
+lab(bg, "Bad:", 3);
 xg = uigridlayout(bg, [1 2]);
-xg.Layout.Row = 2; xg.Layout.Column = 2;
+xg.Layout.Row = 3; xg.Layout.Column = 2;
 xg.Padding = [0 0 0 0]; xg.ColumnSpacing = 6;
 xg.ColumnWidth = {'1x', 'fit'};
 obj.ArtBadField = uieditfield(xg, "text", "Value", "", "Placeholder", "none", ...
@@ -571,11 +600,11 @@ obj.ArtBadField = uieditfield(xg, "text", "Value", "", "Placeholder", "none", ..
     "ValueChangedFcn", @(~,~) obj.onBadChannelsEdited());
 obj.ArtBadSuggestButton = uibutton(xg, "Text", "Suggest", ...
     "Tooltip", "Measure each channel's noise floor on a sample of the recording, as is (no reference), and " + ...
-    "mark the channels outside the Good noise band below as bad.", ...
+    "mark the channels outside the Good noise band (Reference tab) as bad.", ...
     "ButtonPushedFcn", @(~,~) obj.onSuggestBadChannels());
 
 tg = uigridlayout(bg, [1 2]);
-tg.Layout.Row = 3; tg.Layout.Column = 2;
+tg.Layout.Row = 4; tg.Layout.Column = 2;
 tg.Padding = [0 0 0 0];
 tg.ColumnWidth = {'fit', '1x'};
 obj.ArtBadTickedButton = uibutton(tg, "Text", "Apply to ticked datasets", ...
@@ -584,22 +613,21 @@ obj.ArtBadTickedButton = uibutton(tg, "Text", "Apply to ticked datasets", ...
     "ButtonPushedFcn", @(~,~) obj.onBadChannelsEdited("ticked"));
 
 obj.ArtBadStatusLabel = uilabel(bg, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
-obj.ArtBadStatusLabel.Layout.Row = 4; obj.ArtBadStatusLabel.Layout.Column = [1 2];
+obj.ArtBadStatusLabel.Layout.Row = 5; obj.ArtBadStatusLabel.Layout.Column = [1 2];
 end
 
 
 function buildICAPanel(obj, parent, changed)
 % ICA denoising (the config's ICA section): Enable and ICA components...
 % on one row, the settings below it (live, and shown, only while Enable is
-% ticked: refreshICAPanel), then the active dataset's state. Kept compact:
-% the column is full. FitSegmentSec, FitSamples, LineHz and the Suggest_*
+% ticked: refreshICAPanel), then the active dataset's state, on the tab
+% PARENT. FitSegmentSec, FitSamples, LineHz and the Suggest_*
 % rules have no control (gatherICASection keeps the config's values).
-p = uipanel(parent, "Title", "ICA denoising, before every step");
-p.Layout.Row = 2;
-ig = uigridlayout(p, [3 2]);
+ig = uigridlayout(parent, [3 2]);
 ig.RowHeight   = {'fit', 0, 'fit'};   % the settings' row: no room while ICA is off (refreshICAPanel)
 ig.ColumnWidth = {'1x', 'fit'};
 ig.RowSpacing  = 6;
+ig.Scrollable  = "on";
 
 obj.ICAEnableCheckBox = uicheckbox(ig, "Text", "Enable ICA denoising", "FontWeight", "bold", "Value", false, ...
     "Tooltip", "ICA denoising: an independent component analysis (ICA) model is fitted once per recording, on a " + ...
@@ -681,14 +709,13 @@ function buildReferencePanel(obj, parent, changed)
 % config's Reference.Local; the active dataset's map, its manifest, set in
 % LocalReferenceDialog), then the common reference: its mode and noise
 % bounds (the config's Reference section), the weighted CAR's options, and
-% the active dataset's channels left out of it (manifest).
-% refreshReferencePanel fills the dataset part.
-p = uipanel(parent, "Title", "Common reference, for every step");
-p.Layout.Row = 3;
-rg = uigridlayout(p, [8 2]);
+% the active dataset's channels left out of it (manifest), on the tab
+% PARENT. refreshReferencePanel fills the dataset part.
+rg = uigridlayout(parent, [8 2]);
 rg.RowHeight   = {'fit', 30, 'fit', 'fit', 'fit', 'fit', 30, 'fit'};
 rg.ColumnWidth = {'fit', '1x'};
 rg.RowSpacing  = 6;
+rg.Scrollable  = "on";
 
 note = uilabel(rg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", ...
     "Subtracted once from every read of the recording: artifact detection, the sorting .bin, " + ...
@@ -836,6 +863,17 @@ obj.ArtRefWCAREstimateDropDown = uidropdown(wg, ...
         "signal included." + newline + "Script name: Reference.WCAR_Estimate", ...
     "ValueChangedFcn", changed);
 place(obj.ArtRefWCAREstimateDropDown, 4, [2 4]);
+end
+
+
+function tab = settingsTab(obj, title, tag, tip)
+% A tab of the left column's settings (ArtSettingsTabs), titled TITLE,
+% tagged TAG (syncArtSettingsTabs finds the config issues it shows by its
+% tag) and described by TIP. Its UserData keeps the plain title and
+% description, and the config's state on the tab, for syncArtSettingsTabs
+% to add a sign and the reasons to.
+tab = uitab(obj.ArtSettingsTabs, "Title", title, "Tag", tag, "Tooltip", tip);
+tab.UserData = struct('title', string(title), 'tip', string(tip), 'state', "ok", 'reasons', strings(1, 0));
 end
 
 

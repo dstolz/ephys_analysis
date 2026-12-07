@@ -7,7 +7,7 @@ function p = icaReviewProblems(d, selection)
 %   looking at a file. SELECTION is the ICA.Selection in force ("manual"
 %   or "auto"). Empty while D's ICA is off.
 %
-%   It is called on every refresh of the Artifacts tab's ICA panel and on
+%   It is called on every refresh of the Artifacts tab's ICA tab and on
 %   every draw of Visualize (vizWithoutICA), where icaProblems' look at the
 %   recording files and at <Name>_ica.mat would be paid on every control
 %   change and every pan (slow on a network drive). The actions that read

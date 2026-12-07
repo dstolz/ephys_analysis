@@ -28,7 +28,7 @@ if obj.refuseWhileRunning("ICA components")
 end
 obj.applyArtifactConfigToProject();   % the ICA section as shown, on the dataset (ArtifactConfig.ICA)
 if ~d.icaOn()
-    uialert(obj.Fig, "ICA denoising is off. Tick Enable in the ICA denoising panel first, then press " + ...
+    uialert(obj.Fig, "ICA denoising is off. Tick Enable ICA denoising on the ICA tab first, then press " + ...
         "ICA components... again.", "ICA components", "Icon", "warning");
     return
 end

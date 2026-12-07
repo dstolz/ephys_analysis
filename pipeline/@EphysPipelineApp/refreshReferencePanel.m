@@ -1,10 +1,10 @@
 function refreshReferencePanel(obj)
-%refreshReferencePanel  The Artifacts tab's common-reference panel for the
+%refreshReferencePanel  The Artifacts tab's Reference settings tab for the
 %   active dataset: its channels left out of the reference, where they came
 %   from, and how many channels the reference is taken over. The bounds and
 %   the Left out field are live only while a reference is chosen, the
 %   weighted CAR's options only while it is (Q while Automatic Q is off),
-%   and shown only then. The bad-channels panel above it too: the active
+%   and shown only then. The bad-channels tab too: the active
 %   dataset's bad channels and where they came from; the bounds stay live
 %   while Leave out bad channels is ticked, since they suggest those. The
 %   local reference line: the active dataset's map in words and, while
@@ -12,15 +12,17 @@ function refreshReferencePanel(obj)
 %   (EphysDataset.localReferenceProblems, on the probe the steps resolve).
 %   With Give new datasets their probe's default ticked, a dataset without
 %   a map is shown and checked with the one its probe's default gives it
-%   (EphysPipeline.localReferenceDefault). The ICA denoising panel between
-%   the two is refreshed here too (refreshICAPanel).
+%   (EphysPipeline.localReferenceDefault). A line in red signs its
+%   settings tab too (syncArtSettingsTabs), as the tab may not be shown.
+%   The ICA tab is refreshed here too (refreshICAPanel).
 %
 %   See also buildArtifactsTab, onSuggestReferenceExclude, onReferenceExcludeEdited,
-%   onSuggestBadChannels, onBadChannelsEdited, onLocalReference, refreshICAPanel.
+%   onSuggestBadChannels, onBadChannelsEdited, onLocalReference, refreshICAPanel,
+%   syncArtSettingsTabs.
 
 if isempty(obj.ArtRefExcludeField) || ~isvalid(obj.ArtRefExcludeField); return; end
 refreshBadChannels(obj);
-obj.refreshICAPanel();   % the ICA denoising panel between them too
+obj.refreshICAPanel();   % the ICA tab too
 on = string(obj.ArtRefDropDown.Value) ~= "none";
 bounds = on || logical(obj.ArtBadCheckBox.Value);
 obj.ArtRefLowField.Enable  = matlab.lang.OnOffSwitchState(bounds);
@@ -40,6 +42,7 @@ end
 d = obj.currentDataset();
 hasData = ~isempty(d);
 refreshLocal(obj, d);
+obj.syncArtSettingsTabs();   % a red line (what a run would stop on) signs its settings tab
 obj.ArtRefExcludeField.Enable  = matlab.lang.OnOffSwitchState(on && hasData);
 obj.ArtRefSuggestButton.Enable = matlab.lang.OnOffSwitchState(on && hasData);
 if ~hasData
@@ -136,7 +139,7 @@ end
 
 
 function refreshBadChannels(obj)
-% The bad-channels panel for the active dataset.
+% The Bad channels tab for the active dataset.
 on = logical(obj.ArtBadCheckBox.Value);
 d = obj.currentDataset();
 hasData = ~isempty(d);

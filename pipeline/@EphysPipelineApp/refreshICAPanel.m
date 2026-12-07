@@ -1,5 +1,5 @@
 function refreshICAPanel(obj)
-%refreshICAPanel  The Artifacts tab's ICA denoising panel for the active dataset.
+%refreshICAPanel  The Artifacts tab's ICA settings tab for the active dataset.
 %   Every control but Enable ICA denoising is live only while it is ticked,
 %   and the settings are shown only then (they take no room while ICA is
 %   off); the Components number only while Automatic is unticked; ICA
@@ -13,10 +13,13 @@ function refreshICAPanel(obj)
 %
 %   Called from refreshReferencePanel, so wherever the reference panel is
 %   refreshed (a dataset chosen, a config applied, a control changed, a
-%   run ended), and from applyICASection.
+%   run ended), and from applyICASection. On its way out it signs the
+%   settings tabs again (syncArtSettingsTabs): the line in red signs the
+%   ICA tab, which may not be shown.
 %
 %   See also buildArtifactsTab, gatherICASection, applyICASection, onICAComponents.
 if isempty(obj.ICAEnableCheckBox) || ~isvalid(obj.ICAEnableCheckBox); return; end
+signTab = onCleanup(@() obj.syncArtSettingsTabs());   %#ok<NASGU> the status line in red signs the ICA tab
 onOff = @(tf) matlab.lang.OnOffSwitchState(logical(tf));
 on = logical(obj.ICAEnableCheckBox.Value);
 set([obj.ICAMethodDropDown, obj.ICAComponentsAutoCheckBox, obj.ICAHighpassField, obj.ICASelectionDropDown], ...

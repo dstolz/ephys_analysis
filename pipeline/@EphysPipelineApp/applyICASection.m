@@ -1,5 +1,5 @@
 function applyICASection(obj, I)
-%applyICASection  ICA section -> the Artifacts tab's ICA denoising panel.
+%applyICASection  ICA section -> the Artifacts tab's ICA settings tab.
 %   Values the controls cannot show are reported (setControlValue,
 %   setDropIfMember). NumComponents NaN ticks Automatic and leaves the
 %   number field as it is.

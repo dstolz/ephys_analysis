@@ -1,5 +1,5 @@
 function I = gatherICASection(obj)
-%gatherICASection  ICA section from the Artifacts tab's ICA denoising panel.
+%gatherICASection  ICA section from the Artifacts tab's ICA settings tab.
 %   Starts from the working config's section, so the fields without a
 %   control (FitSegmentSec, FitSamples, LineHz, the Suggest_* rules) keep
 %   their values. Automatic (components) is NumComponents NaN.

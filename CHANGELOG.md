@@ -48,6 +48,14 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp, Artifacts tab: the left column holds its settings on four tabs, in the order a read of the
+  recording applies them: **Bad channels**, **ICA**, **Reference** and **Detection** (shown first). The **Dataset** box sits
+  above them and **Detect / Preview**, with its status line, below them, so both are in reach from any tab; the manual
+  periods stay at the bottom. A settings tab with a problem in its fields, or with a line in red (what a run would
+  stop on), carries the tab strip's sign after its name, *Reference x* or *Detection !*, and its tooltip says why
+  (`syncArtSettingsTabs`; the sign is `private/stateGlyph.m`, shared with the tab strip). A setting opened from the
+  Diagram or the Run tab's issues shows its settings tab as well as the Artifacts tab (`openSetting`). No config
+  field or control property changed.
 - EphysPipelineApp: the **Phy command** field moved from the Sorting tab to the Review tab, below its **Open in
   phy**. It is still the preference `PhyCmd` and still sets the command both tabs' **Open in phy** run.
 - A pipeline run with the Artifacts step and background sorting no longer waits for every dataset's artifacts

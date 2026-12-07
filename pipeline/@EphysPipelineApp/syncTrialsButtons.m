@@ -4,6 +4,7 @@ has = ~isempty(obj.TrialsPairing);
 state = matlab.lang.OnOffSwitchState(has);
 obj.TrialsResetButton.Enable = state;
 obj.TrialsApproveButton.Enable = state;
+obj.TrialsApproveNextButton.Enable = state;
 obj.TrialsRevokeButton.Enable = state;
 obj.TrialsWriteButton.Enable = state;
 end

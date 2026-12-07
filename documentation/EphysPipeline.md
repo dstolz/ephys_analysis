@@ -736,8 +736,9 @@ the recording) while ICA is on and the dataset's components were never chosen.
 
 **Generated scripts.** The standalone script carries the `ICA` section while
 ICA is on (the `ICA` field of `artifactConfig` and of `stepOptions`, so it
-records and compares the same hashes). Before any step it runs
-`EphysPipeline.requireICA(d)` on each dataset, which stops with the same
+records and compares the same hashes). When the Sorting or Spikes step is on,
+or a Signals step that takes ICA (or erases periods detected on the denoised
+recording), it runs, before any step, `EphysPipeline.requireICA(d)` on each dataset, which stops with the same
 message as the plan's `error: ICA`, then `d.prepareBadChannels(); d.prepareICA()`
 (the model, fitted or read, and with `Selection` `"auto"` the suggestion), then
 `requireICA` again. With ICA off nothing of ICA is written but the config

@@ -196,15 +196,24 @@ Xf = Xf - mu;
 varCh = mean(Xf.^2, 1);               % each channel's variance (1/nFit)
 totVar = sum(varCh);
 
-% 2. Whiten (PCA). Singular values relative to the largest: sqrt of the
-%    eigenvalue ratios (pca's normalization cancels).
+% 2. Whiten (PCA). sqrt(latent) is each principal direction's RMS; a
+%    direction counts when its RMS is above rankTol times the size of the
+%    samples (the largest |X| of the fit rows, or the largest direction's
+%    RMS when that is larger): the rounding a sum over the channels leaves
+%    in data of that size. Relative to the largest direction alone is not
+%    enough: channel offsets make the rounding of a null direction (an
+%    average-referenced recording) larger than eps times the signal.
 [coeff, ~, latent] = pca(Xf, 'Centered', false, 'Economy', true, 'Algorithm', 'svd');
-rankTol = 10 * nCh * double(eps(class(X)));
+rankTol = 100 * nCh * double(eps(class(X)));
 if isempty(latent) || ~(latent(1) > 0)
     error('icaFit:Rank', 'The fit sample has no variance: there is nothing to fit.');
 end
-rel = sqrt(max(latent, 0) / latent(1));
-r = nnz(rel > rankTol);
+rmsDir = sqrt(max(latent, 0));
+rankAbs = rankTol * max(max(abs(X(fitRows, :)), [], 'all'), rmsDir(1));
+r = nnz(rmsDir > rankAbs);
+if r == 0
+    error('icaFit:Rank', 'The fit sample has no variance above rounding: there is nothing to fit.');
+end
 k = r;
 if ~isnan(opts.NumComponents)
     k = opts.NumComponents;

@@ -1,7 +1,6 @@
 # Plan: ICA denoising as an optional setting for every read of the recording
 
-Status: **proposed, not started.** The choices in "Decisions for the owner" are recommendations;
-nothing below is agreed yet.
+Status: **decisions made with the owner on 2026-12-07; not started.**
 
 ## Context
 
@@ -22,19 +21,20 @@ the variance of unprocessed LFPs in awake rats. That paper is about LFP and EEG.
 that validates ICA component removal before spike sorting (one PubMed search, no result; not an
 exhaustive search).
 
-## Decisions for the owner
+## Decisions made with the owner (2026-12-07)
 
-| # | Question | Recommendation | Alternative |
-| --- | --- | --- | --- |
-| 1 | Which reads take it | **Every read**, like `Reference.Mode`: artifact detection, the noise level of the fill, the sorting `.bin`, spike detection, the derived signals, the viewers. | Derived signals only (smaller change: `deriveSignals` alone). |
-| 2 | Where in the order | **First, on the recording as stored**, before the local and the common reference. The model then does not depend on the reference settings, and a signal derived without the reference (the LFP, by default) can still take it. | After the reference (the EEG convention). A change of reference would then void the model and the component choices. |
-| 3 | A step or a setting | **A setting, not a step**: a config section `ICA` beside `Reference`, the model fitted once per recording and kept, as the weighted CAR's state is (`prepareWCAR`). The step count stays 8. | A ninth step `ica` before `artifacts`, with its own tab, plan rows, results rows and diagram box. |
-| 4 | Who picks the components | **Per dataset, kept in the manifest; reviewed by hand by default** (`ICA.Selection` `"manual"`): a run stops on a dataset whose components were not reviewed. `"auto"` applies the suggestion rules to datasets never reviewed. | Automatic only, or manual only. |
-| 5 | Derived signals | **One switch for LFP, MUA and SPIKE.** | A tick per signal type, as `Signals.<TYPE>_Reference`. |
-| 6 | Algorithm | **Picard** (Ablin, Cardoso & Gramfort 2018, *IEEE Trans. Signal Process.*; maximum-likelihood ICA, the Infomax objective; MATLAB code in the `matlab_octave` folder of github.com/pierreablin/picard; package listings give BSD-3-Clause), not bundled, on the path as neuroGLM and stimgen are. `ICA.Method` also takes `"rica"` (Statistics and Machine Learning Toolbox), which needs nothing external. | FastICA 2.5 (Aalto; GPL v2 or later). FieldTrip's `ft_componentanalysis` is not proposed: its default `runica` and its `binica` are EEGLAB's code. |
-| 7 | One model or one per band | **One model**, fitted on the high-passed broadband signal, applied to the broadband read. | A model per band (LFP, spike band): two fits, two reviews, and the sorting `.bin` and the LFP would no longer share one read. |
+| # | Question | Answer |
+| --- | --- | --- |
+| 1 | Which reads take it | **Every read**, like `Reference.Mode`: artifact detection, the noise level of the fill, the sorting `.bin`, spike detection, the derived signals, the viewers. |
+| 2 | Where in the order | **First, on the recording as stored**, before the local and the common reference. The model does not depend on the reference settings, and a signal derived without the reference (the LFP, by default) can still take it. |
+| 3 | A step or a setting | **A setting, not a step**: a config section `ICA` beside `Reference`, the model fitted once per recording and kept, as the weighted CAR's state is (`prepareWCAR`). The step count stays 8. |
+| 4 | Who picks the components | **Per dataset, kept in the manifest; reviewed by hand by default** (`ICA.Selection` `"manual"`): a run stops on a dataset whose components were not reviewed. `"auto"` applies the suggestion rules to datasets never reviewed. |
+| 5 | Derived signals | **A tick per signal type**: `Signals.LFP_ICA`, `MUA_ICA`, `SPIKE_ICA`, as `Signals.<TYPE>_Reference`. (The recommendation was one switch.) |
+| 6 | Algorithm | **Picard as the default, `rica` selectable** (`ICA.Method`). Picard: Ablin, Cardoso & Gramfort 2018, *IEEE Trans. Signal Process.*; maximum-likelihood ICA, the Infomax objective; MATLAB code in the `matlab_octave` folder of github.com/pierreablin/picard; package listings give BSD-3-Clause; not bundled, on the path as neuroGLM and stimgen are. `rica`: Statistics and Machine Learning Toolbox, nothing external. EEGLAB is excluded by the owner, and with it FieldTrip's `runica` and `binica`, which are EEGLAB's code. |
+| 7 | One model or one per band | **One model**, fitted on the high-passed broadband signal, applied to the broadband read. |
 
-Decisions 1 to 3 set the size of the work. The implementation below follows the recommendations.
+Not asked, and set here: the three `Signals.<TYPE>_ICA` ticks default to on. Say so if the LFP,
+or MUA and SPIKE, should default to off.
 
 ## Feasibility findings
 
@@ -126,11 +126,27 @@ Decisions 1 to 3 set the size of the work. The implementation below follows the 
   the projection's hash.
 - Entry points call `prepareICA()` beside `prepareReference()` / `prepareWCAR()`: `toBin`,
   `artifactIntervals`, `analyzeArtifacts`, `noiseLevels`, `detectSpikes`.
-- `deriveSignals`: every channel is read when ICA is on (as with a reference); the projection is
-  applied in place, by row blocks, right after the read and before the line-noise removal.
-  `info.ica` records the method, the fit options, the model key, the components removed, their
-  U_R and A_R (so the projection can be rebuilt from the file alone) and each channel's share of
-  variance removed. `checkMemory` counts the block.
+- `deriveSignals`, new option `icaSignals` (the types ticked; `signalOptions` fills it from
+  `Signals.<TYPE>_ICA`):
+  - Every channel is read when a ticked signal is derived (as with a reference).
+  - Before the kept channels are picked, the removed components' time courses
+    S_R = X(:, good) * U_R' are taken over every fitted channel ([nSamples x r], small). A kept
+    column is then cleaned with X(:, j) - S_R * A_R(j, :)', and the reference trace of a signal
+    that takes both is taken over the cleaned channels (for CAR, R - S_R * mean(A_R(ref, :))';
+    for CMR the median of the cleaned channels, block by block; the weighted CAR's automatic Q
+    likewise).
+  - The passes (`deriveSignals.m:451`, two today: as recorded, then referenced in place) become
+    up to four states: ICA or not, reference or not. Three are reached in place, in the order
+    as recorded, then ICA, then ICA with the reference. The fourth, a signal that takes the
+    reference but not ICA while another signal takes ICA, needs the recording as stored again:
+    it is read a second time rather than rebuilt by adding the removed part back, which would
+    not be exact in single precision. The plan row and the progress say so; `checkMemory`
+    counts S_R and the passes.
+  - The line-noise removal stays where it is, before every pass. The model was fitted on the
+    recording with its line noise; this is documented.
+  - `info.ica` records the method, the fit options, the model key, the components removed, their
+    U_R and A_R (so the projection can be rebuilt from the file alone) and each channel's share
+    of variance removed; `info.<TYPE>.ica` says whether the signal took it.
 - `spikesToMat`, `toBin` / the sort record, `recordDetection` (the artifact cache's settings) and
   `referenceInfo` record the same `ica` struct, so a cached interval list or a `.bin` made with
   another projection is not reused.
@@ -145,12 +161,15 @@ Decisions 1 to 3 set the size of the work. The implementation below follows the 
   `FitHighpassHz` 1, `FitWindowSec` 10, `FitSamples` 2^20 (at least 30 x components^2; a
   starting value), `Seed` 0, `Selection` `"manual"`, the suggestion rules `Suggest_*`
   (thresholds for breadth with common-average correlation, line ratio, kurtosis, artifact
-  share; each NaN = rule off), `LineHz` 60. `Signals.ICA` true (decision 5).
+  share; each NaN = rule off), `LineHz` 60. `Signals.LFP_ICA`, `MUA_ICA`, `SPIKE_ICA`, each true
+  (decision 5): which derived signals take it while `ICA.Enabled` is on.
 - `validate.m`: member values; ranges; `Method` `"picard"` without `picard` on the path, or
   `"rica"` without the toolbox, is an error that names what to install; a warning for `"auto"`
-  with every rule off.
+  with every rule off; a warning for `ICA.Enabled` with a Signals step that ticks no signal for
+  it (the other reads still take it); a note in the plan row when the combination of ticks
+  costs a second read of the recording.
 - `artifactConfig(a, r)` takes the section as a third, optional argument; `signalOptions.m`
-  passes `Signals.ICA`. Older configs get the section from `normalizeSection`.
+  maps the three ticks to `icaSignals`. Older configs get the section from `normalizeSection`.
 
 ### 4. `EphysPipeline`
 
@@ -177,6 +196,9 @@ Decisions 1 to 3 set the size of the work. The implementation below follows the 
   time course and its spectrum; a stretch of the recording before and after the ticked choice;
   **Fit again**, **Suggest**, **Save** (writes the manifest), **Cancel**. The fit runs under a
   dialog (`prepareICAInDialog`, as `prepareWCARInDialog`).
+- Signals tab: an **ICA** tick beside each signal's **Reference** tick (`buildSignalsTab`,
+  `gatherConvertConfig` / `applyConvertConfig`), on while `ICA.Enabled` is; the order line at
+  the bottom of the tab names ICA first.
 - **Apply to ticked datasets** is not offered: components are numbered per fit and do not carry
   from one recording to another.
 - Visualize *As the pipeline*, the artifact viewer and the spike preview show the denoised
@@ -216,7 +238,10 @@ New `pipeline/test_ICADenoise.m` (function style, `check()`, as `test_WeightedCA
    recording; `Reference=false` returns the recording as stored.
 5. `deriveSignals`, `toBin`, `detectSpikes`, `artifactIntervals` on a universal-binary fixture
    (the `writeRecording` pattern of `test_CommonReference`): each equals the same call on a
-   recording projected beforehand; `info.ica` rebuilds the projection.
+   recording projected beforehand; `info.ica` rebuilds the projection. `deriveSignals` for each
+   of the 16 combinations of ICA and reference ticks over LFP and SPIKE (CAR, CMR, `"wcar"`
+   and the local reference among them), the second-read case included, and with
+   `keepAmpChannels`.
 6. State: cache reuse and refit by fingerprint; a refit voids the choice; manifest round trip;
    `"manual"` blocks an unreviewed dataset, `"auto"` suggests.
 7. Suggestion rules on a synthetic mixture with a common-mode artifact, a line component and a

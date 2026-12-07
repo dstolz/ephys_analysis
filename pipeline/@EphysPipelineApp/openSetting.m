@@ -2,7 +2,8 @@ function [ok, tab] = openSetting(obj, target)
 %openSetting  Show the setting(s) named by TARGET: their tab, scrolled into view, focused and highlighted.
 %   [OK, TAB] = obj.openSetting(TARGET) resolves TARGET (control property
 %   names, comma separated; see flowNavControls) into controls, shows the
-%   tab that holds the first one, scrolls each control into view, marks it
+%   tab that holds the first one (and the tab inside it that does: the
+%   Artifacts tab's settings tabs), scrolls each control into view, marks it
 %   (the highlight lasts until the next tab change or the next Diagram
 %   click: clearFlowHighlight) and focuses the first. OK is false, and
 %   nothing moves, when TARGET names no control of the app. TAB is the tab
@@ -21,8 +22,7 @@ ctrls = obj.flowNavControls(target);
 obj.clearFlowHighlight();
 ok = ~isempty(ctrls);
 if ~ok; return; end
-tab = ancestor(ctrls{1}, 'matlab.ui.container.Tab');
-if ~isempty(tab); obj.selectTab(tab); end
+tab = showTabs(obj, ctrls{1});
 for k = 1:numel(ctrls)
     scrollIntoView(ctrls{k});   % in order, so a box's whole group of controls ends up in view
     highlight(obj, ctrls{k});
@@ -31,6 +31,26 @@ try
     focus(ctrls{1});
 catch
 end
+end
+
+
+function tab = showTabs(obj, c)
+%showTabs  Show every tab C sits in: a tab inside another (the Artifacts
+%   tab's settings) in its own tab group, the app's tab through selectTab.
+%   TAB is the app's tab ([] when C is on none).
+tab = [];
+p = c.Parent;
+while ~isempty(p) && ~isa(p, 'matlab.ui.Figure')
+    if isa(p, 'matlab.ui.container.Tab')
+        if p.Parent == obj.Tabs
+            tab = p;
+        else
+            p.Parent.SelectedTab = p;
+        end
+    end
+    p = p.Parent;
+end
+if ~isempty(tab); obj.selectTab(tab); end
 end
 
 

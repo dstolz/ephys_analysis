@@ -402,6 +402,7 @@ classdef EphysPipelineApp < handle
 
         % --- Artifacts tab ---
         ArtDatasetDropDown  matlab.ui.control.DropDown
+        ArtSettingsTabs     matlab.ui.container.TabGroup         % left column: Bad channels | Reference | Detection (syncArtSettingsTabs)
         ArtBadCheckBox      matlab.ui.control.CheckBox           % Artifacts.ExcludeBadChannels
         ArtBadField         matlab.ui.control.EditField          % active dataset's bad channels
         ArtBadSuggestButton matlab.ui.control.Button
@@ -1098,6 +1099,7 @@ classdef EphysPipelineApp < handle
         updateTitle(obj)
         syncStepEnableStates(obj)
         syncTabStrip(obj)
+        syncArtSettingsTabs(obj, issues)
         selectTab(obj, tab)
         P = gatherProjectSection(obj)
         applyProjectSection(obj, P)

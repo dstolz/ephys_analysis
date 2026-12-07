@@ -67,6 +67,8 @@ tab without real data.
 - **The tab colors** tell you what still needs doing. Hover over a tab to see
   why it has its color. A tab that needs attention also says so in its name
   (**Probe !**, **Run x**), and while you are on it the status bar says why.
+  The small settings tabs on the Artifacts tab do the same (**Reference x**):
+  hover over one to see why.
 
   | Color | Means |
   | --- | --- |
@@ -122,9 +124,11 @@ Three ideas make the rest easy:
    **Exclude channels**. To leave the same channels out of several
    recordings, tick them on the Project tab, type the channels and press
    **Apply to ticked datasets**.
-5. **Artifacts** (optional). Choose a common reference if you want one, press
-   **Detect / Preview** to see what the detector finds, and mark extra noisy
-   periods by hand on the plot. **Leave out bad channels** finds dead or noisy
+5. **Artifacts** (optional). The settings are on three small tabs on the
+   left: **Bad channels**, **Reference** and **Detection**. Choose a common
+   reference on **Reference** if you want one, press **Detect / Preview** to
+   see what the detector finds, and mark extra noisy periods by hand on the
+   plot. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
    channels for you. To mark the same bad channels on several recordings,
    tick them on the Project tab, type the channels in **Bad** and press
    **Apply to ticked datasets**. To reference each shank to one of its own
@@ -271,8 +275,8 @@ any processing.
 | choose which datasets a run takes | tick them in the Project table; **Clear ticks (= all)** unticks every row, and with no row ticked a run takes all the datasets |
 | find the recordings that still need work | Project tab, the **Status:** boxes under the table's filters: **No behavior**, **Not paired**, **Not approved**, **Not sorted**, **Not curated in phy**, **No probe**. Tick one and only those recordings show; tick several and a recording in any of them shows. [More](EphysPipelineApp.md#status-filter) |
 | run one step again, on the ticked datasets | that step's tab: **Run this step** |
-| reference each shank, or the whole probe, to one channel | Artifacts tab: tick **Local reference first**, then press **Local reference...**. The window draws the probe. Click a site and it becomes the reference of its own shank. To use it for other shanks, click those shanks first, then the site. Pick **One reference for the whole probe** to use one site for every shank. Each reference gets its own color, and its site is drawn as a diamond. Press **Save**, or **Save to ticked datasets** for recordings on the same probe. A recording with channels switched off during recording gets the channels it has; the ones it lacks are left out. A reference on its own shank becomes zeros and is left out of every step. A common reference, if you chose one, comes after it. [More](EphysPipelineApp.md#local-reference) |
-| use the same reference channels for every new recording on a probe | In the **Local reference...** window, pick the references and press **Save and use for new datasets**. This saves them on the recording and makes them the default for its probe. It also ticks **Give new datasets their probe's default** on the Artifacts tab. Save the config. From then on, each recording on that probe that has no references of its own gets the default when you press **Scan** and when a run starts. A recording that already has its own keeps them. [More](EphysPipelineApp.md#a-probes-default) |
+| reference each shank, or the whole probe, to one channel | Artifacts tab, **Reference**: tick **Local reference first**, then press **Local reference...**. The window draws the probe. Click a site and it becomes the reference of its own shank. To use it for other shanks, click those shanks first, then the site. Pick **One reference for the whole probe** to use one site for every shank. Each reference gets its own color, and its site is drawn as a diamond. Press **Save**, or **Save to ticked datasets** for recordings on the same probe. A recording with channels switched off during recording gets the channels it has; the ones it lacks are left out. A reference on its own shank becomes zeros and is left out of every step. A common reference, if you chose one, comes after it. [More](EphysPipelineApp.md#local-reference) |
+| use the same reference channels for every new recording on a probe | In the **Local reference...** window, pick the references and press **Save and use for new datasets**. This saves them on the recording and makes them the default for its probe. It also ticks **Give new datasets their probe's default** on the Artifacts tab (**Reference**). Save the config. From then on, each recording on that probe that has no references of its own gets the default when you press **Scan** and when a run starts. A recording that already has its own keeps them. [More](EphysPipelineApp.md#a-probes-default) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |
@@ -354,7 +358,7 @@ See [Lab database](database.md) for the details.
   ticked and a dataset's references are not complete: a shank has no
   reference, a reference is an excluded or bad channel, or the references
   were picked on another probe. The Note column says which. Open
-  **Local reference...** on the Artifacts tab for that dataset and fix it, or
+  **Local reference...** on the Artifacts tab (**Reference**) for that dataset and fix it, or
   untick **Local reference first**.
 - **A channel was switched off in RHX during a recording.** The recording is
   read as if that channel had been off from the start: its channels are the

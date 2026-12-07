@@ -9,7 +9,9 @@ function syncTabStrip(obj)
 %   color is not the only sign: an amber tab reads "Probe !" and a red one
 %   "Run x" (a glyph after its name), and the selected tab's first reason
 %   is in the status bar (showTabReason). The states and reasons are kept
-%   in TabState and TabReason, one per tab of TabList.
+%   in TabState and TabReason, one per tab of TabList. The Artifacts tab's
+%   settings tabs take the signs of the issues about their own fields
+%   (syncArtSettingsTabs).
 if isempty(obj.TabButtons) || ~all(isvalid(obj.TabButtons)); return; end
 
 cfg = obj.Config;
@@ -116,16 +118,7 @@ end
 obj.TabState = states;
 obj.TabReason = reasons;
 obj.showTabReason();
-end
-
-
-function g = stateGlyph(state)
-%stateGlyph  The sign after a tab's name for a state that needs attention (the color alone is not enough).
-switch state
-    case "warn";   g = " !";
-    case "error";  g = " x";
-    otherwise;     g = "";
-end
+obj.syncArtSettingsTabs(issues);   % the Artifacts tab's settings tabs, by the same issues
 end
 
 

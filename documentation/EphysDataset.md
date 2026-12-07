@@ -485,7 +485,7 @@ The constructor errors (`EphysDataset:NoFolder`) if the folder does not exist.
 | `BadChannelsSource` | `""` | where `BadChannels` came from: `""` (never set: the first read with `ExcludeBadChannels` on suggests them), `"suggested"` or `"manual"` |
 | `ICARemove` | `[]` | the [ICA components](#the-choice-of-components-per-dataset) removed from every read while `ArtifactConfig.ICA.Enabled` is on: component numbers of the model `prepareICA` fitted, sorted, none = nothing removed. Saved to and restored from the manifest's `ica` block |
 | `ICARemoveSource` | `""` | where `ICARemove` came from: `""` (never chosen), `"suggested"` or `"manual"` |
-| `ICAModelKey` | `""` | the key of the model `ICARemove` was chosen on; a model with another key voids the choice |
+| `ICAModelKey` | `""` | the key of the model `ICARemove` was chosen on (`""` when there is no choice); a model with another key voids the choice |
 | `PythonExe`, `CondaEnv` | `""` | Python launch configuration |
 | `Scale` | `NaN` | `.bin` units per µV (`NaN` = `binScale`) |
 | `Dtype` | `"int16"` | one of `int16`, `uint16`, `int32`, `single`, `float32` |
@@ -1243,7 +1243,8 @@ independent components you chose, before the local and the common reference.
 The ICA model is fitted once per recording on a sample of it, and each dataset
 keeps its own choice of components in its manifest. It is off by default; the
 pipeline config's [`ICA` section](EphysPipeline.md#sections) and the
-[ICA denoising panel](EphysPipelineApp.md#ica-denoising) of the app set it.
+[Artifacts tab](EphysPipelineApp.md#artifacts) of the app (its ICA denoising
+panel, and the [ICA components window](EphysPipelineApp.md#ica-components)) set it.
 
 **Model.** `icaFit` finds an unmixing matrix `U` (components x channels) and a
 mixing matrix `A` (channels x components), with `U * A = I`. Rows are samples.
@@ -1285,9 +1286,13 @@ the denoised recording with no reference. With `Reference` `"wcar"`, whose state
 is worked out over the denoised rows, a referenced read with `Denoise=false` is
 refused (`EphysDataset:readChunkUV:WCARWithoutICA`) while ICA may apply.
 
-`applyICA` takes the products channel by channel in a fixed order, and its help
-says that a row of the result is the same, to the last bit, whatever rows are
-read with it. `X = applyICA(X)` takes `[nSamples x nChannels]` double or single
+`applyICA` applies the projection with separate element-wise multiply and
+subtract operations, never a matrix product, whose rounding can depend on the
+number of rows. Its help says that a row of the result is the same, to the last
+bit, whatever rows are read with it. That holds for this read path only, not
+for `X * P'`, where `icaProjection`'s help says the rounding can differ. It has
+not yet been confirmed by a MATLAB run; the test suites assert it with
+`isequal`. `X = applyICA(X)` takes `[nSamples x nChannels]` double or single
 data with every amplifier channel, in recording order, and gives it back in
 the same class.
 
@@ -1322,13 +1327,15 @@ with the dataset (`ICAState`) and never fits it again.
 - **Random access.** Fitting needs a reader with `readWindowUV`
   (`EphysDataset:prepareICA:NoRandomAccess`). Reading with a model already held
   or kept in the file does not.
-- **Start.** Nothing is random: the same sample gives the same model.
+- **Start.** Nothing is random: `icaFit` starts from the identity, so the same
+  sample gives the same model.
 
 Options: `Refresh` (fit again), `Cache` (`true`: read and write `<Name>_ica.mat`),
 `ProgressFcn(done, total, message)` before each segment and before the fit (it
 may throw to abort), and `Model`, a model fitted elsewhere (a struct with
 `icaFit`'s `U` and `A` for the channels the fit would take), used in place of a
-fit. `st` holds `icaFit`'s model (below) plus `key`, `fingerprint`, `inputs`,
+fit. The ICA options are checked first (`EphysDataset.validateICA`: a value out
+of range is `EphysDataset:ICA:Bad`). `st` holds `icaFit`'s model (below) plus `key`, `fingerprint`, `inputs`,
 `channels` (the recording channels fitted, the columns of `U`), `fit` (`segments`,
 `segmentSamples`, `samplesWanted`, `starts`, `excludedIntervals`, `highpassHz`),
 `seconds` and `created`.
@@ -1385,13 +1392,16 @@ or signs that did not settle are not converged. The iteration limit and toleranc
 are options of `icaFit` (`MaxIterations`, `Tolerance`); the pipeline does not pass
 them.
 
-**Rank.** The numerical rank is the number of singular values of the centered
-sample above `10 * nChan * eps` times the largest. A recording of lower rank
+**Rank.** The numerical rank is the number of principal directions of the
+centered sample whose RMS is above `RankTolerance` = `30 * nChan * eps` times the
+size of the samples (the largest absolute value of the fit rows, or the largest
+direction's RMS when larger), so rounding does not count as a direction. A recording of lower rank
 (one channel the sum of the others, an average-referenced recording) is not an
 error: the null directions are left out, `model.rank` says how many directions
 were fitted, and `U` maps the null directions to 0, so every projection leaves
 them as they are. `NumComponents` (`NaN`: the rank) can ask for fewer, never
-more (`icaFit:NumComponents`).
+more (`icaFit:NumComponents`). A sample with no variance is `icaFit:Rank`, and
+`rica` weights that do not match its own transform are `icaFit:Rica`.
 
 #### The measures and the suggestion
 
@@ -1426,7 +1436,8 @@ rules, and the defaults the pipeline config holds (`ICA.Suggest_*`,
 These thresholds are starting values. The rules were checked on synthetic mixtures
 only, so tune them on your recordings, and look at what they suggest before you
 trust it. Every rule off suggests nothing; an average-referenced recording has
-no `carCorr`, so the `global` rule never passes on it.
+no `carCorr` (`NaN` when the mean's RMS is not above the rank's rounding level),
+so the `global` rule never passes on it.
 
 #### The choice of components, per dataset
 
@@ -1438,33 +1449,54 @@ block](file-formats.md#dataset-manifest) saves it:
 | --- | --- |
 | `ICARemove` | the component numbers removed from every read (sorted, unique; none = nothing removed) |
 | `ICARemoveSource` | where it came from: `""` (never chosen), `"suggested"` (`icaSuggest` under `Selection` `"auto"`) or `"manual"` (chosen by hand: the app's **ICA components...** window, or a script) |
-| `ICAModelKey` | the key of the model it was chosen on (`""` = none yet) |
+| `ICAModelKey` | the key of the model it was chosen on (`""` when there is no choice) |
 
 `ICA.Selection` says what happens to a dataset whose components were never
 chosen (`ICARemoveSource` `""`):
 
 - `"manual"` (the default): nothing is removed until someone chooses. Reads
   return the recording without ICA, and no model is fitted for them. A step that
-  would write an output refuses (`EphysDataset:ICA:Problems`, from
-  `icaProblems`): `toBin`, `artifactIntervals`, `detectSpikes` and
-  `deriveSignals` when it derives a signal that takes ICA. `analyzeArtifacts` and
-  `noiseLevels` do not refuse; they read without ICA.
+  writes an output (`toBin`, `artifactIntervals`, `detectSpikes` and
+  `deriveSignals` when it derives a signal that takes ICA) checks before the fit
+  and again after it, and stops before it writes anything
+  (`EphysDataset:ICA:Problems`, from `icaProblems`). `analyzeArtifacts` and
+  `noiseLevels` do not stop; they read without ICA.
 - `"auto"`: the first read fits the model, `icaSuggest` fills `ICARemove` (marked
   `"suggested"`) and the manifest is written. A choice already made is kept.
+  A suggestion that a refit voided is suggested again. A choice made by hand
+  that a refit voided is never replaced by a suggestion: nothing is removed, and
+  the dataset waits, with the writers refusing, until a person chooses again.
 
-Setting `ds.ICARemove` from a script marks the source `"manual"` at the next
-read. To say that you looked and want nothing removed, set
-`ds.ICARemoveSource = "manual"` with `ICARemove` empty.
+**Choosing from a script**, as `prepareICA`'s help gives it: fit first, then set
+the three properties, then write the manifest:
+
+```matlab
+st = ds.prepareICA();
+ds.ICARemove = [1 3];
+ds.ICARemoveSource = "manual";
+ds.ICAModelKey = st.key;          % the components are those of this model
+ds.writeManifest();
+```
+
+`ICARemove` is sorted and made unique when set. To say that you looked and want
+nothing removed, set `ICARemove = double.empty(1, 0)`, `ICARemoveSource =
+"manual"` and `ICAModelKey = st.key`.
 
 **`p = icaProblems()`** returns a sentence per problem a run would stop on: the
 model is not fitted and the reader cannot read a window; components chosen on
-another model than the one a run takes; `Selection` `"manual"` and nothing
-chosen; a component number the model does not have. Nothing is fitted and
-nothing is changed. It is empty while ICA is off. The pipeline's plan and run
+another model than the one a run takes; a hand-made choice a refit voided under
+`"auto"`; `Selection` `"manual"` and nothing chosen; a component number the
+model does not have. It is cheap: it never fits or loads the model, and reads
+only the small variables of `<Name>_ica.mat`. When the model must still be
+fitted its key is not known, so a voided choice shows only after the fit, which
+is why the writers check again then. It does not report an option out of range:
+the config's `validate` does, and `prepareICA` refuses it. It is empty while ICA
+is off. The pipeline's plan and run
 check stop on the same problems (row `error: ICA`).
 
-**`h = icaHash()`** is `""` while ICA is off or nothing is removed, else a hash of
-the model's key and `ICARemove`. **`tf = icaOn()`** is `ArtifactConfig.ICA.Enabled`.
+**`h = icaHash()`** is `""` while ICA is off or `ICARemove` is empty, else a hash of
+`ICAModelKey` and `ICARemove`. It is a pure query of the properties: it fits and
+settles nothing, so call `prepareICA` first where that matters. **`tf = icaOn()`** is `ArtifactConfig.ICA.Enabled`.
 **`r = icaRecord()`** is the projection as it is recorded (`enabled`, `method`,
 `key`, `remove`, `source`, `channels`, `UR`, `AR`, `options` and
 `varianceRemoved`), which `referenceInfo()` carries.
@@ -1480,13 +1512,15 @@ modified times), sample count, rate and channel count, the channels fitted, and
 Changing the manual artifact periods, `Selection`, `LineHz` or the `Suggest_*`
 rules keeps the model.
 
-The model's **key** is a hash of the fingerprint. A model fitted again from the
-same fingerprint has the same key, because `icaFit` is deterministic. A different
-key **voids the choice**: other settings from the list above, other channels (an
-exclusion or a bad channel changed), or a recording written again. `ICARemove`
-goes back to none and `ICARemoveSource` to `""`, with the warning
-`EphysDataset:prepareICA:ChoiceVoided`, and the choice is made again by hand, or
-by `icaSuggest` under `"auto"`. Choices are never carried from one model to
+The fingerprint alone decides whether the file is reused without a fit. The
+model's **key** names the model itself: a hash of the fingerprint, how the model
+was made, the channels fitted and the unmixing matrix `U`. A model fitted again
+(the file deleted, `Refresh`, another machine or MATLAB release) keeps its key,
+and the choice made on it, only if it reproduces `U`. Any other model has
+another key, and that **voids the choice**: `ICARemove` goes back to none and
+`ICARemoveSource` to `""`, with the warning
+`EphysDataset:prepareICA:ChoiceVoided`. Under `"manual"` the dataset is then not
+reviewed; under `"auto"` see above. Choices are never carried from one model to
 another, and the app does not offer to copy them to other datasets.
 
 #### With the weighted CAR
@@ -1523,6 +1557,8 @@ rules = struct('Breadth', 0.8, 'CarCorr', 0.8, 'LineRatio', 10);
 disp(why.')
 
 ds.ICARemove = remove;                   % your choice, after looking at the table
+ds.ICARemoveSource = "manual";
+ds.ICAModelKey = st.key;                 % the numbers are those of this model
 ds.writeManifest();                      % kept with the dataset
 ds.icaProblems()                         % empty: a run can go on
 
@@ -1818,7 +1854,7 @@ the rule:
 | `ReferenceBadLow`, `ReferenceBadHigh` | `0.3`, `2` | noise-floor band, as a multiple of the median across channels, outside which `suggestReferenceExclude` leaves a channel out of the reference, and `prepareBadChannels` marks it bad |
 | `LocalReference` | `false` | subtract the dataset's `LocalReferenceMap` before `Reference` ([local reference](#local-reference-a-channel-per-shank-or-probe)) |
 | `ExcludeBadChannels` | `false` | leave the [bad channels](#bad-channels) out of every step (`excludedChannels`) |
-| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`) |
+| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
 | `Enabled` | `false` | `toBin` blanks, and `artifactIntervals` includes auto detections, only when true |
 | `Method` | `"rms"` | detector method |
 | `Threshold` | `9` | robust SDs (µV for microvolts/commonmode) |

@@ -102,10 +102,13 @@ says how to cut a release.
   projection. The choice of components is per dataset and is reviewed by hand by default: it is kept in the manifest's
   new `ica` block (`EphysDataset.ICARemove`, `ICARemoveSource`, `ICAModelKey`), and with `ICA.Selection` `"manual"` a
   dataset whose components were never chosen reads without ICA, and `toBin`, `artifactIntervals`, `detectSpikes` and
-  `deriveSignals` stop on it (`EphysDataset:ICA:Problems`; the plan row `error: ICA`); `"auto"` applies the suggestion
+  `deriveSignals` stop on it, before the fit and again after it, before they write anything
+  (`EphysDataset:ICA:Problems`; the plan row `error: ICA`); `"auto"` applies the suggestion
   rules (breadth with common-average correlation, line ratio, kurtosis, artifact ratio; their defaults are starting
-  values, checked on synthetic mixtures only) to datasets never reviewed. A model fitted again under another key voids
-  the choice. New: the config section `ICA` (`Enabled`, `Method` `"picard"` or `"rica"`, `NumComponents`,
+  values, checked on synthetic mixtures only) to datasets never reviewed. The model's key names the model itself (the
+  fit's inputs, the channels fitted and the unmixing matrix); a refit that gives another model has another key and
+  voids the choice. A voided suggestion is suggested again, but a voided choice made by hand is never replaced by a
+  suggestion: the dataset waits, and the writers refuse, until a person chooses again. New: the config section `ICA` (`Enabled`, `Method` `"picard"` or `"rica"`, `NumComponents`,
   `FitHighpassHz`, `FitSegmentSec`, `FitSamples`, `Selection`, `LineHz`, `Suggest_*`) and the ticks `Signals.LFP_ICA`,
   `MUA_ICA` and `SPIKE_ICA`; the Artifacts tab's **ICA denoising, before every step** panel and its **ICA components...**
   window (`ICAComponentsDialog`: the components' measures, weights on the probe, time course and spectrum, the
@@ -115,9 +118,11 @@ says how to cut a release.
   `icaProjection`, `icaSuggest`, `usePicard`; `EphysDataset.prepareICA`, `applyICA`, `icaProblems`, `icaRecord`,
   `icaOn`, `icaHash` and `defaultICA`; the `Denoise` option of `readChunkUV` and `readWindowUV` and `deriveSignals`'
   `icaSignals`; `info.ica` and `info.<TYPE>.ica` in the derived signals, `ica` in the `.bin` sidecar, the spikes file
-  and the manifest's processing records, and Visualize envelopes named `recording_ica...`. The pipeline's `configHash`,
-  the artifact cache and the `.bin`'s fingerprint hold the ICA projection only while ICA is on, so outputs made without
-  it do not turn stale. Limits: the effect on Kilosort4's whitening is untested, and the published evidence is for the
+  and the manifest's processing records, and Visualize envelopes named `recording_ica...`. While ICA is on, the pipeline's `configHash` holds `Method`, `NumComponents`,
+  `FitHighpassHz`, `FitSegmentSec`, `FitSamples` and the dataset's components and model key (not `Selection`, `LineHz`
+  or the `Suggest_*` rules), even when nothing is removed, so outputs made before ICA was turned on read as stale; with
+  ICA off the hash is what it was. The artifact cache and the `.bin`'s fingerprint hold the projection while ICA is
+  on. Limits: the effect on Kilosort4's whitening is untested, and the published evidence is for the
   LFP (Whitmore & Lin 2016), none found for spike sorting. See
   [ICA denoising](documentation/EphysDataset.md#ica-denoising) and
   [`<Name>_ica.mat`](documentation/file-formats.md#ica-model-name_icamat).

@@ -88,6 +88,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "CarasLabDB could not be cloned." }
           git -C $dest log -1 --format="CarasLabDB at %H (%cs)"
 
+      # Picard (ICA denoising with ICA.Method "picard") is not bundled; usePicard finds a checkout
+      # named picard beside this repository. Pinned to a commit, so a run does not change when
+      # Picard does. The repository is public: no token.
+      - name: Check out Picard beside this repository
+        shell: pwsh
+        run: |
+          $dest = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) "picard"
+          git clone https://github.com/pierreablin/picard.git $dest
+          if ($LASTEXITCODE -ne 0) { throw "Picard could not be cloned." }
+          git -C $dest checkout --quiet d878da65a4dd5e495be998878c0ed21efdf8093d
+          if ($LASTEXITCODE -ne 0) { throw "Picard's pinned commit could not be checked out." }
+          git -C $dest log -1 --format="Picard at %H (%cs)"
+
       - name: Set up MATLAB
         uses: matlab-actions/setup-matlab@v3
         with:

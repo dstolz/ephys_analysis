@@ -1512,7 +1512,7 @@ and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
 | Method: *Picard (maximum likelihood)* / *RICA (MATLAB)* | `ICA.Method` (`"picard"` / `"rica"`). Picard is the default; it is a separate package (github.com/pierreablin/picard) that has to be on the MATLAB path (or found through `PICARD_DIR`, or in a checkout beside the repository). RICA is MATLAB's `rica`, in the Statistics and Machine Learning Toolbox, with nothing to install. Another method fits another model, and its components are picked again |
 | Components: number, **Automatic** | `ICA.NumComponents`: ticked (the default) is `NaN`, as many components as the rank of the fit sample (one per channel fitted when the channels are all independent); untick it to type a number, at most the channels fitted |
 | Fit high-pass (Hz) | `ICA.FitHighpassHz` (1; 0 = none): a zero-phase high-pass of the sample the model is fitted on, so that slow drifts do not steer the fit. The recording itself is not filtered: the components are removed from the broadband read |
-| Components picked: *By hand (a run stops until reviewed)* / *Automatically (suggestion rules)* | `ICA.Selection` (`"manual"` / `"auto"`). By hand: a run stops on a dataset whose components were never reviewed; open **ICA components...**, tick the ones to remove and **Save**. Automatically: a dataset never reviewed takes the components the suggestion rules pick (broad components that follow the average of the channels, and line noise, with the starting thresholds of the config's `ICA.Suggest_*` fields), saved in its manifest; a choice made by hand is kept. A model fitted again (other settings or channels) voids the choice |
+| Components picked: *By hand (a run stops until reviewed)* / *Automatically (suggestion rules)* | `ICA.Selection` (`"manual"` / `"auto"`). By hand: a run stops on a dataset whose components were never reviewed; open **ICA components...**, tick the ones to remove and **Save**. Automatically: a dataset never reviewed takes the components the suggestion rules pick (broad components that follow the average of the channels, and line noise, with the starting thresholds of the config's `ICA.Suggest_*` fields), saved in its manifest; a choice made by hand is kept. A model fitted again as another model (other settings, channels or recording) voids a choice made on the old one: with *By hand* the dataset is then not reviewed; with *Automatically* a voided suggestion is suggested again, but a voided choice made by hand is never replaced by a suggestion, and the dataset waits for you |
 | **ICA components...** | opens the [ICA components window](#ica-components) on the active dataset (on while ICA is enabled and a dataset is active) |
 | the line under them | the active dataset's state, read from its properties and its files only; it never fits (see below) |
 
@@ -1529,11 +1529,16 @@ yet (fitted on the first read, or open ICA components...)*; then *.* for a
 dataset never reviewed (with *Automatically*, *; the suggestion rules pick the
 components on the first read.*), *, none removed (reviewed).*, *, none removed
 (suggested by the rules).*, or *, N removed (set by hand / suggested by the
-rules): 1,4.* What a run would stop on follows in red, *A run would stop:* and
-the reason: the components were never reviewed (*open ICA components...,
-tick the ones to remove and Save*), they were chosen on another model that
-was fitted again since, or the recording cannot be read from any sample, which
-the fit needs.
+rules): 1,4.* A choice made by hand that a refit voided shows as *; none
+removed (the choice made by hand was voided by a new fit).* What a run would
+stop on follows in red, *A run would stop:* and the reason. The reasons are
+that the components were never reviewed (*open ICA components..., tick the
+ones to remove and Save*); that, with *Automatically*, the components chosen by
+hand were voided when the model was fitted again and are not replaced by a
+suggestion (*open ICA components..., tick the ones to remove and Save*); that
+the components were chosen on another model (*fitted again since: review them
+again in ICA components...*); that an ICA setting cannot be used; or that the
+recording cannot be read from any sample, which the fit needs.
 
 The third panel, *Common reference, for every step*, is
 the config's `Reference` section, not part of `Artifacts`: every step that
@@ -1894,7 +1899,8 @@ components: <dataset name>*.
 - **The line under the table** gives the number of components and of channels
   fitted (and the rank, when the channels hold fewer independent signals than
   there are channels), how many are ticked and the share of the fit sample's
-  variance they carry, how the ticks came about (*not reviewed yet*, *set by
+  variance they carry (the sum of each ticked component's share, which is exact
+  only for components that are uncorrelated), how the ticks came about (*not reviewed yet*, *set by
   hand*, *as the rules suggest*), which components the rules suggest and, when
   the ticks are not saved, *Not saved yet: press Save to keep this choice.* In
   red, it lists what keeps **Save** off: no component was found, or ticked
@@ -1926,14 +1932,21 @@ recording before and after.
 | --- | --- |
 | **Suggest** | ticks the components the suggestion rules pick (the **Suggested** column), in place of the ticks there are. Off while there are no rules to apply |
 | **Clear** | unticks every component: remove nothing |
-| **Fit again** | fits the model again on the recording's sample, and shows it in place of this one at once, **even if you then press Cancel**. The sample is the same segments, so with the same settings and recording it is the same model and the ticks are kept (*Fitted again: the same model, so the ticks are kept.*); a different model clears the ticks, since component numbers do not carry over to a new fit, and voids the choice the dataset had saved |
+| **Fit again** | fits the model again, from the same evenly spaced stretches of the recording. With the same settings, channels and recording files it gives the same model, and the ticks are kept (*Fitted again: the same settings, channels and recording give the same model, so the ticks are kept.*). If the ICA settings, the channels fitted or the recording changed, it gives a new model, which replaces this one at once, **even if you then press Cancel**; the ticks are cleared, since component numbers do not carry over to a new model, and a choice saved on the old model no longer applies. While it works, a progress dialog says *Fitting the components again on the recording's evenly spaced fit stretches...* |
 | **Cancel** | closes the window and saves nothing (so does closing it) |
 | **Save** | keeps the ticked components as this dataset's choice, in its manifest, as reviewed (*by hand*, also when they came from **Suggest**), with the model they were chosen on, and closes. Every step then removes them. Saving none is a choice too: the dataset counts as reviewed, with nothing removed. It is off while a problem is listed in red. The status bar says *<name>: ICA component(s) 1, 4 removed (saved).* Save and **Fit again** are refused while a run is under way |
 
-A dataset's choice belongs to the model it was made on: a model fitted again
+A dataset's choice belongs to the model it was made on. A model fitted again
 with other settings (the method, the number of components, the fit settings),
-other channels (bad channels settled since) or a changed recording voids it,
-and the dataset is unreviewed again. Each dataset has its own components, so
+other channels (bad channels settled since) or a changed recording voids it. If
+the window opens on a dataset whose earlier choice was voided, a red note beside
+the buttons and the status bar say so (*The components chosen before (...)
+belonged to another model; ... so that choice is void (saved so)*), and either
+*pick them again* or, when the rules suggested again, *check them and Save*.
+With *By hand* the dataset is then not reviewed. With *Automatically* a voided
+suggestion is suggested again, but a voided choice made by hand is never
+replaced by a suggestion: nothing is removed, and a run stops (`error: ICA`)
+until you review it. Each dataset has its own components, so
 open the window for each one, or use *Automatically* above. See
 [ICA denoising](EphysDataset.md#ica-denoising) for the measures and the
 suggestion rules.
@@ -1991,12 +2004,15 @@ component(s) (...)` and `[ica] <Name>: removes component(s) 1,4 (chosen by
 hand)`. With *By hand*, a dataset must be reviewed first: until its components
 are saved, the plan says **`error: ICA`** on the rows of the steps that read
 the recording, with the reason in the Note column, and a run (a rehearsal
-too) does not start. Open **ICA components...** for that dataset, or pick *Automatically*,
-and the row clears. With *Automatically*, the suggestion rules decide for a
+too) does not start. It also appears for a choice a refit voided, and, with
+*Automatically*, for a voided choice made by hand, which no suggestion
+replaces. Open **ICA components...** for that dataset and save its components;
+with *Automatically*, a dataset never reviewed needs nothing. With *Automatically*, the suggestion rules decide for a
 dataset never reviewed, on its first read. The files a step wrote before ICA was on,
 or with other components, are listed as stale by the plan and kept unless
-**Overwrite** is ticked: turning ICA on, changing its fit settings or a
-dataset's components changes them. The detection's cache is made again too
+**Overwrite** is ticked. Turning ICA on does this even when no component ends
+up removed, and so do changing its fit settings or a dataset's components;
+the suggestion rules and the line frequency do not. The detection's cache is made again too
 ([details](EphysPipeline.md#ica-denoising)).
 
 ### Artifacts from a script
@@ -2020,6 +2036,7 @@ cfg = ds.ArtifactConfig;  cfg.ICA.Enabled = true;  ds.ArtifactConfig = cfg;
 st = ds.prepareICA();                 % the model, fitted once and kept in <Name>_ica.mat (it can take minutes)
 ds.ICARemove = [1 4];                 % the components to remove, numbered as in the window
 ds.ICARemoveSource = "manual";        % reviewed
+ds.ICAModelKey = st.key;              % the model they were chosen on
 ds.writeManifest();                   % reads now take them out, before any reference
 ```
 
@@ -2803,10 +2820,13 @@ top-down from its own colored step box to the files it writes:
   automatically (and by which rules), that they are taken out of each read as
   stored, before the references, and the Signals it does not reach (*not
   Signals' LFP*). For the active dataset it says what it removed (*removed:
-  1,4 (set by hand)*, *removed: none*) or that it is *not reviewed* (*a run
-  stops until components are picked*, or *suggested at the first read*). The
+  1,4 (set by hand)*, *removed: none*), that its choice was voided (*choice
+  voided by a new fit: a run stops until components are picked*) or that it is
+  *not reviewed* (*a run stops until components are picked*, or *suggested at the
+  first read*). The
   box opens the ICA panel's controls. The Signals branches say *ICA denoised*
-  or *no ICA (not ticked)* in their first box, the sorting `.bin` is *the
+  or *no ICA (not ticked)* in their first box (a signal denoised without a
+  common reference reads *no common reference*), the sorting `.bin` is *the
   recording, ICA denoised first*, and Spikes adds *ICA denoised, then the
   reference*.
 - **Common reference** (`Reference.Mode`, set on the Artifacts tab): the one box for the
@@ -3088,7 +3108,7 @@ was recorded, added by the app), **Key**, **Output** (the file or folder the ste
 | `no extract file` | Export needs the Signals files, which are not there, and Signals is not part of this run |
 | `duplicate output` | another dataset of the project writes the same file |
 | `exists: new version` (transfer) | with **Copy outputs to** on, the dataset's folder at the destination already holds a copy: this Run's go to the version folder **Output** names (`<session>_v2`, ...). `exists: overwrite` and `exists: skip` say what happens to the files already there; `ready`: the folder is not there yet |
-| `error: ICA` | ICA denoising is on and the dataset's recording cannot be read yet: with *By hand*, its components were never reviewed (or were chosen on a model that has been fitted again since), or its recording cannot be read from any sample, which the fit needs. The Note says which. Open **ICA components...** on the Artifacts tab, pick *Automatically*, or turn ICA off |
+| `error: ICA` | ICA denoising is on and the dataset's recording must not be read yet: with *By hand*, its components were never reviewed, or a refit voided them; they were chosen on another model; with *Automatically*, a choice made by hand was voided by a refit and no suggestion replaces it; or its recording cannot be read from any sample, which the fit needs. The Note says which. Open **ICA components...** on the Artifacts tab, or turn ICA off |
 | `error: ...` | the dataset cannot run: a setting that cannot apply to it (`error: LFP_Fs above the recording rate`), an output folder shared with another dataset, its sorted-output folder missing, a name that gives no unit identity, unit labels that would clash with another recording's, a copy destination that is the dataset's own folder |
 
 Rows whose status starts with `duplicate` or `error` block the run. The full
@@ -3370,7 +3390,9 @@ dialog (it can take minutes). For a dataset whose components were never
 reviewed, with *By hand* (a run would stop on it), the traces are drawn
 without ICA denoising: an alert says so, the status bar notes it, the
 Reference box reads *As the pipeline, but WITHOUT ICA (not reviewed)* and the
-line under the plot says *NOT ICA denoised*, for as long as that lasts. Pick
+line under the plot says *NOT ICA denoised: its ICA components were not reviewed
+(ICA components... on the Artifacts tab)*, and the Artifacts tab's viewer says
+*NOT ICA denoised (components not reviewed)*, for as long as that lasts. Pick
 the components in **ICA components...** and the view follows. With
 *Automatically*, the first read fits the model and the rules pick the
 components.

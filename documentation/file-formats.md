@@ -883,7 +883,7 @@ state out runs the weighted CAR over the whole recording. One variable,
 | Field | Contents |
 | --- | --- |
 | `schema` | `"wcar-state/1"` |
-| `key`, `fingerprint` | what the state depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the reference channels, the [ICA projection](EphysDataset.md#with-the-weighted-car) (`ica`: a hash of the model's key and the components removed; only while one is taken) and the options but `Estimate`; the fingerprint adds the files' modified times |
+| `key`, `fingerprint` | what the state depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the reference channels, the [ICA projection](EphysDataset.md#with-the-weighted-car) (`ica`: a hash of the manifest's `ica.model` and the components removed; only while one is taken) and the options but `Estimate`; the fingerprint adds the files' modified times |
 | `Fs`, `nSamples`, `nChannels`, `channels` | the recording's rate, length and channel count, and the channels the plain CAR is taken over |
 | `grid`, `pad`, `window` | samples between checkpoints (1 s, or more for a large state), the high-pass padding of every read, and the samples of a pass's window |
 | `options`, `Q`, `QAuto` | `Order`, `Alpha1k`, `DriftPerSec`, `HighpassHz`, `Estimate`; the `Q` used (µV²) and whether it was automatic |
@@ -900,7 +900,9 @@ or call `prepareWCAR(Refresh=true)`, to work it out again anyway.
 
 Path: `<outputFolder>/<Name>_ica.mat`. Written by `EphysDataset.prepareICA` with
 a plain `save` when `ArtifactConfig.ICA.Enabled` is on and the model has been
-fitted. One variable, `icaState`. It is a record, not only a cache: the component
+fitted. Four variables: `icaState`, the full state described below, and, beside it,
+`fingerprint`, `key` and `nComponents`, which `icaProblems` reads without loading
+the model. It is a record, not only a cache: the component
 numbers in the manifest's [`ica` block](#dataset-manifest) are the model's, so
 keep the file with the manifest. The fields are those of `icaFit`'s model plus
 what `prepareICA` adds:
@@ -916,19 +918,19 @@ what `prepareICA` adds:
 | `converged`, `iterations`, `convergence` | `true` (a fit that did not converge is an error and is never saved); the iterations (`NaN` for Picard, which does not report them); `criterion`, `value` and `threshold` of the test applied |
 | `measures` | one `[nComponents x 1]` column each: `varShare`, `breadth`, `kurtosis`, `lineRatio`, `carCorr`, `artifactRatio` ([definitions](EphysDataset.md#the-measures-and-the-suggestion)) |
 | `channelShare` | `[nChannels x nComponents]`: the share of each channel's variance each component carries |
-| `key` | a hash (16 hexadecimal digits) of the fingerprint: what names the model. The manifest's `ica.model` is this |
+| `key` | a hash (16 hexadecimal digits) of the fingerprint, how the model was made (`"fit"` or `"given"`), the channels fitted and the unmixing matrix `U`: what names the model itself. The manifest's `ica.model` is this |
 | `fingerprint`, `inputs` | what the model depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the channels fitted, and `Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec` and `FitSamples`; the fingerprint adds the files' modified times, and `inputs` is the part without them |
 | `channels` | the 1-based recording channels fitted: the columns of `U`, the rows of `A` |
 | `fit` | the fit sample: `segments`, `segmentSamples`, `samplesWanted` (rows asked for), `starts` (each segment's first sample, 0-based), `excludedIntervals` (`[k x 2]` seconds: the manual periods in the sample, left out of the fit) and `highpassHz` |
 | `seconds`, `created` | how long the fit took, and when |
 
-The file is used while its fingerprint matches. Another method or fit option,
-other channels fitted, or a recording written again fit again, to a model with
-another `key`, and the choice made on the old one is voided. The manual artifact
-periods, `Selection`, `LineHz` and the suggestion rules are not in the
-fingerprint: changing them keeps the model. Deleting the file costs a fit: the
-same fingerprint gives the same `key`, so the choice stays valid.
-`prepareICA(Refresh=true)` fits again anyway. A model given to `prepareICA`
+The fingerprint alone decides whether the file is reused without a fit. Another
+method or fit option, other channels fitted, or a recording written again fit
+again. The manual artifact periods, `Selection`, `LineHz` and the suggestion
+rules are not in the fingerprint: changing them keeps the model. A model fitted
+again (the file deleted, `prepareICA(Refresh=true)`, another machine or MATLAB
+release) keeps its `key`, and the choice made on it, only if it reproduces `U`;
+any other has another `key` and the choice made on the old one is voided. A model given to `prepareICA`
 (`Model=`) is saved the same way, with `method` `"given"` and a `fit` of zero segments.
 
 ---
@@ -939,7 +941,7 @@ Path: `<outputFolder>/<Name>_envelope_<what>.dat`, one file per signal the
 Visualize tab shows: `<what>` is `recording` (as stored), `recording_car` /
 `recording_cmr` / `recording_wcar` (with the dataset's common reference, as every
 step reads it), with `_ica` after `recording` (`recording_ica`, `recording_ica_car`)
-while the read takes out [ICA components](EphysDataset.md#ica-denoising), and
+while the read takes out, or will take out, [ICA components](EphysDataset.md#ica-denoising), and
 `_local` next (`recording_ica_local_car`) while it takes the local reference,
 `bin` (the Sorting `.bin`), or `LFP` / `MUA` / `SPIKE` / `AUX`. A bare `.bin`
 or extract file without a dataset gets `<stem>_envelope_<what>.dat` beside it.
@@ -974,7 +976,7 @@ AUX): the reference, and in the `.bin` the filled artifact periods, are those
 of the full-rate view. `fingerprint` is `jsonencode` of the schema, the
 signal's stamp (`EphysTraceSource.stamp`: the files read with their sizes and
 modified times, rows, channels, rate, the reference and the channels it is
-taken over, the hash of the ICA projection while one is taken out, the `.bin`'s
+taken over, the ICA choice while components are, or will be, taken out (a hash of the model's key and the components, with the choice's source, the ICA settings and the channels fitted), the `.bin`'s
 type / scale / offset) and the block sizes; a file
 whose fingerprint differs, or that is not whole, is never read, and a new one
 is built in its place. A build writes `<file>.<token>.partial` and renames it

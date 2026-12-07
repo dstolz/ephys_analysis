@@ -1,6 +1,7 @@
 # Plan: ICA denoising as an optional setting for every read of the recording
 
-Status: **decisions made with the owner on 2026-12-07; not started.**
+Status: **implemented on 2026-12-07 (PR #66); not yet run in MATLAB by a person.** What was built
+differs from this plan in the places listed under "As built" at the end.
 
 ## Context
 
@@ -277,3 +278,38 @@ a dialog suite `test_ICAComponentsDialog` (as `test_LocalReferenceDialog`),
   build the Artifacts tab. The whole suite is not run.
 - The tests show that the code does what it says on synthetic data. They do not show that ICA
   improves the owner's recordings; step 4 of the order of work is where that is looked at.
+
+## As built (2026-12-07)
+
+Written by subagents against one interface spec, reviewed by independent agents, and checked by
+CI; MATLAB was not available where the code was written. Where the code differs from the plan
+above:
+
+- **Chunk independence.** `X * P'` done in chunks is not bit-identical to the whole (BLAS). The
+  reads apply the projection with separate element-wise operations instead (`applyICA`), whose
+  result for a row does not depend on the chunking; `icaProjection` returns P for inspection.
+- **The model key** is a hash of the fit's inputs and of the unmixing matrix itself. A refit
+  keeps the key, and the choice made on it, only when it reproduces the model. The fingerprint
+  of the inputs alone decides whether `<Name>_ica.mat` is reused without a fit.
+- **A choice made by hand is never replaced by a suggestion.** Under `"auto"`, a hand-made
+  choice voided by a refit leaves the dataset waiting: nothing is removed and the writers
+  refuse until a person reviews it.
+- **Unreviewed datasets.** The writers (`toBin`, `detectSpikes`, `artifactIntervals`,
+  `deriveSignals`) refuse before and after the fit; plain reads return the recording without
+  ICA, and the app's views say so.
+- **The hash** holds the fit options, the model key and the removed components, not the
+  suggestion rules, `Selection` or `LineHz`. It holds them whenever ICA is on, so outputs made
+  before ICA was turned on read as stale.
+- **`rica`** needed two steps of this repository's own to separate sub-Gaussian sources (a
+  refit with the sign of each feature, then the nearest orthonormal rotation).
+- **Picard** is run in its orthogonal mode (Picard-O) on data whitened here; it returns no
+  convergence flag, so `icaFit` recomputes its stopping quantity.
+- **No `Seed`**: both methods start from the identity. **`FitSegmentSec`** (2 s) replaces
+  `FitWindowSec`.
+- **The plan row does not note a second read** of the recording; the progress text does.
+- **The components window** is `ICAComponentsDialog`; **Fit again** replaces the model at once.
+- **CI** clones Picard at a pinned commit beside the repository.
+- **Not done:** the suggestion thresholds were checked on synthetic mixtures only; no sort was
+  compared with and without ICA; the wiki and its two screenshots (`app-ica-panel.png`,
+  `app-ica-components.png`) wait for the owner's request.
+

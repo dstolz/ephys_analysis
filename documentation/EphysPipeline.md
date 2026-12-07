@@ -384,7 +384,7 @@ headers and manifests); `Refresh=false` skips that.
 | `error: sorting folder missing` | the step reads sorted units but the dataset's hand-picked sorted-output folder (`SortingDir`) is not there; a sort is never read from anywhere else |
 | `error: unit identity` | the step reads sorted units but the name gives no subject and start (see [Unit labels](#unit-labels)) |
 | `error: unit label collision` | another selected or sorted dataset has the same subject and start minute |
-| `error: ICA` | `ICA.Enabled` is on and the dataset's recording must not be read yet: with `Selection` `"manual"` its components were never chosen (or were chosen on a model that is fitted again since); or its recording cannot be read from any sample, which the fit needs (the Note says which). On the rows of the steps that read the recording through ICA: artifacts (while detection is on), sorting, spikes, and signals when a signal takes ICA or erases periods detected on the denoised recording. It stops the run before any step, and so does a dry run. It clears when the dataset's components are chosen (the app's **ICA components...** window, or `ds.ICARemove` in a script, see [ICA denoising](#ica-denoising)), when `Selection` is `"auto"`, or when ICA is turned off. Nothing is fitted to tell: a dataset with no model yet under `"auto"` is fitted and its components suggested when it runs |
+| `error: ICA` | `ICA.Enabled` is on and the dataset's recording must not be read yet (the Note says which): with `Selection` `"manual"`, its components were never reviewed, or a refit voided the choice; a choice made on another model than the one the run takes; with `Selection` `"auto"`, a choice made by hand that a refit voided (no suggestion replaces it: the dataset waits until a person reviews it); or its recording cannot be read from any sample, which the fit needs. An invalid ICA option is not a plan row: `validate` reports it once. On the rows of the steps that read the recording through ICA: artifacts (while detection is on), sorting, spikes, and signals when a signal takes ICA or erases periods detected on the denoised recording. It stops the run before any step, a dry run included. It clears when the dataset's components are chosen (the app's **ICA components...** window, or a script, see [ICA denoising](#ica-denoising)), when `Selection` is `"auto"` and the choice was a suggestion, or when ICA is turned off. Nothing is fitted to tell: a dataset with no model yet under `"auto"` is fitted and its components suggested when it runs |
 | `error: ...` | a setting cannot apply (for example `LFP_Fs` above the recording rate) |
 | `error: analysis config` | the Analysis step's config cannot be loaded (`Note` says why) |
 | `error: figure folder`, `error: report folder` | an analysis config's folder pattern cannot be filled for this dataset |
@@ -689,23 +689,35 @@ the first when the model was fitted or read, the second when the choice is new
 or changed (`(suggested)` for the rules' pick, `removes no component (none
 chosen)` for a dataset with none). The signals step adds `[signals] <Name>:
 ICA denoising (...), taken out of LFP, MUA first`, and its dry run says `LFP+MUA ICA denoised`.
-The file is kept while its fingerprint matches: the recording files, rate,
-sample count and channels fitted, and `Method`, `NumComponents`,
-`FitHighpassHz`, `FitSegmentSec` and `FitSamples`. `Selection`, `LineHz` and the
-suggestion rules are not in it: changing them keeps the model (its measures
-stay as they were taken). A model fitted again, because one of those changed,
-voids a choice made on the one before (components are numbered per model; the
-warning `EphysDataset:prepareICA:ChoiceVoided`), and the dataset is then
-unreviewed again.
+`<Name>_ica.mat` is reused without a fit while its fingerprint matches: the
+recording files, rate, sample count and channels fitted, and `Method`,
+`NumComponents`, `FitHighpassHz`, `FitSegmentSec` and `FitSamples`.
+`Selection`, `LineHz` and the suggestion rules are not in it: changing them
+keeps the model (its measures stay as they were taken). The model's key
+(`ICAModelKey` on a dataset: the key of the model its choice was made on,
+`""` when there is no choice) is a hash of that fingerprint and of the model
+itself (the channels fitted, the number of components and a digest of the
+unmixing matrix). A model fitted again (the file deleted, `Refresh`, another
+machine or MATLAB release) keeps its key, and the choice made on it, only if it
+reproduces the model; any other refit has a new key and voids the choice
+(components are numbered per model; the warning
+`EphysDataset:prepareICA:ChoiceVoided`).
 
 **Choosing the components.** With `Selection` `"manual"` a dataset must be
 reviewed before a run takes it: its components are picked in the app's **ICA
 components...** window, or set from a script (below). Until then the plan says
-`error: ICA` on its rows and stops the run, a dry run included. With `"auto"`
-the suggestion rules decide for a dataset never reviewed, on its first read,
-and the pick is saved in its manifest as `suggested`; a choice made by hand is
-kept. `ds.ICARemoveSource` is `""` (never chosen), `"suggested"` or
-`"manual"`.
+`error: ICA` on its rows and stops the run, a dry run included. A choice a
+refit voided leaves the dataset not reviewed again. With `"auto"` the
+suggestion rules decide for a dataset never reviewed, on its first read, and
+the pick is saved in its manifest as `suggested`; a voided suggestion is
+suggested again. A choice made by hand is kept, but when a refit voids it,
+no suggestion replaces it: nothing is removed, the plan says `error: ICA`, and
+the dataset waits until a person reviews it. The steps that write
+(the sorting `.bin`, spike detection, artifact detection, the signals) check
+before the fit and again after it, and stop before writing anything
+(`EphysDataset:ICA:Problems`); the app's preview and the noise levels
+(`analyzeArtifacts`, `noiseLevels`) do not stop. `ds.ICARemoveSource` is `""`
+(never chosen), `"suggested"` or `"manual"`.
 
 **Signals.** A signal takes ICA while its `Signals.<TYPE>_ICA` is on, the
 dataset removes components and the signal is derived; the others are derived
@@ -720,12 +732,13 @@ the sorting and the spike detection also holds the fit options (`Method`,
 `ICAModelKey` and its `ICARemove`; the signals' holds them only while a derived
 signal takes ICA (its `<TYPE>_ICA` ticks too), or when the artifact periods it
 erases were detected on the denoised recording. An export follows its signals
-file's hash. So turning ICA on, changing a fit option, or changing a dataset's
-components marks those outputs `exists: stale (options changed)`. `Selection`,
-`LineHz` and the `Suggest_*` rules are not hashed, since the components they
-lead to are. While ICA is off none of it is hashed, so the hash is what it was
-before ICA existed: outputs made without it are current, and turning ICA off
-again brings back the hashes they were made with.
+file's hash. The ICA part is in the hash whenever ICA is on, even when nothing
+is removed, so turning ICA on marks the outputs made before as `exists: stale
+(options changed)`, as does changing a fit option or a dataset's components.
+`Selection`, `LineHz` and the `Suggest_*` rules are not hashed, since the
+components they lead to are. While ICA is off none of it is hashed, so the hash
+is what it was before ICA existed: outputs made without it are current, and
+turning ICA off again brings back the hashes they were made with.
 
 **Artifact cache.** While ICA is on and the dataset removes components, the
 fingerprint of `<Name>_artifacts.json` holds the model's key and the
@@ -761,13 +774,15 @@ for d = tagged
         VariableNames=["Component" "VarShare" "Breadth" "CarCorr"]))
     d.ICARemove       = [1 4];               % the components you picked: those that are noise
     d.ICARemoveSource = "manual";            % reviewed
+    d.ICAModelKey     = st.key;              % the model they were chosen on
     d.writeManifest();                       % kept in the manifest's ica block
 end
 disp(pipe.plan())                            % no "error: ICA" left for the tagged datasets
 R = pipe.run();
 ```
 
-`st.measures` holds one value per component (`varShare`, `breadth`,
+Set the three properties in that order (`prepareICA`'s help gives the recipe):
+the key ties the choice to the model whose numbering it uses. `st.measures` holds one value per component (`varShare`, `breadth`,
 `kurtosis`, `lineRatio`, `carCorr`, `artifactRatio`); `icaSuggest(st,
 rules)` returns what the rules pick. The numbers belong to this model: a
 refit with other settings voids them.

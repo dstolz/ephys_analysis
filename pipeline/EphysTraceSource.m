@@ -15,8 +15,9 @@ classdef EphysTraceSource < handle
     %                  random access (every current reader), else the
     %                  streamPlan chunks holding the window, the last ones
     %                  kept in memory.
-    %                  Reference "pipeline" reads it with the dataset's common
-    %                  reference (as every step reads it), "none" as stored.
+    %                  Reference "pipeline" reads it with the dataset's ICA
+    %                  denoising and common reference (as every step reads
+    %                  it), "none" as stored (no ICA either).
     %     "bin"        the int16 .bin (EphysDataset.toBin): channel-major
     %                  samples, read with fread, microvolts = (raw - offset) /
     %                  scale from its JSON sidecar. It is what Kilosort4
@@ -62,9 +63,9 @@ classdef EphysTraceSource < handle
     end
 
     properties
-        % Recording only: "pipeline" reads with the dataset's common
-        % reference (its ArtifactConfig.Reference: the pipeline config's
-        % Reference section), "none" as stored.
+        % Recording only: "pipeline" reads with the dataset's ICA denoising
+        % (ArtifactConfig.ICA) and common reference (ArtifactConfig.Reference:
+        % the pipeline config's ICA and Reference sections), "none" as stored.
         Reference (1,1) string {mustBeMember(Reference, ["pipeline" "none"])} = "pipeline"
         % Recording chunks kept in memory for readers without random access (bytes).
         ChunkCacheBytes (1,1) double = 1.5e9
@@ -153,6 +154,10 @@ classdef EphysTraceSource < handle
             %key  Text that changes whenever what read() returns may change.
             k = obj.Kind + "|" + obj.File + "|" + obj.SignalType + "|" + obj.Reference;
             if obj.Kind == "recording" && ~isempty(obj.Dataset)
+                ica = obj.appliedICA();
+                if ica ~= ""   % only then, so the keys of reads without ICA stay as they were
+                    k = k + "|ica:" + ica;
+                end
                 [mode, ch, wcar, local] = obj.appliedReference();
                 k = k + "|" + obj.Dataset.Folder + "|" + mode + "|" + strjoin(string(ch), ",");
                 if mode == "wcar"
@@ -161,6 +166,27 @@ classdef EphysTraceSource < handle
                 if ~isempty(local)
                     k = k + "|local:" + string(jsonencode(EphysDataset.localReferenceRecord(local)));
                 end
+            end
+        end
+
+        function [h, nRemoved] = appliedICA(obj)
+            %appliedICA  The ICA projection read() takes out: its hash H (EphysDataset.icaHash) and the number of components removed.
+            %   H is "" (and NREMOVED 0) unless the recording is read
+            %   "pipeline", its dataset has ICA on and some component is
+            %   removed; the other kinds carry the recording as stored or
+            %   already denoised in their samples. The hash changes with the
+            %   model and the choice of components, so a cache keyed on it
+            %   (key, stamp) is never served after the choice changes.
+            %
+            %   See also appliedReference, EphysDataset.icaHash.
+            h = "";
+            nRemoved = 0;
+            if obj.Kind ~= "recording" || obj.Reference ~= "pipeline" || isempty(obj.Dataset)
+                return
+            end
+            h = string(obj.Dataset.icaHash());
+            if h ~= ""
+                nRemoved = numel(obj.Dataset.ICARemove);
             end
         end
 
@@ -198,7 +224,8 @@ classdef EphysTraceSource < handle
             %stamp  What read() returns depends on, for a cache of it (EphysTraceEnvelope).
             %   The kind, the files read (name, bytes, modified time in whole
             %   seconds), the rate, rows and columns, and the reference
-            %   subtracted (appliedReference, the local one included) or the .bin's type, scale and
+            %   subtracted (appliedReference, the local one included) and the
+            %   ICA components removed (appliedICA) or the .bin's type, scale and
             %   offset. A file written again changes it.
             S = struct('kind', obj.Kind, 'signal', obj.SignalType, 'fs', obj.Fs, ...
                 'nSamples', obj.NumSamples, 'nChannels', obj.NumChannels);
@@ -207,6 +234,10 @@ classdef EphysTraceSource < handle
                     d = obj.Dataset;
                     S.files = fileStamps(fullfile(d.Folder, d.Files));
                     [S.reference, S.referenceChannels, wcar, local] = obj.appliedReference();
+                    ica = obj.appliedICA();
+                    if ica ~= ""               % the same: only while components are removed
+                        S.ica = ica;
+                    end
                     if S.reference == "wcar"   % only then, so the stamps of the other references stay as they were
                         S.referenceWCAR = wcar;
                     end

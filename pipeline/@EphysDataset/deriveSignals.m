@@ -17,6 +17,12 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   referenceMethod "weighted", whatever ArtifactConfig.Reference says)
 %   those signals take the adaptive weighted CAR (weightedCAR, Khorasani
 %   et al. 2019) instead, run once over the whole recording in memory.
+%   While ArtifactConfig.ICA is on and the dataset removes components
+%   (ICARemove), the signals icaSignals names (all three by default) take
+%   the ICA projection first, on the recording as stored: the removed
+%   components' share is subtracted from every channel the model was
+%   fitted on (prepareICA, icaProjection), and the local and the common
+%   reference of those signals are taken over the cleaned channels.
 %   This is the implementation behind INTAN2MATLAB, which is a thin wrapper
 %   around it: option names, processing and outputs are the same.
 %
@@ -79,7 +85,11 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %           when it was subtracted from none of them. With "wcar" it also
 %           holds wcar: weightedCAR's INFO (the parameters, alpha and V per
 %           sample, the weights per column) with Q the value used and QAuto
-%           true when it was worked out (wcarOptions.Q NaN). While the local
+%           true when it was worked out (wcarOptions.Q NaN). With ICA, wcar
+%           is the run over the ICA-cleaned channels when a signal takes
+%           both; when other signals take the weighted CAR without ICA as
+%           well, their run (over the recording as stored) is wcarNoICA.
+%           While the local
 %           reference was subtracted (ArtifactConfig.LocalReference), it also
 %           holds local: the LocalReferenceMap (reference, channels per
 %           group), and mode is the common reference that followed it.
@@ -93,6 +103,14 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %           removeLineNoise's settings as run (LineHz, Harmonics, WindowSec,
 %           MaxDeviationHz, Tracking, Gate, MinSNR) with the median
 %           frequency and SNR it found.
+%           INFO.ica (only when a signal took the ICA projection; absent
+%           otherwise, so the files of a run without it are as they were):
+%           EphysDataset.icaRecord (method, key, remove, source, channels,
+%           UR and AR, which rebuild the projection: a fitted channel's
+%           cleaned value is x - (x(channels) * UR') * AR(row, :)', options,
+%           varianceRemoved) plus signals, the signals that took it. Then
+%           INFO.<type>.ica (true | false) says, per amplifier signal,
+%           whether it did.
 %
 %   Options
 %   -------
@@ -126,9 +144,11 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        other bad channel's interpolation; so are the
 %                        dataset's excludedChannels that the columns keep.
 %                        With a reference the automatic detection runs
-%                        first, on the LFP as recorded (before the
+%                        first, on the LFP as recorded (before ICA and the
 %                        reference, with the artifact periods erased), so
-%                        the reference is taken without them.
+%                        the reference is taken without them; without one,
+%                        on the LFP as derived (after ICA when the LFP
+%                        takes it).
 %     LFP_Fs             Hz  1000
 %     LFP_bpLoHi         [low high] Hz  [0 Inf]  LFP band limits. low = 0 means
 %                        no high-pass, high = Inf means no low-pass, so [0 Inf]
@@ -200,7 +220,26 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        of (1.4826 * MAD(z_i - CAR))^2, the residual
 %                        high-passed at HighpassHz (MAD over at most 2^22
 %                        evenly spaced samples), the paper's q = E[s_i^2]
-%                        for the plain-CAR residual
+%                        for the plain-CAR residual (over the ICA-cleaned
+%                        channels for signals that take ICA)
+%     icaSignals         string array  ["LFP" "MUA" "SPIKE"]  the signals
+%                        that take the ICA projection (ArtifactConfig.ICA,
+%                        the components ICARemove names; prepareICA fits
+%                        the model once and keeps it), before the local
+%                        and the common reference: any of "LFP", "MUA",
+%                        "SPIKE" ([] = none). Nothing is done, and nothing
+%                        recorded, while ICA is off, ICARemove is empty or
+%                        no signal derived is listed; a dataset ICA cannot
+%                        be applied to (icaProblems: components not
+%                        reviewed, a model they were not chosen on) is an
+%                        error. The projection spans every fitted channel,
+%                        so with it all channels are read and
+%                        keepAmpChannels picks from them; a channel the
+%                        model was not fitted on passes through unchanged.
+%                        A signal that takes the reference but not ICA,
+%                        next to one that takes ICA, costs a second read
+%                        of the recording (see Order). Reported in
+%                        INFO.ica and INFO.<type>.ica
 %     artifactIntervals  [k x 2] seconds  zeros(0,2)  artifact periods
 %                        (EphysDataset.artifactIntervals: recording-relative,
 %                        half-open) erased in the amplifier data before any
@@ -220,9 +259,12 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        the recording as recorded, the periods included,
 %                        and the periods are erased after it.
 %     lineNoise          struct  struct()  mains interference removed, before
-%                        the reference and so from every signal and from the
-%                        reference itself: removeLineNoise on the amplifier
-%                        data, the artifact periods left out of its fits.
+%                        ICA and the reference and so from every signal and
+%                        from the reference itself: removeLineNoise on the
+%                        amplifier data as read (on both reads when the
+%                        recording is read twice), the artifact periods
+%                        left out of its fits. The ICA model was fitted on
+%                        the recording with its line noise.
 %                        Fields (all optional): Enabled (false by default),
 %                        Hz (the nominal line frequency, 60), Harmonics
 %                        (1:3), and removeLineNoise's WindowSec,

@@ -1,0 +1,72 @@
+function X = applyICA(obj, X)
+%applyICA  Take the chosen ICA components out of [nSamples x nChan] data.
+%   Y = ds.applyICA(X): X holds all of the recording's amplifier channels,
+%   in recording order, as stored (microvolts, double or single). While
+%   ArtifactConfig.ICA.Enabled is on and ICARemove names components, the
+%   fitted channels (ICAState.channels, prepareICA) lose those components'
+%   share, sample by sample:
+%       Y(:, ch) = X(:, ch) - (X(:, ch) * UR') * AR'
+%   with UR = U(ICARemove, :) and AR = A(:, ICARemove) of the model
+%   (icaProjection), the same as X(:, ch) * P' with P = I - AR * UR. The
+%   other channels (ExcludeChannels and the bad channels in force when the
+%   model was fitted) are returned unchanged. No mean is subtracted: the
+%   projection is linear and memoryless, so the result does not depend on
+%   how the recording is cut into chunks or windows. The products are
+%   taken channel by channel in a fixed order (element-wise), so a row of
+%   Y is the same, to the last bit, whatever the rows read with it.
+%
+%   X is returned unchanged while ICA is off or no component is removed.
+%   It settles the model and the choice first (prepareICA: it may fit the
+%   model, void a choice made on another model, or suggest the components
+%   under Selection "auto"); with nothing chosen and nothing to suggest it
+%   fits nothing.
+%
+%   readChunkUV and readWindowUV call it on the recording as stored, before
+%   the local and the common reference (applyReference), unless Denoise is
+%   false; wcarRows and prepareWCAR do the same with the rows they read.
+%
+%   A component ICARemove names that the model does not have is an error
+%   (EphysDataset:applyICA:BadComponents), and so is an X without the
+%   recording's NumChannels columns (EphysDataset:applyICA:BadChannels) or
+%   of an integer class (EphysDataset:applyICA:NotFloat).
+%
+%   See also EphysDataset.prepareICA, icaProjection, EphysDataset.readChunkUV,
+%   EphysDataset.applyReference, EphysDataset.icaHash.
+
+if isempty(X)
+    return
+end
+st = icaInForce(obj);
+if isempty(st)
+    return
+end
+R = obj.ICARemove;
+nComp = size(st.U, 1);
+if any(R > nComp)
+    error('EphysDataset:applyICA:BadComponents', ...
+        ['ICARemove of %s names component(s) %s, but its ICA model has %d component(s). ' ...
+         'Choose the components again.'], obj.Name, EphysDataset.formatChannelList(R(R > nComp)), nComp);
+end
+ch = st.channels;
+if size(X, 2) ~= obj.NumChannels || max(ch) > size(X, 2)
+    error('EphysDataset:applyICA:BadChannels', ...
+        ['The ICA model of %s is fitted on channel(s) %s of %d, but the data has %d column(s); ' ...
+         'it must hold all of the recording''s amplifier channels, in recording order.'], ...
+        obj.Name, EphysDataset.formatChannelList(ch), obj.NumChannels, size(X, 2));
+end
+if ~isfloat(X)
+    error('EphysDataset:applyICA:NotFloat', ...
+        'applyICA takes double or single data (microvolts), not %s: the result would be rounded.', class(X));
+end
+[~, UR, AR] = icaProjection(st, R);   % UR [r x g], AR [g x r]
+cls = class(X);
+Xg = double(X(:, ch));                % [n x g], the fitted channels
+S = zeros(size(Xg, 1), numel(R));     % the removed components' time courses, [n x r]
+for k = 1:numel(ch)
+    S = S + Xg(:, k) .* UR(:, k).';
+end
+for i = 1:numel(R)
+    Xg = Xg - S(:, i) .* AR(:, i).';
+end
+X(:, ch) = cast(Xg, cls);
+end

@@ -296,6 +296,7 @@ classdef EphysTraceEnvelope < handle
                 case "recording"
                     what = "recording";
                     [mode, ~, ~, local] = src.appliedReference();
+                    if src.appliedICA() ~= ""; what = what + "_ica"; end
                     if ~isempty(local); what = what + "_local"; end
                     if mode ~= "none"; what = what + "_" + mode; end
                 case "bin"
@@ -477,6 +478,14 @@ classdef EphysTraceEnvelope < handle
                 refText = "local";
             elseif ~isempty(local)
                 refText = "local+" + refText;
+            end
+            [~, nIca] = src.appliedICA();
+            if nIca > 0   % ICA first: "ICA (3 removed)", or "ICA (3 removed) + local+car" and so on
+                if refText == "none"
+                    refText = sprintf("ICA (%d removed)", nIca);
+                else
+                    refText = sprintf("ICA (%d removed) + ", nIca) + refText;
+                end
             end
             h = struct('schema', EphysTraceEnvelope.Schema, 'fingerprint', obj.Fingerprint, ...
                 'source', struct('kind', src.Kind, 'name', src.Name, 'file', src.File, ...

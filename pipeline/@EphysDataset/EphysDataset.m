@@ -161,6 +161,24 @@ classdef EphysDataset < handle
         % "suggested" or "manual".
         BadChannelsSource (1,1) string {mustBeMember(BadChannelsSource, ["" "suggested" "manual"])} = ""
 
+        % The ICA components removed from every read while
+        % ArtifactConfig.ICA.Enabled is on (applyICA, before the local and
+        % the common reference): the component numbers of the model
+        % prepareICA fitted (ICAState), sorted, none = nothing removed.
+        % Filled by icaSuggest (ICA.Selection "auto") or set by hand; saved
+        % in the manifest. Numbers belong to one model: see ICAModelKey.
+        ICARemove (1,:) double {mustBeInteger, mustBePositive} = double.empty(1,0)
+
+        % Where ICARemove came from: "" = never chosen (a run stops on it
+        % with ICA.Selection "manual", see icaProblems; "auto" suggests),
+        % "suggested" or "manual".
+        ICARemoveSource (1,1) string {mustBeMember(ICARemoveSource, ["" "suggested" "manual"])} = ""
+
+        % The key of the model ICARemove was chosen on ("" = none yet). A
+        % model with another key (fitted again: other settings, other
+        % channels, the recording changed) voids the choice (prepareICA).
+        ICAModelKey (1,1) string = ""
+
         PythonExe (1,1) string = ""              % python/conda exe path for KS4 spawn
         CondaEnv  (1,1) string = ""              % conda env name (uses `conda run -n` when set)
         % .bin units per microvolt. NaN (default) = from the recording
@@ -332,6 +350,12 @@ classdef EphysDataset < handle
         % transient: a process-pool worker gets them with the dataset, so no
         % worker works them out again.
         WCARState = []
+
+        % The ICA model and how it was fitted (prepareICA), [] until a read
+        % with ArtifactConfig.ICA.Enabled needs it. Not transient, as
+        % WCARState: a process-pool worker gets it with the dataset, so no
+        % worker fits it again.
+        ICAState = []
     end
 
     properties (Access = private)
@@ -433,6 +457,10 @@ classdef EphysDataset < handle
         tf     = prepareReference(obj, opts)
         [tf, info] = prepareBadChannels(obj)
         st     = prepareWCAR(obj, opts)
+        st     = prepareICA(obj, opts)
+        X      = applyICA(obj, X)
+        r      = icaRecord(obj)
+        p      = icaProblems(obj)
         ch     = referenceChannels(obj, opts)
         [ch, bad] = excludedChannels(obj)
         X      = blankArtifacts(obj, X, mask, opts)

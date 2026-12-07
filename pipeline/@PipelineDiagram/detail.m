@@ -623,6 +623,9 @@ else
 end
 if ica   % ICA comes first, before what it says about the reference
     target = target + ",SigICA" + type + "CheckBox";
+    if icaOn && lines(2) == "as recorded (no common reference)"
+        lines(2) = "no common reference";   % denoised: no longer as recorded
+    end
     lines = [lines(1), ternary(icaOn, "ICA denoised", "no ICA (not ticked)"), lines(2)];
 end
 head = {node("stage", type, lines, target)};

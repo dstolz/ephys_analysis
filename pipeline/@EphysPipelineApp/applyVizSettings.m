@@ -72,6 +72,15 @@ if every || what == "source" || what == "processing"
     else
         v.Reference = "none";
     end
+    % "As the pipeline" says so when the read leaves ICA out (components not reviewed)
+    items = obj.VizRefDropDown.Items;
+    items{1} = 'As the pipeline (Artifacts tab)';
+    if vizWithoutICA(obj, d, src)
+        items{1} = 'As the pipeline, but WITHOUT ICA (not reviewed)';
+    end
+    if ~isequal(items, obj.VizRefDropDown.Items)
+        obj.VizRefDropDown.Items = items;   % the same ItemsData: the value stays
+    end
     v.Filter = displayFilter(obj, src);
     v.RemoveOffset = logical(obj.VizOffsetCheckBox.Value);
     if what == "processing" && ~isequal(before, {v.Filter, v.Reference})

@@ -20,8 +20,9 @@ function test_ICADeriveSignals()
 %        without ICA equals the run without ICA. The ICA-only LFP at the
 %        recording's rate is readWindowUV's denoised read, to the bit
 %     3. the 16 combinations of the four states (as recorded, ICA, ICA and
-%        the reference, the reference alone) over LFP and SPIKE, for CAR and
-%        the weighted CAR, with artifact periods to erase and without: each
+%        the reference, the reference alone) over LFP and SPIKE, for CAR
+%        (with artifact periods to erase) and the weighted CAR (with them
+%        and without: the samples of the periods kept for it): each
 %        signal is, to the bit, its single-state run; the recording is read
 %        twice exactly when a signal takes the reference without ICA next
 %        to one that takes ICA; the progress ends at its total;
@@ -229,6 +230,9 @@ names = ["as recorded" "ICA" "ICA+ref" "ref"];
 for mode = ["car" "wcar"]
     setRef(dsI, mode);
     for withArt = [false true]
+        if mode == "car" && ~withArt
+            continue   % the CAR's path without periods is the one with them, less the erase
+        end
         extra = {};
         if withArt; extra = {'artifactIntervals', art}; end
         L = cell(1, 4); S = cell(1, 4);

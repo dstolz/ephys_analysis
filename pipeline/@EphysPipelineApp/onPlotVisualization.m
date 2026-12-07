@@ -17,7 +17,9 @@ function onPlotVisualization(obj)
 %   (prepareWCARInDialog), and the ICA model before it with ICA denoising
 %   on (prepareICAInDialog). With ICA on and the dataset's components not
 %   reviewed (ICA.Selection "manual"), an alert says so and the traces are
-%   shown without ICA. A dataset that was loaded already keeps its view.
+%   shown without ICA; the Reference box and the status line then say
+%   "without ICA" for as long as that lasts (vizWithoutICA). A dataset
+%   that was loaded already keeps its view.
 %
 %   Runs when the tab opens or the active dataset changes while it is open
 %   (onTabChanged, selectDataset), and from Reload data, which finds the

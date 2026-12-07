@@ -15,8 +15,9 @@ function test_EphysPipeline()
 %   units, associations whose files are offline, an unreadable manifest,
 %   Kilosort4 runs already queued or going, and the manifest's own parsing.
 %   ICA denoising (no model is fitted): the hashes are those of a config
-%   without the ICA section while it is off and change with it, the
-%   components and the ticks; the "error: ICA" plan rows of a dataset never
+%   without the ICA section while it is off and change with it, the fit
+%   options, the components and the ticks (not with Selection, LineHz or the
+%   suggestion rules); the "error: ICA" plan rows of a dataset never
 %   reviewed under Selection "manual" (none under "auto"), checkRun and
 %   prepareICAFor refusing it, the dry run's text.
 %   Steps needing the Signal Processing Toolbox (toMat) are checked only when
@@ -230,6 +231,17 @@ check(all(hRm ~= hOn), 'another choice of components (ICARemove): every hash cha
 d1.ICAModelKey = "model-b";
 hKey = hashes(cfgOn);
 check(all(hKey ~= hRm), 'the same components of another model (ICAModelKey): every hash changes');
+cRule = cfgOn; cRule.ICA.Selection = "auto"; cRule.ICA.LineHz = 50; cRule.ICA.Suggest_Breadth = 0.5;
+cRule.ICA.Suggest_CarCorr = NaN; cRule.ICA.Suggest_LineRatio = 3; cRule.ICA.Suggest_Kurtosis = 4; cRule.ICA.Suggest_ArtifactRatio = 2;
+check(isequal(hashes(cRule), hKey), ...
+    'Selection, LineHz and the Suggest_* rules alone change no hash (the same components of the same model are removed)');
+fitOk = true;
+fitChange = {'Method', "picard"; 'NumComponents', 3; 'FitHighpassHz', 2; 'FitSegmentSec', 4; 'FitSamples', 5000};
+for k = 1:size(fitChange, 1)
+    cF = cfgOn; cF.ICA.(fitChange{k, 1}) = fitChange{k, 2};
+    fitOk = fitOk && all(hashes(cF) ~= hKey);
+end
+check(fitOk, 'each fit option (Method, NumComponents, FitHighpassHz, FitSegmentSec, FitSamples) changes every hash');
 ticksOk = true;
 for t = ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]
     cT = cfgOn; cT.Signals.(t) = false;

@@ -55,11 +55,18 @@ classdef ICAComponentsDialog < handle
     %     Parent       the uifigure to center on ([] = none)
     %     Visible      false builds the window hidden (tests)
     %     Lanes        how many channels Before / after shows (default 6)
+    %     Message      a note shown in red beside the buttons at open (""
+    %                  = none), e.g. that the dataset's earlier choice was
+    %                  voided by a new model
     %
     %   The window is modal but does not block (no uiwait): OnSave saves.
     %   Cancel or closing it saves nothing. Fit again replaces the model
     %   and clears the ticks, since component numbers do not carry over to a
     %   new fit (a fit that gives the same model, the same key, keeps them).
+    %   What Fit again does to the caller's model is FitFcn's: with the
+    %   app's (EphysDataset.prepareICA(Refresh=true)) the new model is the
+    %   dataset's at once, and a choice saved on the old one is void, even
+    %   if the window is then canceled.
     %
     %   Properties (read-only): Fig, Ctl (the controls: Intro, Table,
     %   Summary, Problems, WeightsTitle, WeightAxes, TimeAxes, SpectrumAxes,
@@ -149,6 +156,7 @@ classdef ICAComponentsDialog < handle
                 opts.Parent = []
                 opts.Visible (1,1) logical = true
                 opts.Lanes (1,1) double = 6
+                opts.Message (1,1) string = ""
             end
             ICAComponentsDialog.checkState(st);
             obj.NumChannels = opts.NumChannels;
@@ -176,6 +184,7 @@ classdef ICAComponentsDialog < handle
             obj.build(opts);
             obj.refresh();
             obj.drawSelected();
+            obj.showMessage(opts.Message);
         end
 
         function delete(obj)
@@ -669,8 +678,9 @@ classdef ICAComponentsDialog < handle
                 end
             end
             switch obj.Refitted
-                case "new";  t = t + " Fitted again: the ticks were cleared, because component numbers do not " + ...
-                        "carry over to a new fit.";
+                case "new";  t = t + " Fitted again, a new model: the ticks were cleared, because component " + ...
+                        "numbers do not carry over to a new fit; a choice saved on the old model no longer " + ...
+                        "applies, even if you cancel.";
                 case "same"; t = t + " Fitted again: the same model, so the ticks are kept.";
             end
             if obj.Changed

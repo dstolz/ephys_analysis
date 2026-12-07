@@ -10,10 +10,10 @@ function h = configHash(c, step, d)
 %   run: Execution, MaxConcurrent, Devices, DryRun, SkipExisting, PythonExe,
 %   CondaEnv, BinDir) - with what else decides the result for D: the common
 %   reference (and, while Reference.Local is on, D's local reference map),
-%   while ICA.Enabled is on the ICA denoising (icaPart: the ICA section with
-%   D's chosen components and the model they were chosen on; for "signals"
-%   only when a derived signal takes it, or the periods it erases were
-%   detected on the denoised recording), the channels left out, the artifact periods (the Artifacts
+%   while ICA.Enabled is on the ICA denoising (icaPart: the fit options
+%   with D's chosen components and the model they were chosen on; for
+%   "signals" only when a derived signal takes it, or the periods it erases
+%   were detected on the denoised recording), the channels left out, the artifact periods (the Artifacts
 %   section and D's manual periods and moved bounds) when the step erases
 %   them, the probe when the step reads its geometry and, for an export,
 %   the sorted units folder and the signals it reads (their own hash).
@@ -30,9 +30,16 @@ function h = configHash(c, step, d)
 %   the ICA section nor the Signals ticks LFP_ICA, MUA_ICA and SPIKE_ICA
 %   are hashed, so the hash is what it was before ICA denoising existed
 %   and no output made then turns stale. The ticks are hashed only while
-%   a derived signal takes the projection. Nothing is fitted or read: the
-%   components are D's as they stand (ICARemove, ICAModelKey), so a run
-%   settles them first (EphysPipeline.prepareICAFor).
+%   a derived signal takes the projection. Only what decides the
+%   projection is hashed: the fit options (Method, NumComponents,
+%   FitHighpassHz, FitSegmentSec, FitSamples), D's ICAModelKey and its
+%   ICARemove - not Selection, LineHz or the Suggest_* rules, which only
+%   decide which components a dataset never reviewed gets: changing a rule
+%   while the same components are removed leaves the outputs current.
+%   Nothing is fitted or read: the components are D's as they stand
+%   (ICARemove, ICAModelKey), so a run settles them first
+%   (EphysPipeline.prepareICAFor) and records the hash after it; the next
+%   plan, reading them back from D's manifest, gives the same hash.
 %
 %   See also EphysPipeline.stepHash, EphysPipeline.outputDecision, EphysPipeline.plan,
 %   EphysPipeline.prepareICAFor, EphysDataset.optionsHash.
@@ -159,10 +166,18 @@ end
 
 
 function p = icaPart(c, d)
-%icaPart  The ICA denoising the step's reads take on D: the ICA section less
-%   Enabled, with D's chosen components (ICARemove) and the key of the model
-%   they were chosen on (ICAModelKey). Only while ICA.Enabled is on.
-p = without(c.ICA, "Enabled");
+%icaPart  The ICA denoising the step's reads take on D: the fit options of
+%   the ICA section (Method, NumComponents, FitHighpassHz, FitSegmentSec,
+%   FitSamples), with D's chosen components (ICARemove) and the key of the
+%   model they were chosen on (ICAModelKey). Not Selection, LineHz or the
+%   Suggest_* rules: they decide only what a dataset never reviewed is
+%   suggested, and ICARemove holds what came of it. Only while ICA.Enabled
+%   is on.
+fit = ["Method" "NumComponents" "FitHighpassHz" "FitSegmentSec" "FitSamples"];
+p = struct();
+for f = fit(isfield(c.ICA, cellstr(fit)))
+    p.(f) = c.ICA.(f);
+end
 p.Remove = d.ICARemove;
 p.ModelKey = d.ICAModelKey;
 end

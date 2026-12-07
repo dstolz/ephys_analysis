@@ -185,7 +185,12 @@ classdef EphysPipelineScript
             L(end+1, 1) = "    d.ArtifactConfig = artifactConfig;";
             L(end+1, 1) = "    d.TrialConfig = trialConfig;        % trial line, line names and polarity, signal rates";
             L(end+1, 1) = "end";
-            if ica && any(arrayfun(@(st) cfg.stepEnabled(st), ["sorting" "signals" "spikes"]))
+            % The steps that read a recording through it, as plan() has them:
+            % sorting and spikes always; signals when a derived signal takes it
+            % or the periods they erase are detected (on the denoised recording).
+            sigICA = ica && cfg.stepEnabled("signals") && (any([G.LFP && G.LFP_ICA, G.MUA && G.MUA_ICA, G.SPIKE && G.SPIKE_ICA]) ...
+                || (G.BlankArtifacts && cfg.Artifacts.Enabled && cfg.Artifacts.ApplyToSignals));
+            if ica && (cfg.stepEnabled("sorting") || cfg.stepEnabled("spikes") || sigICA)
                 L(end+1, 1) = "% ICA denoising (artifactConfig.ICA): every step that reads a recording takes its";
                 L(end+1, 1) = "% components out first. Each dataset's must be usable before any step runs (with";
                 L(end+1, 1) = "% Selection ""manual"": chosen in EphysPipelineApp's ICA components window, kept in its manifest).";
@@ -197,6 +202,7 @@ classdef EphysPipelineScript
                 L(end+1, 1) = "for k = idx   % the model (fitted, or read from <Name>_ica.mat) and, with Selection ""auto"", the suggestion";
                 L(end+1, 1) = "    d = P.Datasets(k);";
                 L(end+1, 1) = "    if ~hasRecording(d); continue; end";
+                L(end+1, 1) = "    d.prepareBadChannels();   % the channels fitted leave out the bad channels in force";
                 L(end+1, 1) = "    d.prepareICA();";
                 L(end+1, 1) = "    EphysPipeline.requireICA(d);   % a model fitted again voids the choice made on the one before";
                 L(end+1, 1) = "end";

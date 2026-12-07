@@ -170,24 +170,44 @@ classdef EphysTraceSource < handle
         end
 
         function [h, nRemoved] = appliedICA(obj)
-            %appliedICA  The ICA projection read() takes out: its hash H (EphysDataset.icaHash) and the number of components removed.
+            %appliedICA  What decides the ICA projection read() takes out: a hash H, and the number of components removed.
             %   H is "" (and NREMOVED 0) unless the recording is read
             %   "pipeline", its dataset has ICA on and some component is
-            %   removed; the other kinds carry the recording as stored or
-            %   already denoised in their samples. The hash changes with the
-            %   model and the choice of components, so a cache keyed on it
-            %   (key, stamp) is never served after the choice changes.
+            %   removed or may be (components chosen, or ICA.Selection
+            %   "auto" for a dataset never reviewed, which the first read
+            %   suggests); the other kinds carry the recording as stored or
+            %   already denoised in their samples. Otherwise H hashes what
+            %   decides the projection: the dataset's whole ICA section, the
+            %   channels fitted (all but excludedChannels), the model the
+            %   choice was made on (ICAModelKey) and the choice (ICARemove,
+            %   ICARemoveSource). The ICA fit is deterministic, so the same
+            %   H means the same projection, and a cache keyed on it (key,
+            %   stamp; the stamp also has the files' times) is never served
+            %   after the model or the choice changes. Nothing is fitted or
+            %   read here (unlike EphysDataset.icaHash): a key is built on
+            %   every redraw; read() settles the model and the choice
+            %   (EphysDataset.prepareICA). NREMOVED is numel(ICARemove): 0
+            %   with H not "" while the first read is still to suggest them.
             %
-            %   See also appliedReference, EphysDataset.icaHash.
+            %   See also appliedReference, EphysDataset.prepareICA, EphysDataset.icaHash.
             h = "";
             nRemoved = 0;
             if obj.Kind ~= "recording" || obj.Reference ~= "pipeline" || isempty(obj.Dataset)
                 return
             end
-            h = string(obj.Dataset.icaHash());
-            if h ~= ""
-                nRemoved = numel(obj.Dataset.ICARemove);
+            d = obj.Dataset;
+            c = EphysDataset.normalizeArtifactConfig(d.ArtifactConfig).ICA;
+            if ~c.Enabled
+                return
             end
+            R = d.ICARemove;
+            if isempty(R) && ~(c.Selection == "auto" && d.ICARemoveSource == "")
+                return   % nothing removed and nothing to suggest: read() takes nothing out (and fits nothing)
+            end
+            ch = reshape(setdiff(1:d.NumChannels, d.excludedChannels()), 1, []);
+            h = EphysDataset.optionsHash(struct('ica', c, 'channels', ch, 'model', d.ICAModelKey, ...
+                'remove', R, 'source', d.ICARemoveSource));
+            nRemoved = numel(R);
         end
 
         function [mode, ch, wcar, local] = appliedReference(obj)
@@ -259,8 +279,17 @@ classdef EphysTraceSource < handle
             %   .bin read with fopen / fread, which threads support. A
             %   signal is not: a -v7.3 extract is read with h5read, which
             %   they do not support, and a -v7 one is held in memory (a copy
-            %   for each thread would be as large).
+            %   for each thread would be as large). Not the recording read
+            %   "pipeline" while its ICA model and choice are not settled
+            %   (appliedICA not "" and ICAState not the model of ICAModelKey):
+            %   a thread works on a copy of the dataset, so each would fit
+            %   the model again and settle the choice on its copy only.
             tf = obj.Kind == "bin" || (obj.Kind == "recording" && isempty(obj.Plan));
+            if tf && obj.Kind == "recording" && obj.appliedICA() ~= ""
+                st = obj.Dataset.ICAState;
+                tf = isstruct(st) && isscalar(st) && isfield(st, 'key') ...
+                    && string(st.key) == obj.Dataset.ICAModelKey && obj.Dataset.ICARemoveSource ~= "";
+            end
         end
 
         function clearCache(obj)

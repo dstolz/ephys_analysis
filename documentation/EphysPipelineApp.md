@@ -1465,9 +1465,9 @@ never changed. A period comes from one of two sources:
 
 The tab holds the automatic detector
 ([`EphysDataset.detectArtifacts`](EphysDataset.md#artifact-detection-and-blanking))
-and the manual periods, after the common reference, in three columns: the
-common reference and the detection settings with the active
-dataset's manual periods below them, the artifact viewer at full height (one
+and the manual periods, after the bad channels, ICA denoising and the common
+reference, in three columns: those three panels and the detection settings
+with the active dataset's manual periods below them, the artifact viewer at full height (one
 plot, where the detected artifacts are reviewed and the manual periods
 marked), and two tabs on the right: **Preview** (the preview's summary with
 its per-channel table) and **Selection** (a stretch measured with **Measure**,
@@ -1493,7 +1493,48 @@ names, and its legend says whether they are left out (*Bad channel (left
 out)*) or only listed (*kept: Leave out unticked*); the Probe tab's exclusions
 are gray too, *(excluded)*. The preview's per-channel table grays their rows.
 
-The second panel, *Common reference, for every step*, is
+The second panel, *ICA denoising, before every step*, is for noise that many
+channels share. Movement, or the reference electrode's own signal, shows up on
+all of them at once. ICA splits the recording into components; the ones you
+mark are subtracted from every channel before anything else, and the rest is
+kept. It is the config's `ICA` section, not part of `Artifacts`: every step
+that reads the recording takes it, whether or not detection is on, and a
+problem with it colors this tab even while detection is off. It is off by
+default, and the recording is then read as stored. The method, the measures
+and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
+
+<!-- wiki: ![The ICA denoising panel with ICA enabled, on a dataset whose components are picked](images/app-ica-panel.png) -->
+
+| Control | Maps to |
+| --- | --- |
+| **Enable ICA denoising** | `ICA.Enabled` (off): fit a model once per dataset, on a sample of its recording, and remove the components chosen for the dataset from every read of the recording, as stored, before the local and the common reference: artifact detection, the sorting `.bin`, spike detection, the signals ticked for it on the Signals tab and the Visualize tab's *As the pipeline*. Which components is each dataset's own, kept in its manifest. The settings below show only while it is ticked |
+| Method: *Picard (maximum likelihood)* / *RICA (MATLAB)* | `ICA.Method` (`"picard"` / `"rica"`). Picard is the default; it is a separate package (github.com/pierreablin/picard) that has to be on the MATLAB path (or found through `PICARD_DIR`, or in a checkout beside the repository). RICA is MATLAB's `rica`, in the Statistics and Machine Learning Toolbox, with nothing to install. Another method fits another model, and its components are picked again |
+| Components: number, **Automatic** | `ICA.NumComponents`: ticked (the default) is `NaN`, as many components as the rank of the fit sample (one per channel fitted when the channels are all independent); untick it to type a number, at most the channels fitted |
+| Fit high-pass (Hz) | `ICA.FitHighpassHz` (1; 0 = none): a zero-phase high-pass of the sample the model is fitted on, so that slow drifts do not steer the fit. The recording itself is not filtered: the components are removed from the broadband read |
+| Components picked: *By hand (a run stops until reviewed)* / *Automatically (suggestion rules)* | `ICA.Selection` (`"manual"` / `"auto"`). By hand: a run stops on a dataset whose components were never reviewed; open **ICA components...**, tick the ones to remove and **Save**. Automatically: a dataset never reviewed takes the components the suggestion rules pick (broad components that follow the average of the channels, and line noise, with the starting thresholds of the config's `ICA.Suggest_*` fields), saved in its manifest; a choice made by hand is kept. A model fitted again (other settings or channels) voids the choice |
+| **ICA components...** | opens the [ICA components window](#ica-components) on the active dataset (on while ICA is enabled and a dataset is active) |
+| the line under them | the active dataset's state, read from its properties and its files only; it never fits (see below) |
+
+`ICA.FitSegmentSec`, `FitSamples`, `LineHz` and the `Suggest_*` rules have no
+control and keep the config's values (a script or the config file sets them;
+[the section](EphysPipeline.md#sections)). There is no **Apply to ticked
+datasets**: components are numbered per model and do not carry from one
+recording to another.
+
+The line under the panel says, for the active dataset: with ICA off, *Off:
+every step reads the recording as stored.* With it on, the dataset's name and
+either *N components*, *model fitted (kept in `<Name>_ica.mat`)* or *not fitted
+yet (fitted on the first read, or open ICA components...)*; then *.* for a
+dataset never reviewed (with *Automatically*, *; the suggestion rules pick the
+components on the first read.*), *, none removed (reviewed).*, *, none removed
+(suggested by the rules).*, or *, N removed (set by hand / suggested by the
+rules): 1,4.* What a run would stop on follows in red, *A run would stop:* and
+the reason: the components were never reviewed (*open ICA components...,
+tick the ones to remove and Save*), they were chosen on another model that
+was fitted again since, or the recording cannot be read from any sample, which
+the fit needs.
+
+The third panel, *Common reference, for every step*, is
 the config's `Reference` section, not part of `Artifacts`: every step that
 reads the recording takes the reference, whether or not detection is on, and
 a problem with it colors this tab even while detection is off. It sits here

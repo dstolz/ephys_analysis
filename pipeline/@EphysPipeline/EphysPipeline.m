@@ -1099,7 +1099,9 @@ classdef EphysPipeline < handle
             %   reports the weighted CAR's state: the fit is the progress
             %   of the step that reads the dataset first. Called before
             %   prepareWCARFor, wherever that is called: the weighted CAR's
-            %   state is worked out over the denoised channels. A model
+            %   state is worked out over the denoised channels. D's bad
+            %   channels are settled first (prepareBadChannels): the model
+            %   is fitted on the channels they leave. A model
             %   fitted or read from <Name>_ica.mat is logged, with the
             %   components taken out and whether they were chosen by hand
             %   or suggested (Selection "auto": icaSuggest, for a dataset
@@ -1120,6 +1122,11 @@ classdef EphysPipeline < handle
             if ~d.icaOn()
                 return
             end
+            % The channels fitted leave out the bad channels in force: settled
+            % first, so a model held from before they were (ICAState) is not
+            % taken here and fitted again at the step's first read, under a
+            % key the step's options hash (stepHash) would not hold.
+            d.prepareBadChannels();
             EphysPipeline.requireICA(d);
             before = d.ICAState;
             choice = {d.ICARemove, d.ICARemoveSource};
@@ -1127,7 +1134,7 @@ classdef EphysPipeline < handle
             st = d.prepareICA(ProgressFcn=@(done, total, msg) ...
                 report(span(1) + (span(2) - span(1)) * done / max(total, 1), 1, msg));
             EphysPipeline.requireICA(d);   % a model fitted again voids the choice made on the one before
-            made = ~isequal(before, d.ICAState);
+            made = ~isequaln(before, d.ICAState);   % isequaln: a model holds NaN (artifactRatio without manual periods, iterations)
             if made
                 worked = toc(t0) >= st.seconds;   % a model read from <Name>_ica.mat took longer once, when it was fitted
                 obj.log("[ica] %s: ICA model over %d channel(s), %d component(s) (%s; fitted in %.1f s, kept in %s_ica.mat)", ...

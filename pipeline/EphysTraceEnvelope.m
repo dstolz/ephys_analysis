@@ -479,12 +479,16 @@ classdef EphysTraceEnvelope < handle
             elseif ~isempty(local)
                 refText = "local+" + refText;
             end
-            [~, nIca] = src.appliedICA();
-            if nIca > 0   % ICA first: "ICA (3 removed)", or "ICA (3 removed) + local+car" and so on
+            [hIca, nIca] = src.appliedICA();
+            if hIca ~= ""   % ICA first: "ICA (3 removed)", or "ICA (3 removed) + local+car" and so on
+                icaText = sprintf("ICA (%d removed)", nIca);
+                if nIca == 0   % Selection "auto", never reviewed: the first read suggests them
+                    icaText = "ICA (as suggested at the first read)";
+                end
                 if refText == "none"
-                    refText = sprintf("ICA (%d removed)", nIca);
+                    refText = icaText;
                 else
-                    refText = sprintf("ICA (%d removed) + ", nIca) + refText;
+                    refText = icaText + " + " + refText;
                 end
             end
             h = struct('schema', EphysTraceEnvelope.Schema, 'fingerprint', obj.Fingerprint, ...

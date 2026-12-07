@@ -41,6 +41,7 @@ end
 
 dlg = uiprogressdlg(obj.Fig, "Title", "ICA components", "Indeterminate", "on", "Cancelable", "off", ...
     "Message", "Fitting the components on a sample of the recording, as stored...");
+before = struct('remove', d.ICARemove, 'source', d.ICARemoveSource, 'model', d.ICAModelKey);
 try
     st = prepareICAInDialog(d, dlg);
     if isvalid(dlg); close(dlg); end
@@ -55,6 +56,14 @@ end
 obj.refreshICAPanel();   % the model, and a choice it voided or suggested
 if isempty(st)
     return
+end
+voided = "";
+if before.model ~= "" && before.model ~= d.ICAModelKey && (~isempty(before.remove) || before.source ~= "")
+    % prepareICA voided a choice made on another model (and wrote the manifest): said, not only warned
+    voided = sprintf("The components chosen before (%s, %s) belonged to another model; the model was " + ...
+        "fitted again (other settings, channels or recording), so that choice is void (saved so): pick them again.", ...
+        EphysDataset.formatChannelList(before.remove), before.source);
+    obj.setStatus(d.Name + ": " + voided, "Pick the components to remove again, and Save.");
 end
 
 % the probe the steps would use; the window shows the weights by channel without one
@@ -76,7 +85,7 @@ obj.ICADialog = ICAComponentsDialog(st, Remove=d.ICARemove, Source=d.ICARemoveSo
     Probe=probe, NumChannels=d.NumChannels, NumSamples=d.NumSamples, ...
     ReadFcn=@(off, n) d.readWindowUV(off, n, Reference=false), ...   % as stored: no ICA, no reference
     Rules=rules, FitFcn=@(pd) refitICA(obj, d, pd), OnSave=@(remove) saveICAChoice(obj, d, remove), ...
-    Parent=obj.Fig);
+    Message=voided, Parent=obj.Fig);
 end
 
 

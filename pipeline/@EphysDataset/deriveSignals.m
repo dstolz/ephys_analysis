@@ -533,6 +533,7 @@ end
 icaTypes = strings(1, 0);
 icaState = [];
 if any(ismember(ampTypes, opts.icaSignals)) && obj.icaOn()
+    requireICA(obj, "deriveSignals");   % what prepareICA cannot settle, before a fit (it fits nothing)
     icaState = obj.prepareICA();
     requireICA(obj, "deriveSignals");   % EphysDataset:ICA:Problems (icaProblems), after prepareICA settled what it can
     if ~isempty(obj.ICARemove)
@@ -1354,7 +1355,7 @@ for j = find(ica.rowOf(chans) > 0)
     a = ica.AR(ica.rowOf(chans(j)), :);
     x = double(B(:, j));
     for m = 1:numel(a)
-        x = x - ica.SR(rows, m) * a(m);
+        x = x - ica.SR(rows, m) .* a(m);   % element-wise, as applyICA's S(:, i) .* AR(:, i).'
     end
     B(:, j) = x;
 end
@@ -1407,7 +1408,8 @@ function checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, artifacts
 %   NICA components removed by ICA, their time courses ([nSamples x NICA]
 %   double, held from the read to the ICA pass) count in the last two; a
 %   second read (a pass with read 2) holds the signals derived from the
-%   first while it reads and takes its references. It is
+%   first (a spike band made in place included) while it reads, takes its
+%   references and runs its pass. It is
 %   compared with LIMIT bytes, else 80% of MATLAB's largest
 %   possible array (the MEMORY function, Windows only; no check elsewhere).
 S = obj.NumSamples;
@@ -1479,8 +1481,12 @@ if refMode == "wcar"
 end
 passPeak = amp + outputs + kept + block + wcar + 4 * S * ((refMode ~= "none") + nLocal) + sr;
 need = max([readPeak, refPeak, passPeak]);
-if any([passes.read] == 2)   % the second read and its references, the first read's signals held
-    need = max([need, readPeak + outputs, refPeak - sr + outputs]);
+if any([passes.read] == 2)   % the second read, its references and its pass, the first read's signals held
+    held = outputs;
+    if ~isempty(sp) && passes(sp).read == 1 && rates.SPIKE.p == rates.SPIKE.q && ~spikeCopy
+        held = held + amp;   % the first read's spike band, in place of its recording (not in outputs)
+    end
+    need = max([need, readPeak + held, refPeak - sr + held, passPeak - sr + held - outputs]);
 end
 if need <= limit
     return

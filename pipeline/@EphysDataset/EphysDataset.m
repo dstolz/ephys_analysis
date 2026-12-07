@@ -2930,9 +2930,10 @@ classdef EphysDataset < handle
             %   When REF has local (the local reference subtracted first,
             %   referenceInfo), local: its groups as localReferenceRecord
             %   gives them. When REF has ica (the ICA projection taken out
-            %   first, icaRecord), ica: enabled, and while it is enabled
-            %   method, key, remove (a compact list), source and channels;
-            %   without UR and AR, which the outputs' own records keep.
+            %   first, icaRecord), ica: icaCompactRecord's (enabled, and
+            %   while it is enabled method, key, remove and channels as
+            %   compact lists; without UR and AR, which the outputs' own
+            %   files keep).
             r = struct('mode', string(ref.mode), 'channels', EphysDataset.formatChannelList(ref.channels));
             if isfield(ref, 'signals')
                 r.signals = cellstr(string(ref.signals));   % a JSON list, also of one
@@ -2955,16 +2956,17 @@ classdef EphysDataset < handle
         function c = icaCompactRecord(rec)
             %icaCompactRecord  An ICA record (icaRecord) without UR, AR and the measures.
             %   C = EphysDataset.icaCompactRecord(REC): enabled and, while
-            %   REC is enabled, method, key, remove and channels (compact
-            %   lists, formatChannelList) and source. What the manifest's
+            %   REC is enabled, method, key, and remove and channels as
+            %   compact lists (formatChannelList). What the manifest's
             %   records and the caches' fingerprints keep: the key names
-            %   the model, so key and remove name the projection.
+            %   the model, so key and remove name the projection. Not the
+            %   choice's source (the manifest's ica block has it): marking
+            %   the same components "manual" changes no output.
             c = struct('enabled', isfield(rec, 'enabled') && logical(rec.enabled));
             if ~c.enabled; return; end
             c.method = string(rec.method);
             c.key = string(rec.key);
             c.remove = EphysDataset.formatChannelList(rec.remove);
-            c.source = string(rec.source);
             c.channels = EphysDataset.formatChannelList(rec.channels);
         end
     end

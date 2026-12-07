@@ -16,8 +16,10 @@ classdef ICAComponentsDialog < handle
     %   (s), Window (s) long, read from the recording as stored; its power
     %   spectrum over that stretch. Below, the Channels channels that carry
     %   most of it, each as stored (gray) and with the ticked components
-    %   removed (color): exactly the projection every step applies to the
-    %   recording as stored (icaProjection; before any reference).
+    %   removed (color): the projection every step applies to the
+    %   recording as stored (icaProjection; before any reference), drawn
+    %   from one matrix product, which can differ from the reads' own
+    %   arithmetic (EphysDataset.applyICA) in the last digits.
     %
     %     dlg = ICAComponentsDialog(st, Remove=ds.ICARemove, Source=ds.ICARemoveSource, ...
     %         Dataset=ds.Name, Probe=probe, NumChannels=ds.NumChannels, NumSamples=ds.NumSamples, ...
@@ -805,7 +807,7 @@ classdef ICAComponentsDialog < handle
             idx = reshape(order(1:nL), 1, []);
             ch = reshape(double(st.channels(idx)), 1, []);
             B = X(:, ch);
-            Xa = X(:, st.channels) * P.';   % as the pipeline applies it: the recording as stored, then the projection
+            Xa = X(:, st.channels) * P.';   % the pipeline's projection of the recording as stored (a matrix product: for drawing; applyICA is the reads' arithmetic)
             Aft = Xa(:, idx);
             spread = max([max(B, [], 1) - min(B, [], 1), max(Aft, [], 1) - min(Aft, [], 1)]);
             if ~(spread > 0 && isfinite(spread)); spread = 1; end

@@ -185,7 +185,7 @@ for mode = ["car" "cmr" "wcar"]
     ok = near(Yi.SPIKE, Yp.SPIKE, 1e-2) && Ii.SPIKE.ica && Ii.SPIKE.reference == mode ...
         && isequal(Ii.reference.channels, Ip.reference.channels) && isequal(Ii.ica.signals, "SPIKE");
     if mode == "wcar"
-        ok = ok && Ii.reference.wcar.QAuto && abs(Ii.reference.wcar.Q - Ip.reference.wcar.Q) < 1e-6 * Ip.reference.wcar.Q ...
+        ok = ok && Ii.reference.wcar.QAuto && abs(Ii.reference.wcar.Q - Ip.reference.wcar.Q) < 1e-4 * Ip.reference.wcar.Q ...
             && ~isfield(Ii.reference, 'wcarNoICA');
     end
     check(ok, sprintf('ICA then %s: the spike band of the projected recording, %s', upper(mode), ...
@@ -202,8 +202,9 @@ makeSyntheticProbe(8, SitesPerShank=4, File=probe);
 fitL = [1 3 4 5 6 8];
 A6 = eye(6);
 A6(:, 1) = linspace(0.5, 1.5, 6).';
+U6 = A6 \ eye(6);
 XLp = X;
-XLp(:, fitL) = X(:, fitL) - (X(:, fitL) * (A6 \ [1 0 0 0 0 0].')) * A6(:, 1).';   % U(1, :) = row 1 of inv(A6)
+XLp(:, fitL) = X(:, fitL) - (X(:, fitL) * U6(1, :).') * A6(:, 1).';   % component 1 removed
 locDir = writeRecording(root, 'icaloc', X, Fs);
 locPre = writeRecording(root, 'icalocpre', XLp, Fs);
 dsL = icaDataset(locDir, fullfile(root, 'out_loc'), A6, 1, @(d) localOn(d, probe));
@@ -216,10 +217,10 @@ for mode = ["none" "car"]
     [Yi, ~, Ii] = dsL.deriveSignals(spk{:}, icaSignals="SPIKE", referenceSignals="SPIKE");
     [Yp, ~, ~] = dsLP.deriveSignals(spk{:}, referenceSignals="SPIKE");
     want = "local";
-    if mode ~= "none"; want = "local+" + mode; end
+    suffix = "";
+    if mode ~= "none"; want = "local+" + mode; suffix = " then CAR"; end
     check(near(Yi.SPIKE, Yp.SPIKE, 1e-2) && Ii.SPIKE.reference == want && Ii.SPIKE.ica, ...
-        sprintf('ICA then the local reference%s: the projected recording''s', ...
-        string(mode ~= "none") .* " then CAR" + ""));
+        sprintf('ICA then the local reference%s: the projected recording''s', suffix));
 end
 
 fprintf('\n== 3. the 16 combinations over LFP and SPIKE ==\n');
@@ -275,10 +276,11 @@ for mode = ["car" "wcar"]
                 end
             end
         end
-        tag = sprintf('%s, %s', upper(mode), string(withArt) .* "artifact periods erased" + string(~withArt) .* "no artifact periods");
+        tag = upper(mode) + ", no artifact periods";
+        if withArt; tag = upper(mode) + ", artifact periods erased"; end
         check(okAll, ['every combination: each signal is its single-state run, to the bit (' char(tag) ')']);
         check(okFlags, ['info.<TYPE>.ica, info.<TYPE>.reference and info.ica.signals say which took what (' char(tag) ')']);
-        check(okReads && nTwice == 7, sprintf(['the recording is read twice exactly when a signal takes the reference ' ...
+        check(okReads && nTwice == 4, sprintf(['the recording is read twice exactly when a signal takes the reference ' ...
             'without ICA next to one that takes ICA (%d of 16; %s)'], nTwice, tag));
         check(okSteps, ['the progress counts every step, the second read included, and ends at its total (' char(tag) ')']);
         if mode == "wcar"

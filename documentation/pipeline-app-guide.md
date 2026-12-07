@@ -191,7 +191,11 @@ turn it on, and the components are chosen for each recording.
 *Automatically (suggestion rules)*. A recording you have not reviewed takes the
 components the rules pick when a step first reads it, and one you reviewed
 keeps your choice. The rules are only a starting point: open a few
-recordings in the window to check them.
+recordings in the window to check them. If you change the method or the number
+of components, the components are fitted again, and your earlier choice no
+longer applies, because the numbers belong to the old fit. You then review the
+recording again. With *Automatically*, the rules do not replace a choice you
+made yourself: the plan says `error: ICA` until you review it.
 
 **If you run before reviewing.** With the default, *By hand (a run stops until
 reviewed)*, the plan says `error: ICA` for a recording whose components were
@@ -200,8 +204,8 @@ Spikes preview stop with the same message, and Visualize draws the traces
 without ICA, saying so. Review the recording, or choose *Automatically*.
 
 The **Signals** tab has an **ICA denoising** row to pick which signals (LFP,
-MUA, SPIKE) take it. Turning ICA on, or changing a recording's components,
-makes the files written without them out of date: the plan lists them as
+MUA, SPIKE) take it. Turning ICA on (even if you remove nothing), or changing a recording's
+components, makes the files written without them out of date: the plan lists them as
 stale, and a step writes them again only with its **Overwrite** ticked. The
 details are in [the Artifacts tab page](EphysPipelineApp.md#ica-components), and the
 method in [ICA denoising](EphysDataset.md#ica-denoising).
@@ -411,10 +415,12 @@ See [Lab database](database.md) for the details.
   untick **Local reference first**.
 - **The plan says "error: ICA".** **Enable ICA denoising** is ticked, the
   components are picked *By hand*, and a dataset's components were not
-  reviewed (or were chosen on a model that has been fitted again since). The
-  Note column says which. Open **ICA components...** for that dataset, tick
-  what to remove and press **Save**; or choose *Automatically (suggestion
-  rules)*; or untick **Enable ICA denoising**.
+  reviewed, or your choice no longer applies because the components were fitted
+  again. With *Automatically (suggestion rules)* it appears only for a choice
+  you made yourself that was voided that way. The Note column says which. Open
+  **ICA components...** for that dataset, tick what to remove and press
+  **Save**; or, for a recording never reviewed, choose *Automatically
+  (suggestion rules)*; or untick **Enable ICA denoising**.
 - **Validate config says ICA needs the Picard package** (or the Statistics and
   Machine Learning Toolbox). *Picard (maximum likelihood)* needs the free
   Picard package (github.com/pierreablin/picard), which is not included: put

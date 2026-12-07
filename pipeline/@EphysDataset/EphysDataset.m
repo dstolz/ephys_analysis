@@ -2078,16 +2078,14 @@ classdef EphysDataset < handle
         end
 
         function c = normalizeICA(c)
-            %normalizeICA  The ICA options (ArtifactConfig.ICA) filled from defaultICA and checked.
+            %normalizeICA  The ICA options (ArtifactConfig.ICA) filled from defaultICA.
             %   C = EphysDataset.normalizeICA(C): field by field, so a
             %   partial struct keeps the defaults (unknown fields are
-            %   dropped); Method and Selection as strings. A value out of
-            %   its range is an error (EphysDataset:ICA:Bad): Enabled true
-            %   or false, Method "picard" or "rica", NumComponents NaN or a
-            %   whole number of 1 or more, FitHighpassHz 0 or more,
-            %   FitSegmentSec more than 0, FitSamples a whole number of 1 or
-            %   more, Selection "manual" or "auto", LineHz more than 0, each
-            %   Suggest_* a number (NaN = rule off).
+            %   dropped); Enabled as logical and Method and Selection as
+            %   strings when they convert. Nothing is refused here, as for
+            %   the other ArtifactConfig settings (an invalid value is
+            %   refused where it is used): validateICA checks the values,
+            %   and prepareICA and icaProblems call it.
             d = EphysDataset.defaultICA();
             if isstruct(c) && isscalar(c)
                 for f = string(fieldnames(d)).'
@@ -2095,17 +2093,35 @@ classdef EphysDataset < handle
                 end
             end
             c = d;
+            if isscalar(c.Enabled) && (islogical(c.Enabled) || isnumeric(c.Enabled)) && ismember(double(c.Enabled), [0 1])
+                c.Enabled = logical(c.Enabled);
+            end
+            for f = ["Method" "Selection"]
+                try
+                    c.(f) = string(c.(f));
+                catch
+                end
+            end
+        end
+
+        function c = validateICA(c)
+            %validateICA  The ICA options (ArtifactConfig.ICA) normalized and checked.
+            %   C = EphysDataset.validateICA(C): normalizeICA, then a value
+            %   out of its range is an error (EphysDataset:ICA:Bad): Enabled
+            %   true or false, Method "picard" or "rica", NumComponents NaN
+            %   or a whole number of 1 or more, FitHighpassHz 0 or more,
+            %   FitSegmentSec more than 0, FitSamples a whole number of 1 or
+            %   more, Selection "manual" or "auto", LineHz more than 0, each
+            %   Suggest_* a number (NaN = rule off).
+            c = EphysDataset.normalizeICA(c);
             bad = @(what) error('EphysDataset:ICA:Bad', 'ArtifactConfig.ICA.%s', what);
-            if ~(isscalar(c.Enabled) && (islogical(c.Enabled) || isnumeric(c.Enabled)) && ismember(double(c.Enabled), [0 1]))
+            if ~(isscalar(c.Enabled) && islogical(c.Enabled))
                 bad("Enabled must be true or false.");
             end
-            c.Enabled = logical(c.Enabled);
-            c.Method = string(c.Method);
-            if ~(isscalar(c.Method) && ismember(c.Method, ["picard" "rica"]))
+            if ~(isstring(c.Method) && isscalar(c.Method) && ismember(c.Method, ["picard" "rica"]))
                 bad("Method must be ""picard"" or ""rica"".");
             end
-            c.Selection = string(c.Selection);
-            if ~(isscalar(c.Selection) && ismember(c.Selection, ["manual" "auto"]))
+            if ~(isstring(c.Selection) && isscalar(c.Selection) && ismember(c.Selection, ["manual" "auto"]))
                 bad("Selection must be ""manual"" or ""auto"".");
             end
             num = @(v) isnumeric(v) && isscalar(v) && isreal(v);

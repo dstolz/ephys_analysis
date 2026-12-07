@@ -312,15 +312,33 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   a referenced signal cannot overwrite the amplifier data, so it costs one
 %   more copy of the recording. The weighted CAR works in place too, one
 %   column at a time; its gains ([Order x nSamples] double) are held whole.
+%   ICA adds the removed components' time courses ([nSamples x r] double,
+%   r components) from the read until the kept columns are cleaned, in
+%   place; a second read (see Order) holds the signals derived from the
+%   first while it reads.
 %
 %   Weighted CAR and artifact periods: the weights are tracked through the
 %   recording before the periods are erased, so a large artifact can leave
 %   a weight transient that outlasts its erased period by the adaptation
 %   time (longer for smaller DriftPerSec). When the signals taken as recorded
-%   are derived first and the periods erased in them, the samples of the
-%   periods are kept (they are small) and put back before the weighted CAR,
-%   so the weights see the recording whole, as when every signal takes the
-%   reference.
+%   (or with ICA alone) are derived first and the periods erased in them,
+%   the samples of the periods are kept (they are small; ICA-cleaned when
+%   the weighted CAR is taken over the cleaned channels) and put back
+%   before the weighted CAR, so the weights see the recording whole, as
+%   when every signal takes the reference.
+%
+%   Order: for each signal, the read (as stored) -> line-noise removal
+%   (lineNoise) -> ICA (icaSignals) -> the local reference -> the common
+%   reference (referenceSignals) -> the artifact periods erased -> the
+%   signal's own filters and resampling. A signal is so in one of four
+%   states: as recorded, ICA only, ICA and the reference, or the reference
+%   only. The first three are reached in place on one read, in that order.
+%   The fourth cannot follow ICA in place (adding the removed share back
+%   would not be exact in single precision), so next to a signal that
+%   takes ICA the recording is read a second time for it (the same read,
+%   the line noise removed again) and it is derived from that read as
+%   without ICA; the progress names that read. Without such a pair the
+%   recording is read once, as without ICA.
 %
 %   Requires the Signal Processing Toolbox (BUTTER, FILTFILT, RESAMPLE);
 %   automatic bad-channel detection also needs MAD, and the weighted CAR
@@ -329,7 +347,8 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   Toolbox is there.
 %
 %   See also INTAN2MATLAB, EphysDataset.toMat, EphysDataset.readData,
-%   EphysDataset.channelLayout, EphysDataset.filterContinuous, weightedCAR.
+%   EphysDataset.channelLayout, EphysDataset.filterContinuous, weightedCAR,
+%   EphysDataset.prepareICA, icaProjection.
 
 arguments
     obj (1,1) EphysDataset
@@ -353,6 +372,7 @@ arguments
     opts.referenceSignals (1,:) string = ["MUA" "SPIKE"]
     opts.referenceMethod (1,1) string {mustBeMember(opts.referenceMethod, ["common" "weighted"])} = "common"
     opts.wcarOptions (1,1) struct = struct()
+    opts.icaSignals (1,:) string = ["LFP" "MUA" "SPIKE"]
     opts.artifactIntervals (:,2) double {mustBeFinite} = zeros(0, 2)
     opts.lineNoise (1,1) struct = struct()
     opts.memoryLimit (1,1) double = NaN
@@ -384,6 +404,12 @@ if ~isempty(badRef)
     error('EphysDataset:deriveSignals:referenceSignals', ...
         'Unknown referenceSignals value(s): %s. Use "LFP", "MUA" and/or "SPIKE".', ...
         strjoin(badRef, ', '));
+end
+badIca = setdiff(opts.icaSignals, ["LFP" "MUA" "SPIKE"]);
+if ~isempty(badIca)
+    error('EphysDataset:deriveSignals:icaSignals', ...
+        'Unknown icaSignals value(s): %s. Use "LFP", "MUA" and/or "SPIKE".', ...
+        strjoin(badIca, ', '));
 end
 % The weighted CAR's options: the dataset's (ArtifactConfig.ReferenceWCAR,
 % which the streamed reads take too), then those given.

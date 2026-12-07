@@ -78,7 +78,7 @@ if havePicard
 end
     function skipNote()
         if ~havePicard
-            fprintf('  (Picard checks skipped: picard is not on the path; set PICARD_DIR)\n');
+            fprintf('  (Picard checks skipped: picard is not found, usePicard)\n');
         end
     end
 
@@ -86,6 +86,27 @@ fprintf('\n== 1. recovery ==\n');
 skipNote();
 check(islogical(havePicard) && isscalar(havePicard) && usePicard() == havePicard, ...
     'usePicard returns a logical scalar, the same when called again');
+% The bundled copy: with picard off the path and PICARD_DIR empty, usePicard finds toolboxes/picard_matlab.
+bundled = fullfile(fileparts(fileparts(mfilename('fullpath'))), 'toolboxes', 'picard_matlab');
+if isfile(fullfile(bundled, 'picard.m'))
+    path0 = path; env0 = getenv('PICARD_DIR');
+    try
+        setenv('PICARD_DIR', '');
+        while any(exist('picard', 'file') == [2 6])
+            rmpath(fileparts(which('picard')));
+        end
+        foundB = usePicard();
+        inB = foundB && strcmp(fileparts(which('picard')), bundled);
+    catch ME
+        inB = false;
+        fprintf(2, '    %s\n', ME.message);
+    end
+    path(path0); setenv('PICARD_DIR', env0);
+    check(inB, 'usePicard finds the copy bundled in toolboxes/picard_matlab when picard is not on the path');
+    check(strcmp(path, path0) && strcmp(getenv('PICARD_DIR'), env0), 'the check above left the path and PICARD_DIR as they were');
+else
+    fprintf('  (bundled Picard check skipped: toolboxes/picard_matlab is not here)\n');
+end
 rs = RandStream('mt19937ar', 'Seed', 1);
 Fs = 1000; nS = 60000; p = 8;
 S0 = laplacian(rs, nS, p);

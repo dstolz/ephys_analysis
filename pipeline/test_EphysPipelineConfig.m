@@ -821,7 +821,7 @@ cP = cV; cP.ICA.Enabled = true; cP.ICA.Method = "picard";
 iP = cP.validate(CheckPaths=false);
 mP = iP.Message(iP.Step == "reference" & iP.Field == "ICA.Method" & iP.Severity == "error");
 check(havePicard == isempty(mP) && (havePicard || (isscalar(mP) && contains(mP, "matlab_octave") && contains(mP, "PICARD_DIR"))), ...
-    'validate: ICA on with "picard" is an error naming matlab_octave, a checkout beside the repository and PICARD_DIR, unless usePicard finds it');
+    'validate: ICA on with "picard" is an error naming matlab_octave and PICARD_DIR, unless usePicard finds it');
 cP.ICA.Enabled = false;
 check(~hasIssue(cP.validate(CheckPaths=false), "reference", "ICA.Method", "error"), 'validate: with ICA off the missing Picard package is no problem');
 cRi = cV; cRi.ICA.Enabled = true; cRi.ICA.Method = "rica";

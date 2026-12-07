@@ -1355,7 +1355,7 @@ are MATLAB's and some are this repository's:
    the rank cut are this repository's.
 2. Rotate the whitened sample to independence, from the identity:
    - `"picard"` (the default): **Picard-O**, from Picard's MATLAB code, which is
-     not bundled (below). Picard is the maximum-likelihood ICA of Ablin,
+     bundled (below). Picard is the maximum-likelihood ICA of Ablin,
      Cardoso & Gramfort 2018, "Faster independent component analysis by
      preconditioning with Hessian approximations", *IEEE Trans. Signal
      Process.* Its orthogonal mode, Picard-O ("Faster ICA under orthogonal
@@ -1380,10 +1380,12 @@ are MATLAB's and some are this repository's:
    ordered by the share of the sample's variance they explain, largest first, and
    the sign of each is such that its largest mixing weight is positive.
 
-`"picard"` needs Picard on the path. `usePicard` looks for it in `PICARD_DIR`
-(the folder holding `picard.m`, or a checkout of the repository), then in a
-checkout named `picard` beside this repository's folder (or beside the folder
-above it). Without it, `Method="picard"` is the error `icaFit:NoPicard`, which
+`"picard"` needs Picard on the path. Its MATLAB code is bundled in
+`toolboxes/picard_matlab`, and `usePicard` puts it on the path. It looks in
+`PICARD_DIR` first (the folder holding `picard.m`, or a checkout of the
+repository), then in the bundled copy, then in a checkout named `picard` beside
+this repository's folder (or beside the folder above it). Without it (the
+bundled folder removed), `Method="picard"` is the error `icaFit:NoPicard`, which
 says what to do; `"rica"` without the toolbox is `icaFit:NoRica`. See
 [Dependencies](README.md#dependencies).
 
@@ -1551,7 +1553,7 @@ ds = EphysDataset("D:\rec\subj1_day1");
 a = ds.ArtifactConfig;
 a.ICA.Enabled = true;
 a.ICA.Method  = "rica";                  % runs without Picard
-% a.ICA.Method = "picard";               % the default; needs Picard on the path
+% a.ICA.Method = "picard";               % the default; Picard is bundled
 ds.ArtifactConfig = a;
 
 st = ds.prepareICA();                    % fits, or reads <Name>_ica.mat

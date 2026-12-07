@@ -18,8 +18,10 @@ function onPlotVisualization(obj)
 %   on (prepareICAInDialog). With ICA on and the dataset's components not
 %   reviewed (ICA.Selection "manual"), an alert says so and the traces are
 %   shown without ICA; the Reference box and the status line then say
-%   "without ICA" for as long as that lasts (vizWithoutICA). A dataset
-%   that was loaded already keeps its view.
+%   "without ICA" for as long as that lasts (vizWithoutICA). An ICA
+%   components window left open on a model that this fit replaced is
+%   closed, its unsaved ticks dropped (closeICADialog, Stale=true; said on
+%   the status line). A dataset that was loaded already keeps its view.
 %
 %   Runs when the tab opens or the active dataset changes while it is open
 %   (onTabChanged, selectDataset), and from Reload data, which finds the
@@ -153,6 +155,10 @@ if ~isempty(src) && src.Kind == "recording" && src.Reference == "pipeline"
     try
         if isempty(p)
             prepareICAInDialog(d, dlg);   % the ICA model, its fit shown, before the reference's state and the first read
+            if closeICADialog(obj, Stale=true)   % a window on the model just replaced: its ticks would be saved on the old one
+                notes(end+1) = "ICA: the model was fitted again (an ICA setting changed), so the ICA components " + ...
+                    "window on the old model was closed (nothing saved).";
+            end
         end
         prepareWCARInDialog(d, dlg);  % a weighted CAR's state, its windows shown, before the first window is read
     catch

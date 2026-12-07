@@ -174,8 +174,8 @@ function model = icaFit(X, opts)
 %   Requires the Statistics and Machine Learning Toolbox (pca, kurtosis,
 %   corr; rica for Method "rica") and the Signal Processing Toolbox
 %   (pwelch, hann). Method "picard" needs Picard's MATLAB code
-%   (github.com/pierreablin/picard, folder matlab_octave, BSD 3-clause; not
-%   bundled), which usePicard puts on the path.
+%   (github.com/pierreablin/picard, BSD 3-clause), bundled in
+%   toolboxes/picard_matlab; usePicard puts it on the path.
 %
 %   See also icaProjection, icaSuggest, usePicard, EphysDataset.prepareICA,
 %   EphysDataset.applyICA, pca, rica, pwelch.
@@ -387,9 +387,9 @@ function requireMethod(method)
 %requireMethod  Error naming what to install when the method's code is missing.
 if method == "picard" && ~usePicard()
     error('icaFit:NoPicard', ['Method "picard" needs Picard''s MATLAB code (picard.m), which is not on ' ...
-        'the path. Get it from https://github.com/pierreablin/picard and put its matlab_octave folder ' ...
-        'on the path, set the environment variable PICARD_DIR to that folder, or clone the repository ' ...
-        'beside this one (usePicard looks there). Or use Method "rica".']);
+        'the path and was not found in toolboxes/picard_matlab (bundled with this repository; was the folder removed?), ' ...
+        'PICARD_DIR or a checkout beside this one. Restore the folder, put picard.m''s folder on the path, ' ...
+        'or set the environment variable PICARD_DIR to it. Or use Method "rica".']);
 end
 if method == "rica" && ~(any(exist('rica', 'file') == [2 6]) && license('test', 'Statistics_Toolbox'))
     error('icaFit:NoRica', ['Method "rica" needs the Statistics and Machine Learning Toolbox (rica, ' ...

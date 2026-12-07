@@ -20,6 +20,14 @@ function onICAFitTicked(obj)
 %   fit under way at its next report (nothing kept for that dataset) and
 %   the rest; the models finished so far stay kept.
 %
+%   An ICA components window open on a dataset whose model was fitted
+%   again here is closed at the end, its unsaved ticks dropped (said on
+%   the status line; closeICADialog, Stale=true): its component numbers
+%   belong to the old model, which is no longer the dataset's. A window
+%   whose model is still the dataset's stays open. The Artifacts plot
+%   then takes the active dataset's model as it now is
+%   (refreshArtifactICA).
+%
 %   See also onICAComponents, prepareICAInDialog, onTrialsPrefetch,
 %   EphysDataset.prepareICA.
 dlgTitle = "Fit ICA models";
@@ -86,12 +94,22 @@ for k = 1:n
 end
 if isvalid(dlg); close(dlg); end
 obj.refreshICAPanel();   % the active dataset's model, and a choice voided or suggested
+closedWindow = closeICADialog(obj, Stale=true);   % a window on a model refitted here: its ticks would be saved on the old one
+try
+    obj.refreshArtifactICA();   % the plot takes the active dataset's model as it now is
+catch ME
+    obj.setStatus("The Artifacts plot could not follow the new ICA model: " + string(ME.message));
+end
 
 msg = sprintf("Fit ticked: ICA models of %d dataset(s) ready (%d fitted, %d already kept) in %s", ...
     nFitted + nKept, nFitted, nKept, string(duration(0, 0, round(toc(t0)), "Format", "hh:mm:ss")));
 if ~isempty(failed); msg = msg + sprintf("; %d failed", numel(failed)); end
 if nNotDone > 0; msg = msg + sprintf("; canceled with %d not done", nNotDone); end
 msg = msg + sprintf(". %d need their components reviewed.", numel(review));
+if closedWindow
+    msg = msg + " The ICA components window was closed: its dataset's model was fitted again, so its ticks " + ...
+        "no longer apply (nothing was saved).";
+end
 hint = "";
 if ~isempty(review)
     hint = "Pick each one in the Dataset box and press ICA components...: its model is read, not fitted.";

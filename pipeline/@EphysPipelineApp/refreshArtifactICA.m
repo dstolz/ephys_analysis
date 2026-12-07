@@ -7,7 +7,14 @@ function refreshArtifactICA(obj)
 %   saved choice once it is closed (artICAModel), worked out again from
 %   the recording as stored the window kept (win.ica.raw, artICASignal):
 %   nothing is read. The component shown picks the lanes while Follow
-%   component is ticked (drawArtifactView). The time zoom is kept.
+%   component is ticked (drawArtifactView). The time zoom is kept. The
+%   signal is worked out again only when the model or the components
+%   taken out changed (artICAKey), and the Selection tab is then measured
+%   again (measureArtifactSelection: it scores the signal); what the
+%   subtitle says (reviewed or not, the window's ticks or the saved
+%   choice, the components the model lacks, why there is no model) follows
+%   on every call, so a review saved with nothing ticked, which keeps the
+%   signal, no longer reads "NOT ICA denoised".
 %
 %   A window read without the ICA view (no model then: read before the
 %   ICA components window opened, or with ICA off) is read again
@@ -29,7 +36,7 @@ if ~isfield(w, 'ica') || isempty(w.ica)
     return
 end
 key = artICAKey(m);
-changed = key ~= w.ica.key;
+changed = key ~= w.ica.key;   % the signal: the model or the components taken out
 if changed
     st = m.state;
     if isempty(st)
@@ -38,11 +45,14 @@ if changed
         w.X = artICASignal(d, w.ica, st, m.remove);
     end
     w.ica.key = key;
-    w.ica.remove = m.remove;
-    w.ica.dropped = m.dropped;
-    w.ica.reviewed = m.reviewed;
 end
+% what the subtitle says follows the model on every call: a review saved with nothing ticked
+% keeps the key (the same model, nothing out) but is reviewed now
+w.ica.remove = m.remove;
+w.ica.dropped = m.dropped;
+w.ica.reviewed = m.reviewed;
 w.ica.live = m.live;
+w.ica.why = m.why;
 obj.ArtView.win = w;
 obj.drawArtifactView();
 if changed && ~isempty(obj.ArtView.sel)

@@ -518,22 +518,25 @@ post-processing script
 `test_MTRFExport` when it is present; the [mTRFExport](mTRFExport.md)
 connector prepares the data without it (`mTRFExport.hasMTRF` reports whether
 it is on the path).
-[Picard](https://github.com/pierreablin/picard) (not bundled; clone it and
-put its `matlab_octave` folder on the path, or set the environment variable
-`PICARD_DIR` to the checkout or to that folder, or keep a checkout named `picard`
-beside this repository, which `usePicard` finds) is called only by `icaFit` with
+[Picard](https://github.com/pierreablin/picard) (bundled in
+[`toolboxes/picard_matlab`](../toolboxes/picard_matlab), which `usePicard` puts
+on the path; the environment variable `PICARD_DIR`, set to a checkout or to the
+folder holding `picard.m`, or a checkout named `picard` beside this repository,
+still work, `PICARD_DIR` first) is called only by `icaFit` with
 `Method="picard"`, the default of `ICA.Method`, for [ICA
 denoising](EphysDataset.md#ica-denoising). Method `"rica"` needs only the
 Statistics and Machine Learning Toolbox. Picard's `LICENSE` file is the
 BSD-style 3-clause text ("Copyright (c) 2016, Picard"), and the header of
-`picard.m` says "License: BSD (3-clause)". One file of it is bundled, changed:
+`picard.m` says "License: BSD (3-clause)"; the license is in
+`toolboxes/picard_matlab/LICENSE`. Beside that copy, one file is bundled
+changed:
 [`pipeline/private/picardoProgress.m`](../pipeline/private/picardoProgress.m) is
 Picard's `picardo.m` with a call at each iteration, so a fit can show its
 progress and be canceled; it carries Picard's license text and is listed in
 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
-`EphysPipelineConfig.validate` reports a missing Picard as an error while ICA is
-on with `"picard"`, and `test_ICADenoise` and `test_ICADataset` skip their Picard
-checks without it.
+`EphysPipelineConfig.validate` reports a missing Picard (the folder removed) as
+an error while ICA is on with `"picard"`, and `test_ICADenoise` and
+`test_ICADataset` skip their Picard checks without it.
 
 ## Tests
 

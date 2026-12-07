@@ -13,7 +13,9 @@ function onDetectArtifacts(obj)
 %   <Name>_ica.mat). The dialog says the time left of each. With ICA on
 %   and the dataset's components not reviewed (ICA.Selection "manual"), or
 %   any other thing a run would stop on (EphysDataset.icaProblems), it
-%   says so and previews nothing.
+%   says so and previews nothing. An ICA components window left open on a
+%   model that this fit replaced (an ICA setting changed since it opened)
+%   is closed, its unsaved ticks dropped (closeICADialog, Stale=true).
 %
 %   See also EphysDataset.analyzeArtifacts, buildArtifactsTab, showArtifactView.
 
@@ -51,11 +53,16 @@ dlg = uiprogressdlg(obj.Fig, "Title", "Detecting artifacts", ...
 
 try
     prepareICAInDialog(d, dlg);    % the ICA model first (it comes before the reference), its fit shown
+    closedNote = "";
+    if closeICADialog(obj, Stale=true)   % a window on the model just replaced: its ticks would be saved on the old one
+        closedNote = " The ICA model was fitted again (an ICA setting changed), so the ICA components " + ...
+            "window on the old model was closed (nothing saved).";
+    end
     p = d.icaProblems();           % with the model at hand: what a run would stop on
     if ~isempty(p)
         if isvalid(dlg); close(dlg); end
         uialert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Detect artifacts");
-        obj.setStatus("Detect / Preview: " + d.Name + "'s ICA components need a look first.", ...
+        obj.setStatus("Detect / Preview: " + d.Name + "'s ICA components need a look first." + closedNote, ...
             "Open ICA components... on the Artifacts tab.");
         return
     end
@@ -91,7 +98,7 @@ try
         artHint = "Enable automatic detection above to apply it on a run.";
     end
     obj.setStatus(sprintf("Analyzed %s: %.3f%% flagged in %d interval(s).", ...
-        d.Name, summary.pctDuration, summary.nIntervals), artHint);
+        d.Name, summary.pctDuration, summary.nIntervals) + closedNote, artHint);
 catch ME
     if isvalid(dlg); close(dlg); end
     obj.reportFailure("Detect artifacts", "detect artifacts", string(d.Name), ME, ...

@@ -35,6 +35,15 @@ function showArtifactView(obj, span)
 %   view is not referenced. An open ICA components window is then told the
 %   stretch drawn, for its time course and spectrum.
 %
+%   Settling the model may fit it (the model missing, or kept for other
+%   ICA settings or bad channels): never unseen. The fit runs under a
+%   progress dialog with Cancel, shown only once a fit starts (a model
+%   held or read back from <Name>_ica.mat shows none; artICAModel,
+%   prepareICAInDialog). On Cancel nothing is kept, the window is read as
+%   stored and drawn without ICA (its subtitle: "NOT ICA denoised (the ICA
+%   fit was canceled)"), and the status line says why; the next read asks
+%   again.
+%
 %   Readers with random access read just the window. The others read the
 %   chunk holding the artifact (one *.rhd file) and keep it in ArtView.chunk,
 %   so stepping through the artifacts of one file reads it once; the window
@@ -117,8 +126,9 @@ end
 
 ica = [];
 try
-    im = artICAModel(obj, d, true);    % a model to take components out with: read as stored
-    asStored = ~isempty(im.state);
+    im = artICAModel(obj, d, true);    % a model to take components out with: read as stored (a fit shown, with Cancel)
+    % a canceled fit: as stored too, without ICA (a denoised read would start the fit again, unseen)
+    asStored = ~isempty(im.state) || im.why ~= "";
     [X, s0] = readSpan(obj, d, max(0, a - pad), b + pad, anchor, asStored);
     g = s0 + (0:size(X, 1) - 1)';      % recording sample of each row
     keep = g >= a & g <= b;             % drop the filter margin
@@ -129,7 +139,7 @@ try
     if asStored
         ica = struct('raw', single(X), 'raw0', s0, 'keep', keep, 'Fs', Fs, 'acfg', acfg, ...
             'referenced', d.referenceMode() ~= "wcar", 'before', [], 'key', "", ...
-            'remove', zeros(1, 0), 'live', false, 'reviewed', im.reviewed, 'dropped', im.dropped);
+            'remove', zeros(1, 0), 'live', false, 'reviewed', im.reviewed, 'dropped', im.dropped, 'why', im.why);
         ica.before = single(artICASignal(d, ica, [], []));
         X = artICASignal(d, ica, im.state, im.remove);
         ica.key = artICAKey(im);
@@ -186,6 +196,11 @@ w.ica = ica;              % the ICA view ([] = none: X is the recording as read)
 obj.ArtView.win = w;
 obj.drawArtifactView();
 pushICAStretch(obj, d);
+if isstruct(ica) && ica.why ~= ""
+    obj.setStatus("Artifacts plot: the ICA fit of " + d.Name + " was canceled, so the recording is shown " + ...
+        "without ICA denoising; nothing was kept.", ...
+        "Fit ticked or ICA components... fit the model under their own progress; the plot then takes it out.");
+end
 end
 
 

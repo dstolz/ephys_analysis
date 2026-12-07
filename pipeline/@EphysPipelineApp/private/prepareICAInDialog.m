@@ -11,7 +11,12 @@ function [st, fitted] = prepareICAInDialog(d, dlg, opts)
 %   ICA state, [] when ICA is off for D (nothing happens then).
 %   prepareICAInDialog(D, DLG, Refresh=true) fits again even when a model
 %   is held (the ICA components window's Fit again). DLG may be [] (no
-%   progress shown).
+%   progress shown: the fit runs to its end).
+%   DLG may also be a function that makes the dialog, DLG = @() uiprogressdlg(...):
+%   it is called at the first report, so the dialog shows only while a
+%   fit runs (prepareICA reports nothing when the model is held or read
+%   back), and closed here when the work ends, whatever the outcome (the
+%   Artifacts plot: artICAModel).
 %   prepareICAInDialog(D, DLG, Heading=H) puts the line H above each
 %   message (Fit ticked: which dataset of how many, onICAFitTicked).
 %   [ST, FITTED] = prepareICAInDialog(...) also says whether the model was
@@ -21,7 +26,10 @@ function [st, fitted] = prepareICAInDialog(d, dlg, opts)
 %   A dialog made with "Cancelable", "on" stops the work at its next
 %   report once Cancel is pressed (every Picard iteration; rica only
 %   between its fits): error prepareICAInDialog:Canceled, and nothing is
-%   kept (no model, no <Name>_ica.mat).
+%   kept (no model, no <Name>_ica.mat). So does a dialog that was given
+%   and is gone (deleted, or its figure closed: the ICA components window
+%   closed during its Fit again), since nobody is left to see or cancel
+%   the fit.
 %
 %   See also EphysDataset.prepareICA, onICAComponents, onICAFitTicked, prepareWCARInDialog.
 arguments
@@ -35,6 +43,14 @@ fitted = false;
 if ~d.icaOn()
     return
 end
+given = ~isempty(dlg);                      % a dialog (or its maker) was given: its loss cancels
+make = [];
+madeHere = isa(dlg, 'function_handle');
+if madeHere
+    make = dlg;                             % made at the first report, closed here
+    dlg = [];
+end
+closer = onCleanup(@() closeMade());        % closes a dialog made here
 clock = ProgressClock();
 phase = "";
 st = d.prepareICA(Refresh=opts.Refresh, ProgressFcn=@show);
@@ -42,7 +58,15 @@ st = d.prepareICA(Refresh=opts.Refresh, ProgressFcn=@show);
     function show(~, ~, msg, info)
         %show  One report of prepareICA: INFO.phase and the fraction within it.
         fitted = true;
-        if isempty(dlg) || ~isvalid(dlg); return; end
+        if ~isempty(make)
+            dlg = make();
+            make = [];
+        end
+        if ~given; return; end
+        if isempty(dlg) || ~isvalid(dlg)
+            error('prepareICAInDialog:Canceled', ...
+                'The ICA fit of %s was canceled: its progress dialog was closed.', d.Name);
+        end
         if info.phase ~= phase
             phase = info.phase;
             clock.restart();   % the time left of this phase, not of the one before
@@ -56,8 +80,19 @@ st = d.prepareICA(Refresh=opts.Refresh, ProgressFcn=@show);
         end
         dlg.Message = char(txt);
         drawnow limitrate;
+        if ~isvalid(dlg)
+            error('prepareICAInDialog:Canceled', ...
+                'The ICA fit of %s was canceled: its progress dialog was closed.', d.Name);
+        end
         if dlg.CancelRequested
             error('prepareICAInDialog:Canceled', 'The ICA fit of %s was canceled.', d.Name);
+        end
+    end
+
+    function closeMade()
+        %closeMade  The dialog made here (DLG given as a function), closed.
+        if madeHere && ~isempty(dlg) && isvalid(dlg)
+            close(dlg);
         end
     end
 end

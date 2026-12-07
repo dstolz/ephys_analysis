@@ -38,7 +38,8 @@ function drawArtifactView(obj)
 %   (ArtViewICAFollowCheckBox) is ticked, the lanes are the channels that
 %   carry most of the component it shows (the largest |mixing weight|, on
 %   the chosen shank; Channels: how many). The subtitle says which
-%   components are out. With ICA unticked on its tab since the read, the
+%   components are out, or why none is (not reviewed, the ICA fit
+%   canceled). With ICA unticked on its tab since the read, the
 %   window is drawn without ICA, as a run would read it.
 %
 %   The dataset's bad channels and the Probe tab's exclusions are drawn
@@ -431,6 +432,8 @@ if ~isempty(r)
     if ica.live; after = after + " (ticked, not saved)"; end
 elseif ~ica.reviewed
     after = "NOT ICA denoised (components not reviewed)";
+elseif isfield(ica, 'why') && ica.why ~= ""
+    after = "NOT ICA denoised (" + ica.why + ")";   % no model: its fit canceled (artICAModel)
 elseif ica.live
     after = "no ICA component ticked";
 else
@@ -532,6 +535,7 @@ if free
 else
     obj.ArtViewPrevButton.Enable = onOff(has && sp.Value > 1);
     obj.ArtViewNextButton.Enable = onOff(has && sp.Value < n);
+    obj.ArtViewGotoField.Value = [];   % no stretch shown: any time typed is a change, 0 included
 end
 obj.ArtViewContextField.Enable = onOff(has && ~free);
 obj.ArtViewChannelsField.Enable = onOff(drawn);

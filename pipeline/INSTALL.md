@@ -28,7 +28,7 @@ steps can run before Python is installed.
 | A Python with pynwb and nwbinspector | The NWB export (`Export.Formats` `nwb`, `EphysDataset.exportNWB`) | Only for the NWB export |
 | [FieldTrip](https://www.fieldtriptoolbox.org/) on the MATLAB path | Validates the dataset browser's FieldTrip structures; analyzing them | Optional |
 | [Chronux](http://chronux.org) (bundled in `toolboxes/chronux`) | The analysis app's spectral panels; the dataset browser's Chronux connector | Optional |
-| [Picard](https://github.com/pierreablin/picard) (its `matlab_octave` folder, on the MATLAB path) | ICA denoising with its default method, `Picard` (`ICA.Method`); the `RICA` method needs only MATLAB's Statistics and Machine Learning Toolbox | Optional |
+| [Picard](https://github.com/pierreablin/picard) (bundled in `toolboxes/picard_matlab`) | ICA denoising with its default method, `Picard` (`ICA.Method`); the `RICA` method needs only MATLAB's Statistics and Machine Learning Toolbox | Optional |
 | This repository (`ephys_analysis`) | Contains the app and MATLAB path helpers | Yes |
 
 What each MATLAB toolbox is used for, function by function, is listed under
@@ -191,21 +191,17 @@ Python is used.
 The Artifacts tab's **ICA denoising** panel offers two methods. **RICA** is
 MATLAB's own and needs only the Statistics and Machine Learning Toolbox.
 **Picard** (Ablin, Cardoso & Gramfort 2018; the panel's default) needs Picard's
-MATLAB code, which is not bundled. Skip this if you use RICA or no ICA.
+MATLAB code, which comes with this repository in `toolboxes/picard_matlab`.
+There is nothing to install: the code finds that folder by itself.
 
-1. Clone it next to this repository, for example to `C:\src\picard`:
-   ```bat
-   git clone https://github.com/pierreablin/picard.git C:\src\picard
-   ```
-2. Nothing else is needed when the clone sits beside the repository folder
-   (`C:\src\ephys_analysis`) and is named `picard`: the code looks for its
-   `matlab_octave` folder there. Anywhere else, set the environment variable
-   `PICARD_DIR` to the clone (or to its `matlab_octave` folder), or put
-   `matlab_octave` on the MATLAB path with `addpath`.
-3. Check it in MATLAB: `usePicard` returns `true` when Picard is found.
+- Check it in MATLAB: `usePicard` returns `true` when Picard is found.
+- To use another copy of Picard, set the environment variable `PICARD_DIR` to
+  its clone (or to the clone's `matlab_octave` folder). That copy is then used
+  instead of the bundled one.
 
-Picard is BSD-licensed (3-clause). Without it, a config with ICA on and the
-Picard method stops at the check, with a message that says what to install.
+Picard is BSD-licensed (3-clause). If the folder is missing, a config with ICA
+on and the Picard method stops at the check, with a message that says where
+Picard is looked for.
 
 ## 6. Point the app at your Python environments
 
@@ -267,7 +263,8 @@ complete project to try every step on, without real data or Python
   than R2023a.
 - **`butter` or `filtfilt` not found**: the Signal Processing Toolbox is
   missing.
-- **ICA: "needs the Picard package"**: Picard's MATLAB code is not on the
-  path. Follow the Picard step above, or choose the RICA method.
+- **ICA: "needs Picard's MATLAB code"**: the folder `toolboxes/picard_matlab`
+  is missing from your copy of this repository. Restore it (see the Picard
+  step above), or choose the RICA method.
 
 <!-- wiki: More problems and their fixes: [Troubleshooting and FAQ](Troubleshooting-and-FAQ). -->

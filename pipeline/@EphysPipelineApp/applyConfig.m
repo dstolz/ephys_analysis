@@ -12,16 +12,17 @@ function rejected = applyConfig(obj, cfg, opts)
 %   dropped (Scan loads the config's datasets); with the same root, the
 %   datasets take the config's settings, unless a run is under way (it
 %   pushes them when it ends), and a new default probe shows in the
-%   Project table and the Artifacts viewer (as onConfigChanged).
+%   Project table and the Artifacts viewer (as onConfigChanged). An open
+%   ICA components window is closed first, its unsaved ticks dropped and
+%   the Artifacts plot put back on the dataset's saved choice
+%   (closeICADialog).
 arguments
     obj (1,1) EphysPipelineApp
     cfg (1,1) EphysPipelineConfig
     opts.MarkSaved (1,1) logical = false
 end
 prev = obj.Config;
-if ~isempty(obj.ICADialog) && isvalid(obj.ICADialog)
-    delete(obj.ICADialog);   % the ICA components window shows a model of the settings it was opened with
-end
+closeICADialog(obj);   % the ICA components window shows a model of the settings it was opened with; the plot back on the saved choice
 obj.Applying = true;
 restore = onCleanup(@() setApplying(obj, false));
 obj.ApplyRejected = string.empty(1, 0);

@@ -2045,6 +2045,20 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     check(contains(string(app.StatusBar.Text), "0 fitted, 1 already kept") && string(dA.ICAState.key) == key1, ...
         'a second Fit ticked fits nothing: the model kept is used, so ICA components... opens without a fit');
 
+    % nothing on the plot: ICA components... shows a stretch from the middle of the recording, for the window to act on
+    app.ArtView.win = []; app.ArtView.free = [];
+    app.drawArtifactView();
+    check(isempty(app.ArtViewGotoField.Value), 'nothing on the plot: Go to (s) is empty, so any time typed (0 too) is a change');
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    w = app.ArtView.win;
+    check(isstruct(w) && ~isfield(w, 'error') && w.k == 0 && isfield(w, 'ica') && ~isempty(w.ica) && w.ica.live ...
+        && ~isempty(app.ArtView.free) && app.ArtViewGotoField.Value == app.ArtView.free(1) ...
+        && abs(dlg.TimeSec - (w.s0 + size(w.X, 1) / 2) / w.Fs) < 1e-9 && strcmp(app.ArtViewICADropDown.Enable, 'on'), ...
+        'ICA components... on an empty plot: a stretch of the recording drawn, with the window''s ticks; the window told the stretch');
+    dlg.cancel();
+
     % the Artifacts plot follows the ICA components window: its ticks, the component it shows, its modality
     ax = app.ArtViewAxes;
     subOf = @() strjoin(string(ax.Subtitle.String), " ");
@@ -2120,6 +2134,98 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     check(isequal(dA.ICARemove, 1) && ~w4.ica.live && isequal(w4.ica.remove, 1) && near(w4.X, Y) ...
         && contains(subOf(), "ICA component(s) 1 removed") && ~contains(subOf(), "not saved"), ...
         'Save: the dataset''s choice, which the plot keeps taking out once the window is closed');
+
+    % a review saved with nothing ticked: the subtitle follows, though the signal (same model, nothing out) does not change
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
+    app.saveManifests(dA);
+    app.showArtifactView([0 0.012]);
+    check(contains(subOf(), "NOT ICA denoised (components not reviewed)"), 'never reviewed: the plot says NOT ICA denoised');
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    check(contains(subOf(), "no ICA component ticked") && ~contains(subOf(), "NOT ICA denoised"), ...
+        'the window open, nothing ticked: the subtitle says so, not "not reviewed" (the same signal)');
+    dlg.save();
+    w5 = app.ArtView.win;
+    check(dA.ICARemoveSource == "manual" && isempty(dA.ICARemove) && w5.ica.reviewed && ~w5.ica.live ...
+        && contains(subOf(), "no ICA component removed") && ~contains(subOf(), "NOT ICA denoised"), ...
+        'a review saved with nothing ticked: the subtitle no longer says NOT ICA denoised');
+
+    % the window deleted directly (a config loaded): the plot goes back to the saved choice, not the unsaved ticks
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
+    app.saveManifests(dA);
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    dlg.tick(1);
+    check(contains(subOf(), "(ticked, not saved)"), 'a tick not saved: drawn as taken out');
+    app.applyConfig(app.Config);
+    w6 = app.ArtView.win;
+    check(~isvalid(dlg) && ~w6.ica.live && isempty(w6.ica.remove) && near(w6.X, double(w6.ica.before)) ...
+        && ~contains(subOf(), "not saved") && contains(subOf(), "NOT ICA denoised"), ...
+        'a config loaded with the window open: the window deleted, the plot back on the saved choice (none reviewed)');
+
+    % Fit again whose progress dialog is gone (the window deleted during the fit): stopped as a Cancel, nothing kept
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    st0 = dA.ICAState;
+    pdGone = uiprogressdlg(app.Fig, "Title", "gone");
+    delete(pdGone);
+    id = '';
+    try
+        dlg.FitFcn(pdGone);
+    catch ME
+        id = ME.identifier;
+    end
+    check(strcmp(id, 'prepareICAInDialog:Canceled') && isequaln(dA.ICAState, st0), ...
+        'a fit whose progress dialog is gone stops at its first report, as a Cancel: the model kept');
+
+    % Fit ticked with the window open after an ICA setting changed: the window on the old model is closed
+    dlg.tick(1);
+    kOld = string(dA.ICAState.key);
+    app.ICAComponentsAutoCheckBox.Value = false;
+    app.ICAComponentsField.Value = 2;
+    app.onArtifactControlsChanged();
+    app.onICAFitTicked();
+    w7 = app.ArtView.win;
+    check(~isvalid(dlg) && string(dA.ICAState.key) ~= kOld && contains(string(app.StatusBar.Text), "window was closed") ...
+        && ~w7.ica.live && contains(w7.ica.key, string(dA.ICAState.key)) && ~contains(subOf(), "not saved"), ...
+        'Fit ticked refits the model under an open window: the window closed (nothing saved), the plot on the new model');
+
+    % Save refuses a choice on a model the dataset no longer has (fitted again under the window)
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    dlg.tick(1);
+    app.ICAComponentsAutoCheckBox.Value = true;
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    dA.prepareICA();   % another model, as a read elsewhere would fit it
+    dlg.save();
+    check(dlg.isOpen() && contains(string(dlg.Ctl.Message.Text), "fitted again") && dA.ICARemoveSource == "", ...
+        'Save on a model the dataset no longer has: refused, said in the window, nothing saved');
+    dlg.cancel();
+
+    % the plot settles a stale model itself: fitted under a progress dialog shown only for a fit, never unseen
+    dA.ICARemove = 1; dA.ICARemoveSource = "manual"; dA.ICAModelKey = string(dA.ICAState.key);
+    app.saveManifests(dA);
+    kAuto = string(dA.ICAState.key);
+    app.ICAComponentsAutoCheckBox.Value = false;
+    app.ICAComponentsField.Value = 2;
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    app.showArtifactView([0 0.012]);
+    w8 = app.ArtView.win;
+    check(string(dA.ICAState.key) ~= kAuto && isfield(w8, 'ica') && ~isempty(w8.ica) && ~w8.ica.reviewed ...
+        && contains(subOf(), "NOT ICA denoised (components not reviewed)"), ...
+        'a read of the plot on a stale model: fitted there (its progress shown), the old model''s choice voided and said');
+    w8.ica.why = "the ICA fit was canceled"; w8.ica.reviewed = true; w8.ica.remove = zeros(1, 0);
+    app.ArtView.win = w8;
+    app.drawArtifactView();
+    check(contains(subOf(), "NOT ICA denoised (the ICA fit was canceled)"), ...
+        'a canceled fit: the subtitle says why the plot is not ICA denoised');
+
     dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
     app.saveManifests(dA);
     AppPrefs.setpref(g, 'ICADialogModal', false);

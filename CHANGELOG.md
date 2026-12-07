@@ -10,6 +10,48 @@ says how to cut a release.
 
 ### Fixed
 
+- The Artifacts plot stayed empty while the ICA components window was open on a dataset with no preview, so
+  ticking components showed nothing. **ICA components...** now draws 2 s from the middle of the recording when the
+  plot is empty. **Go to (s)** also did nothing when 0 was typed: the field started at 0, and an unchanged value
+  calls nothing. It is now empty until a stretch is shown (then it holds the stretch's start), so any time typed
+  counts.
+
+- ICA components window, **Fit again**: picking another dataset, loading a config or pressing **ICA
+  components...** during the fit deleted the window and its progress dialog, but the fit ran on with the app
+  frozen and no way to cancel it, replaced the first dataset's model, then failed on the deleted window. A fit
+  whose progress dialog is gone now stops at its next report as a canceled one does (`prepareICAInDialog`, nothing
+  kept), and `ICAComponentsDialog.fitAgain` leaves a window closed or deleted during the fit alone.
+
+- **Fit ticked** could fit a dataset's model again under an open ICA components window, which then still showed
+  the old model; ticking and **Save** wrote component numbers of a model the dataset no longer had (voided at the
+  next read). A window whose model was fitted again is now closed (`closeICADialog`, also after **Detect /
+  Preview** and the Visualize tab's plot), the Artifacts plot takes the new model, and **Save** refuses a choice
+  on a model the dataset no longer has.
+
+- After the app deleted the ICA components window itself (**ICA components...** again, then its fit canceled or
+  failed; a config loaded), the Artifacts plot kept drawing the window's unsaved ticks as removed, and **Measure**
+  scored that signal. It now goes back to the dataset's saved choice (`closeICADialog`).
+
+- Stepping, paging or **Go to** on the Artifacts plot could start a full ICA fit with the app frozen, no progress
+  and no Cancel, when the model was missing for the settings in force (`artICAModel` called `prepareICA`). The
+  plot now fits under a progress dialog with **Cancel**, shown only when a fit starts (a model held or read back
+  from `<Name>_ica.mat` shows none); on Cancel it draws the recording without ICA, says *NOT ICA denoised (the ICA
+  fit was canceled)*, and the status bar says why. A choice the fit voided now reads as not reviewed.
+
+- The Artifacts plot's subtitle kept saying *NOT ICA denoised (components not reviewed)* after a review saved
+  with nothing ticked (and while the window was open with nothing ticked), because the plot's signal, the same
+  model with nothing out, did not change. What the subtitle says now follows the dataset's choice on every
+  redraw (`refreshArtifactICA`).
+
+- ICA method *Picard* works without cloning Picard. Its MATLAB code has been in `toolboxes/picard_matlab` since
+  it was bundled, but `usePicard` did not look there, so `icaFit` and **Validate config** still asked for a
+  checkout. `usePicard` now finds the bundled copy (after `PICARD_DIR`, before a checkout beside the repository).
+  The messages, the Method tooltip, the docs, `pipeline/INSTALL.md` and `THIRD_PARTY_NOTICES.md` say it is
+  bundled, and CI no longer clones Picard.
+
+- The wiki's API page lists `icaFit`, `icaProjection`, `icaSuggest` and `usePicard` under a new "ICA denoising"
+  group instead of "Other" (`tools/wiki/gen_api.py`).
+
 - ICA components... (and Fit again) no longer looks hung during the fit. The progress dialog stayed on "ICA:
   fitting (picard) · a few seconds left" for as long as the fit took (many minutes with 64 channels and the
   automatic component count), since Picard reports nothing while it iterates and the time left came from reading

@@ -79,7 +79,7 @@ switch section
         i = EphysDataset.defaultICA();
         s = struct( ...
             'Enabled',       i.Enabled, ...       % fit the model and remove the chosen components in every step
-            'Method',        i.Method, ...        % "picard" (needs the picard package) | "rica" (Statistics and Machine Learning Toolbox)
+            'Method',        i.Method, ...        % "picard" (bundled: toolboxes/picard_matlab) | "rica" (Statistics and Machine Learning Toolbox)
             'NumComponents', i.NumComponents, ... % NaN = the rank of the fit sample (one per channel when full rank)
             'FitHighpassHz', i.FitHighpassHz, ... % zero-phase high-pass of the fit sample only (the data are not filtered); 0 = none
             'FitSegmentSec', i.FitSegmentSec, ... % length of each segment of the fit sample, seconds

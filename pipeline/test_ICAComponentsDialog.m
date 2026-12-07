@@ -25,7 +25,9 @@ function test_ICAComponentsDialog()
 %        that errors keeps the window open; Cancel and closing call nothing
 %     7. Fit again replaces the model and clears the ticks; the same model
 %        (same key) keeps them; a failed fit keeps the model; a FitFcn of
-%        one argument gets the (hidden: empty) progress dialog
+%        one argument gets the (hidden: empty) progress dialog; the window
+%        deleted or closed during the fit (then a model, or an error): no
+%        error, the window left alone
 %     8. a Remove naming a component the model lacks, a model with no
 %        components: in red, Save off until fixed; a state that is not one
 %   Every window is built hidden (Visible=false), never waiting on a person
@@ -80,6 +82,8 @@ saved = {};
 gotPd = {};
 seen = struct('remove', {}, 'selected', {}, 'open', {});   % what OnChange saw (noteChange)
 modalSeen = {};                                              % what OnModalChanged got (noteModal)
+victim = [];                                                 % the window fitWhileGone deletes or closes
+nChange = 0;                                                 % OnChange calls (countChange)
 windows = {};    % an onCleanup per window: emptied at the end of each section, which deletes them
 
 fprintf('\n== 1. without a probe: the table, the summary, no read until a component is picked ==\n');
@@ -327,6 +331,31 @@ dlg = openDlg(st, ReadFcn=@readX, FitFcn=@(pd) fitWith(pd));
 dlg.fitAgain();
 check(numel(gotPd) == 1 && isempty(gotPd{1}) && dlg.State.key == "modelB", ...
     'a FitFcn of one argument gets the progress dialog (none while hidden)');
+% the window deleted or closed while FitFcn runs (the app switches dataset, loads a config, opens it again)
+for how = ["delete", "cancel", "deleteThenFail"]
+    nChange = 0;
+    victim = openDlg(st, ReadFcn=@readX, FitFcn=@() fitWhileGone(how), OnChange=@() countChange());
+    victim.tick(2);
+    nChange = 0;
+    threw = "";
+    try
+        victim.fitAgain();
+    catch ME
+        threw = string(ME.message);
+    end
+    switch how
+        case "delete"
+            check(threw == "" && ~isvalid(victim) && nChange == 0, ...
+                'the window deleted during Fit again: fitAgain leaves it alone, no error, no OnChange');
+        case "cancel"
+            check(threw == "" && isvalid(victim) && ~victim.isOpen() && victim.State.key == "modelA" ...
+                && isequal(victim.remove(), 2) && nChange == 1, ...
+                'the window closed during Fit again: the new model not taken, no error, OnChange only for the close');
+        otherwise
+            check(threw == "" && ~isvalid(victim), ...
+                'the window deleted during a Fit again that then fails: no error, no message on the deleted window');
+    end
+end
 windows = {};
 
 fprintf('\n== 8. what keeps Save off ==\n');
@@ -409,5 +438,23 @@ end
     function s = fitWith(pd)
         gotPd{end + 1} = pd;
         s = st2;
+    end
+
+    function s = fitWhileGone(mode)
+        %fitWhileGone  A FitFcn during which the window goes: deleted, closed (Cancel) or deleted before an error.
+        switch mode
+            case "cancel"
+                victim.cancel();
+            otherwise
+                delete(victim);
+        end
+        if mode == "deleteThenFail"
+            error('test:Fit', 'the fit was stopped');
+        end
+        s = st2;
+    end
+
+    function countChange()
+        nChange = nChange + 1;
     end
 end

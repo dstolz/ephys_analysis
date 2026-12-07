@@ -172,8 +172,8 @@ turn it on, and the components are chosen for each recording.
 
 1. On the **Artifacts** tab, in the panel *ICA denoising, before every step*,
    tick **Enable ICA denoising**. The defaults are a good start. *Picard
-   (maximum likelihood)* needs a free package ([below](#when-something-goes-wrong));
-   if you do not have it, pick *RICA (MATLAB)*.
+   (maximum likelihood)* comes with this repository, so there is nothing to
+   install; *RICA (MATLAB)* is the other method.
 2. Make the recording you want the active one, and press **ICA components...**.
    The first time, the app fits the components on a sample of the recording.
    This can take a few minutes, longer with many channels, and a progress bar
@@ -183,7 +183,9 @@ turn it on, and the components are chosen for each recording.
    component. Click a row to see that component on the right: how much of it
    each channel carries (on the probe), its time course and its spectrum.
    The Artifacts tab's plot shows the channels that carry it most (with
-   **Follow component** ticked). You can still zoom, pan and step through
+   **Follow component** ticked). If the plot was empty, it now shows 2 s from
+   the middle of the recording; type a time in **Go to (s)** to see another
+   part. You can still zoom, pan and step through
    that plot with the usual keys and the mouse: click the plot first. Tick
    **Modal** in the window if you would rather it stay in front.
 4. Tick **Remove** on the components that are noise. The Artifacts plot
@@ -205,7 +207,18 @@ on the ICA tab. The app fits each one in turn (leave it running, even
 overnight) and keeps each model. Afterwards, **ICA components...** opens on
 any of them at once. The status line says how many still need a review. A
 model already kept is not fitted again, so pressing **Fit ticked** again
-costs little.
+costs little. If you changed an ICA setting while the ICA components window
+was open, **Fit ticked** (or **Detect / Preview**) fits that recording again
+and closes the window, since its components belong to the old fit; ticks you
+had not saved are dropped. Press **ICA components...** again to pick from the
+new fit.
+
+**A progress bar while you step through the Artifacts plot?** With ICA on, the
+plot removes the chosen components from every stretch it shows. If the model
+is missing for the current settings (you changed one, or deleted the model
+file), the plot fits it first and shows its progress. Press **Cancel** to see
+the recording without ICA for now; the plot's subtitle says *NOT ICA denoised
+(the ICA fit was canceled)*. **Fit ticked** fits it once for good.
 
 **Rather not review every recording?** Under **Components picked**, choose
 *Automatically (suggestion rules)*. A recording you have not reviewed takes the
@@ -443,13 +456,13 @@ See [Lab database](database.md) for the details.
   **ICA components...** for that dataset, tick what to remove and press
   **Save**; or, for a recording never reviewed, choose *Automatically
   (suggestion rules)*; or untick **Enable ICA denoising**.
-- **Validate config says ICA needs the Picard package** (or the Statistics and
-  Machine Learning Toolbox). *Picard (maximum likelihood)* needs the free
-  Picard package (github.com/pierreablin/picard), which is not included: put
-  its `matlab_octave` folder on MATLAB's path, keep a copy named `picard` beside
-  this repository's folder, or set the `PICARD_DIR` environment variable to
-  it ([Installation](../pipeline/INSTALL.md) has the steps). Or set **Method** to *RICA (MATLAB)*, which needs the Statistics and
-  Machine Learning Toolbox and nothing else.
+- **Validate config says ICA needs Picard's MATLAB code** (or the Statistics
+  and Machine Learning Toolbox). *Picard (maximum likelihood)* comes with this
+  repository, in the folder `toolboxes/picard_matlab`. The message means that
+  folder is missing from your copy: restore it
+  ([Installation](../pipeline/INSTALL.md) says more). Or set **Method** to
+  *RICA (MATLAB)*, which needs the Statistics and Machine Learning Toolbox and
+  nothing else.
 - **A channel was switched off in RHX during a recording.** The recording is
   read as if that channel had been off from the start: its channels are the
   ones every file of the recording holds. **Dataset → View manifest...**

@@ -52,7 +52,11 @@ classdef ICAComponentsDialog < handle
     %                  hidden) to show its progress in. The dialog has a
     %                  Cancel button: FitFcn stops (throws) once its
     %                  CancelRequested is true, as prepareICAInDialog does,
-    %                  and the window says the fit was canceled.
+    %                  and the window says the fit was canceled. The
+    %                  dialog belongs to the window: closing or deleting the
+    %                  window during the fit deletes it, which
+    %                  prepareICAInDialog takes as a Cancel too; the window
+    %                  is then left alone (fitAgain).
     %     OnSave       OnSave(REMOVE): Save calls it with the ticked
     %                  component numbers (a sorted row vector), then closes;
     %                  an error it raises is shown and the window stays open
@@ -320,6 +324,11 @@ classdef ICAComponentsDialog < handle
 
         function fitAgain(obj)
             %fitAgain  FitFcn's new model in place of the one shown; the ticks are cleared unless it is the same model.
+            %   The window may be closed or deleted while FitFcn runs (it
+            %   draws, so the app stays usable): its progress dialog goes
+            %   with it, which stops a fit that watches the dialog
+            %   (prepareICAInDialog: as a Cancel, nothing kept), and the
+            %   window is then left alone, whatever FitFcn returned or threw.
             if obj.Done || isempty(obj.FitFcn); return; end
             pd = [];
             if obj.Fig.Visible
@@ -338,12 +347,18 @@ classdef ICAComponentsDialog < handle
                 end
                 ICAComponentsDialog.checkState(st);
             catch ME
+                if ~isvalid(obj) || ~obj.isOpen()
+                    return   % closed or deleted during the fit (its progress dialog with it): nothing to show
+                end
                 if ~isempty(pd) && isvalid(pd) && pd.CancelRequested
                     obj.showMessage("Fit again was canceled, so the model shown is kept.");
                 else
                     obj.showMessage("The fit failed, so the model shown is kept: " + string(ME.message));
                 end
                 return
+            end
+            if ~isvalid(obj) || ~obj.isOpen()
+                return   % closed or deleted during a fit shown nowhere (a hidden window): the window is gone
             end
             delete(closer);
             same = keyOf(obj.State) ~= "" && keyOf(obj.State) == keyOf(st) && size(obj.State.U, 1) == size(st.U, 1);

@@ -25,6 +25,9 @@ obj.SigBlankArtifactsCheckBox.Value = logical(cfg.BlankArtifacts);
 obj.SigRefLFPCheckBox.Value   = logical(cfg.LFP_Reference);
 obj.SigRefMUACheckBox.Value   = logical(cfg.MUA_Reference);
 obj.SigRefSPIKECheckBox.Value = logical(cfg.SPIKE_Reference);
+obj.SigICALFPCheckBox.Value   = logical(cfg.LFP_ICA);
+obj.SigICAMUACheckBox.Value   = logical(cfg.MUA_ICA);
+obj.SigICASPIKECheckBox.Value = logical(cfg.SPIKE_ICA);
 
 obj.setControlValue(obj.ConvLFPFsField, cfg.LFP_Fs, "Signals.LFP_Fs");
 obj.ConvLFPHighpassCheckBox.Value = logical(cfg.LFP_HighpassOn);

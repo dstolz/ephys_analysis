@@ -14,7 +14,12 @@ function onPlotVisualization(obj)
 %   you move (EphysTraceViewer), so this is quick for any recording length,
 %   but for the weighted CAR's state (Reference "wcar", shown "As the
 %   pipeline"), worked out once per recording under the dialog
-%   (prepareWCARInDialog). A dataset that was loaded already keeps its view.
+%   (prepareWCARInDialog), and the ICA model before it with ICA denoising
+%   on (prepareICAInDialog). With ICA on and the dataset's components not
+%   reviewed (ICA.Selection "manual"), an alert says so and the traces are
+%   shown without ICA; the Reference box and the status line then say
+%   "without ICA" for as long as that lasts (vizWithoutICA). A dataset
+%   that was loaded already keeps its view.
 %
 %   Runs when the tab opens or the active dataset changes while it is open
 %   (onTabChanged, selectDataset), and from Reload data, which finds the
@@ -136,9 +141,19 @@ v.DefaultWidth = min(2, v.Duration);
 obj.applyVizSettings("all");
 v.setView(t0, w);
 src = v.Source;
+icaAlert = "";   % said once the progress dialog is closed
 if ~isempty(src) && src.Kind == "recording" && src.Reference == "pipeline"
     dlg.Message = "Reading " + d.Name + "...";
+    p = d.icaProblems();   % nothing fitted or loaded
+    if ~isempty(p)   % ICA on, its components not reviewed: the traces take none out (said, not fitted here)
+        icaAlert = "ICA denoising: a run would stop: " + strjoin(p, " ") + ...
+            " The traces are shown without ICA denoising until then.";
+        notes(end+1) = "ICA: a run would stop (" + strjoin(p, " ") + "); the traces are shown without it.";
+    end
     try
+        if isempty(p)
+            prepareICAInDialog(d, dlg);   % the ICA model, its fit shown, before the reference's state and the first read
+        end
         prepareWCARInDialog(d, dlg);  % a weighted CAR's state, its windows shown, before the first window is read
     catch
         % the viewer's read meets the same error and shows it, as without this
@@ -152,6 +167,10 @@ if ~isempty(src) && src.Kind == "recording" && src.Reference == "pipeline"
     end
 end
 v.render();                       % now, not after RenderDelay
+if icaAlert ~= ""
+    if isvalid(dlg); close(dlg); end
+    uialert(obj.Fig, icaAlert, "Visualize");
+end
 
 obj.syncVizDataset();
 obj.updateVizArtStatus();

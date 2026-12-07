@@ -425,6 +425,15 @@ classdef EphysPipelineApp < handle
         ArtRefWCARHighpassField    matlab.ui.control.NumericEditField
         ArtRefWCARQField           matlab.ui.control.NumericEditField
         ArtRefWCARQAutoCheckBox    matlab.ui.control.CheckBox     % WCAR_Q NaN = automatic
+        ICAEnableCheckBox          matlab.ui.control.CheckBox     % ICA.Enabled: ICA denoising of every read
+        ICAMethodDropDown          matlab.ui.control.DropDown     % ICA.Method: picard / rica
+        ICAComponentsAutoCheckBox  matlab.ui.control.CheckBox     % ICA.NumComponents NaN = automatic (the rank)
+        ICAComponentsField         matlab.ui.control.NumericEditField   % ICA.NumComponents when not automatic
+        ICAHighpassField           matlab.ui.control.NumericEditField   % ICA.FitHighpassHz
+        ICASelectionDropDown       matlab.ui.control.DropDown     % ICA.Selection: manual / auto
+        ICAStatusLabel             matlab.ui.control.Label        % the active dataset's components, or what a run would stop on
+        ICAComponentsButton        matlab.ui.control.Button       % ICA components...: the active dataset's components (onICAComponents)
+        ICADialog = []                                            % the open ICAComponentsDialog ([] when none)
         ArtEnableCheckBox   matlab.ui.control.CheckBox
         ArtMethodDropDown   matlab.ui.control.DropDown
         ArtThresholdField   matlab.ui.control.NumericEditField
@@ -658,6 +667,9 @@ classdef EphysPipelineApp < handle
         SigRefLFPCheckBox       matlab.ui.control.CheckBox     % the common reference subtracted from the LFP
         SigRefMUACheckBox       matlab.ui.control.CheckBox     % ... from the MUA
         SigRefSPIKECheckBox     matlab.ui.control.CheckBox     % ... from the SPIKE band
+        SigICALFPCheckBox       matlab.ui.control.CheckBox     % the ICA components removed from the LFP (Signals.LFP_ICA)
+        SigICAMUACheckBox       matlab.ui.control.CheckBox     % ... from the MUA
+        SigICASPIKECheckBox     matlab.ui.control.CheckBox     % ... from the SPIKE band
         ConvLFPFsField          matlab.ui.control.NumericEditField
         ConvLFPHighpassCheckBox matlab.ui.control.CheckBox
         ConvLFPHighpassField    matlab.ui.control.NumericEditField
@@ -1109,6 +1121,8 @@ classdef EphysPipelineApp < handle
         applyProbeSection(obj, S)
         R = gatherReferenceSection(obj)
         applyReferenceSection(obj, R)
+        I = gatherICASection(obj)
+        applyICASection(obj, I)
         B = gatherBehaviorSection(obj)
         applyBehaviorSection(obj, B)
         A = gatherArtifactsSection(obj)
@@ -1291,6 +1305,8 @@ classdef EphysPipelineApp < handle
         onArtifactControlsChanged(obj)
         refreshManualArtifactsTable(obj)
         refreshReferencePanel(obj)
+        refreshICAPanel(obj)
+        onICAComponents(obj)
         onSuggestReferenceExclude(obj)
         onReferenceExcludeEdited(obj)
         onLocalReference(obj)

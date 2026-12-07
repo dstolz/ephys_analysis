@@ -10,9 +10,10 @@ function [target, tabName] = issueTarget(step, field)
 %
 %   Behavior issues belong to the Project tab (the search) or the Trials
 %   tab (the pairing and the derived events); the Acquisition section
-%   (the reader options), the Project tab; the reference, the Artifacts
-%   tab; Sorting's runs at once and GPUs, the Run tab, as syncTabStrip
-%   attributes them.
+%   (the reader options), the Project tab; the reference and ICA (Field
+%   "ICA.<name>", Step "reference"; a field without a control goes to
+%   Enable ICA denoising), the Artifacts tab; Sorting's runs at once and
+%   GPUs, the Run tab, as syncTabStrip attributes them.
 %
 %   See also openSetting, onIssueActivated, syncTabStrip.
 arguments
@@ -71,6 +72,16 @@ switch step
             case "WCAR_Q";            target = "ArtRefWCARQField";
             case "WCAR_HighpassHz";   target = "ArtRefWCARHighpassField";
             case "WCAR_Estimate";     target = "ArtRefWCAREstimateDropDown";
+            % the ICA section's issues come under "reference" too (its panel is on the same tab)
+            case "ICA.Enabled";       target = "ICAEnableCheckBox";
+            case "ICA.Method";        target = "ICAMethodDropDown";
+            case "ICA.NumComponents"; target = "ICAComponentsField";
+            case "ICA.FitHighpassHz"; target = "ICAHighpassField";
+            case "ICA.Selection";     target = "ICASelectionDropDown";
+            otherwise
+                if startsWith(field, "ICA.")   % a field without a control (FitSegmentSec, LineHz, Suggest_*): the panel's Enable
+                    target = "ICAEnableCheckBox";
+                end
         end
     case "artifacts"
         tabName = "TabArtifacts";
@@ -103,6 +114,9 @@ switch step
             case "MUA_Fs";       target = "ConvMUAFsField";
             case "MatVersion";   target = "ConvMatVersionDropDown";
             case "LabelField";   target = "ConvLabelFieldDropDown";
+            case "LFP_ICA";      target = "SigICALFPCheckBox";
+            case "MUA_ICA";      target = "SigICAMUACheckBox";
+            case "SPIKE_ICA";    target = "SigICASPIKECheckBox";
         end
     case "spikes"
         tabName = "TabSpikes";

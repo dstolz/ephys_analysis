@@ -8,6 +8,9 @@ function runSpikeDetection(obj, opts)
 %   before detection; "reject": the events inside them dropped before the
 %   coincidence pass) from the manual periods
 %   plus the cached automatic detection when Artifacts.ApplyToSpikes.
+%   With ICA.Enabled the dataset's ICA model and components are settled
+%   first (prepareICAFor; a dataset whose components a run must not take,
+%   EphysDataset.icaProblems, is an "error" row) and every read takes them out.
 %   Output: <Spikes.OutputDir or output folder>/<Name><Suffix>.mat, kept
 %   when it exists unless Spikes.Overwrite, or Spikes.OverwriteStale and it
 %   was made with other options than the config's now (existingOutput); a
@@ -72,9 +75,16 @@ for k = 1:n
             if src == "computed"; lo = 0.5; end
             args = {'ArtifactIntervals', iv};
         end
-        % The weighted CAR's state, when it is worked out here, takes half of what is left.
+        % The ICA model (ICA.Enabled), when it is fitted here, takes a
+        % quarter of what is left; then the weighted CAR's state, worked out
+        % over the denoised channels, half of what is left after it.
+        report = @(done, total, msg) obj.progress("spikes", d.Name, k, n, done / max(total, 1), 1, msg);
+        span = [lo, lo + (1 - lo) / 4];
+        if obj.prepareICAFor(d, report, span)
+            lo = span(2);
+        end
         span = [lo, (1 + lo) / 2];
-        if obj.prepareWCARFor(d, @(done, total, msg) obj.progress("spikes", d.Name, k, n, done / max(total, 1), 1, msg), span)
+        if obj.prepareWCARFor(d, report, span)
             lo = span(2);
         end
         cb =@(done, total, msg) obj.progress("spikes", d.Name, k, n, lo + (1 - lo) * done / max(total, 1), 1, msg);

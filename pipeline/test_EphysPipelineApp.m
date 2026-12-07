@@ -1827,6 +1827,147 @@ if S.sec("3a0d", "Artifacts tab: the local reference and its window")
     app.selectTab(app.TabProject);
 end
 
+if S.sec("3a0e", "Artifacts tab: the ICA denoising panel")
+    scanned();
+    app.selectDataset(1, Reset=true);
+    app.selectTab(app.TabArtifacts);
+    c0 = app.Config;
+    I0 = c0.ICA;
+    icaPanel = app.ICAEnableCheckBox.Parent.Parent;
+    badPanel = app.ArtBadCheckBox.Parent.Parent;
+    refPanel = app.ArtRefDropDown.Parent.Parent;
+    check(icaPanel.Parent == badPanel.Parent && icaPanel.Parent == refPanel.Parent ...
+        && badPanel.Layout.Row < icaPanel.Layout.Row && icaPanel.Layout.Row < refPanel.Layout.Row ...
+        && string(icaPanel.Title) == "ICA denoising, before every step", ...
+        'the ICA denoising panel sits between the bad-channels and the common-reference panels');
+    check(~I0.Enabled && ~app.ICAEnableCheckBox.Value && strcmp(app.ICAMethodDropDown.Enable, 'off') ...
+        && strcmp(app.ICAComponentsAutoCheckBox.Enable, 'off') && strcmp(app.ICAComponentsField.Enable, 'off') ...
+        && strcmp(app.ICAHighpassField.Enable, 'off') && strcmp(app.ICASelectionDropDown.Enable, 'off') ...
+        && strcmp(app.ICAComponentsButton.Enable, 'off') && ~logical(app.ICAMethodDropDown.Parent.Visible) ...
+        && contains(app.ICAStatusLabel.Text, "as stored") && strcmp(app.SigICALFPCheckBox.Enable, 'off'), ...
+        'off by default: every control but Enable off, the settings out of view, the line neutral, the Signals ICA ticks off');
+
+    % gather / apply: the panel's fields; those without a control keep the config's values
+    I2 = I0; I2.Enabled = true; I2.Method = "rica"; I2.NumComponents = 3; I2.FitHighpassHz = 2.5; I2.Selection = "auto";
+    I2.FitSegmentSec = 3; I2.LineHz = 50; I2.Suggest_Kurtosis = 8;
+    c2 = c0; c2.ICA = I2;
+    c2.Signals.LFP = true; c2.Signals.MUA = true; c2.Signals.LFP_ICA = false; c2.Signals.MUA_ICA = true;
+    app.applyConfig(c2);
+    g2 = app.gatherConfig();
+    Ig = g2.ICA;
+    check(Ig.Enabled && Ig.Method == "rica" && Ig.NumComponents == 3 && Ig.FitHighpassHz == 2.5 && Ig.Selection == "auto" ...
+        && Ig.FitSegmentSec == 3 && Ig.LineHz == 50 && Ig.Suggest_Kurtosis == 8 && isequaln(Ig, app.Config.ICA) ...
+        && isempty(app.ApplyRejected), ...
+        'a config''s ICA section round-trips the panel (applyConfig / gatherConfig); the fields without a control keep their values');
+    check(~app.ICAComponentsAutoCheckBox.Value && strcmp(app.ICAComponentsField.Enable, 'on') ...
+        && strcmp(app.ICAMethodDropDown.Enable, 'on') && logical(app.ICAMethodDropDown.Parent.Visible) ...
+        && strcmp(app.ICAComponentsButton.Enable, 'on'), ...
+        'ICA on, a number of components: the settings live and in view, the number field on, ICA components... on');
+    check(~g2.Signals.LFP_ICA && g2.Signals.MUA_ICA && ~app.SigICALFPCheckBox.Value && app.SigICAMUACheckBox.Value ...
+        && strcmp(app.SigICALFPCheckBox.Enable, 'on') && strcmp(app.SigICAMUACheckBox.Enable, 'on') ...
+        && strcmp(app.SigICASPIKECheckBox.Enable, ternary1(c2.Signals.SPIKE, 'on', 'off')), ...
+        'the Signals ICA ticks round-trip (Signals.<TYPE>_ICA) and are live for the signals ticked while ICA is on');
+    app.SigICALFPCheckBox.Value = true;
+    app.onConvertControlsChanged();
+    check(app.Config.Signals.LFP_ICA, 'the LFP ICA tick is Signals.LFP_ICA');
+    app.ICAComponentsAutoCheckBox.Value = true;
+    app.onArtifactControlsChanged();
+    check(isnan(app.Config.ICA.NumComponents) && strcmp(app.ICAComponentsField.Enable, 'off'), ...
+        'Automatic: NumComponents NaN, the number field off');
+    app.ICAEnableCheckBox.Value = false;
+    app.onArtifactControlsChanged();
+    check(~app.Config.ICA.Enabled && strcmp(app.ICAMethodDropDown.Enable, 'off') && strcmp(app.ICASelectionDropDown.Enable, 'off') ...
+        && strcmp(app.ICAComponentsButton.Enable, 'off') && ~logical(app.ICAMethodDropDown.Parent.Visible) ...
+        && strcmp(app.SigICALFPCheckBox.Enable, 'off') && strcmp(app.SigICAMUACheckBox.Enable, 'off') ...
+        && app.Config.ICA.Method == "rica", ...
+        'Enable unticked: the rest of the panel and the Signals ICA ticks off, the settings kept');
+    app.ICAEnableCheckBox.Value = true;
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    check(dA.icaOn() && dA.ArtifactConfig.ICA.Method == "rica", 'the ICA section reaches the datasets (ArtifactConfig.ICA)');
+
+    % the status line, from the dataset's properties alone (nothing is fitted here)
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
+    app.refreshReferencePanel();
+    t = string(app.ICAStatusLabel.Text);
+    check(contains(t, "not fitted yet") && contains(t, "suggestion rules pick") && ~contains(t, "would stop") ...
+        && isempty(dA.ICAState), ...
+        'no model, Selection auto: the line says it is not fitted yet and the rules will pick; nothing fitted');
+    app.ICASelectionDropDown.Value = 'manual';
+    app.onArtifactControlsChanged();
+    t = string(app.ICAStatusLabel.Text);
+    check(contains(t, "A run would stop") && contains(t, "never reviewed") && isequal(app.ICAStatusLabel.FontColor, [0.75 0.1 0.1]), ...
+        'Selection by hand, never reviewed: the line says, in red, that a run would stop');
+    dA.ICARemove = [1 3]; dA.ICARemoveSource = "manual";
+    app.refreshReferencePanel();
+    t = string(app.ICAStatusLabel.Text);
+    check(contains(t, "2 removed (set by hand)") && ~contains(t, "would stop") && ~isequal(app.ICAStatusLabel.FontColor, [0.75 0.1 0.1]), ...
+        'components set by hand: how many are removed and by whom, no stop');
+    dA.ICARemove = double.empty(1, 0);
+    app.refreshReferencePanel();
+    check(contains(string(app.ICAStatusLabel.Text), "none removed (reviewed)"), 'reviewed, none removed: said so');
+    dA.ICARemoveSource = "";
+    app.ICASelectionDropDown.Value = 'auto';
+    app.onArtifactControlsChanged();
+    dA.ICAModelKey = "an_older_model";   % "waiting": a hand-made choice a refit voided under Selection "auto"
+    app.refreshReferencePanel();
+    t = string(app.ICAStatusLabel.Text);
+    check(contains(t, "voided by a new fit") && contains(t, "A run would stop") && ~contains(t, "rules pick") ...
+        && isequal(app.ICAStatusLabel.FontColor, [0.75 0.1 0.1]), ...
+        'Selection auto, a hand-made choice voided by a refit: no suggestion promised, a run would stop (in red)');
+    dA.ICAModelKey = "";
+
+    % the tab state and the issues: ICA issues (step "reference") are the Artifacts tab's
+    app.ICASelectionDropDown.Value = 'auto';
+    app.onArtifactControlsChanged();
+    I4 = app.Config.ICA;
+    I4.Suggest_Breadth = NaN; I4.Suggest_CarCorr = NaN; I4.Suggest_LineRatio = NaN; I4.Suggest_Kurtosis = NaN; I4.Suggest_ArtifactRatio = NaN;
+    app.Config.ICA = I4;   % no control: as a config would bring them
+    app.onArtifactControlsChanged();
+    check(~app.Config.Artifacts.Enabled && contains(tabTip(app, app.TabArtifacts), "every suggestion rule is off"), ...
+        'an ICA issue colors the Artifacts tab with detection off, as a reference issue does');
+    iss = table("reference", "ICA.Method", "error", "ICA.Method ""picard"" needs the Picard package.", ...
+        'VariableNames', {'Step', 'Field', 'Severity', 'Message'});
+    iss(2, :) = {"signals", "LFP_ICA", "warning", "ICA is on but none of the derived signals is ticked for it."};
+    iss(3, :) = {"reference", "ICA.LineHz", "error", "ICA.LineHz must be a positive line frequency."};
+    app.showIssues(iss);
+    app.selectTab(app.TabRun);
+    app.onIssueActivated(struct('InteractionInformation', struct('Row', 1, 'Column', 1)));
+    check(app.Tabs.SelectedTab == app.TabArtifacts && contains(string(app.StatusBar.Text), "reference > ICA.Method") ...
+        && app.ICAMethodDropDown.FontWeight == "bold", ...
+        'a double-click on an ICA.Method issue opens the Artifacts tab on the Method box');
+    app.selectTab(app.TabRun);
+    app.onIssueActivated(struct('InteractionInformation', struct('Row', 2, 'Column', 1)));
+    check(app.Tabs.SelectedTab == app.TabSignals && isequal(app.SigICALFPCheckBox.FontColor, [0.15 0.45 0.80]), ...
+        'the Signals warning about the ICA ticks opens the Signals tab on the LFP ICA tick');
+    app.selectTab(app.TabRun);
+    app.onIssueActivated(struct('InteractionInformation', struct('Row', 3, 'Column', 1)));
+    check(app.Tabs.SelectedTab == app.TabArtifacts && isequal(app.ICAEnableCheckBox.FontColor, [0.15 0.45 0.80]), ...
+        'an ICA field without a control (LineHz) opens the panel''s Enable box');
+    app.clearFlowHighlight();
+    app.showIssues(table('Size', [0 4], 'VariableTypes', {'string', 'string', 'string', 'string'}, ...
+        'VariableNames', {'Step', 'Field', 'Severity', 'Message'}));
+
+    % the Diagram's ICA box opens the panel
+    detailView();
+    [htmlI, ~] = app.flowChartHTML();
+    navI = string(regexp(htmlI, '(?<=data-nav=")ICAEnableCheckBox[^"]*', 'match', 'once'));
+    check(~ismissing(navI) && navI ~= "" && numel(app.flowNavControls(navI)) == numel(split(navI, ",")), ...
+        'the Diagram draws an ICA box while ICA is on, and every control it points at exists');
+    app.onFlowNavigate(struct('HTMLEventName', 'navigate', 'HTMLEventData', struct('nav', char(navI), 'title', 'ICA denoising')));
+    check(app.Tabs.SelectedTab == app.TabArtifacts && isequal(app.ICAMethodDropDown.FontColor, [0.15 0.45 0.80]) ...
+        && contains(app.StatusBar.Text, "ICA denoising is set on the Artifacts tab"), ...
+        'a click on the Diagram''s ICA box opens the Artifacts tab on the ICA panel, its controls marked');
+    app.clearFlowHighlight();
+
+    % put back
+    app.applyConfig(c0);
+    app.applyArtifactConfigToProject();
+    check(~app.Config.ICA.Enabled && ~dA.icaOn() && ~logical(app.ICAMethodDropDown.Parent.Visible), ...
+        'off again: the config, the datasets and the panel');
+    app.selectTab(app.TabProject);
+end
+
 if S.sec("2z", "probe rules")
     app.ProbeRulesTable.Data = {'rec*', char(probe2); 'zz', char(probe2)};
     app.onConfigChanged();

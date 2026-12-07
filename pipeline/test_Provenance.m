@@ -6,7 +6,9 @@ classdef test_Provenance < matlab.unittest.TestCase
     %   conversion.provenance names the same run, the code and the config
     %   (which rebuilds the config); a step called on its own records the
     %   config but no run; a writer called directly records the code only;
-    %   settings.json of a Kilosort4 dry run carries it as JSON.
+    %   settings.json of a Kilosort4 dry run carries it as JSON. With ICA
+    %   denoising off, the record lists its section and the output's hash is
+    %   the one of the config without it.
     %
     %   Usage:  runtests("test_Provenance")
 
@@ -111,6 +113,24 @@ classdef test_Provenance < matlab.unittest.TestCase
             after = dir(fullfile(tc.Root, "out", "pipeline_runs", "*.json"));
             tc.verifyEqual(pipe.RunRecordFile, "", "a dry run writes no record");
             tc.verifyEqual(numel(after), numel(before));
+        end
+
+        function icaOffRecordsAsBefore(tc)
+            % ICA denoising off (the default): the run record lists its
+            % section with the config's others, and the output's hash is
+            % the one of the config without it (no output turns stale).
+            pipe = EphysPipeline(tc.Cfg);
+            pipe.LogFcn = [];
+            pipe.run();
+            rec = readJsonFile(pipe.RunRecordFile);
+            tc.verifyTrue(isfield(rec.config, 'ICA') && isequal(rec.config.ICA.Enabled, false), ...
+                "the record's config holds the ICA section, off");
+            d = pipe.Project.Datasets(1);
+            c = tc.Cfg;
+            before = struct('Probe', c.Probe, 'Reference', c.Reference, 'Artifacts', c.Artifacts, ...
+                'Signals', rmfield(c.Signals, {'LFP_ICA', 'MUA_ICA', 'SPIKE_ICA'}), 'Spikes', c.Spikes);
+            tc.verifyEqual(string(d.Processing.spikes.options_hash), EphysPipeline.configHash(before, "spikes", d), ...
+                "the spikes record's hash is the one of the config without the ICA section");
         end
 
         function directWriterAndSortingSettings(tc)

@@ -12,13 +12,15 @@ function refreshReferencePanel(obj)
 %   (EphysDataset.localReferenceProblems, on the probe the steps resolve).
 %   With Give new datasets their probe's default ticked, a dataset without
 %   a map is shown and checked with the one its probe's default gives it
-%   (EphysPipeline.localReferenceDefault).
+%   (EphysPipeline.localReferenceDefault). The ICA denoising panel between
+%   the two is refreshed here too (refreshICAPanel).
 %
 %   See also buildArtifactsTab, onSuggestReferenceExclude, onReferenceExcludeEdited,
-%   onSuggestBadChannels, onBadChannelsEdited, onLocalReference.
+%   onSuggestBadChannels, onBadChannelsEdited, onLocalReference, refreshICAPanel.
 
 if isempty(obj.ArtRefExcludeField) || ~isvalid(obj.ArtRefExcludeField); return; end
 refreshBadChannels(obj);
+obj.refreshICAPanel();   % the ICA denoising panel between them too
 on = string(obj.ArtRefDropDown.Value) ~= "none";
 bounds = on || logical(obj.ArtBadCheckBox.Value);
 obj.ArtRefLowField.Enable  = matlab.lang.OnOffSwitchState(bounds);

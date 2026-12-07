@@ -87,7 +87,8 @@ function info = toBin(obj, opts)
 %                    sizes, the chunks, channel order, dtype, scale, offset,
 %                    write filter, the periods erased (listed, automatic
 %                    settings and bounds moved by hand; fill, noise band and seed) and the common
-%                    reference; runKilosort sets it, so a second sort of the
+%                    reference, with the ICA projection while ArtifactConfig.ICA
+%                    is on (its model key and the components removed); runKilosort sets it, so a second sort of the
 %                    same data does not write the .bin again. A fill with a
 %                    new random draw each time (NoiseSeed NaN) is never reused.
 %
@@ -116,7 +117,10 @@ function info = toBin(obj, opts)
 %   "none" | "car" | "cmr" | "wcar" - and channels, the 1-based channels the
 %   common reference was taken over, see applyReference; for "wcar" also
 %   wcar: the weighted CAR's options, its Q and whether it was automatic,
-%   see prepareWCAR). runKilosort and runSpikeInterface read the mode from
+%   see prepareWCAR; while ArtifactConfig.ICA is on, ica: the ICA projection
+%   taken out of the recording first, icaRecord). The ICA components must
+%   be chosen first (EphysDataset:ICA:Problems, icaProblems).
+%   runKilosort and runSpikeInterface read the mode from
 %   the sidecar, so a sorter adds no common reference of its own to a .bin
 %   that carries one. Writing ds.BinFile, ds.Processing.bin records how the
 %   .bin was made (every option as resolved, the reference, the artifact
@@ -195,9 +199,13 @@ targets = binFile;
 if opts.WriteMeta; targets(end+1) = metaFile; end
 refuseRecordingFiles(obj, targets, "toBin");
 
-% Settle the common reference's channels (and the weighted CAR's state)
-% before any chunk is read.
+% Settle the common reference's channels, the ICA model and its
+% components, and the weighted CAR's state (worked out over the denoised
+% rows) before any chunk is read.
 obj.prepareReference();
+requireICA(obj, "toBin");   % before a fit: what prepareICA cannot settle (never fits)
+obj.prepareICA();
+requireICA(obj, "toBin");   % after: a model fitted again may void the choice
 obj.prepareWCAR();
 
 % Resolve automatic artifact-blanking config (per-call -> ds.ArtifactConfig).

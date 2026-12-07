@@ -28,7 +28,8 @@ function nl = noiseLevels(obj, opts)
 %     FilterOrder    (1,1) double          (default 4)
 %     Reference      (1,1) logical  measure the common-referenced signal
 %                    (default true: what readChunkUV returns, the signal the
-%                    fill sits in); false measures the recording as stored
+%                    fill sits in, ICA-denoised first while ArtifactConfig.ICA
+%                    is on); false measures the recording as stored
 %                    (suggestReferenceExclude)
 %     MaxChunks      (1,1) double  read at most this many chunks, spread evenly
 %                    over the recording (default Inf: every chunk)
@@ -74,6 +75,7 @@ end
 
 if opts.Reference
     obj.prepareReference();
+    obj.prepareICA();
     obj.prepareWCAR();
 end
 
@@ -94,7 +96,7 @@ chanOrder = opts.ChannelOrder;
 pool = [];
 nWorkers = 1;
 if opts.UseParallel && nChunks > 1
-    [pool, nWorkers] = parallelChunkPool(plan, obj.NumChannels, opts.MaxWorkers, 5 + wcarCopies(obj, plan) * opts.Reference, "noiseLevels");
+    [pool, nWorkers] = parallelChunkPool(plan, obj.NumChannels, opts.MaxWorkers, 5 + (wcarCopies(obj, plan) + icaCopies(obj)) * opts.Reference, "noiseLevels");
 end
 reference = opts.Reference;
 R = mapChunks(@(i) noiseChunk(obj, plan(i), chanOrder, filt, Fs, reference), ...

@@ -26,6 +26,9 @@ cfg.BlankArtifacts = logical(obj.SigBlankArtifactsCheckBox.Value);
 cfg.LFP_Reference   = logical(obj.SigRefLFPCheckBox.Value);
 cfg.MUA_Reference   = logical(obj.SigRefMUACheckBox.Value);
 cfg.SPIKE_Reference = logical(obj.SigRefSPIKECheckBox.Value);
+cfg.LFP_ICA   = logical(obj.SigICALFPCheckBox.Value);
+cfg.MUA_ICA   = logical(obj.SigICAMUACheckBox.Value);
+cfg.SPIKE_ICA = logical(obj.SigICASPIKECheckBox.Value);
 
 cfg.LFP_Fs            = obj.ConvLFPFsField.Value;
 cfg.LFP_HighpassOn    = logical(obj.ConvLFPHighpassCheckBox.Value);

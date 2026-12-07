@@ -71,6 +71,20 @@ function T = plan(obj, opts)
 %                                  Reference.LocalAutoAssign, a dataset
 %                                  without a map is checked with its
 %                                  probe's default (localReferenceDefault)
+%     error: ICA                   ICA.Enabled is on and the dataset's
+%                                  recording must not be read yet (Note: why,
+%                                  EphysDataset.icaProblems: with
+%                                  ICA.Selection "manual", its components
+%                                  were never chosen; a choice made on
+%                                  another model; with Selection "auto", a
+%                                  choice made by hand that a refit voided;
+%                                  no random access); rows of
+%                                  the steps that read the recording through
+%                                  it. Nothing is fitted to tell: a dataset
+%                                  without a model under "auto" is fitted and
+%                                  its components suggested when it runs.
+%                                  An ICA value out of range is left to
+%                                  validate (checkRun), not marked per row
 %     error: ...                   a setting cannot apply to this dataset
 %                                  (e.g. LFP_Fs above the recording rate)
 %     error: analysis config       the Analysis step's config cannot be
@@ -439,6 +453,38 @@ if c.Reference.Local
         end
         if isempty(p); continue; end
         T.Status(rows) = "error: local reference";
+        T.Note(rows) = strjoin(p, " ");
+    end
+end
+
+% With ICA.Enabled on, every step that reads the recording takes each
+% dataset's ICA components out first: a dataset a run must not read that way
+% (with Selection "manual", components never chosen for it) stops the run
+% here, before any step. Only the rows that read through it: detection when
+% it is on, the signals when one of them takes it or they erase the periods
+% the detection found. Nothing is fitted:
+% icaProblems looks at the dataset as it stands (a hand-made choice a refit
+% voided under Selection "auto", waiting for a person, is one of its
+% problems). An ICA value out of its range is validate()'s to report, once:
+% the rows are not marked for it per dataset.
+icaValid = true;
+try
+    EphysDataset.validateICA(c.ICA);
+catch
+    icaValid = false;
+end
+if c.ICA.Enabled && icaValid
+    G = c.Signals;
+    reads = startsWith(T.Status, ["ready" "exists: overwrite" "exists: will re-sort"]) & ...
+        (T.Step == "sorting" | T.Step == "spikes" | (T.Step == "artifacts" & c.Artifacts.Enabled) | ...
+        (T.Step == "signals" & (any([G.LFP & G.LFP_ICA, G.MUA & G.MUA_ICA, G.SPIKE & G.SPIKE_ICA]) | ...
+        (G.BlankArtifacts & c.Artifacts.Enabled & c.Artifacts.ApplyToSignals))));   % or erases periods detected on the denoised signal
+    for k = 1:numel(ds)
+        rows = reads & Idx == obj.DatasetIdx(k);
+        if ~any(rows); continue; end
+        p = ds(k).icaProblems();
+        if isempty(p); continue; end
+        T.Status(rows) = "error: ICA";
         T.Note(rows) = strjoin(p, " ");
     end
 end

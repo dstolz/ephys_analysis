@@ -209,6 +209,11 @@ function [Y, events, info] = intan2matlab(RHDroot, options)
 %     runs for options.invertedLines): [t_on t_off] = the run's first and
 %     last row / origFs, in seconds.
 %   • Output signals are stored as SINGLE to reduce memory footprint.
+%   • No ICA denoising: a folder read here has the default ArtifactConfig
+%     (ICA off), so deriveSignals' icaSignals has nothing to apply. To
+%     take ICA components out, use an EphysDataset with ArtifactConfig.ICA
+%     and its ICARemove (EphysDataset.prepareICA), then deriveSignals or
+%     toMat.
 %   • Errors are raised with EphysDataset:deriveSignals:* identifiers.
 %
 %   Requirements

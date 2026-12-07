@@ -13,7 +13,7 @@ g.Padding     = [10 10 10 10];
 opt = uipanel(g, "Title", "Signal options (config: Signals; EphysDataset.deriveSignals / toMat)");
 opt.Layout.Column = 1;
 
-nRows = 28;
+nRows = 29;
 cg = uigridlayout(opt, [nRows 5]);
 cg.Scrollable  = "on";
 cg.RowHeight   = repmat({26}, 1, nRows);
@@ -117,6 +117,24 @@ obj.SigRefMUACheckBox.Layout.Row = r; obj.SigRefMUACheckBox.Layout.Column = 3;
 obj.SigRefSPIKECheckBox = uicheckbox(cg, "Text", "SPIKE", "Value", true, ...
     "Tooltip", "SPIKE_Reference: " + refTip, "ValueChangedFcn", changed);
 obj.SigRefSPIKECheckBox.Layout.Row = r; obj.SigRefSPIKECheckBox.Layout.Column = [4 5];
+
+r = r + 1;
+icaTip = "ICA denoising (the config's ICA section; set in the Artifacts tab's ICA denoising panel): the " + ...
+    "components chosen for each dataset are removed from the signals ticked here, first, from the recording " + ...
+    "as stored, before the common reference and before they are derived. Live while ICA denoising is on; " + ...
+    "nothing is removed while it is off, or while a dataset has no component chosen. Each file records it " + ...
+    "(info.<TYPE>.ica).";
+l = lab(cg, "ICA denoising:", r);
+l.Tooltip = icaTip;
+obj.SigICALFPCheckBox = uicheckbox(cg, "Text", "LFP", "Value", true, "Enable", "off", ...
+    "Tooltip", "LFP_ICA: " + icaTip, "ValueChangedFcn", changed);
+obj.SigICALFPCheckBox.Layout.Row = r; obj.SigICALFPCheckBox.Layout.Column = 2;
+obj.SigICAMUACheckBox = uicheckbox(cg, "Text", "MUA", "Value", true, "Enable", "off", ...
+    "Tooltip", "MUA_ICA: " + icaTip, "ValueChangedFcn", changed);
+obj.SigICAMUACheckBox.Layout.Row = r; obj.SigICAMUACheckBox.Layout.Column = 3;
+obj.SigICASPIKECheckBox = uicheckbox(cg, "Text", "SPIKE", "Value", true, "Enable", "off", ...
+    "Tooltip", "SPIKE_ICA: " + icaTip, "ValueChangedFcn", changed);
+obj.SigICASPIKECheckBox.Layout.Row = r; obj.SigICASPIKECheckBox.Layout.Column = [4 5];
 
 % --- LFP ---
 r = r + 1;
@@ -254,7 +272,7 @@ obj.ConvRemapField.Layout.Row = r; obj.ConvRemapField.Layout.Column = [2 5];
 
 r = r + 1;
 note = uilabel(cg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", ...
-    "Order: keep channels -> common reference, CAR / CMR / WCAR (the signals ticked above; taken over every channel) -> erase artifact periods -> LFP (resample, then filters) / MUA / SPIKE -> interpolate bad channels -> remap. Lists accept 1-based indices and ranges (1-16, 20, 32-17); order is kept.");
+    "Order: ICA denoising (the signals ticked for it, while it is on) -> keep channels -> common reference, CAR / CMR / WCAR (the signals ticked above; taken over every channel) -> erase artifact periods -> LFP (resample, then filters) / MUA / SPIKE -> interpolate bad channels -> remap. Lists accept 1-based indices and ranges (1-16, 20, 32-17); order is kept.");
 note.Layout.Row = r; note.Layout.Column = [1 5];
 cg.RowHeight{r} = 40;
 

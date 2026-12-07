@@ -3,12 +3,19 @@ function onSpikesPreview(obj)
 %   Uses the Spikes-tab settings on a single in-memory block (no streaming
 %   options), and lists per-channel thresholds, counts, rates and the
 %   coincident copies found (on the dataset's probe, EphysPipeline.resolveProbe).
+%   With ICA denoising on and the dataset's components not reviewed
+%   (ICA.Selection "manual"), it says so and previews nothing.
 d = obj.currentDataset();
 if isempty(d)
     obj.alertNoProject("Spikes preview");
     return
 end
 if isnan(d.Fs) || isempty(d.PerFile); d.refreshMetadata(); end
+p = d.icaProblems();   % ICA on and a run would stop (chiefly: components not reviewed); nothing fitted
+if ~isempty(p)
+    uialert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Spikes preview");
+    return
+end
 K = obj.gatherSpikesSection();
 secs = obj.SpkPreviewSecondsField.Value;
 nWant = max(1, round(secs * d.Fs));

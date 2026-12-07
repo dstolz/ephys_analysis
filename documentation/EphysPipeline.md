@@ -51,10 +51,11 @@ returns the defaults and is the single source of truth for field names.
 | `Parallel` | – | `Enabled` (run the chunks of the artifacts and spike-detection steps on a process pool, and, with background sorting dataset by dataset, write each sorting `.bin` on it), `MaxWorkers` (`NaN` = automatic; always capped by free memory); see [Parallel execution](#parallel-execution) |
 | `Probe` | `probe` (always runs) | `DefaultProbeFile` (used for datasets without a probe of their own: for sorting, to place the derived signals' bad channels, and for the app's Artifacts lanes), `WriteDefaultToManifest` (`true`: also assign it to them and save it to their manifests), `AutoAssign` with `RuleSubjects` / `RuleProbes` (probe rules: the first subject pattern matching a dataset's `SubjectID` gives it that probe file; with `AutoAssign` the probe check assigns it and saves it to the manifest, before the default is used) |
 | `Reference` | – | the common reference, a setting for every step that reads the recording: `Mode` (`"none"`, `"car"`, `"cmr"` or `"wcar"`, the [adaptive weighted CAR](EphysDataset.md#adaptive-weighted-car) of Khorasani et al. 2019: subtracted once from each read of the recording: artifact detection, the noise level of the artifact fill, the sorting `.bin` (Kilosort4's own `do_CAR`, or a SpikeInterface sorter's own common reference, is then off), spike detection, the derived signals of `Signals.<TYPE>_Reference` and the app's Visualize *As the pipeline*), `BadLow`, `BadHigh` (0.3 and 2: the noise band, as a multiple of the median, outside which a channel is suggested to stay out of the reference), and the weighted CAR's parameters `WCAR_Order` (1, an integer in 1-16), `WCAR_Alpha1k` (1, in (0, 1]), `WCAR_DriftPerSec` (1, > 0), `WCAR_Q` (`NaN` = automatic, else > 0 µV²), `WCAR_HighpassHz` (0.5, >= 0) and `WCAR_Estimate` (`"prior"` or `"posterior"`). Carried onto every dataset's `ArtifactConfig` as `Reference`, `ReferenceBadLow`, `ReferenceBadHigh` and `ReferenceWCAR` (`artifactConfig(A, R)`; `wcarOptions(R)` maps the `WCAR_*` fields). With `"wcar"`, each dataset's weighted-CAR state is worked out once, before the first step that streams the recording (`EphysDataset.prepareWCAR`: one pass over every channel, about 8 s per channel-hour at 30 kHz, and a pass before it for an automatic `Q`), and kept in `<Name>_wcar.mat`. `Local` (`false`: subtract each dataset's [local reference](EphysDataset.md#local-reference-a-channel-per-shank-or-probe), its `LocalReferenceMap`, before `Mode`; carried as `ArtifactConfig.LocalReference`), `LocalAutoAssign` (`false`: a dataset without a local reference of its own takes its probe's default, see [A probe's default local reference](#a-probes-default-local-reference)), `LocalDefaultProbes` / `LocalDefaultMaps` (one entry each per probe: the probe file, matched by its name, and its default map as one line, `"17: 1-16; 40: 33-48"`, on the probe's channels) |
+| `ICA` | – | ICA denoising ([the method](EphysDataset.md#ica-denoising)), a setting for every step that reads the recording: each read of the recording as stored has the components chosen for the dataset subtracted from every channel it was fitted on, before the local and the common reference (artifact detection, the noise level of the artifact fill, the sorting `.bin`, spike detection, the derived signals of `Signals.<TYPE>_ICA` and the app's Visualize *As the pipeline*; Kilosort4's own `do_CAR` depends on the `Reference` alone, as without ICA). `Enabled` (`false`: the recording is read as stored), `Method` (`"picard"`: Picard, a package that is not bundled, found on the MATLAB path, through the environment variable `PICARD_DIR` or in a checkout named `picard` beside this repository; `"rica"`: MATLAB's `rica`, in the Statistics and Machine Learning Toolbox), `NumComponents` (`NaN`: the rank of the fit sample, one component per fitted channel when it is full rank; else a whole number of 1 or more), `FitHighpassHz` (1, 0 or more: a zero-phase high-pass of the fit sample only, 0 = none; the data themselves are not filtered), `FitSegmentSec` (2, > 0: the length of each segment of the fit sample, in seconds), `FitSamples` (2^20: the rows wanted in the fit sample; at least 30 × channels² are used), `Selection` (`"manual"`: a dataset's components are picked by hand, and a run stops on a dataset that was never reviewed; `"auto"`: a dataset never reviewed takes the components the suggestion rules pick, and a choice made by hand is kept), `LineHz` (60, > 0: the mains frequency of the line-noise measure), and the suggestion rules, each off while `NaN`: `Suggest_Breadth` (0.8, in (0, 1]) with `Suggest_CarCorr` (0.8, in [0, 1]) (one rule, which needs both: a component spread over this share of the channels that also follows their average), `Suggest_LineRatio` (10, > 0: mains pickup), `Suggest_Kurtosis` (`NaN`, a finite number: spiky components) and `Suggest_ArtifactRatio` (`NaN`, > 0: components that live in the manual artifact periods). Carried onto every dataset's `ArtifactConfig` as `ICA` (`artifactConfig(A, R, I)`; the third argument is optional, and without it the dataset's ICA stays off). The config holds the settings only: which components a dataset removes (`ICARemove`) and the model they were chosen on are the dataset's own, in its manifest, and the fitted model is kept in `<Name>_ica.mat` (see [ICA denoising](#ica-denoising)) |
 | `Behavior` | `behavior` | `Enabled`, `Search` (`true`; `false`: no search or matching, only the sessions already associated), `SearchDirs`, `Match` (`"prefix"`, `"time"`, `"prefix-then-time"`), `MaxStartOffsetMin` (30), `Overwrite`, `WriteFile` (`true`: write `<Name>_behavior.mat` for every associated dataset), `PairTrials` (`true`), `AutoApprove` (`false`: approve a pairing whose trial and interval counts match without cuts), `TrialLine` (`"InTrial"`), `DerivedEvents` (none: new lines from a line's intervals in the trials that meet conditions, see [Derived events](#derived-events)) |
 | `Artifacts` | `artifacts` | `Enabled` (automatic detection; manual periods always apply), `ExcludeBadChannels` (`false`: leave each dataset's [bad channels](EphysDataset.md#bad-channels), a noise floor outside `Reference.BadLow` / `BadHigh`, out of every step, the Signals step and so the exports included; carried onto the datasets' `ArtifactConfig`), `Method`, `Threshold`, `RmsWindowMs`, `MergeGapMs`, `MinChannels`, `PadMs`, `Filter`, `FilterType`, `FilterCutoff` (a scalar, or `[lo hi]` for a band-pass), `FilterOrder`, `CommonModeUnreferenced` (`true`: under a common or a local reference the automatic detection also flags the samples where the unreferenced recording's mean across the channels that take part exceeds `CommonModeThreshold`, and combines the two, since the reference removes a broad artifact only from the signals that take it), `CommonModeThreshold` (`1500` µV; must be positive; both are part of the artifact cache's fingerprint, so a changed value detects again), `Fill` (`"noise"` or `"zero"`: what replaces the artifact samples), `NoiseBandHz`, `NoiseSeed`, `ApplyToSorting`, `ApplyToSpikes`, `ApplyToSignals` (whether the automatic detections reach those steps; manual periods always do), `CacheIntervals` |
 | `Sorting` | `sorting` | `Enabled`, `Sorter` (`"kilosort4"`, the default: Kilosort4 with the `KS4` settings below; or the name of a SpikeInterface sorter such as `"spykingcircus2"` or `"tridesclous2"`, run with `runSpikeInterface` into `si_<sorter>/`, see [Running a SpikeInterface sorter](EphysDataset.md#running-a-spikeinterface-sorter); every dataset's sorted output follows it), `SIParams` (per SpikeInterface sorter, `SIParams.<sorter>`: its parameters as JSON text, merged over SpikeInterface's defaults; `""` or missing = the defaults; `siParams(S)` reads the sorter's), `PythonExe`, `CondaEnv`, `Execution` (`"background"` or `"blocking"`), `MaxConcurrent` (background runs at once, default 1; see [Background Kilosort4 runs](#background-kilosort4-runs)), `Devices` (torch devices shared out among the runs, e.g. `["cuda:0" "cuda:1"]`; empty = Kilosort4's choice), `DryRun`, `SkipExisting` (`true`: a dataset already sorted is skipped, since a re-sort takes hours and sets the earlier sort's curation aside; turn it off to sort again), `BinDir` (the folder the sorting `.bin` and its sidecar are written to, `<BinDir>/<Name>.bin`, apart from the other outputs; `""`, the default, = the dataset's output folder), `KS4` (one typed field per `kilosortParamSpec` entry), `KS4ExtraJSON`; `Quality`: good-unit criteria on the units' quality metrics ([`unitQualityCriteria`](../pipeline/unitQualityCriteria.m): `isiViolationsRatioMax` 0.5, `presenceRatioMin` 0.9, `amplitudeCutoffMax` 0.1, the rest off), which the app's Review tab and QC report apply ([Unit quality metrics](EphysDataset.md#unit-quality-metrics)) |
-| `Signals` | `signals` | `Enabled`, `OutputDir`, `Suffix` (`"_extract"`), `SeparateFiles` (`true`: `<Name><Suffix>_<TYPE>.mat` per signal type), `MatVersion`, `Overwrite`, `OverwriteStale` (`false`: with `Overwrite` off, still write a file again that was made with other options than the config's now; see [Plan](#plan)), `LFP` / `MUA` / `SPIKE`, `LFP_Reference` / `MUA_Reference` / `SPIKE_Reference` (`false` / `true` / `true`: which signals the reference of the `Reference` section, the weighted CAR included, is subtracted from; the LFP is taken as recorded by default), `BlankArtifacts` (`true`: erase the dataset's artifact periods, a straight line across each, before any signal is derived, and record them in every file as `info.artifacts`; `false`: the recording as it is, no periods recorded), `LFP_Fs`, `LFP_HighpassOn/Hz`, `LFP_LowpassOn/Hz`, `LFP_NotchOn/Hz/BW`, `MUA_Fs`, `MUA_IntegrationHz`, `MUA_bpLoHi`, `SPIKE_KeepOriginal`, `SPIKE_Fs`, `SPIKE_bpLoHi`, `LabelField` (`"custom"` or `"native"`: which name labels channels, aux inputs and digital lines), `LineNames` (`"native=name"` entries naming digital lines, e.g. `"TTL4=InTrial"`; see [line names](#digital-line-names)), `InvertedLines` (digital lines with inverted polarity: onset = falling edge; see [polarity](#digital-line-polarity)), `KeepChannels`, `BadMode`, `BadThreshold`, `BadList` (recording channels, like `KeepChannels`), `ChannelRemap`, `ExcludeHandling` (`"none"`, `"drop"`, `"interpolate"`: what to do with the manifest's excluded channels), `LineNoise` (mains interference removed from the amplifier data before the reference, so from every signal and from the reference itself: `Enabled` (`false`), `Hz` (`60`; `50` in Europe), `Harmonics` (`1:3`), and [`removeLineNoise`](../pipeline/removeLineNoise.m)'s `WindowSec` (`2`), `MaxDeviationHz` (`0.25`), `Tracking` (`"window"`, `"global"`, `"fixed"`), `SmoothWindows` (`5`, odd), `PerChannel` (`false`), `Gate` (`"soft"`, `"hard"`, `"none"`) and `MinSNR` (`6` dB); passed to `deriveSignals` as its `lineNoise` option when `Enabled`, the artifact periods left out of its fits; `validate` checks the fields; reported in the extract's `info.lineNoise`) |
+| `Signals` | `signals` | `Enabled`, `OutputDir`, `Suffix` (`"_extract"`), `SeparateFiles` (`true`: `<Name><Suffix>_<TYPE>.mat` per signal type), `MatVersion`, `Overwrite`, `OverwriteStale` (`false`: with `Overwrite` off, still write a file again that was made with other options than the config's now; see [Plan](#plan)), `LFP` / `MUA` / `SPIKE`, `LFP_Reference` / `MUA_Reference` / `SPIKE_Reference` (`false` / `true` / `true`: which signals the reference of the `Reference` section, the weighted CAR included, is subtracted from; the LFP is taken as recorded by default), `LFP_ICA` / `MUA_ICA` / `SPIKE_ICA` (`true` each: which signals the ICA denoising of the `ICA` section takes effect on, first, before the references, while `ICA.Enabled` is on; nothing is removed while it is off), `BlankArtifacts` (`true`: erase the dataset's artifact periods, a straight line across each, before any signal is derived, and record them in every file as `info.artifacts`; `false`: the recording as it is, no periods recorded), `LFP_Fs`, `LFP_HighpassOn/Hz`, `LFP_LowpassOn/Hz`, `LFP_NotchOn/Hz/BW`, `MUA_Fs`, `MUA_IntegrationHz`, `MUA_bpLoHi`, `SPIKE_KeepOriginal`, `SPIKE_Fs`, `SPIKE_bpLoHi`, `LabelField` (`"custom"` or `"native"`: which name labels channels, aux inputs and digital lines), `LineNames` (`"native=name"` entries naming digital lines, e.g. `"TTL4=InTrial"`; see [line names](#digital-line-names)), `InvertedLines` (digital lines with inverted polarity: onset = falling edge; see [polarity](#digital-line-polarity)), `KeepChannels`, `BadMode`, `BadThreshold`, `BadList` (recording channels, like `KeepChannels`), `ChannelRemap`, `ExcludeHandling` (`"none"`, `"drop"`, `"interpolate"`: what to do with the manifest's excluded channels), `LineNoise` (mains interference removed from the amplifier data before the reference, so from every signal and from the reference itself: `Enabled` (`false`), `Hz` (`60`; `50` in Europe), `Harmonics` (`1:3`), and [`removeLineNoise`](../pipeline/removeLineNoise.m)'s `WindowSec` (`2`), `MaxDeviationHz` (`0.25`), `Tracking` (`"window"`, `"global"`, `"fixed"`), `SmoothWindows` (`5`, odd), `PerChannel` (`false`), `Gate` (`"soft"`, `"hard"`, `"none"`) and `MinSNR` (`6` dB); passed to `deriveSignals` as its `lineNoise` option when `Enabled`, the artifact periods left out of its fits; `validate` checks the fields; reported in the extract's `info.lineNoise`) |
 | `Spikes` | `spikes` | `Enabled`, the `detectSpikes` options (`Filter`, `Band`, `FilterOrder`, `Polarity`, `ThresholdMethod`, `Threshold` (`NaN` = the method's default), `ThresholdScope` (`"chunk"`: each chunk's noise; `"recording"`: each channel's noise over the whole recording, measured by a first pass; see [detectSpikes](EphysDataset.md#whole-recording-mode)), `Align`, `AlignWindowMs`, `MinPeriodMs`, `MaxAmplitudeUV`, `Coincidence` (`"remove"` (default): one spike seen on neighboring sites kept once, where its trough is deepest; `"tag"`: every copy kept and numbered; `"none"`), `CoincidenceRadiusUm` (`50`: sites this close on the dataset's probe, `probeFor`, are neighbors), `CoincidenceJitterMs` (`0.5`: troughs this close are one spike), `Waveforms`, `WindowMs`, `WaveformSource`, `EdgeHandling`, `MaxChunkSamples`, `EdgePadMs`), `Channels` (`"all"`, `"excludeManifest"`, `"list"`) + `ChannelList`, `ArtifactMode` (`"erase"` (default): erase the periods before detection, which then runs on the cleaned recording; `"reject"`: drop the events inside the artifact periods, before the coincidence pass; `"none"`: ignore them), `OutputDir`, `Suffix` (`"_spikes"`), `MatVersion`, `Overwrite`, `OverwriteStale` (as for Signals) |
 | `Export` | `export` | `Enabled`, `Formats` (`"nwb"`, the one format: an NWB 2 file, which needs a Python with pynwb and nwbinspector), `Signals` (`[]` = every signal in the extract), `IncludeUnits`, `IncludeEvents`, `Groups`, `OutputDir`, `Overwrite`, `OverwriteStale` (as for Signals); `UnitQuality` (`true`): the exported units carry their quality metrics (`EphysDataset.unitQuality`; a sort whose metrics cannot be computed is exported without them, with a warning); `NWB`: the `nwb` format's metadata (`SessionDescription`, `ExperimentDescription`, `Experimenter`, `Lab`, `Institution`, `Keywords`, `Location`, `SubjectId`, `Species`, `Sex`, `Age`, `SubjectDescription`, `Strain`, `Genotype`, `TimeZone`, `SessionStartTime`; `""` is not written), `Trials`, `Inspect` and the Python that writes it (`PythonExe`, `CondaEnv`; `""` = the Sorting step's). `validate` checks the Python, `Sex`, `Age` (ISO 8601), `TimeZone` and `SessionStartTime`, and warns when species, sex or age is not set. The inputs of the analysis toolboxes and the data organized by event are made in the [DatasetBrowser](DatasetBrowser.md#the-post-processing-script), not by this step. The retired formats `chronux`, `fieldtrip`, `kcsd` and `epochs` are unknown formats: a config that lists one loads (the settings only they used are dropped, named in `LoadWarnings`) and `validate` refuses it with an error naming the format, which stops the run |
 | `Analysis` | `analysis` | `Enabled`, `ConfigFile` (an [analysis config](EphysAnalysisConfig.md), `.json`, read when the step runs), `Figures` (`true`: write the figure files), `Report` (`true`: write the report). The step runs the analysis config over the selected datasets, not over its own `Source`; where and how the figures and the report are written is the analysis config's `Export` / `Report` (their own `Enabled` is not used). See [Analysis step](#analysis-step) |
@@ -121,6 +122,23 @@ flags almost every sample. The `Reference` checks (step `"reference"`):
 `Mode` must be `"none"`, `"car"`, `"cmr"` or `"wcar"`, and
 `0 <= BadLow < BadHigh`; with `"wcar"`, each `WCAR_*` field must lie in its
 range above (errors on that field, whichever steps are on).
+
+The `ICA` checks (step `"reference"`, `Field` `ICA.<field>`; the values are
+checked whether or not ICA is on, the packages only while it is): `Method`
+must be `"picard"` or `"rica"`; `NumComponents` `NaN` or a whole number of 1 or
+more; `FitHighpassHz` finite and 0 or more; `FitSegmentSec` finite and above 0;
+`FitSamples` a whole number of 1 or more; `Selection` `"manual"` or `"auto"`;
+`LineHz` finite and above 0; `Suggest_Breadth` `NaN` or in (0, 1];
+`Suggest_CarCorr` `NaN` or in [0, 1]; `Suggest_LineRatio` and
+`Suggest_ArtifactRatio` `NaN` or above 0; `Suggest_Kurtosis` `NaN` or finite
+(all errors). With `Enabled`, `Method` `"picard"` without Picard on the path
+(or found through `PICARD_DIR` or a checkout beside the repository), and
+`"rica"` without `rica` on the path (the Statistics and Machine Learning
+Toolbox), are errors on `ICA.Method` that say what to install or which method
+to use instead. With `Enabled` and `Selection` `"auto"`, every suggestion rule
+off is a warning on `ICA.Selection` (no component is ever removed). With a
+Signals step on, ICA on and none of the derived signals that are ticked ticked
+for ICA is a warning on `Signals.LFP_ICA` (the other reads still take ICA).
 
 A config file is read in the current shape only. One saved when the
 weighted CAR was an option of the Signals step (`Signals.ReferenceMethod` and
@@ -366,6 +384,7 @@ headers and manifests); `Refresh=false` skips that.
 | `error: sorting folder missing` | the step reads sorted units but the dataset's hand-picked sorted-output folder (`SortingDir`) is not there; a sort is never read from anywhere else |
 | `error: unit identity` | the step reads sorted units but the name gives no subject and start (see [Unit labels](#unit-labels)) |
 | `error: unit label collision` | another selected or sorted dataset has the same subject and start minute |
+| `error: ICA` | `ICA.Enabled` is on and the dataset's recording must not be read yet (the Note says which): with `Selection` `"manual"`, its components were never reviewed, or a refit voided the choice; a choice made on another model than the one the run takes; with `Selection` `"auto"`, a choice made by hand that a refit voided (no suggestion replaces it: the dataset waits until a person reviews it); or its recording cannot be read from any sample, which the fit needs. An invalid ICA option is not a plan row: `validate` reports it once. On the rows of the steps that read the recording through ICA: artifacts (while detection is on), sorting, spikes, and signals when a signal takes ICA or erases periods detected on the denoised recording. It stops the run before any step, a dry run included. It clears when the dataset's components are chosen (the app's **ICA components...** window, or a script, see [ICA denoising](#ica-denoising)), when `Selection` is `"auto"` and the choice was a suggestion, or when ICA is turned off. Nothing is fitted to tell: a dataset with no model yet under `"auto"` is fitted and its components suggested when it runs |
 | `error: ...` | a setting cannot apply (for example `LFP_Fs` above the recording rate) |
 | `error: analysis config` | the Analysis step's config cannot be loaded (`Note` says why) |
 | `error: figure folder`, `error: report folder` | an analysis config's folder pattern cannot be filled for this dataset |
@@ -379,7 +398,8 @@ section of the config - but for what only says where or whether the file is
 written (`Enabled`, `Overwrite`, `OverwriteStale`, `OutputDir`, `Suffix`,
 `MatVersion`; for a sort also how it runs: `Execution`, `MaxConcurrent`,
 `Devices`, `DryRun`, `SkipExisting`, `PythonExe`, `CondaEnv`, `BinDir`) - with
-what else decides the result for that dataset: the `Reference` section, the
+what else decides the result for that dataset: the `Reference` section, while
+ICA is on the fit options and the dataset's chosen components ([ICA denoising](#ica-denoising)), the
 channels left out, the `Artifacts` section and the dataset's manual and moved
 periods when the step erases them, the probe when the step reads its geometry
 (a sort, the spikes' coincidence, an export) and, for an export, the sorted
@@ -494,7 +514,7 @@ for it before it writes the run record; see
 | `behavior` | `checkBehavior()` | for datasets without a `BehaviorFile` (or all with `Overwrite`) runs `findEpsychSessions` over `SearchDirs` and `matchEpsychSession`; sets `BehaviorFile`, writes the manifest; reports unmatched and ambiguous datasets. With `Search` off, no folder is searched and nothing is matched: only datasets that already have a `BehaviorFile` (associated by hand, or the session file in the recording folder) are paired and written, and the others are reported `no session`. An associated session is kept unless `Overwrite`, also while its file is not there (`behavior file missing`: nothing is paired or written). With `WriteFile`, every dataset that ends up associated (matched or kept) gets `behaviorToMat` → `<outputFolder>/<Name>_behavior.mat`, rewritten each run (result step `behavior:file`). With `PairTrials`, trials are first paired with the `TrialLine` intervals (`EphysDataset.pairTrials`, result step `behavior:pairing`): a recorded pairing that still matches is reused (`approved`, `auto-approved` or `needs review`); with `AutoApprove`, a pairing whose counts match without cuts or drops, whose Epsych2 timestamps agree with the line and that has no partial edge interval is approved (`auto-approved`, `EphysDataset.autoApproveTrialPairing`); anything else is recorded in the manifest as unreviewed (`needs review`, or `count mismatch`); `no trial line` when the recording has no such line. The pairing columns go into the behavior file, with the [derived events](#derived-events) (named in the `behavior:file` row; one a session cannot meet is a `behavior:derived` row, `left out`), and an existing extract's events follow |
 | `artifacts` | `runArtifacts()` | computes `artifactIntervals()` per dataset and caches them (see below) |
 | `sorting` | `runSorting()` | `runKilosort(ProbeFile=probeFor(d), ExtraSettings=ks4Settings, ArtifactIntervals=, DryRun=, Launch=false)` (writes the `.bin` with the artifact periods erased; a dry run writes only `settings.json` and `run_ks4.py`, into `kilosort4\dryrun`, and detects nothing), then `launchSorting(res, Wait=, Device=)` and `writeManifest`. Background runs go at most `Sorting.MaxConcurrent` at a time, spread over `Sorting.Devices` ([below](#background-kilosort4-runs)), and are listed in `LaunchedRuns` with status `launched`; with `QueueFcn` set they are handed over with status `queued`. Skipped: a dataset with a Kilosort4 run queued or still going (`activeRun`), so its `.bin` is never rewritten under a running sort; one without a probe or whose probe file is not there; with `SkipExisting`, one already sorted (also when its hand-picked sorted-output folder is not there now). A cancel stops the datasets not started yet; a run already launched, queued or finished keeps its row. With background runs and the `artifacts` step in the same `run()`, the two steps go dataset by dataset ([below](#with-the-artifacts-step)) |
-| `signals` | `runSignals()` | `toMat(File=, SeparateFiles=, SignalOptions=, MatVersion=, Overwrite=, ProgressFcn=)` with the configured exclude handling. `SignalOptions.referenceSignals` lists the computed signals whose `<TYPE>_Reference` is on; with `Reference.Mode` set, the log says `common CAR reference over N channel(s), subtracted from MUA, SPIKE` and a dry run `MUA+SPIKE CAR referenced`. With `Reference.Mode = "wcar"`, `deriveSignals` runs the weighted CAR over the whole recording in memory with the dataset's `ReferenceWCAR`; the log says `adaptive weighted CAR (WCAR) over N channel(s), subtracted from MUA, SPIKE (Q <q> uV^2, automatic)` and a dry run `MUA+SPIKE WCAR referenced`. When bad channels are to be interpolated (`BadList`, or the manifest exclusions with `ExcludeHandling = "interpolate"`), `SignalOptions.probeFile` is `probeFor(d)`: the dataset's own probe, else `Probe.DefaultProbeFile`, whose geometry places them. With `Signals.BlankArtifacts`, the dataset's artifact periods (`artifactIntervalsForStep(d, Artifacts.ApplyToSignals, ...)`, as Sorting and Spikes take them) go in as `SignalOptions.artifactIntervals` and are erased before any signal is derived; the log says `N artifact period(s) erased before deriving (<source>, <samples> samples)` and each result message ends `, N artifact period(s) erased`. A dry run says `artifact periods erased (manual + automatic)` or `(manual)` |
+| `signals` | `runSignals()` | `toMat(File=, SeparateFiles=, SignalOptions=, MatVersion=, Overwrite=, ProgressFcn=)` with the configured exclude handling. `SignalOptions.referenceSignals` lists the computed signals whose `<TYPE>_Reference` is on; with `Reference.Mode` set, the log says `common CAR reference over N channel(s), subtracted from MUA, SPIKE` and a dry run `MUA+SPIKE CAR referenced`. With `Reference.Mode = "wcar"`, `deriveSignals` runs the weighted CAR over the whole recording in memory with the dataset's `ReferenceWCAR`; the log says `adaptive weighted CAR (WCAR) over N channel(s), subtracted from MUA, SPIKE (Q <q> uV^2, automatic)` and a dry run `MUA+SPIKE WCAR referenced`. With `ICA.Enabled`, `SignalOptions.icaSignals` lists the computed signals whose `<TYPE>_ICA` is on: the dataset's ICA components are taken out of them first, before the references (see [ICA denoising](#ica-denoising)); the log says `ICA denoising (removes component(s) 1,4 (chosen by hand)), taken out of LFP, MUA first` and a dry run `LFP+MUA ICA denoised`. When bad channels are to be interpolated (`BadList`, or the manifest exclusions with `ExcludeHandling = "interpolate"`), `SignalOptions.probeFile` is `probeFor(d)`: the dataset's own probe, else `Probe.DefaultProbeFile`, whose geometry places them. With `Signals.BlankArtifacts`, the dataset's artifact periods (`artifactIntervalsForStep(d, Artifacts.ApplyToSignals, ...)`, as Sorting and Spikes take them) go in as `SignalOptions.artifactIntervals` and are erased before any signal is derived; the log says `N artifact period(s) erased before deriving (<source>, <samples> samples)` and each result message ends `, N artifact period(s) erased`. A dry run says `artifact periods erased (manual + automatic)` or `(manual)` |
 | `spikes` | `runSpikeDetection()` | `spikesToMat(DetectOptions=, Channels=, ArtifactMode=, ArtifactIntervals=, ...)`: threshold detection only; the sorted units stay in the sorting folder (with `ArtifactMode` `"erase"` the result message ends `, N artifact period(s) erased before detection`) |
 | `export` | `runExport()` | `exportNWB(...)` per dataset (the `nwb` format), with the units and events as configured. `exportNWB` reads the extract files of `Export.Signals` (per-type files of other signals are not read), the sorted units and their quality metrics (`UnitQuality`) itself; `plan()` and `runExport` find the extract files by the same rule (`exportExtractFiles`). With `IncludeUnits`, a dataset whose hand-picked sorted-output folder is not there is skipped. It writes `<Name>.nwb` ([EphysDataset.exportNWB](EphysDataset.md#neurodata-without-borders-nwb)) with the probe `probeFor` gives, the trials of the behavior step's file, `Export.NWB`'s metadata and its Python (else the Sorting step's); its result message counts the electrodes, units, trials and lines and nwbinspector's findings (`..., N critical or above`) |
 | `analysis` | `runAnalysis()` | runs the analysis config `Analysis.ConfigFile` with [`EphysAnalysisRunner`](EphysAnalysis.md) over the selected datasets; see [Analysis step](#analysis-step) |
@@ -581,7 +601,8 @@ automatic detection alone - is cached in
 what decides it: the detector settings, the common reference (the `Reference`
 section, as the dataset's `ArtifactConfig` carries it; the weighted CAR's
 options only with `Mode` `"wcar"`, so the other caches are kept) and the
-channels it is taken over, `ExcludeChannels` and the recording files. A cache
+channels it is taken over, `ExcludeChannels`, the recording files and, while ICA
+removes components, the model and the components ([ICA denoising](#ica-denoising)). A cache
 with a different
 fingerprint is recomputed. The fingerprint is one function,
 `fp = EphysPipeline.artifactFingerprint(acfg, d)`, of the dataset
@@ -635,6 +656,136 @@ detection reads no recording, so it works none out).
 `EphysPipeline:Canceled`. The current dataset is marked `canceled` (its
 output is written atomically, so nothing half-done is left behind), the
 remaining rows are `not run`, and `run()` returns normally.
+
+#### ICA denoising
+
+With `ICA.Enabled`, every step that reads a dataset's recording first takes
+that dataset's chosen ICA components out of it, before the local and the
+common reference (the method, the measures and the limits are in
+[ICA denoising](EphysDataset.md#ica-denoising)). The components are the
+dataset's own, in its manifest (`ds.ICARemove`); the model they belong to is
+fitted once per dataset and kept in `<Name>_ica.mat`. The config says only how
+the model is fitted and who chooses the components.
+
+**The model.** The first step of a run that reads a dataset (the artifact
+detection, the sorting `.bin`, spike detection or a signal that takes ICA)
+first calls `worked = prepareICAFor(d, report, span)`: `EphysDataset.prepareICA`
+with the step's progress, so the fit shows as that step's own (as the weighted
+CAR's state does, see [Progress events](#progress-events)). It fits the model on
+a sample of the recording, or reads `<Name>_ica.mat` when the file matches,
+and, with `Selection` `"auto"`, picks the components of a dataset never
+reviewed. The model covers the channels every step keeps (all but the channels
+excluded on the Probe tab and the bad channels in force, which are settled
+first); the others pass through unchanged. `worked` is true when the model was
+fitted there, and the caller's progress then goes on after `span`. The log
+says
+
+```
+[ica] <Name>: ICA model over 61 channel(s), 61 component(s) (picard; fitted in 94.3 s, kept in <Name>_ica.mat)
+[ica] <Name>: removes component(s) 1,4 (chosen by hand)
+```
+
+the first when the model was fitted or read, the second when the choice is new
+or changed (`(suggested)` for the rules' pick, `removes no component (none
+chosen)` for a dataset with none). The signals step adds `[signals] <Name>:
+ICA denoising (...), taken out of LFP, MUA first`, and its dry run says `LFP+MUA ICA denoised`.
+`<Name>_ica.mat` is reused without a fit while its fingerprint matches: the
+recording files, rate, sample count and channels fitted, and `Method`,
+`NumComponents`, `FitHighpassHz`, `FitSegmentSec` and `FitSamples`.
+`Selection`, `LineHz` and the suggestion rules are not in it: changing them
+keeps the model (its measures stay as they were taken). The model's key
+(`ICAModelKey` on a dataset: the key of the model its choice was made on,
+`""` when there is no choice) is a hash of that fingerprint and of the model
+itself (the channels fitted, the number of components and a digest of the
+unmixing matrix). A model fitted again (the file deleted, `Refresh`, another
+machine or MATLAB release) keeps its key, and the choice made on it, only if it
+reproduces the model; any other refit has a new key and voids the choice
+(components are numbered per model; the warning
+`EphysDataset:prepareICA:ChoiceVoided`).
+
+**Choosing the components.** With `Selection` `"manual"` a dataset must be
+reviewed before a run takes it: its components are picked in the app's **ICA
+components...** window, or set from a script (below). Until then the plan says
+`error: ICA` on its rows and stops the run, a dry run included. A choice a
+refit voided leaves the dataset not reviewed again. With `"auto"` the
+suggestion rules decide for a dataset never reviewed, on its first read, and
+the pick is saved in its manifest as `suggested`; a voided suggestion is
+suggested again. A choice made by hand is kept, but when a refit voids it,
+no suggestion replaces it: nothing is removed, the plan says `error: ICA`, and
+the dataset waits until a person reviews it. The steps that write
+(the sorting `.bin`, spike detection, artifact detection, the signals) check
+before the fit and again after it, and stop before writing anything
+(`EphysDataset:ICA:Problems`); the app's preview and the noise levels
+(`analyzeArtifacts`, `noiseLevels`) do not stop. `ds.ICARemoveSource` is `""`
+(never chosen), `"suggested"` or `"manual"`.
+
+**Signals.** A signal takes ICA while its `Signals.<TYPE>_ICA` is on, the
+dataset removes components and the signal is derived; the others are derived
+from the recording as stored. When a signal takes the reference but not ICA
+while another takes ICA, `deriveSignals` reads the recording a second time for
+it (its progress names that read). Without such a pair the recording is read
+once, as without ICA.
+
+**When outputs turn stale.** While `ICA.Enabled` is on, the `options_hash` of
+the sorting and the spike detection also holds the fit options (`Method`,
+`NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples`), the dataset's
+`ICAModelKey` and its `ICARemove`; the signals' holds them only while a derived
+signal takes ICA (its `<TYPE>_ICA` ticks too), or when the artifact periods it
+erases were detected on the denoised recording. An export follows its signals
+file's hash. The ICA part is in the hash whenever ICA is on, even when nothing
+is removed, so turning ICA on marks the outputs made before as `exists: stale
+(options changed)`, as does changing a fit option or a dataset's components.
+`Selection`, `LineHz` and the `Suggest_*` rules are not hashed, since the
+components they lead to are. While ICA is off none of it is hashed, so the hash
+is what it was before ICA existed: outputs made without it are current, and
+turning ICA off again brings back the hashes they were made with.
+
+**Artifact cache.** While ICA is on and the dataset removes components, the
+fingerprint of `<Name>_artifacts.json` holds the model's key and the
+components removed, so a cache made without ICA, or with other components, is
+detected again. The other ICA settings decide only the model, whose key holds
+them. `cachedDetection` reports `ok` false (it cannot know without reading
+the recording) while ICA is on and the dataset's components were never chosen.
+
+**Generated scripts.** The standalone script carries the `ICA` section while
+ICA is on (the `ICA` field of `artifactConfig` and of `stepOptions`, so it
+records and compares the same hashes). When the Sorting or Spikes step is on,
+or a Signals step that takes ICA (or erases periods detected on the denoised
+recording), it runs, before any step, `EphysPipeline.requireICA(d)` on each dataset, which stops with the same
+message as the plan's `error: ICA`, then `d.prepareBadChannels(); d.prepareICA()`
+(the model, fitted or read, and with `Selection` `"auto"` the suggestion), then
+`requireICA` again. With ICA off nothing of ICA is written but the config
+listing. Kilosort4's own `do_CAR` depends on the `Reference` alone, with or
+without ICA: only a common reference turns it off.
+
+**From a script.** Enable ICA in the config, fit each dataset's model, set its
+components and run:
+
+```matlab
+cfg.ICA.Enabled   = true;                    % fit once per dataset, remove the chosen components from every read
+cfg.ICA.Method    = "picard";                % or "rica": nothing to install
+cfg.ICA.Selection = "manual";                % "auto": the suggestion rules decide for datasets never reviewed
+pipe = EphysPipeline(cfg);
+D = pipe.Project.Datasets;
+tagged = D(arrayfun(@(d) any(strcmp(d.Tags, 'cohort-3')), D));   % the cohort-3 recordings
+for d = tagged
+    st = d.prepareICA();                     % the model, fitted once and kept in <Name>_ica.mat (it can take minutes)
+    disp(table((1:st.nComponents).', st.measures.varShare, st.measures.breadth, st.measures.carCorr, ...
+        VariableNames=["Component" "VarShare" "Breadth" "CarCorr"]))
+    d.ICARemove       = [1 4];               % the components you picked: those that are noise
+    d.ICARemoveSource = "manual";            % reviewed
+    d.ICAModelKey     = st.key;              % the model they were chosen on
+    d.writeManifest();                       % kept in the manifest's ica block
+end
+disp(pipe.plan())                            % no "error: ICA" left for the tagged datasets
+R = pipe.run();
+```
+
+Set the three properties in that order (`prepareICA`'s help gives the recipe):
+the key ties the choice to the model whose numbering it uses. `st.measures` holds one value per component (`varShare`, `breadth`,
+`kurtosis`, `lineRatio`, `carCorr`, `artifactRatio`); `icaSuggest(st,
+rules)` returns what the rules pick. The numbers belong to this model: a
+refit with other settings voids them.
 
 ### Analysis step
 
@@ -925,7 +1076,7 @@ after `cancel()` it sends none, and the step records its datasets as
 Artifact detection that Sorting, Signals or Spikes needs (no valid cache)
 reports as that step: it fills the first half of the dataset's share, and the
 sort, the derivation or the spike detection the second. The weighted CAR's
-state reports within the dataset's share too (see *Weighted CAR state*). The
+state reports within the dataset's share too (see *Weighted CAR state*), and so does the ICA model's fit (see [ICA denoising](#ica-denoising)). The
 app turns these fractions into a time left with `ProgressClock` (pipeline/,
 `update(fraction)` gives *about 3 min left*, after 1% and 5 s, smoothed), which
 every time left in both apps uses. Export reports as `export` (the result row is `export:nwb`). Analysis reports as `analysis`:

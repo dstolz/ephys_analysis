@@ -15,9 +15,10 @@ function r = artifactChunk(obj, chunk, chanOrder, filt, det, Fs)
 %   function shared by artifactIntervals and analyzeArtifacts, run serially or
 %   on a process pool by mapChunks; the chunk itself never leaves the worker.
 %
-%   The chunk is read common-referenced (applyReference), except for the
+%   The chunk is read common-referenced (applyReference, after the ICA
+%   projection, applyICA, while ArtifactConfig.ICA is on), except for the
 %   "commonmode" method: the reference subtracts the very mean that method
-%   looks for, so it reads the chunk as recorded. A signal derived without
+%   looks for, so it reads the chunk as recorded (no ICA either). A signal derived without
 %   the reference (deriveSignals leaves the LFP unreferenced) would still
 %   carry a broad artifact the reference cancels, so with DET.alsoUnreferenced
 %   the chunk is also scored, as recorded and unfiltered, with the
@@ -47,7 +48,7 @@ end
 mask2 = [];
 if share
     mask2 = commonModeMask(obj, X, chanOrder, det, Fs, rows);   % X is as recorded
-    X = obj.applyReference(X);
+    X = obj.applyReference(obj.applyICA(X));   % as readChunkUV refers it: ICA first
 end
 X = subsetChannels(X, chanOrder);
 if filt.use

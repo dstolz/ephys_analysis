@@ -6,7 +6,9 @@ function onVizViewChanged(obj)
 %   The status line names the dataset, signal and time shown (and the
 %   event onset the toolbar's arrows stepped to, while it is, and how far
 %   the envelope's build is), or says the plot shows another dataset than
-%   the active one (syncVizDataset).
+%   the active one (syncVizDataset). A recording shown "As the pipeline"
+%   whose ICA components were not reviewed is said, in amber, to be NOT
+%   ICA denoised (vizWithoutICA).
 %
 %   See also buildVisualizeTab, syncVizDataset.
 
@@ -50,6 +52,11 @@ note = v.envelopeNote();
 if note ~= ""
     txt = txt + " | " + note;
 end
+color = [0.4 0.4 0.4];
+if vizWithoutICA(obj, shown, v.Source)   % "As the pipeline", but the components were not reviewed: no ICA taken out
+    txt = txt + " | NOT ICA denoised: its ICA components were not reviewed (ICA components... on the Artifacts tab)";
+    color = [0.75 0.4 0];
+end
 obj.VizStatusLabel.Text = txt;
-obj.VizStatusLabel.FontColor = [0.4 0.4 0.4];
+obj.VizStatusLabel.FontColor = color;
 end

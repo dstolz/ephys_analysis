@@ -172,6 +172,62 @@ if R.Mode == "wcar"   % the weighted CAR's options (weightedCAR's checks)
     end
 end
 
+% --- ICA (always) ----------------------------------------------------------------
+% Every step that reads the recording takes it when it is on; the settings are
+% checked whether or not it is (a hand-edited file), the packages only when on.
+I = obj.ICA;
+if ~ismember(I.Method, ["picard" "rica"])
+    add("reference", "ICA.Method", "error", "ICA.Method must be ""picard"" or ""rica"".");
+end
+if ~(isnan(I.NumComponents) || (isfinite(I.NumComponents) && I.NumComponents >= 1 && I.NumComponents == round(I.NumComponents)))
+    add("reference", "ICA.NumComponents", "error", "ICA.NumComponents must be NaN (the rank of the fit sample) or a positive whole number.");
+end
+if ~(isfinite(I.FitHighpassHz) && I.FitHighpassHz >= 0)
+    add("reference", "ICA.FitHighpassHz", "error", "ICA.FitHighpassHz must be 0 (none) or a positive number of Hz.");
+end
+if ~(isfinite(I.FitSegmentSec) && I.FitSegmentSec > 0)
+    add("reference", "ICA.FitSegmentSec", "error", "ICA.FitSegmentSec must be a positive number of seconds.");
+end
+if ~(isfinite(I.FitSamples) && I.FitSamples >= 1 && I.FitSamples == round(I.FitSamples))
+    add("reference", "ICA.FitSamples", "error", "ICA.FitSamples must be a positive whole number.");
+end
+if ~ismember(I.Selection, ["manual" "auto"])
+    add("reference", "ICA.Selection", "error", "ICA.Selection must be ""manual"" or ""auto"".");
+end
+if ~(isfinite(I.LineHz) && I.LineHz > 0)
+    add("reference", "ICA.LineHz", "error", "ICA.LineHz must be a positive line frequency in Hz (60, or 50).");
+end
+if ~(isnan(I.Suggest_Breadth) || (I.Suggest_Breadth > 0 && I.Suggest_Breadth <= 1))
+    add("reference", "ICA.Suggest_Breadth", "error", "ICA.Suggest_Breadth must be NaN (off) or lie in (0, 1].");
+end
+if ~(isnan(I.Suggest_CarCorr) || (I.Suggest_CarCorr >= 0 && I.Suggest_CarCorr <= 1))
+    add("reference", "ICA.Suggest_CarCorr", "error", "ICA.Suggest_CarCorr must be NaN (off) or lie in [0, 1].");
+end
+if ~(isnan(I.Suggest_LineRatio) || (isfinite(I.Suggest_LineRatio) && I.Suggest_LineRatio > 0))
+    add("reference", "ICA.Suggest_LineRatio", "error", "ICA.Suggest_LineRatio must be NaN (off) or a positive number.");
+end
+if ~(isnan(I.Suggest_Kurtosis) || isfinite(I.Suggest_Kurtosis))
+    add("reference", "ICA.Suggest_Kurtosis", "error", "ICA.Suggest_Kurtosis must be NaN (off) or a finite number.");
+end
+if ~(isnan(I.Suggest_ArtifactRatio) || (isfinite(I.Suggest_ArtifactRatio) && I.Suggest_ArtifactRatio > 0))
+    add("reference", "ICA.Suggest_ArtifactRatio", "error", "ICA.Suggest_ArtifactRatio must be NaN (off) or a positive number.");
+end
+if I.Enabled
+    if I.Method == "picard" && ~usePicard()
+        add("reference", "ICA.Method", "error", ...
+            "ICA.Method ""picard"" needs the Picard package (github.com/pierreablin/picard): put its matlab_octave folder on the MATLAB path, " + ...
+            "or keep a checkout of the repository beside this repository, or set the environment variable PICARD_DIR to it. Or use ""rica"".");
+    elseif I.Method == "rica" && isempty(which('rica'))
+        add("reference", "ICA.Method", "error", ...
+            "ICA.Method ""rica"" needs the Statistics and Machine Learning Toolbox (rica is not on the path). Install it, or use ""picard"".");
+    end
+    if I.Selection == "auto" && (isnan(I.Suggest_Breadth) || isnan(I.Suggest_CarCorr)) ...
+            && isnan(I.Suggest_LineRatio) && isnan(I.Suggest_Kurtosis) && isnan(I.Suggest_ArtifactRatio)
+        add("reference", "ICA.Selection", "warning", ...
+            "ICA.Selection is ""auto"" but every suggestion rule is off; no component is ever removed.");
+    end
+end
+
 % --- Behavior --------------------------------------------------------------------
 B = obj.Behavior;
 if B.Enabled
@@ -372,6 +428,11 @@ if G.Enabled
     end
     if G.MUA && ~(G.MUA_Fs > 0); add("signals", "MUA_Fs", "error", "MUA_Fs must be positive."); end
     if G.LFP && ~(G.LFP_Fs > 0); add("signals", "LFP_Fs", "error", "LFP_Fs must be positive."); end
+    derived = [G.LFP G.MUA G.SPIKE];
+    if obj.ICA.Enabled && any(derived) && ~any(derived & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA])
+        add("signals", "LFP_ICA", "warning", ...
+            "ICA is on but none of the derived signals (LFP, MUA, SPIKE) is ticked for it; the other reads still take it.");
+    end
     LN = G.LineNoise;
     if LN.Enabled
         if ~(isscalar(LN.Hz) && isfinite(LN.Hz) && LN.Hz > 0)

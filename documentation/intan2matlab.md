@@ -59,6 +59,15 @@ out = ds.toMat(SignalOptions=struct('dataTypeOut', ["LFP" "SPIKE"]));
    With `lineNoise.Enabled`, mains interference is removed first
    (`removeLineNoise`, the artifact periods left out of its fits), so every
    signal and the reference itself derive from the cleaned recording.
+   With `ArtifactConfig.ICA.Enabled` on and components chosen (`ICARemove`), the
+   signals in `icaSignals` (all three by default) then take
+   [ICA denoising](EphysDataset.md#ica-denoising), on the recording as stored,
+   before the local and the common reference: the order is read, line noise,
+   ICA, local reference, common reference, artifact periods erased, the
+   signal's own filters. With ICA every channel is read, as with a reference.
+   `intan2matlab` itself never applies ICA: its dataset has the default
+   `ArtifactConfig` (ICA off) and it has no `icaSignals` option. Use
+   an `EphysDataset` with its ICA set up and call `deriveSignals` or `toMat`.
    With a reference, the channels the Signals step lists bad (`badChannels`,
    as columns, or found by the automatic detection, which then runs first on
    the LFP as recorded with the artifact periods erased) are left out of the
@@ -170,6 +179,7 @@ the rate actually produced is the one reported in `info.<type>.Fs` and
 | `referenceSignals` | `["MUA" "SPIKE"]` | `deriveSignals` / `toMat`: the signals the dataset's common reference (`ArtifactConfig.Reference`; nothing for `"none"`) is subtracted from, any of `"LFP"`, `"MUA"`, `"SPIKE"` (`[]` = none: the recording as stored). The LFP is taken as recorded by default, since the reference takes out the LFP every channel shares (step 1). Reported in `info.reference` and `info.<TYPE>.reference` |
 | `referenceMethod` | `"common"` | `"common"`: the referenced signals take the dataset's common reference, as above (for `ArtifactConfig.Reference` `"wcar"`, the weighted CAR). `"weighted"`: the [adaptive weighted CAR](EphysDataset.md#adaptive-weighted-car) (`weightedCAR`; Khorasani, Shalchyan & Daliri 2019, *Front. Neurosci.* 13:350) instead, even with `ArtifactConfig.Reference` `"none"`. Reported as `info.reference.mode` `"wcar"`, with `info.reference.wcar` |
 | `wcarOptions` | `struct()` | `weightedCAR`'s options for the weighted CAR, over the dataset's `ArtifactConfig.ReferenceWCAR` (whose defaults are weightedCAR's): any of `Order` (1), `Alpha1k` (1), `DriftPerSec` (1), `Q` (`NaN` = automatic: the median over the reference channels of the robust variance `(1.4826·MAD)²` of the high-passed plain-CAR residual), `HighpassHz` (0.5), `Estimate` (`"prior"` or `"posterior"`), `W0` (1) and `P0` (1). An unknown field is an error (`EphysDataset:deriveSignals:wcarOptions`); the values are checked against the header rate before the read |
+| `icaSignals` | `["LFP" "MUA" "SPIKE"]` | `deriveSignals` / `toMat`: the signals that take [ICA denoising](EphysDataset.md#ica-denoising) (`ArtifactConfig.ICA`, the components `ICARemove` names), before the local and the common reference; any of `"LFP"`, `"MUA"`, `"SPIKE"` (`[]` = none). The pipeline sets it from `Signals.LFP_ICA`, `MUA_ICA` and `SPIKE_ICA`. Nothing is done, and nothing recorded, while ICA is off, `ICARemove` is empty or no signal derived is listed. A dataset ICA cannot be applied to (components never chosen, or chosen on another model) is the error `EphysDataset:ICA:Problems`; an unknown name is `EphysDataset:deriveSignals:icaSignals`. A signal that takes the reference but not ICA, next to one that takes ICA, costs a second read of the recording. Reported in `info.ica` and `info.<TYPE>.ica`. Not in `intan2matlab` |
 | `artifactIntervals` | `zeros(0,2)` | `[k x 2]` artifact periods, `[tStart tEnd)` seconds from the recording start (half-open, as `EphysDataset.artifactIntervals` gives them), erased before any signal is derived (step 2). Reported in `info.artifacts`, not stored in `info.importOptions` |
 | `lineNoise` | `struct()` | mains interference removed before the reference and every signal (`removeLineNoise`; the artifact periods are left out of its fits). Fields, all optional: `Enabled` (`false`), `Hz` (60), `Harmonics` (`1:3`) and `removeLineNoise`'s `WindowSec`, `MaxDeviationHz`, `Tracking`, `SmoothWindows`, `PerChannel`, `Gate`, `MinSNR`. An unknown field is an error (`EphysDataset:deriveSignals:lineNoise`). Reported in `info.lineNoise` and `info.importOptions.lineNoise`. Not wired to the pipeline's Signals config yet: pass it in `SignalOptions` |
 | `memoryLimit` | `NaN` | bytes the read may need; `NaN` = 80% of MATLAB's largest possible array (Windows only; no check elsewhere). Not stored in `info.importOptions` |
@@ -212,10 +222,11 @@ base. Onset/offset times are (1-based sample index)/Fs; see
 | `reference` | the common reference: `mode` (`"none"`, `"car"`, `"cmr"` or `"wcar"`), `channels` (the recording channels it was taken over, without the dataset's excluded channels and the columns the Signals step lists bad) and `signals` (the derived signals it was subtracted from); `mode` is `"none"` when it was subtracted from none. With `"wcar"` also `wcar`: `weightedCAR`'s `info` (`Fs`, `Order`, `Alpha1k`, `DriftPerSec`, `Q` as used, `HighpassHz`, `Estimate`, `W0`, `P0`, `alpha` and `V` per sample, `weights` with `p5` / `median` / `p95` / `final` per column) and `QAuto` |
 | `badChannels` | what was interpolated, and how: `columns` (before `channelRemap`), `channels` (their recording channels), `method` per column (`"geometry"` or `"columns"`) and `weights` (`[nKept x nBad]`, each geometry column's weights over the kept columns) |
 | `artifacts` | what was erased before any signal was derived: `intervals` (`[k x 2]` `[tStart tEnd)` seconds on the continuous clock, merged; `zeros(0,2)` for none), `fill` (`"line"`) and `nSamples` (recording samples replaced). They hold for every signal and rate: on a signal at `Fs` (row r at `(r−1)/Fs`) a period touches the rows `EphysDataset.intervalRows(intervals, Fs, nRows)` gives |
+| `ica` | only when a signal took the ICA projection (absent otherwise, so the files of a run without it are as they were): `EphysDataset.icaRecord` (`method`, `key` of the model, `remove` the components taken out, their `source`, `channels` fitted, `UR` and `AR`, which rebuild the projection: a fitted channel's cleaned value is `x - (x(channels) * UR') * AR(row, :)'`, `options`, `varianceRemoved`) and `signals`, the signals that took it. Each signal's own `info.<TYPE>.ica` is `true` or `false` |
 | `lineNoise` | `Enabled`; when on, `removeLineNoise`'s settings as run (`LineHz`, `Harmonics`, `WindowSec`, `MaxDeviationHz`, `Tracking`, `Gate`, `MinSNR`) with `medianFrequencyHz` and `medianSNRdB` |
 | `LFP` | `Fs`, `bpLoHi`, `NotchHz`, `NotchBW`, `filter` (text description of the filters applied), `nSamples`, `reference` |
 | `MUA` | `Fs`, `IntegrationHz`, `bpLoHi`, `nSamples`, `reference` |
-| `SPIKE` | `Fs`, `nSamples`, `reference` (each: the common reference subtracted from that signal, `"none"`, `"car"`, `"cmr"` or `"wcar"`) |
+| `SPIKE` | `Fs`, `nSamples`, `reference` (each: the common reference subtracted from that signal, `"none"`, `"car"`, `"cmr"` or `"wcar"`). `LFP`, `MUA` and `SPIKE` each also have `ica` (`true` or `false`) when a signal took ICA |
 | `AUX` | `Fs`, `nSamples`, `labels`, `units` (`"volts"`), when the recording has aux inputs |
 | `importOptions` | the options actually used: the rates produced (`LFP_Fs`, `MUA_Fs`, `SPIKE_Fs`; `SPIKE_Fs` = `origFs` when `Inf`), `badChannels` the columns actually interpolated, and `labelField` / `lineNames` / `invertedLines` as resolved |
 
@@ -246,5 +257,10 @@ time vectors).
   Toolbox is there and the recording is large.
 - The weighted CAR works in place, a column at a time in double (a few at a
   time on threads); its gains (`[Order x nSamples]` double) are held whole.
+- With ICA, the removed components' time courses (`[nSamples x r]` double, `r`
+  components) are held from the read until the kept columns are cleaned, in place;
+  a second read (see `icaSignals`) holds the signals derived from the first while
+  it reads. `deriveSignals` calls [`prepareICA`](EphysDataset.md#the-fit) first,
+  which fits the model only when none is kept for the recording.
 - `intan2matlab`'s console progress bar uses
   [`compute/parfor_progress.m`](../vendor/compute/parfor_progress.m).

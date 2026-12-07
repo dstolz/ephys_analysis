@@ -9,6 +9,11 @@ function s = signalOptions(cfg, opts)
 %   section, which the datasets' ArtifactConfig carries: CAR, CMR or, for
 %   Mode "wcar", the adaptive weighted CAR with the WCAR_* options).
 %
+%   icaSignals is always set too: the ticked signals among LFP / MUA /
+%   SPIKE whose <TYPE>_ICA is on, the ones that take the ICA projection of
+%   the ICA section (when it is on and components are chosen for the
+%   dataset; deriveSignals' icaSignals option).
+%
 %   LineNoise.Enabled sets deriveSignals' lineNoise option to the
 %   Signals.LineNoise struct (mains interference removed from the amplifier
 %   data before the reference; the artifact periods are left out of its fits).
@@ -59,6 +64,8 @@ s.dataTypeOut = types(sel);
 % The reference (Reference.Mode) goes to the ticked signals only.
 refs = [cfg.LFP_Reference cfg.MUA_Reference cfg.SPIKE_Reference false];
 s.referenceSignals = types(sel & refs);
+icas = [cfg.LFP_ICA cfg.MUA_ICA cfg.SPIKE_ICA false];   % the ICA projection too
+s.icaSignals = types(sel & icas);
 s.labelField  = string(cfg.LabelField);
 if ~isempty(cfg.LineNames)
     s.lineNames = cfg.LineNames;

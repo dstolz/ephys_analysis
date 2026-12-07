@@ -161,6 +161,27 @@ classdef EphysDataset < handle
         % "suggested" or "manual".
         BadChannelsSource (1,1) string {mustBeMember(BadChannelsSource, ["" "suggested" "manual"])} = ""
 
+        % The ICA components removed from every read while
+        % ArtifactConfig.ICA.Enabled is on (applyICA, before the local and
+        % the common reference): the component numbers of the model
+        % prepareICA fitted (ICAState), sorted, none = nothing removed.
+        % Filled by icaSuggest (ICA.Selection "auto") or set by hand; saved
+        % in the manifest. Numbers belong to one model: see ICAModelKey.
+        ICARemove (1,:) double {mustBeInteger, mustBePositive} = double.empty(1,0)
+
+        % Where ICARemove came from: "" = never chosen (a run stops on it
+        % with ICA.Selection "manual", see icaProblems; "auto" suggests),
+        % "suggested" or "manual".
+        ICARemoveSource (1,1) string {mustBeMember(ICARemoveSource, ["" "suggested" "manual"])} = ""
+
+        % The key of the model ICARemove was chosen on ("" = no choice). A
+        % model with another key (fitted again: other settings, other
+        % channels, the recording changed) voids the choice (prepareICA);
+        % under ICA.Selection "auto" a voided choice made by hand keeps the
+        % old key with ICARemove empty and ICARemoveSource "": it waits
+        % for a person and is not replaced by a suggestion (icaProblems).
+        ICAModelKey (1,1) string = ""
+
         PythonExe (1,1) string = ""              % python/conda exe path for KS4 spawn
         CondaEnv  (1,1) string = ""              % conda env name (uses `conda run -n` when set)
         % .bin units per microvolt. NaN (default) = from the recording
@@ -332,6 +353,12 @@ classdef EphysDataset < handle
         % transient: a process-pool worker gets them with the dataset, so no
         % worker works them out again.
         WCARState = []
+
+        % The ICA model and how it was fitted (prepareICA), [] until a read
+        % with ArtifactConfig.ICA.Enabled needs it. Not transient, as
+        % WCARState: a process-pool worker gets it with the dataset, so no
+        % worker fits it again.
+        ICAState = []
     end
 
     properties (Access = private)
@@ -433,6 +460,10 @@ classdef EphysDataset < handle
         tf     = prepareReference(obj, opts)
         [tf, info] = prepareBadChannels(obj)
         st     = prepareWCAR(obj, opts)
+        st     = prepareICA(obj, opts)
+        X      = applyICA(obj, X)
+        r      = icaRecord(obj)
+        p      = icaProblems(obj)
         ch     = referenceChannels(obj, opts)
         [ch, bad] = excludedChannels(obj)
         X      = blankArtifacts(obj, X, mask, opts)
@@ -517,6 +548,12 @@ classdef EphysDataset < handle
 
         function set.LocalReferenceMap(obj, v)
             obj.LocalReferenceMap = EphysDataset.normalizeLocalReferenceMap(v);
+        end
+
+        function set.ICARemove(obj, v)
+            % Sorted and unique, so one choice has one hash (icaHash).
+            if ~isempty(v); v = unique(v); end
+            obj.ICARemove = v;
         end
 
         function added = setVariables(obj, s, opts)
@@ -635,20 +672,31 @@ classdef EphysDataset < handle
             %   weighted CAR "wcar", see prepareWCAR) are subtracted, so every
             %   streaming consumer - the .bin, artifact detection, noise
             %   levels, spike detection and the app's views - sees the
-            %   referenced signal.
+            %   referenced signal. While ArtifactConfig.ICA.Enabled is on, the
+            %   ICA components ICARemove are taken out of the recording as
+            %   stored first (applyICA), before both references.
             %   readChunkUV(CHUNK, Reference=false) returns it as recorded.
+            %   Denoise (default: the value of Reference) takes the ICA
+            %   projection on its own: Reference=false, Denoise=true is the
+            %   denoised recording without any reference. Under the weighted
+            %   CAR, whose state is worked out over the denoised rows, a
+            %   referenced read without the projection is refused
+            %   (EphysDataset:readChunkUV:WCARWithoutICA).
             arguments
                 obj (1,1) EphysDataset
                 chunk (1,1) struct
                 opts.Reference (1,1) logical = true
+                opts.Denoise (1,:) logical {mustBeScalarOrEmpty} = logical.empty(1, 0)   % empty = Reference
             end
             obj.requireReader('readChunkUV');
+            denoise = denoiseOption(opts);
             if opts.Reference && obj.referenceMode() == "wcar"
                 if ~(isfinite(chunk.sampleOffset) && isfinite(chunk.nSamples))
                     error('EphysDataset:readChunkUV:WCARPosition', ...
                         ['%s: the weighted CAR needs the chunk''s place in the recording, which the ' ...
                          'header parse did not give for %s.'], obj.Name, chunk.name);
                 end
+                requireWCARDenoise(obj, denoise);
                 X = zeros(0, 0);
                 if chunk.nSamples > 0
                     X = wcarRows(obj, obj.prepareWCAR(), chunk.sampleOffset, chunk.nSamples);
@@ -656,6 +704,9 @@ classdef EphysDataset < handle
                 return
             end
             X = obj.Reader.readChunkUV(chunk);
+            if denoise
+                X = obj.applyICA(X);
+            end
             if opts.Reference
                 X = obj.applyReference(X);
             end
@@ -663,19 +714,27 @@ classdef EphysDataset < handle
 
         function X = readWindowUV(obj, sampleOffset, nSamp, opts)
             %readWindowUV  Bounded random-access read (readers that support it).
-            %   Referenced as readChunkUV is; Reference=false skips it.
+            %   Denoised (applyICA) and referenced as readChunkUV is;
+            %   Reference=false skips both, and Denoise (default: the value
+            %   of Reference) sets the ICA projection on its own.
             arguments
                 obj (1,1) EphysDataset
                 sampleOffset (1,1) double
                 nSamp (1,1) double
                 opts.Reference (1,1) logical = true
+                opts.Denoise (1,:) logical {mustBeScalarOrEmpty} = logical.empty(1, 0)   % empty = Reference
             end
             obj.requireReader('readWindowUV');
+            denoise = denoiseOption(opts);
             if opts.Reference && obj.referenceMode() == "wcar"
+                requireWCARDenoise(obj, denoise);
                 X = wcarRows(obj, obj.prepareWCAR(), sampleOffset, nSamp);
                 return
             end
             X = obj.Reader.readWindowUV(sampleOffset, nSamp);
+            if denoise
+                X = obj.applyICA(X);
+            end
             if opts.Reference
                 X = obj.applyReference(X);
             end
@@ -689,6 +748,28 @@ classdef EphysDataset < handle
         function tf = localReferenceOn(obj)
             %localReferenceOn  ArtifactConfig.LocalReference: true when every referenced read subtracts LocalReferenceMap first.
             tf = logical(EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).LocalReference);
+        end
+
+        function tf = icaOn(obj)
+            %icaOn  ArtifactConfig.ICA.Enabled: true when every denoised read takes the ICA projection (applyICA).
+            tf = logical(EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).ICA.Enabled);
+        end
+
+        function h = icaHash(obj)
+            %icaHash  A hash of the ICA choice as the dataset holds it: "" when there is none.
+            %   H = ds.icaHash() is "" while ArtifactConfig.ICA.Enabled is
+            %   off or ICARemove is empty; else optionsHash of ICAModelKey
+            %   and ICARemove. A pure query of the properties: it fits
+            %   nothing, settles nothing and writes nothing, so it names the
+            %   projection the reads take only once prepareICA has settled
+            %   the choice (it voids a choice made on another model and
+            %   suggests under Selection "auto"); call prepareICA first
+            %   where that matters. prepareWCAR does, and its state key
+            %   holds the hash (only when it is not "", so the states
+            %   worked out without ICA stay valid).
+            h = "";
+            if ~obj.icaOn() || isempty(obj.ICARemove); return; end
+            h = EphysDataset.optionsHash(struct('key', obj.ICAModelKey, 'remove', obj.ICARemove));
         end
 
         function tf = supportsRandomAccess(obj)
@@ -1131,6 +1212,16 @@ classdef EphysDataset < handle
                 'low', acfg.ReferenceBadLow, 'high', acfg.ReferenceBadHigh, ...
                 'excluded', EphysDataset.formatChannelList(obj.excludedChannels()));
 
+            % The ICA components removed, where the choice came from and the
+            % model it was made on; only once one of them is set, so the
+            % manifests of datasets without ICA stay as they were.
+            if ~isempty(obj.ICARemove) || obj.ICARemoveSource ~= "" || obj.ICAModelKey ~= ""
+                m.ica = struct( ...
+                    'remove', EphysDataset.formatChannelList(obj.ICARemove), ...
+                    'source', obj.ICARemoveSource, ...
+                    'model', obj.ICAModelKey);
+            end
+
             % Manual artifact periods ([k x 2] seconds, recording-relative) so
             % periods marked on the Artifacts tab survive a rescan / restart.
             ma = obj.ManualArtifacts;
@@ -1316,6 +1407,20 @@ classdef EphysDataset < handle
                 obj.BadChannels = EphysDataset.parseChannelList(string(m.bad_channels.channels));
                 obj.BadChannelsSource = string(m.bad_channels.source);
             end
+            % The ICA choice; none when the block is not there (written
+            % only once something is set), so a choice another session
+            % cleared is cleared here too (mergeManifest).
+            obj.ICARemove = double.empty(1, 0);
+            obj.ICARemoveSource = "";
+            obj.ICAModelKey = "";
+            if isfield(m, 'ica') && isstruct(m.ica) && isscalar(m.ica) ...
+                    && all(isfield(m.ica, {'remove', 'source', 'model'})) ...
+                    && isscalar(string(m.ica.source)) && ismember(string(m.ica.source), ["" "suggested" "manual"]) ...
+                    && isscalar(string(m.ica.model))
+                obj.ICARemove = EphysDataset.parseChannelList(m.ica.remove);
+                obj.ICARemoveSource = string(m.ica.source);
+                obj.ICAModelKey = string(m.ica.model);
+            end
             if isfield(m, 'manual_artifacts')
                 ma = m.manual_artifacts;
                 if isempty(ma)
@@ -1445,7 +1550,12 @@ classdef EphysDataset < handle
             %   local: the LocalReferenceMap subtracted first (absent while it
             %   is off, so the records of the other references stay as they
             %   were). What readChunkUV and readWindowUV subtract, so what
-            %   toBin's .bin and spikesToMat's detections carry.
+            %   toBin's .bin and spikesToMat's detections carry. While
+            %   ArtifactConfig.ICA.Enabled is on, also ica: the ICA
+            %   projection taken out before the references (icaRecord,
+            %   with UR and AR, so the file alone rebuilds it); absent while
+            %   it is off, so the records, the .bin's fingerprint and the
+            %   caches made without it stay as they were.
             mode = obj.referenceMode();
             r = struct('mode', char(mode), 'channels', double.empty(1, 0));
             if mode ~= "none"
@@ -1460,6 +1570,9 @@ classdef EphysDataset < handle
                 w.Q = st.Q;
                 w.QAuto = st.QAuto;
                 r.wcar = w;
+            end
+            if obj.icaOn()
+                r.ica = obj.icaRecord();
             end
         end
 
@@ -1805,7 +1918,10 @@ classdef EphysDataset < handle
             %   (Reference.Local) subtracts the dataset's LocalReferenceMap
             %   first, a reference channel per shank or per probe
             %   (applyLocalReference); the common reference is then taken
-            %   over the locally referenced channels.
+            %   over the locally referenced channels. ICA (defaultICA; the
+            %   config's ICA section) takes the dataset's ICA components
+            %   ICARemove out of the recording as stored before both
+            %   references (prepareICA, applyICA).
             cfg = struct( ...
                 'Reference',    "none", ...  % "none" | "car" (mean) | "cmr" (median) | "wcar" (weighted CAR)
                 'ReferenceBadLow',  0.3, ... % x median noise: quieter channels are left out of the reference
@@ -1828,7 +1944,38 @@ classdef EphysDataset < handle
                 'CommonModeThreshold',    1500, ... % uV: that test's threshold
                 'Fill',         "noise", ... % "noise" (Gaussian) | "zero"
                 'NoiseBandHz',  300, ...     % Hz; band the noise level is measured in (0 = broadband)
-                'NoiseSeed',    0);          % RNG seed for the fill (NaN = a new draw each run)
+                'NoiseSeed',    0, ...       % RNG seed for the fill (NaN = a new draw each run)
+                'ICA',          EphysDataset.defaultICA());   % ICA denoising before the references (prepareICA)
+        end
+
+        function c = defaultICA()
+            %defaultICA  The ICA denoising options (ArtifactConfig.ICA; the config's ICA section).
+            %   Enabled (false): every denoised read takes out the dataset's
+            %   ICARemove components (applyICA). Method "picard" | "rica"
+            %   (icaFit). NumComponents NaN = the fit sample's numerical
+            %   rank. The fit sample (prepareICA): segments of FitSegmentSec
+            %   seconds spread evenly over the recording, high-passed at
+            %   FitHighpassHz (0 = none), max(FitSamples, 30 x channels^2)
+            %   rows. Selection "manual" (a run stops on a dataset whose
+            %   components were not chosen, icaProblems) | "auto" (icaSuggest
+            %   chooses for a dataset never reviewed). LineHz and the
+            %   Suggest_* thresholds are icaFit's line ratio and icaSuggest's
+            %   rules (Breadth, CarCorr, LineRatio, Kurtosis, ArtifactRatio;
+            %   NaN = rule off).
+            c = struct( ...
+                'Enabled',       false, ...
+                'Method',        "picard", ...   % "picard" | "rica"
+                'NumComponents', NaN, ...        % NaN = the numerical rank
+                'FitHighpassHz', 1, ...          % Hz; high-pass of the fit sample (0 = none)
+                'FitSegmentSec', 2, ...          % s; length of each segment of the fit sample
+                'FitSamples',    2^20, ...       % rows of the fit sample (at least 30 x channels^2)
+                'Selection',     "manual", ...   % "manual" | "auto"
+                'LineHz',        60, ...         % line frequency of the lineRatio measure
+                'Suggest_Breadth',       0.8, ...
+                'Suggest_CarCorr',       0.8, ...
+                'Suggest_LineRatio',     10, ...
+                'Suggest_Kurtosis',      NaN, ...
+                'Suggest_ArtifactRatio', NaN);
         end
 
         function w = defaultWCAR()
@@ -1930,7 +2077,78 @@ classdef EphysDataset < handle
                 end
             end
             def.ReferenceWCAR = w;
+            def.ICA = EphysDataset.normalizeICA(def.ICA);
             cfg = def;
+        end
+
+        function c = normalizeICA(c)
+            %normalizeICA  The ICA options (ArtifactConfig.ICA) filled from defaultICA.
+            %   C = EphysDataset.normalizeICA(C): field by field, so a
+            %   partial struct keeps the defaults (unknown fields are
+            %   dropped); Enabled as logical and Method and Selection as
+            %   strings when they convert. Nothing is refused here, as for
+            %   the other ArtifactConfig settings (an invalid value is
+            %   refused where it is used): validateICA checks the values,
+            %   and prepareICA and icaProblems call it.
+            d = EphysDataset.defaultICA();
+            if isstruct(c) && isscalar(c)
+                for f = string(fieldnames(d)).'
+                    if isfield(c, f); d.(f) = c.(f); end
+                end
+            end
+            c = d;
+            if isscalar(c.Enabled) && (islogical(c.Enabled) || isnumeric(c.Enabled)) && ismember(double(c.Enabled), [0 1])
+                c.Enabled = logical(c.Enabled);
+            end
+            for f = ["Method" "Selection"]
+                try
+                    c.(f) = string(c.(f));
+                catch
+                end
+            end
+        end
+
+        function c = validateICA(c)
+            %validateICA  The ICA options (ArtifactConfig.ICA) normalized and checked.
+            %   C = EphysDataset.validateICA(C): normalizeICA, then a value
+            %   out of its range is an error (EphysDataset:ICA:Bad): Enabled
+            %   true or false, Method "picard" or "rica", NumComponents NaN
+            %   or a whole number of 1 or more, FitHighpassHz 0 or more,
+            %   FitSegmentSec more than 0, FitSamples a whole number of 1 or
+            %   more, Selection "manual" or "auto", LineHz more than 0, each
+            %   Suggest_* a number (NaN = rule off).
+            c = EphysDataset.normalizeICA(c);
+            bad = @(what) error('EphysDataset:ICA:Bad', 'ArtifactConfig.ICA.%s', what);
+            if ~(isscalar(c.Enabled) && islogical(c.Enabled))
+                bad("Enabled must be true or false.");
+            end
+            if ~(isstring(c.Method) && isscalar(c.Method) && ismember(c.Method, ["picard" "rica"]))
+                bad("Method must be ""picard"" or ""rica"".");
+            end
+            if ~(isstring(c.Selection) && isscalar(c.Selection) && ismember(c.Selection, ["manual" "auto"]))
+                bad("Selection must be ""manual"" or ""auto"".");
+            end
+            num = @(v) isnumeric(v) && isscalar(v) && isreal(v);
+            if ~(num(c.NumComponents) && (isnan(c.NumComponents) || (c.NumComponents >= 1 && c.NumComponents == round(c.NumComponents) && isfinite(c.NumComponents))))
+                bad("NumComponents must be NaN (the rank) or a whole number of 1 or more.");
+            end
+            if ~(num(c.FitHighpassHz) && isfinite(c.FitHighpassHz) && c.FitHighpassHz >= 0)
+                bad("FitHighpassHz must be 0 (none) or a positive frequency.");
+            end
+            if ~(num(c.FitSegmentSec) && isfinite(c.FitSegmentSec) && c.FitSegmentSec > 0)
+                bad("FitSegmentSec must be a positive number of seconds.");
+            end
+            if ~(num(c.FitSamples) && isfinite(c.FitSamples) && c.FitSamples >= 1 && c.FitSamples == round(c.FitSamples))
+                bad("FitSamples must be a whole number of 1 or more.");
+            end
+            if ~(num(c.LineHz) && isfinite(c.LineHz) && c.LineHz > 0)
+                bad("LineHz must be a positive frequency.");
+            end
+            for f = ["Suggest_Breadth" "Suggest_CarCorr" "Suggest_LineRatio" "Suggest_Kurtosis" "Suggest_ArtifactRatio"]
+                if ~num(c.(f))
+                    bad(f + " must be a number (NaN = the rule is off).");
+                end
+            end
         end
 
         function [m, why] = readManifest(file)
@@ -2545,8 +2763,12 @@ classdef EphysDataset < handle
             %   LocalReference only while it is on, so the settings (and the
             %   hashes of them) of a configuration without it stay as they were;
             %   the map itself is in the reference record (referenceInfo).
+            %   Never ICA: the projection a detection read through is in the
+            %   reference record (referenceInfo's ica, its model key and the
+            %   components removed), and the settings of a configuration
+            %   without ICA stay as they were.
             o = EphysDataset.normalizeArtifactConfig(acfg);
-            o = rmfield(o, {'Fill', 'NoiseBandHz', 'NoiseSeed'});
+            o = rmfield(o, {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA'});
             if ~o.LocalReference
                 o = rmfield(o, 'LocalReference');
             end
@@ -2727,7 +2949,11 @@ classdef EphysDataset < handle
             %   (the value used) and QAuto (true when it was worked out).
             %   When REF has local (the local reference subtracted first,
             %   referenceInfo), local: its groups as localReferenceRecord
-            %   gives them.
+            %   gives them. When REF has ica (the ICA projection taken out
+            %   first, icaRecord), ica: icaCompactRecord's (enabled, and
+            %   while it is enabled method, key, remove and channels as
+            %   compact lists; without UR and AR, which the outputs' own
+            %   files keep).
             r = struct('mode', string(ref.mode), 'channels', EphysDataset.formatChannelList(ref.channels));
             if isfield(ref, 'signals')
                 r.signals = cellstr(string(ref.signals));   % a JSON list, also of one
@@ -2742,6 +2968,26 @@ classdef EphysDataset < handle
                 end
                 r.wcar = stringifyNonFinite(r.wcar);   % Q "NaN": automatic, not worked out
             end
+            if isfield(ref, 'ica') && isstruct(ref.ica) && isscalar(ref.ica)
+                r.ica = EphysDataset.icaCompactRecord(ref.ica);
+            end
+        end
+
+        function c = icaCompactRecord(rec)
+            %icaCompactRecord  An ICA record (icaRecord) without UR, AR and the measures.
+            %   C = EphysDataset.icaCompactRecord(REC): enabled and, while
+            %   REC is enabled, method, key, and remove and channels as
+            %   compact lists (formatChannelList). What the manifest's
+            %   records and the caches' fingerprints keep: the key names
+            %   the model, so key and remove name the projection. Not the
+            %   choice's source (the manifest's ica block has it): marking
+            %   the same components "manual" changes no output.
+            c = struct('enabled', isfield(rec, 'enabled') && logical(rec.enabled));
+            if ~c.enabled; return; end
+            c.method = string(rec.method);
+            c.key = string(rec.key);
+            c.remove = EphysDataset.formatChannelList(rec.remove);
+            c.channels = EphysDataset.formatChannelList(rec.channels);
         end
     end
 
@@ -2794,13 +3040,33 @@ s = u + "|" + b;
 end
 
 
+function tf = denoiseOption(opts)
+%denoiseOption  The Denoise option of readChunkUV / readWindowUV: the value
+%   of Reference when it is not given.
+tf = opts.Reference;
+if ~isempty(opts.Denoise); tf = opts.Denoise; end
+end
+
+
+function requireWCARDenoise(obj, denoise)
+%requireWCARDenoise  Refuse a weighted-CAR read without the ICA projection
+%   the state was worked out with (wcarRows applies it to every row).
+if ~denoise && icaMayApply(obj)
+    error('EphysDataset:readChunkUV:WCARWithoutICA', ...
+        ['The weighted CAR of %s is worked out over the ICA-denoised recording, so it cannot be ' ...
+         'read without the ICA projection (Denoise=false). Read with Reference=false, or with Denoise=true.'], obj.Name);
+end
+end
+
+
 function s = editableState(obj)
 %editableState  The properties the manifest holds that someone can change:
 %   what applyManifest restores and writeManifest writes back, as a struct.
 %   mergeManifest compares it with the state noted at the last read or write.
 s = struct();
 for name = ["ProbeFile" "ExcludeChannels" "Tags" "ReferenceExclude" "ReferenceExcludeSource" ...
-        "LocalReferenceMap" "LocalReferenceProbe" "BadChannels" "BadChannelsSource" "ManualArtifacts" "ArtifactAdjustments" "SortingDir" ...
+        "LocalReferenceMap" "LocalReferenceProbe" "BadChannels" "BadChannelsSource" ...
+        "ICARemove" "ICARemoveSource" "ICAModelKey" "ManualArtifacts" "ArtifactAdjustments" "SortingDir" ...
         "BehaviorFile" "TrialPairing" "Processing" "Custom" "Variables" "VariableHistory"]
     s.(name) = obj.(name);
 end

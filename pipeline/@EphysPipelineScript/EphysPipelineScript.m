@@ -27,6 +27,13 @@ classdef EphysPipelineScript
     %   Both return the script text; pass File= to write it (write()).
     %   standalone(cfg, Note=) adds comment lines to its header (a pipeline
     %   run's saved script names the run there; EphysPipeline.writeScript).
+    %   With ICA.Enabled the standalone script carries the ICA section
+    %   (artifactConfig.ICA, stepOptions.ICA), stops before any step on a
+    %   dataset a run must not read (EphysPipeline.requireICA: with
+    %   Selection "manual", components never chosen) and settles each
+    %   dataset's ICA model and components (EphysDataset.prepareICA) before
+    %   the steps, as the runner does; with it off, nothing of ICA is
+    %   written but the config listing.
     %
     %   The literal(value) helper renders strings, string lists, numbers
     %   (including Inf / NaN / []), logicals and structs so that
@@ -142,14 +149,27 @@ classdef EphysPipelineScript
             L(end+1, 1) = "if any(I.Status ~= ""ok""); disp(I(I.Status ~= ""ok"", [""Key"" ""Status"" ""Message""])); end";
             L(end+1, 1) = "";
             L(end+1, 1) = "% Shared settings pushed onto every dataset";
-            L = [L; EphysPipelineScript.structLiteral("artifactConfig", EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference))];
+            ica = logical(cfg.ICA.Enabled);
+            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA);
+            G = cfg.Signals;
+            if ~ica
+                % ICA off: written as before the section existed (the
+                % dataset's own default is off, the hash drops the ticks).
+                acfg = rmfield(acfg, 'ICA');
+                G = rmfield(G, intersect(fieldnames(G), {'LFP_ICA', 'MUA_ICA', 'SPIKE_ICA'}));
+            end
+            L = [L; EphysPipelineScript.structLiteral("artifactConfig", acfg)];
             L = [L; EphysPipelineScript.structLiteral("trialConfig", EphysPipelineConfig.trialConfig(cfg))];
             L = [L; EphysPipelineScript.structLiteral("parallelOpts", EphysPipelineConfig.parallelOptions(cfg.Parallel))];
             L(end+1, 1) = "parallelArgs = namedargs2cell(parallelOpts);   % UseParallel / MaxWorkers for the chunked steps";
             L(end+1, 1) = "% What decides the outputs of Signals, Spikes and Export: each records its hash, and a";
             L(end+1, 1) = "% file whose recorded hash differs was made with other options (OverwriteStale).";
-            L = [L; EphysPipelineScript.structLiteral("stepOptions", struct('Probe', cfg.Probe, 'Reference', cfg.Reference, ...
-                'Artifacts', cfg.Artifacts, 'Signals', cfg.Signals, 'Spikes', cfg.Spikes, 'Export', cfg.Export))];
+            stepOptions = struct('Probe', cfg.Probe, 'Reference', cfg.Reference, ...
+                'Artifacts', cfg.Artifacts, 'Signals', G, 'Spikes', cfg.Spikes, 'Export', cfg.Export);
+            if ica
+                stepOptions.ICA = cfg.ICA;   % EphysPipeline.configHash hashes it while it is on
+            end
+            L = [L; EphysPipelineScript.structLiteral("stepOptions", stepOptions)];
             L(end+1, 1) = "provenance = ephysProvenance();";
             L(end+1, 1) = "provenanceFor = @(step, d) setfield(provenance, 'optionsHash', EphysPipeline.configHash(stepOptions, step, d));";
             L(end+1, 1) = "for k = idx";
@@ -165,6 +185,22 @@ classdef EphysPipelineScript
             L(end+1, 1) = "    d.ArtifactConfig = artifactConfig;";
             L(end+1, 1) = "    d.TrialConfig = trialConfig;        % trial line, line names and polarity, signal rates";
             L(end+1, 1) = "end";
+            if ica && any(arrayfun(@(st) cfg.stepEnabled(st), ["sorting" "signals" "spikes"]))
+                L(end+1, 1) = "% ICA denoising (artifactConfig.ICA): every step that reads a recording takes its";
+                L(end+1, 1) = "% components out first. Each dataset's must be usable before any step runs (with";
+                L(end+1, 1) = "% Selection ""manual"": chosen in EphysPipelineApp's ICA components window, kept in its manifest).";
+                L(end+1, 1) = "hasRecording = @(d) d.NumFiles > 0 && d.RecordingFormat ~= ""unknown"";   % no step reads the others";
+                L(end+1, 1) = "for k = idx";
+                L(end+1, 1) = "    d = P.Datasets(k);";
+                L(end+1, 1) = "    if hasRecording(d); EphysPipeline.requireICA(d); end   % stops with what EphysDataset.icaProblems names";
+                L(end+1, 1) = "end";
+                L(end+1, 1) = "for k = idx   % the model (fitted, or read from <Name>_ica.mat) and, with Selection ""auto"", the suggestion";
+                L(end+1, 1) = "    d = P.Datasets(k);";
+                L(end+1, 1) = "    if ~hasRecording(d); continue; end";
+                L(end+1, 1) = "    d.prepareICA();";
+                L(end+1, 1) = "    EphysPipeline.requireICA(d);   % a model fitted again voids the choice made on the one before";
+                L(end+1, 1) = "end";
+            end
             L(end+1, 1) = "";
 
             % --- probe ---------------------------------------------------------------
@@ -344,7 +380,6 @@ classdef EphysPipelineScript
 
             % --- signals -------------------------------------------------------------
             L = [L; EphysPipelineScript.stepHeader("Signals: derived LFP / MUA / SPIKE / AUX (toMat)", cfg.stepEnabled("signals"))];
-            G = cfg.Signals;
             sigTypes = ["LFP" "MUA" "SPIKE" "AUX"];
             sigTypes = sigTypes([G.LFP G.MUA G.SPIKE G.AUX]);
             % Files the Signals step writes for dataset d (one per type when SeparateFiles).

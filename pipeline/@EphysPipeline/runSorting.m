@@ -169,10 +169,17 @@ for k = 1:n
             iv = obj.artifactIntervalsForStep(d, c.Artifacts.ApplyToSorting, ...   % a detection fills the first half
                 @(done, total, msg) obj.progress("sorting", d.Name, k, n, done / max(total, 1), 2, "artifact intervals, " + msg));
         end
-        lo = 1;   % of 2: the artifact intervals fill the first half, then the weighted CAR's state a quarter
+        % Of 2: the artifact intervals fill the first half; then the ICA
+        % model, when it is fitted here, an eighth ([1 1.25]), and the
+        % weighted CAR's state, worked out over the denoised channels, the
+        % rest of the next quarter (up to 1.5; [1 1.5] without a fit).
+        lo = 1;
         if ~dry
-            lo = 1 + 0.5 * obj.prepareWCARFor(d, @(done, total, msg) obj.progress("sorting", d.Name, k, n, ...
-                1 + done / max(total, 1), 2, msg), [0 0.5]);
+            report = @(done, total, msg) obj.progress("sorting", d.Name, k, n, 1 + done / max(total, 1), 2, msg);
+            lo = 1 + 0.25 * obj.prepareICAFor(d, report, [0 0.25]);
+            if obj.prepareWCARFor(d, report, [lo - 1, 0.5])
+                lo = 1.5;
+            end
         end
         if ~dry; d.prepareBadChannels(); end   % settled first: the options hash (and the .bin's fingerprint) holds the channels left out
         if asyncBin && submitBin(d, k, iv, t0)
@@ -366,9 +373,13 @@ end
                 return
             end
         end
-        % The reference's channels settled here (a suggestion is written to
-        % the manifest), so the worker's copy of the dataset changes nothing
-        % but the .bin and its record.
+        % The ICA model and components (prepared in the loop already: the
+        % worker's copy holds them, ICAState) and the reference's channels
+        % settled here (a suggestion is written to the manifest), so the
+        % worker's copy of the dataset changes nothing but the .bin and its
+        % record. Kilosort4's own CAR is decided by the reference alone
+        % (runKilosort), with or without ICA.
+        bD.prepareICA();
         bD.prepareReference();
         bProv = obj.provenanceFor("sorting", bD);
         RunLock.acquire(bD, "sort", "sort of " + bD.Name + " (" + what + ")", RunId=string(bProv.runId));

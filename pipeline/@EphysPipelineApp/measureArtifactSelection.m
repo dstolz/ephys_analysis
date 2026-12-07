@@ -63,7 +63,7 @@ end
 % --- the settings: the left's controls as they are now --------------------------
 try
     cur = EphysDataset.normalizeArtifactConfig(EphysPipelineConfig.artifactConfig( ...
-        obj.gatherArtifactsSection(), obj.gatherReferenceSection()));
+        obj.gatherArtifactsSection(), obj.gatherReferenceSection(), obj.gatherICASection()));
 catch
     cur = EphysDataset.normalizeArtifactConfig(d.ArtifactConfig);
 end

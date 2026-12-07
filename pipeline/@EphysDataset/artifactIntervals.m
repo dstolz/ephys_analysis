@@ -129,9 +129,11 @@ end
 if isnan(obj.Fs) || isempty(obj.PerFile)
     obj.refreshMetadata();
 end
-% Settle the common reference's channels (and the weighted CAR's state)
-% before any chunk is read.
+% Settle the common reference's channels, the ICA model and its
+% components, and the weighted CAR's state before any chunk is read.
 obj.prepareReference();
+obj.prepareICA();
+requireICA(obj, "artifactIntervals");
 obj.prepareWCAR();
 
 % Resolve detection params (per-call overrides ds.ArtifactConfig).

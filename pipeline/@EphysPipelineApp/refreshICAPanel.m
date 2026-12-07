@@ -1,0 +1,90 @@
+function refreshICAPanel(obj)
+%refreshICAPanel  The Artifacts tab's ICA denoising panel for the active dataset.
+%   Every control but Enable ICA denoising is live only while it is ticked,
+%   and the settings are shown only then (they take no room while ICA is
+%   off); the Components number only while Automatic is unticked; ICA
+%   components... only with a dataset. The line below says the active
+%   dataset's state, from its properties and files only, never fitting
+%   (the fit can take minutes): whether a model was fitted (ICAState, or
+%   <Name>_ica.mat), how many components it has and which are removed, set
+%   by hand or suggested by the rules, and, in red, what a run would stop
+%   on (icaReviewProblems). The Signals tab's ICA ticks follow Enable
+%   (syncConvertEnableStates).
+%
+%   Called from refreshReferencePanel, so wherever the reference panel is
+%   refreshed (a dataset chosen, a config applied, a control changed, a
+%   run ended), and from applyICASection.
+%
+%   See also buildArtifactsTab, gatherICASection, applyICASection, onICAComponents.
+if isempty(obj.ICAEnableCheckBox) || ~isvalid(obj.ICAEnableCheckBox); return; end
+onOff = @(tf) matlab.lang.OnOffSwitchState(logical(tf));
+on = logical(obj.ICAEnableCheckBox.Value);
+set([obj.ICAMethodDropDown, obj.ICAComponentsAutoCheckBox, obj.ICAHighpassField, obj.ICASelectionDropDown], ...
+    'Enable', onOff(on));
+obj.ICAComponentsField.Enable = onOff(on && ~obj.ICAComponentsAutoCheckBox.Value);
+sg = obj.ICAMethodDropDown.Parent;   % the settings' grid takes no room while ICA is off
+sg.Visible = onOff(on);
+sg.Parent.RowHeight{sg.Layout.Row} = 0;
+if on
+    sg.Parent.RowHeight{sg.Layout.Row} = 'fit';
+end
+obj.syncConvertEnableStates();
+
+d = obj.currentDataset();
+obj.ICAComponentsButton.Enable = onOff(on && ~isempty(d));
+L = obj.ICAStatusLabel;
+L.FontColor = [0.4 0.4 0.4];
+if ~on
+    L.Text = "Off: every step reads the recording as stored.";
+    return
+end
+if isempty(d)
+    L.Text = "";
+    return
+end
+
+% the model: held, or in its file (not read: the count is in the model)
+st = d.ICAState;
+nComp = NaN;
+if isstruct(st) && isfield(st, 'nComponents')
+    nComp = st.nComponents;
+end
+inFile = false;
+if isnan(nComp)
+    try
+        inFile = isfile(fullfile(d.outputFolder(), d.Name + "_ica.mat"));
+    catch
+    end
+end
+selection = string(obj.ICASelectionDropDown.Value);
+switch d.ICARemoveSource
+    case "manual",    how = "set by hand";
+    case "suggested", how = "suggested by the rules";
+    otherwise,        how = "";
+end
+if ~isnan(nComp)
+    txt = sprintf("%s: %d components", d.Name, nComp);
+elseif inFile
+    txt = d.Name + ": model fitted (kept in " + d.Name + "_ica.mat)";
+else
+    txt = d.Name + ": not fitted yet (fitted on the first read, or open ICA components...)";
+end
+if how == "" && selection == "auto"
+    txt = txt + "; the suggestion rules pick the components on the first read.";
+elseif how == ""
+    txt = txt + ".";
+elseif isempty(d.ICARemove) && d.ICARemoveSource == "manual"
+    txt = txt + ", none removed (reviewed).";
+elseif isempty(d.ICARemove)
+    txt = txt + ", none removed (" + how + ").";
+else
+    txt = txt + sprintf(", %d removed (%s): %s.", numel(d.ICARemove), how, ...
+        EphysDataset.formatChannelList(d.ICARemove));
+end
+p = icaReviewProblems(d, selection);
+if ~isempty(p)
+    txt = txt + " A run would stop: " + strjoin(p, " ");
+    L.FontColor = [0.75 0.1 0.1];
+end
+L.Text = txt;
+end

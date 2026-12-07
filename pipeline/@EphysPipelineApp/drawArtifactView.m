@@ -486,7 +486,7 @@ else
         "Manual periods (purple) are always removed.";
 end
 cur = EphysDataset.normalizeArtifactConfig(EphysPipelineConfig.artifactConfig( ...
-    obj.gatherArtifactsSection(), obj.gatherReferenceSection()));
+    obj.gatherArtifactsSection(), obj.gatherReferenceSection(), obj.gatherICASection()));
 d = obj.currentDataset();
 if cur.LocalReference && ~isempty(d)   % the active dataset's map, as the preview recorded it (onDetectArtifacts)
     cur.LocalReferenceMap = d.LocalReferenceMap;

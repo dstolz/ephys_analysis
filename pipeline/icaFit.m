@@ -1,0 +1,545 @@
+function model = icaFit(X, opts)
+%icaFit  Fit an ICA model (unmixing U, mixing A) to a sample of a recording, with measures per component.
+%   MODEL = icaFit(X, Fs=..., Name=Value) finds the independent components
+%   of the channels of X: an unmixing matrix U [nComp x nChan], whose rows
+%   give each component's time course from the channels, and a mixing
+%   matrix A [nChan x nComp], whose columns give each component's weight on
+%   every channel. Rows are samples, as everywhere in this repository:
+%       S = (X - MODEL.mean) * U'          the components' time courses
+%       X - MODEL.mean = S * A'            (exactly when nComp = nChan)
+%   Taking the components R out of data is the projection icaProjection
+%   gives, P = I - A(:, R) * U(R, :), applied as Y = X * P' (no mean is
+%   subtracted, so it does not depend on how the rows are cut into chunks).
+%   icaSuggest picks components by the measures below.
+%
+%   Method
+%     1. Center: the mean of the fit rows (those not in Exclude) is
+%        subtracted (MODEL.mean).
+%     2. Whiten with PCA (pca, SVD of the centered fit rows): the principal
+%        directions above the numerical rank (see Rank), each scaled to unit
+%        variance (1/nFit normalization), so the whitened sample Z has
+%        covariance exactly I. NumComponents NaN keeps all of the rank's
+%        directions; a smaller number keeps the largest.
+%     3. Rotate Z to independence, starting from the identity (nothing
+%        random: the same X gives the same model, bit for bit):
+%        "picard" (default): Picard-O (Ablin, Cardoso & Gramfort 2018,
+%           "Faster ICA under orthogonal constraint", ICASSP), called as
+%           picard(Z', 'mode', 'ortho', 'whiten', false, 'w_init', eye(k),
+%           'maxiter', MaxIterations, 'tol', Tolerance). Mode 'ortho' is
+%           picard's default and the one meant for data whitened
+%           beforehand: the rotation W stays orthogonal. Its score
+%           function is psi(y) = tanh(y) (the log-cosh density), and each
+%           component's sign of non-Gaussianity is re-estimated every
+%           iteration, so sub-Gaussian sources (a sinusoid) are found as
+%           well as super-Gaussian ones (spikes, movement artifacts).
+%        "rica": reconstruction ICA (rica, Statistics and Machine Learning
+%           Toolbox) with q = nComp features on Z, ContrastFcn 'logcosh',
+%           Lambda 10, Standardize false, InitialTransformWeights eye(k),
+%           IterationLimit MaxIterations and GradientTolerance Tolerance.
+%           rica's contrast favors super-Gaussian sources only, so the
+%           fit is repeated from its own weights with NonGaussianityIndicator
+%           -1 on the features whose kurtosis is below 3 (sub-Gaussian),
+%           until those signs settle (at most 5 fits). rica does not keep
+%           its weights orthonormal; they are replaced by the nearest
+%           orthonormal matrix, W (W'W)^(-1/2) (polar factor, SVD), as the
+%           components of whitened data are uncorrelated.
+%     4. U = W * (whitening), A = pinv(U) [nChan x nComp]. U * A = I, and
+%        A * U is the projector onto the fitted subspace.
+%     5. Order: by the share of the fit sample's variance each component
+%        explains, largest first. Sign: each component's largest-magnitude
+%        mixing weight is made positive (U's row and A's column flip
+%        together). The measures are those of the components so ordered.
+%
+%   Convergence (a fit that did not converge is error icaFit:NotConverged)
+%     picard returns no flag. Picard-O stops when the largest entry of its
+%     projected relative gradient is below 'tol'; the same quantity is
+%     computed here from the returned sources Y = W * Z' ([k x nFit]):
+%         psi = tanh(Y),  g = psi * Y' / nFit,
+%         s_i = sign(mean(1 - psi(i,:).^2) - g(i,i))  (sub/super-Gaussian),
+%         G = (diag(s) * g - (diag(s) * g)') / 2,
+%     and the fit converged when max(abs(G(:))) < Tolerance, the test
+%     picardo.m applies (it is the same number when picard stopped on it;
+%     when it ran out of iterations, it is the gradient of the last step).
+%     MODEL.convergence holds the value. rica: not converged when a
+%     warning about convergence or the iteration limit was raised during
+%     the fit (lastwarn, cleared before it), or when its FitInfo reports
+%     MaxIterations iterations; or when its weights are singular, or the
+%     signs did not settle.
+%
+%   Rank
+%     The numerical rank is the number of singular values of the centered
+%     fit sample above 10 * nChan * eps(class(X)) times the largest, so
+%     rounding (single: about 1e-5 for 8 channels; double: 2e-14) does not
+%     count as a direction. A rank below nChan (one channel the sum of
+%     others, an average-referenced recording) is reported in MODEL.rank
+%     and the null directions are left out of the fit: U maps them to 0,
+%     so every projection leaves them as they are. It is not an error.
+%
+%   Inputs
+%     X   [nSamples x nChan], single or double (worked on in double), all
+%         finite: the fit sample, high-passed by the caller (the pipeline
+%         high-passes each segment, EphysDataset.prepareICA).
+%
+%   Options
+%     Fs              Hz, required: the sample rate of X.
+%     Method          "picard" (default) | "rica".
+%     NumComponents   NaN (default) = the numerical rank; else an integer
+%                     from 1 to the rank.
+%     Exclude         logical [nSamples x 1] (default none): rows left out
+%                     of the fit (manual artifact periods), but measured by
+%                     artifactRatio and included in the spectra.
+%     SegmentSamples  NaN (default) = X is one contiguous stretch; else X
+%                     is contiguous segments of this many rows each (nSamples
+%                     a multiple of it). Spectra are taken within segments
+%                     and averaged; never across a segment boundary.
+%     LineHz          Hz (default 60): the line frequency of lineRatio; 0 or
+%                     NaN = no lineRatio (NaN).
+%     MaxIterations   NaN (default) = the method's own: 500 for picard (as
+%                     python-picard), 1000 for rica (its IterationLimit).
+%     Tolerance       NaN (default) = 1e-7 for picard (the gradient test
+%                     above, as python-picard), 1e-6 for rica (its
+%                     GradientTolerance).
+%
+%   MODEL fields
+%     schema (1), method, options (the options as run: Method,
+%     NumComponents, SegmentSamples, LineHz, MaxIterations, Tolerance,
+%     RankTolerance, nExcluded, Solver = the solver's settings), Fs,
+%     nSamples (fit rows used), nChannels, nComponents, rank, mean
+%     [1 x nChan], U [nComp x nChan], A [nChan x nComp], converged (true),
+%     iterations (picard: NaN, not reported; rica: from FitInfo when it
+%     has them, else NaN), convergence (struct: criterion, value,
+%     threshold), measures, channelShare.
+%     measures, a struct of [nComp x 1] columns:
+%       varShare       the share of the fit sample's total variance (sum
+%                      over channels) the component carries:
+%                      sum(A(:,k).^2) * var(S(:,k)) / sum(var(X)). They sum
+%                      to the share the fitted subspace holds (1 at full
+%                      rank).
+%       breadth        participation ratio of the mixing column,
+%                      (sum a.^2)^2 / (nChan * sum a.^4), in (0, 1]: 1 when
+%                      every channel has the same weight, 1/nChan when one
+%                      channel holds it all.
+%       kurtosis       kurtosis of the time course on the fit rows (3 for
+%                      a Gaussian; larger = spikier).
+%       lineRatio      pwelch spectrum of the time course (Hann window of
+%                      min(round(Fs), SegmentSamples) samples, half
+%                      overlapping; averaged over the segments, all rows):
+%                      the power at LineHz and each harmonic below Nyquist
+%                      (the largest bin within one bin of it) summed, over
+%                      the sum of the mean power of the bins 3 to 10 bins
+%                      on either side (fewer when LineHz is near the bin
+%                      width; NaN when not even 3..4 fit). About 1-2 for a
+%                      source without line noise.
+%       carCorr        correlation of the time course with the fit
+%                      sample's mean across channels (NaN when that mean is
+%                      zero to rounding: an average-referenced recording).
+%       artifactRatio  the share of the component's energy (sum of
+%                      squares of S over all rows) in the Exclude rows,
+%                      over the share of rows excluded: about 1 for a
+%                      component that is the same in and out of the
+%                      excluded periods, large for one that lives in
+%                      them. NaN without Exclude rows.
+%     channelShare   [nChan x nComp]: the share of each channel's variance
+%                    on the fit rows each component carries,
+%                    A(i,k)^2 * var(S(:,k)) / var(X(:,i)) (rows sum to at
+%                    most 1; NaN for a channel without variance).
+%
+%   Errors: icaFit:Fs, :Method, :NumComponents, :Exclude, :SegmentSamples,
+%   :LineHz, :MaxIterations, :Tolerance, :NonFinite, :TooFewSamples, :Rank
+%   (no variance), :NoPicard, :NoRica, :NotConverged.
+%
+%   Requires the Statistics and Machine Learning Toolbox (pca, kurtosis,
+%   corr; rica for Method "rica") and the Signal Processing Toolbox
+%   (pwelch, hann). Method "picard" needs Picard's MATLAB code
+%   (github.com/pierreablin/picard, folder matlab_octave, BSD 3-clause; not
+%   bundled), which usePicard puts on the path.
+%
+%   See also icaProjection, icaSuggest, usePicard, EphysDataset.prepareICA,
+%   EphysDataset.applyICA, pca, rica, pwelch.
+
+arguments
+    X {mustBeFloat, mustBeReal}
+    opts.Fs (1,1) double = NaN
+    opts.Method (1,1) string = "picard"
+    opts.NumComponents (1,1) double = NaN
+    opts.Exclude = []
+    opts.SegmentSamples (1,1) double = NaN
+    opts.LineHz (1,1) double = 60
+    opts.MaxIterations (1,1) double = NaN
+    opts.Tolerance (1,1) double = NaN
+end
+
+if ~ismatrix(X)
+    error('icaFit:Size', 'X must be a [nSamples x nChan] matrix.');
+end
+[nS, nCh] = size(X);
+checkOptions(opts, nCh);
+if ~all(isfinite(X), 'all')
+    error('icaFit:NonFinite', 'X must be finite: NaN or Inf samples cannot be fitted.');
+end
+excl = excludedRows(opts.Exclude, nS);
+segLen = segmentLength(opts.SegmentSamples, nS);
+[maxIter, tol] = solverLimits(opts);
+requireMethod(opts.Method);
+
+fitRows = ~excl;
+nFit = nnz(fitRows);
+if nFit <= nCh
+    error('icaFit:TooFewSamples', ['The fit needs more rows than channels: %d row(s) ' ...
+        '(Exclude left out %d) for %d channel(s).'], nFit, nnz(excl), nCh);
+end
+
+% 1. Center on the fit rows.
+Xf = double(X(fitRows, :));
+mu = mean(Xf, 1);
+Xf = Xf - mu;
+varCh = mean(Xf.^2, 1);               % each channel's variance (1/nFit)
+totVar = sum(varCh);
+
+% 2. Whiten (PCA). Singular values relative to the largest: sqrt of the
+%    eigenvalue ratios (pca's normalization cancels).
+[coeff, ~, latent] = pca(Xf, 'Centered', false, 'Economy', true, 'Algorithm', 'svd');
+rankTol = 10 * nCh * double(eps(class(X)));
+if isempty(latent) || ~(latent(1) > 0)
+    error('icaFit:Rank', 'The fit sample has no variance: there is nothing to fit.');
+end
+rel = sqrt(max(latent, 0) / latent(1));
+r = nnz(rel > rankTol);
+k = r;
+if ~isnan(opts.NumComponents)
+    k = opts.NumComponents;
+    if k > r
+        error('icaFit:NumComponents', ['NumComponents (%d) is above the numerical rank of the ' ...
+            'fit sample (%d of %d channels): a null direction cannot be unmixed.'], k, r, nCh);
+    end
+end
+C = coeff(:, 1:k);                    % [nCh x k], orthonormal columns
+Z = Xf * C;                           % [nFit x k]
+sd = sqrt(mean(Z.^2, 1));             % [1 x k]
+Z = Z ./ sd;                          % covariance (1/nFit) exactly I
+Wh = (C ./ sd).';                     % [k x nCh]: Z = Xf * Wh'
+
+% 3. Rotate.
+switch opts.Method
+    case "picard"
+        [W, conv, iters, solver] = rotatePicard(Z, maxIter, tol);
+    case "rica"
+        [W, conv, iters, solver] = rotateRica(Z, maxIter, tol);
+end
+clear Z
+
+% 4. Unmixing and mixing.
+U = W * Wh;                           % [k x nCh]
+A = pinv(U);                          % [nCh x k]
+S = Xf * U.';                         % [nFit x k], centered
+
+% 5. Order by variance explained, then the sign of the largest weight.
+varS = mean(S.^2, 1);                 % [1 x k]
+share = sum(A.^2, 1) .* varS / totVar;
+[~, ord] = sort(share, 'descend');    % stable: ties keep their order
+U = U(ord, :);
+A = A(:, ord);
+S = S(:, ord);
+[~, im] = max(abs(A), [], 1);
+sg = sign(A(sub2ind(size(A), im, 1:k)));
+sg(sg == 0) = 1;
+A = A .* sg;
+U = U .* sg.';
+S = S .* sg;
+varS = varS(ord);
+
+% Measures.
+m = struct();
+m.varShare = (sum(A.^2, 1) .* varS / totVar).';
+m.breadth = (sum(A.^2, 1).^2 ./ (nCh * sum(A.^4, 1))).';
+m.kurtosis = kurtosis(S).';
+car = mean(Xf, 2);
+if mean(car.^2) > (rankTol^2) * (totVar / nCh)
+    m.carCorr = corr(S, car);
+else
+    m.carCorr = NaN(k, 1);            % no common average to correlate with
+end
+clear Xf
+[m.lineRatio, m.artifactRatio] = segmentMeasures(X, mu, U, excl, segLen, opts.Fs, opts.LineHz);
+channelShare = A.^2 .* varS ./ varCh.';
+
+options = struct('Method', opts.Method, 'NumComponents', opts.NumComponents, ...
+    'SegmentSamples', opts.SegmentSamples, 'LineHz', opts.LineHz, 'MaxIterations', maxIter, ...
+    'Tolerance', tol, 'RankTolerance', rankTol, 'nExcluded', nnz(excl), 'Solver', solver);
+model = struct('schema', 1, 'method', opts.Method, 'options', options, 'Fs', opts.Fs, ...
+    'nSamples', nFit, 'nChannels', nCh, 'nComponents', k, 'rank', r, 'mean', mu, ...
+    'U', U, 'A', A, 'converged', true, 'iterations', iters, 'convergence', conv, ...
+    'measures', m, 'channelShare', channelShare);
+end
+
+
+function checkOptions(opts, nCh)
+%checkOptions  Required options and ranges.
+bad = @(id, varargin) error(['icaFit:' id], varargin{:});
+if ~(isfinite(opts.Fs) && opts.Fs > 0)
+    bad('Fs', 'Fs (the sample rate, Hz) is required and must be finite and positive.');
+end
+if ~ismember(opts.Method, ["picard" "rica"])
+    bad('Method', 'Method must be "picard" or "rica", not "%s".', opts.Method);
+end
+n = opts.NumComponents;
+if ~(isnan(n) || (n >= 1 && n <= nCh && n == round(n)))
+    bad('NumComponents', 'NumComponents must be NaN (the numerical rank) or an integer from 1 to %d (the channels).', nCh);
+end
+s = opts.SegmentSamples;
+if ~(isnan(s) || (s >= 1 && s == round(s) && isfinite(s)))
+    bad('SegmentSamples', 'SegmentSamples must be NaN (one segment) or a positive integer.');
+end
+if ~(isnan(opts.LineHz) || (opts.LineHz >= 0 && isfinite(opts.LineHz)))
+    bad('LineHz', 'LineHz must be NaN or 0 (no line ratio), or a positive frequency (Hz).');
+end
+it = opts.MaxIterations;
+if ~(isnan(it) || (it >= 1 && it == round(it) && isfinite(it)))
+    bad('MaxIterations', 'MaxIterations must be NaN (the method''s default) or a positive integer.');
+end
+if ~(isnan(opts.Tolerance) || (opts.Tolerance > 0 && isfinite(opts.Tolerance)))
+    bad('Tolerance', 'Tolerance must be NaN (the method''s default) or finite and positive.');
+end
+end
+
+
+function excl = excludedRows(e, nS)
+%excludedRows  The Exclude option as a logical column of nS rows ([] = none).
+if isempty(e)
+    excl = false(nS, 1);
+    return
+end
+ok = (islogical(e) || (isnumeric(e) && all(e(:) == 0 | e(:) == 1))) && isvector(e) && numel(e) == nS;
+if ~ok
+    error('icaFit:Exclude', 'Exclude must be a logical vector with one value per row of X (%d), not %s %s.', ...
+        nS, mat2str(size(e)), class(e));
+end
+excl = logical(e(:));
+end
+
+
+function L = segmentLength(s, nS)
+%segmentLength  The rows per segment (all rows when SegmentSamples is NaN).
+if isnan(s)
+    L = nS;
+    return
+end
+if mod(nS, s) ~= 0
+    error('icaFit:SegmentSamples', ['X''s rows (%d) must be whole segments of SegmentSamples ' ...
+        '(%d) rows each.'], nS, s);
+end
+L = s;
+end
+
+
+function [maxIter, tol] = solverLimits(opts)
+%solverLimits  MaxIterations and Tolerance, the method's defaults for NaN.
+switch opts.Method
+    case "picard"
+        def = [500 1e-7];   % python-picard's max_iter and tol
+    otherwise
+        def = [1000 1e-6];  % rica's IterationLimit and GradientTolerance
+end
+maxIter = opts.MaxIterations;
+if isnan(maxIter); maxIter = def(1); end
+tol = opts.Tolerance;
+if isnan(tol); tol = def(2); end
+end
+
+
+function requireMethod(method)
+%requireMethod  Error naming what to install when the method's code is missing.
+if method == "picard" && ~usePicard()
+    error('icaFit:NoPicard', ['Method "picard" needs Picard''s MATLAB code (picard.m), which is not on ' ...
+        'the path. Get it from https://github.com/pierreablin/picard and put its matlab_octave folder ' ...
+        'on the path, set the environment variable PICARD_DIR to that folder, or clone the repository ' ...
+        'beside this one (usePicard looks there). Or use Method "rica".']);
+end
+if method == "rica" && ~(any(exist('rica', 'file') == [2 6]) && license('test', 'Statistics_Toolbox'))
+    error('icaFit:NoRica', ['Method "rica" needs the Statistics and Machine Learning Toolbox (rica, ' ...
+        'R2017a or later). Install it, or use Method "picard".']);
+end
+end
+
+
+function [W, conv, iters, solver] = rotatePicard(Z, maxIter, tol)
+%rotatePicard  Picard-O on the whitened sample Z [nFit x k]; W [k x k], S = Z * W'.
+k = size(Z, 2);
+solver = struct('function', "picard", 'mode', "ortho", 'whiten', false, 'w_init', "eye", ...
+    'maxiter', maxIter, 'tol', tol);
+[Y, W] = picard(Z.', 'mode', 'ortho', 'whiten', false, 'w_init', eye(k), ...
+    'maxiter', maxIter, 'tol', tol);
+g = picardGradient(Y);
+conv = struct('criterion', "max |projected relative gradient| of Picard-O (tanh score)", ...
+    'value', g, 'threshold', tol);
+iters = NaN;
+if ~(g < tol)
+    error('icaFit:NotConverged', ['Picard did not converge in %d iterations: the largest projected ' ...
+        'gradient is %.3g, above Tolerance %.3g. Raise MaxIterations, or fit on more samples.'], ...
+        maxIter, g, tol);
+end
+end
+
+
+function gmax = picardGradient(Y)
+%picardGradient  max |G| of picardo.m's stopping test, from its sources Y [k x T].
+T = size(Y, 2);
+psiY = tanh(Y);
+psidY_mean = -mean(psiY.^2, 2) + 1;
+g = (psiY * Y') / T;
+K = psidY_mean - diag(g);
+signs = sign(K);
+g = diag(signs) * g;
+G = (g - g') / 2;
+gmax = max(max(abs(G)));
+end
+
+
+function [W, conv, iters, solver] = rotateRica(Z, maxIter, tol)
+%rotateRica  rica on the whitened sample Z [nFit x k], sign-adaptive, made
+%   orthonormal; W [k x k], S = Z * W'.
+k = size(Z, 2);
+lambda = 10;
+sigma = ones(k, 1);
+Wt = eye(k);                          % TransformWeights [k x k]: features = Z * Wt
+iters = 0;
+perFit = 0;                           % the most iterations of one fit
+rounds = 0;
+settled = false;
+while ~settled && rounds < 5
+    rounds = rounds + 1;
+    args = {'IterationLimit', maxIter, 'GradientTolerance', tol, 'Lambda', lambda, ...
+        'Standardize', false, 'ContrastFcn', 'logcosh', 'InitialTransformWeights', Wt, ...
+        'VerbosityLevel', 0};
+    if any(sigma < 0)
+        args = [args, {'NonGaussianityIndicator', sigma}]; %#ok<AGROW>
+    end
+    lastwarn('');
+    mdl = rica(Z, k, args{:});
+    [wmsg, wid] = lastwarn;
+    [n, hitLimit] = ricaIterations(mdl, maxIter);
+    iters = iters + n;
+    perFit = max(perFit, n);
+    if hitLimit || contains(lower(string(wmsg) + " " + string(wid)), ["converge" "iteration"])
+        error('icaFit:NotConverged', ['rica did not converge in %d iterations (fit %d)%s. Raise ' ...
+            'MaxIterations, or fit on more samples.'], maxIter, rounds, warnText(wmsg));
+    end
+    Wt = mdl.TransformWeights;
+    newSigma = ones(k, 1);
+    newSigma(kurtosis(Z * Wt).' < 3) = -1;   % sub-Gaussian features
+    settled = isequal(newSigma, sigma);
+    sigma = newSigma;
+end
+if ~settled
+    error('icaFit:NotConverged', ['rica did not settle which components are sub-Gaussian in %d fits. ' ...
+        'Use Method "picard".'], rounds);
+end
+R = Wt.';                             % [k x k]: S = Z * R'
+[u, sv, v] = svd(R);
+if ~(min(diag(sv)) > 1e-8 * max(diag(sv)))
+    error('icaFit:NotConverged', 'rica''s weights are singular: two features learned the same direction.');
+end
+W = u * v';                           % the nearest orthonormal matrix (polar factor)
+conv = struct('criterion', "rica: no convergence warning, fewer than MaxIterations iterations in each fit", ...
+    'value', perFit, 'threshold', maxIter);
+if perFit == 0; conv.value = NaN; end   % FitInfo had no iteration count
+if iters == 0; iters = NaN; end      % FitInfo had no iteration count
+solver = struct('function', "rica", 'ContrastFcn', "logcosh", 'Lambda', lambda, 'Standardize', false, ...
+    'InitialTransformWeights', "eye", 'IterationLimit', maxIter, 'GradientTolerance', tol, ...
+    'NonGaussianityIndicator', sigma.', 'fits', rounds, 'orthonormalized', true);
+end
+
+
+function [n, hitLimit] = ricaIterations(mdl, maxIter)
+%ricaIterations  The iterations rica reports in FitInfo (0 when it reports
+%   none), and whether they reached the limit. Read defensively: FitInfo
+%   may be a struct or a table, and may lack an iteration count.
+n = 0;
+hitLimit = false;
+fi = [];
+if isprop(mdl, 'FitInfo')
+    fi = mdl.FitInfo;
+end
+if isstruct(fi)
+    names = fieldnames(fi);
+elseif istable(fi)
+    names = fi.Properties.VariableNames;
+else
+    return
+end
+hit = find(strcmpi(names, 'Iteration') | strcmpi(names, 'Iterations'), 1);
+if isempty(hit)
+    return
+end
+v = fi.(names{hit});
+if isnumeric(v) && ~isempty(v)
+    n = max(double(v(:)));
+    hitLimit = n >= maxIter;
+end
+end
+
+
+function t = warnText(msg)
+%warnText  ": <message>" for a warning raised during the fit, else "".
+t = '';
+if ~isempty(msg)
+    t = [': ' char(msg)];
+end
+end
+
+
+function [lineRatio, artifactRatio] = segmentMeasures(X, mu, U, excl, segLen, Fs, lineHz)
+%segmentMeasures  lineRatio (spectra within segments, averaged) and
+%   artifactRatio (energy in the Exclude rows), from every row of X, one
+%   segment at a time.
+[nS, ~] = size(X);
+k = size(U, 1);
+doLine = isfinite(lineHz) && lineHz > 0;
+L = min(round(Fs), segLen);
+nSeg = nS / segLen;
+Pxx = 0;
+eIn = zeros(1, k);
+eAll = zeros(1, k);
+for g = 1:nSeg
+    rows = (g - 1) * segLen + (1:segLen);
+    Sg = (double(X(rows, :)) - mu) * U.';     % [segLen x k]
+    eAll = eAll + sum(Sg.^2, 1);
+    ex = excl(rows);
+    if any(ex)
+        eIn = eIn + sum(Sg(ex, :).^2, 1);
+    end
+    if doLine && L >= 8
+        [p, f] = pwelch(Sg, hann(L, 'periodic'), floor(L / 2), L, Fs);
+        Pxx = Pxx + p;
+    end
+end
+artifactRatio = NaN(k, 1);
+if any(excl)
+    artifactRatio = ((eIn ./ eAll) / (nnz(excl) / nS)).';
+end
+lineRatio = NaN(k, 1);
+if ~(doLine && L >= 8)
+    return
+end
+Pxx = Pxx / nSeg;
+df = f(2) - f(1);
+nb = min(10, floor(lineHz / (2 * df)));
+if nb < 4
+    return
+end
+num = zeros(1, k);
+den = zeros(1, k);
+used = 0;
+for h = 1:floor((Fs / 2) / lineHz)
+    b = round(h * lineHz / df) + 1;           % f(b) is the bin nearest h * LineHz
+    if b + nb > numel(f)
+        break
+    end
+    num = num + max(Pxx(b - 1:b + 1, :), [], 1);
+    den = den + mean(Pxx([b - nb:b - 3, b + 3:b + nb], :), 1);
+    used = used + 1;
+end
+if used > 0
+    lineRatio = (num ./ den).';
+end
+end

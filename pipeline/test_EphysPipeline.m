@@ -14,6 +14,11 @@ function test_EphysPipeline()
 %   same name under one output root, an unsorted dataset that cannot label
 %   units, associations whose files are offline, an unreadable manifest,
 %   Kilosort4 runs already queued or going, and the manifest's own parsing.
+%   ICA denoising (no model is fitted): the hashes are those of a config
+%   without the ICA section while it is off and change with it, the
+%   components and the ticks; the "error: ICA" plan rows of a dataset never
+%   reviewed under Selection "manual" (none under "auto"), checkRun and
+%   prepareICAFor refusing it, the dry run's text.
 %   Steps needing the Signal Processing Toolbox (toMat) are checked only when
 %   it is licensed.
 %
@@ -198,6 +203,98 @@ pP.reset();
 cfgV = cfg; cfgV.Sorting.PythonExe = "";
 pV = EphysPipeline(cfgV, Project=pipe.Project, Refresh=false);
 check(strcmp(errorId(@() pV.run()), 'EphysPipeline:ConfigInvalid'), 'run refuses an invalid config');
+
+fprintf('\n== 2a. ICA denoising: hashes, plan rows, checkRun, prepareICAFor (nothing is fitted) ==\n');
+pipe.Config = cfg;
+keepICA = {d1.ICARemove, d1.ICARemoveSource, d1.ICAModelKey};
+icaSteps = ["sorting" "signals" "spikes"];
+hashes = @(c) [EphysPipeline.configHash(c, "sorting", d1), EphysPipeline.configHash(c, "signals", d1), ...
+    EphysPipeline.configHash(c, "spikes", d1)];   % in the order of icaSteps
+% The config as it was before the ICA section existed: no ICA section, no <TYPE>_ICA ticks
+% (a standalone script's stepOptions made then looks like this).
+noICA = struct('Probe', cfg.Probe, 'Reference', cfg.Reference, 'Artifacts', cfg.Artifacts, ...
+    'Signals', rmfield(cfg.Signals, {'LFP_ICA', 'MUA_ICA', 'SPIKE_ICA'}), 'Spikes', cfg.Spikes, ...
+    'Sorting', cfg.Sorting, 'Export', cfg.Export);
+hOff = hashes(cfg);
+check(isequal(hOff, hashes(noICA)), ...
+    'ICA off: the sorting, signals and spikes hashes are those of the config without the ICA section and the <TYPE>_ICA ticks');
+cfgTk = cfg; cfgTk.Signals.LFP_ICA = false; cfgTk.ICA.Method = "rica";
+d1.ICARemove = [1 2]; d1.ICARemoveSource = "manual"; d1.ICAModelKey = "model-a";
+check(isequal(hashes(cfgTk), hOff), 'ICA off: its settings, the ticks and the dataset''s components change no hash');
+cfgOn = cfg; cfgOn.ICA.Enabled = true; cfgOn.ICA.Method = "rica";   % rica: the Statistics and Machine Learning Toolbox, no package to install
+hOn = hashes(cfgOn);
+check(all(hOn ~= hOff), 'ICA on: the sorting, signals and spikes hashes change');
+d1.ICARemove = 2;
+hRm = hashes(cfgOn);
+check(all(hRm ~= hOn), 'another choice of components (ICARemove): every hash changes');
+d1.ICAModelKey = "model-b";
+hKey = hashes(cfgOn);
+check(all(hKey ~= hRm), 'the same components of another model (ICAModelKey): every hash changes');
+ticksOk = true;
+for t = ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]
+    cT = cfgOn; cT.Signals.(t) = false;
+    hT = hashes(cT);
+    ticksOk = ticksOk && hT(2) ~= hKey(2) && hT(1) == hKey(1) && hT(3) == hKey(3);
+end
+check(ticksOk, 'each <TYPE>_ICA tick changes the signals hash only');
+acOff = EphysPipeline.detectionConfig(cfg);
+fpOff = EphysPipeline.artifactFingerprint(acOff, d1);
+acOn = EphysPipeline.detectionConfig(cfgOn);
+check(~contains(fpOff, """ICA""") && ~contains(fpOff, """ica""") && acOn.ICA.Enabled && acOn.ICA.Method == "rica", ...
+    'ICA off: the artifact cache''s fingerprint holds nothing of it; the detection config carries the ICA section');
+fpOn = EphysPipeline.artifactFingerprint(acOn, d1);
+d1.ICARemove = [];
+check(contains(fpOn, """ica""") && fpOn ~= fpOff && EphysPipeline.artifactFingerprint(acOn, d1) == fpOff, ...
+    'ICA on: the fingerprint holds the model and the components taken out; none taken out, it is the one without ICA');
+
+d1.ICARemove = []; d1.ICARemoveSource = ""; d1.ICAModelKey = "";   % never reviewed
+pC = EphysPipeline(cfgOn, Project=pipe.Project, Refresh=false);
+pC.LogFcn = @(m) appendLog(m);
+check(d1.icaOn() && d1.ArtifactConfig.ICA.Method == "rica", 'the ICA section is carried onto the datasets'' ArtifactConfig');
+TC = pC.plan(Steps=icaSteps);
+probs = d1.icaProblems();
+check(~isempty(probs) && height(TC) == 3 && all(TC.Status == "error: ICA") && all(TC.Note == strjoin(probs, " ")), ...
+    'Selection "manual", components never chosen: the sorting, signals and spikes rows stop on the dataset (icaProblems'' text)');
+check(strcmp(errorId(@() pC.checkRun(Steps=icaSteps)), 'EphysPipeline:PlanInvalid') ...
+    && strcmp(errorId(@() pC.run(Steps="spikes", DryRun=true)), 'EphysPipeline:PlanInvalid'), ...
+    'checkRun refuses it, and a dry run stops on it too');
+heardICA = 0;
+    function hearICA(varargin); heardICA = heardICA + 1; end
+check(strcmp(errorId(@() pC.prepareICAFor(d1, @hearICA, [0 1])), 'EphysPipeline:ICA') && heardICA == 0, ...
+    'a step called on its own stops on it before fitting anything (prepareICAFor: EphysPipeline:ICA)');
+cfgOnA = cfgOn; cfgOnA.Artifacts.Enabled = true;
+pC.Config = cfgOnA;
+TA = pC.plan(Steps="artifacts");
+cfgOnA.Artifacts.Enabled = false;
+pC.Config = cfgOnA;
+TA0 = pC.plan(Steps="artifacts");
+check(TA.Status == "error: ICA" && TA0.Status == "ready", 'the artifacts row stops on it only while automatic detection is on');
+cfgOnS = cfgOn; cfgOnS.Signals.LFP_ICA = false; cfgOnS.Signals.BlankArtifacts = false;
+pC.Config = cfgOnS;
+TS = pC.plan(Steps=icaSteps);
+check(TS.Status(TS.Step == "signals") == "ready" && all(TS.Status(TS.Step ~= "signals") == "error: ICA"), ...
+    'no derived signal takes it: the signals row goes on');
+cfgAuto = cfgOn; cfgAuto.ICA.Selection = "auto";
+pC.Config = cfgAuto;
+TC = pC.plan(Steps=icaSteps);
+check(~any(TC.Status == "error: ICA"), 'Selection "auto": a dataset without a model or a choice is no error (the run fits and suggests)');
+pC.Config = cfgOn;
+d1.ICARemoveSource = "manual";   % reviewed: nothing to remove
+TC = pC.plan(Steps=icaSteps);
+check(~any(TC.Status == "error: ICA") && isempty(d1.icaProblems()), 'components reviewed by hand: no ICA error');
+pC.reset();
+pC.runSignals(DryRun=true);
+check(contains(pC.Results.Message(1), "LFP ICA denoised"), 'the signals dry run names the signals that take ICA');
+pipe.Config = cfg;
+pipe.reset();
+pipe.runSignals(DryRun=true);
+check(~contains(pipe.Results.Message(1), "ICA"), 'with ICA off it says nothing of it');
+nLog = numel(logs);
+heardICA = 0;
+check(~pipe.prepareICAFor(d1, @hearICA, [0 1]) && numel(logs) == nLog && heardICA == 0, ...
+    'ICA off: prepareICAFor does nothing, reports and logs nothing (WORKED false)');
+d1.ICARemove = keepICA{1}; d1.ICARemoveSource = keepICA{2}; d1.ICAModelKey = keepICA{3};
+pipe.reset();
 
 fprintf('\n== 3. probe + behavior preflights ==\n');
 pP.checkProbes();

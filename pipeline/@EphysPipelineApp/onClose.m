@@ -94,6 +94,9 @@ end
 if ~isempty(obj.ArtRefLocalDialog) && isvalid(obj.ArtRefLocalDialog)
     delete(obj.ArtRefLocalDialog);
 end
+if ~isempty(obj.ICADialog) && isvalid(obj.ICADialog)
+    delete(obj.ICADialog);
+end
 if ~isempty(obj.TagDialog) && isvalid(obj.TagDialog)
     delete(obj.TagDialog);
 end

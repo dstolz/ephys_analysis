@@ -32,7 +32,17 @@ function buildArtifactsTab(obj)
 %   beside it, Give new datasets their probe's default
 %   (Reference.LocalAutoAssign: saveLocalReferenceDefault makes a probe's).
 %
-%   Above it, the bad channels (Artifacts.ExcludeBadChannels): with the box
+%   Between the two, ICA denoising (the config's ICA section:
+%   gatherICASection / applyICASection; refreshICAPanel): a model fitted
+%   once per recording on a sample of it (EphysDataset.prepareICA, kept in
+%   <Name>_ica.mat), whose chosen components are removed from every read
+%   of the recording, as stored, before the local and the common
+%   reference. Which components is each dataset's own, kept in its
+%   manifest (EphysDataset.ICARemove), picked in ICA components...
+%   (onICAComponents, ICAComponentsDialog). The panel is compact: its
+%   settings take no room while ICA is off.
+%
+%   Above them, the bad channels (Artifacts.ExcludeBadChannels): with the box
 %   ticked, the active dataset's channels whose noise floor lies outside
 %   the reference's Good noise band are left out of every step - the
 %   reference, artifact detection, spike detection, the sorter's chanMap
@@ -43,7 +53,7 @@ function buildArtifactsTab(obj)
 %   and so does a right-click on a channel's lane in the viewer (laneMenu),
 %   which draws them gray (drawArtifactView), as the table grays their rows.
 %
-%   Three columns: the reference and the detection settings with the manual
+%   Three columns: the bad channels, ICA, the reference and the detection settings with the manual
 %   periods below them, the viewer (the plot takes the full height), and the preview's
 %   summary with its per-channel table. With a probe assigned to the
 %   dataset the viewer and the table can follow the probe layout, show one
@@ -70,16 +80,17 @@ g.Padding     = [10 10 10 10];
 changed = @(~,~) obj.onArtifactControlsChanged();
 
 % =========== left: bad channels, the reference, the controls, then the manual periods ===========
-left = uigridlayout(g, [4 1]);
+left = uigridlayout(g, [5 1]);
 left.Layout.Column = 1;
 left.Padding = [0 0 0 0];
-left.RowHeight = {'fit', 'fit', '1x', 210};
+left.RowHeight = {'fit', 'fit', 'fit', '1x', 210};
 
 buildBadChannelsPanel(obj, left, changed);
+buildICAPanel(obj, left, changed);
 buildReferencePanel(obj, left, changed);
 
 ctrl = uipanel(left, "Title", "Automatic artifact detection");
-ctrl.Layout.Row = 3;
+ctrl.Layout.Row = 4;
 
 nRows = 19;
 cg = uigridlayout(ctrl, [nRows 2]);
@@ -224,7 +235,7 @@ obj.ArtStatusLabel = uilabel(cg, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWr
 obj.ArtStatusLabel.Layout.Row = row; obj.ArtStatusLabel.Layout.Column = [1 2];
 
 manual = uipanel(left);
-manual.Layout.Row = 4;
+manual.Layout.Row = 5;
 mg = uigridlayout(manual, [3 2]);
 mg.RowHeight = {'fit', '1x', 30};
 mg.ColumnWidth = {'1x', 'fit'};
@@ -577,6 +588,94 @@ obj.ArtBadStatusLabel.Layout.Row = 4; obj.ArtBadStatusLabel.Layout.Column = [1 2
 end
 
 
+function buildICAPanel(obj, parent, changed)
+% ICA denoising (the config's ICA section): Enable and ICA components...
+% on one row, the settings below it (live, and shown, only while Enable is
+% ticked: refreshICAPanel), then the active dataset's state. Kept compact:
+% the column is full. FitSegmentSec, FitSamples, LineHz and the Suggest_*
+% rules have no control (gatherICASection keeps the config's values).
+p = uipanel(parent, "Title", "ICA denoising, before every step");
+p.Layout.Row = 2;
+ig = uigridlayout(p, [3 2]);
+ig.RowHeight   = {'fit', 0, 'fit'};   % the settings' row: no room while ICA is off (refreshICAPanel)
+ig.ColumnWidth = {'1x', 'fit'};
+ig.RowSpacing  = 6;
+
+obj.ICAEnableCheckBox = uicheckbox(ig, "Text", "Enable ICA denoising", "FontWeight", "bold", "Value", false, ...
+    "Tooltip", "ICA denoising: an independent component analysis (ICA) model is fitted once per recording, on a " + ...
+    "sample of it, and kept in <Name>_ica.mat; the components chosen are then removed from every read of the " + ...
+    "recording, as stored, before the local and the common reference: artifact detection, the sorting .bin, spike " + ...
+    "detection, the signals ticked for it on the Signals tab and Visualize's ""As the pipeline"". Which components are " + ...
+    "removed is each dataset's own, kept in its manifest (ICA components...). Off by default: the recording is read " + ...
+    "as stored." + newline + "Script name: ICA.Enabled", ...
+    "ValueChangedFcn", changed);
+place(obj.ICAEnableCheckBox, 1, 1);
+obj.ICAComponentsButton = uibutton(ig, "Text", "ICA components...", "Enable", "off", ...
+    "Tooltip", "Review the active dataset's components (the model is fitted first if it is not yet: this can take " + ...
+    "minutes): their measures, their weights on the probe, their time course and spectrum, and the recording " + ...
+    "before and after; tick the ones to remove and Save, in its manifest.", ...
+    "ButtonPushedFcn", @(~, ~) obj.onICAComponents());
+place(obj.ICAComponentsButton, 1, 2);
+
+% the settings: two label / field pairs a row, as the weighted CAR's
+sg = uigridlayout(ig, [3 5]);
+sg.Layout.Row = 2; sg.Layout.Column = [1 2];
+sg.Visible = "off";
+sg.Padding = [0 0 0 0]; sg.RowSpacing = 4; sg.ColumnSpacing = 6;
+sg.RowHeight = {22, 22, 22};
+sg.ColumnWidth = {'fit', 40, 'fit', 'fit', '1x'};
+place(uilabel(sg, "Text", "Method:"), 1, 1);
+obj.ICAMethodDropDown = uidropdown(sg, ...
+    "Items", {'Picard (maximum likelihood)', 'RICA (MATLAB)'}, "ItemsData", {'picard', 'rica'}, "Value", 'picard', ...
+    "Enable", "off", ...
+    "Tooltip", "Picard (default; Ablin, Cardoso & Gramfort 2018): maximum-likelihood ICA (the Infomax objective), " + ...
+        "from the Picard package (github.com/pierreablin/picard) on the MATLAB path. RICA: reconstruction ICA " + ...
+        "(rica) of the Statistics and Machine Learning Toolbox, nothing to install. Another method fits another " + ...
+        "model, and its components are picked again." + newline + "Script name: ICA.Method", ...
+    "ValueChangedFcn", changed);
+place(obj.ICAMethodDropDown, 1, [2 5]);
+
+place(uilabel(sg, "Text", "Components:"), 2, 1);
+obj.ICAComponentsField = uieditfield(sg, "numeric", "Value", 16, "Limits", [1 Inf], ...
+    "RoundFractionalValues", "on", "ValueDisplayFormat", "%d", "Enable", "off", ...
+    "Tooltip", "How many components the model has, when Automatic is off (at most the channels fitted)." + ...
+        newline + "Script name: ICA.NumComponents", ...
+    "ValueChangedFcn", changed);
+place(obj.ICAComponentsField, 2, 2);
+obj.ICAComponentsAutoCheckBox = uicheckbox(sg, "Text", "Automatic", "Value", true, "Enable", "off", ...
+    "Tooltip", "NumComponents = NaN (default): as many components as the rank of the fit sample (the channels " + ...
+        "fitted, less any the data cannot tell apart). Untick to give a number." + newline + "Script name: ICA.NumComponents", ...
+    "ValueChangedFcn", changed);
+place(obj.ICAComponentsAutoCheckBox, 2, 3);
+place(uilabel(sg, "Text", "Fit high-pass (Hz):", "HorizontalAlignment", "right"), 2, 4);
+obj.ICAHighpassField = uieditfield(sg, "numeric", "Value", 1, "Limits", [0 Inf], ...
+    "ValueDisplayFormat", "%.10g", "Enable", "off", ...
+    "Tooltip", "Fit high-pass (default 1 Hz; 0 = none): zero-phase high-pass of the sample the model is fitted " + ...
+        "on, so slow drifts do not steer the fit. The components are removed from the broadband read." + ...
+        newline + "Script name: ICA.FitHighpassHz", ...
+    "ValueChangedFcn", changed);
+place(obj.ICAHighpassField, 2, 5);
+
+pg = uigridlayout(sg, [1 2]);   % its own label column: the long label would widen the rows above
+pg.Layout.Row = 3; pg.Layout.Column = [1 5];
+pg.Padding = [0 0 0 0]; pg.ColumnSpacing = 6;
+pg.ColumnWidth = {'fit', '1x'};
+uilabel(pg, "Text", "Components picked:");
+obj.ICASelectionDropDown = uidropdown(pg, ...
+    "Items", {'By hand (a run stops until reviewed)', 'Automatically (suggestion rules)'}, ...
+    "ItemsData", {'manual', 'auto'}, "Value", 'manual', "Enable", "off", ...
+    "Tooltip", "By hand (default): a run stops on a dataset whose components were never reviewed; open " + ...
+        "ICA components..., tick the ones to remove and Save. Automatically: a dataset never reviewed takes the " + ...
+        "components the suggestion rules pick (broad, common-reference-like components and line noise; the " + ...
+        "config's ICA.Suggest_* thresholds), saved in its manifest; a choice made by hand is kept. A model " + ...
+        "fitted again (other settings or channels) voids the choice." + newline + "Script name: ICA.Selection", ...
+    "ValueChangedFcn", changed);
+
+obj.ICAStatusLabel = uilabel(ig, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
+place(obj.ICAStatusLabel, 3, [1 2]);
+end
+
+
 function buildReferencePanel(obj, parent, changed)
 % The reference: the local reference first (whether it is on, the
 % config's Reference.Local; the active dataset's map, its manifest, set in
@@ -585,7 +684,7 @@ function buildReferencePanel(obj, parent, changed)
 % the active dataset's channels left out of it (manifest).
 % refreshReferencePanel fills the dataset part.
 p = uipanel(parent, "Title", "Common reference, for every step");
-p.Layout.Row = 2;
+p.Layout.Row = 3;
 rg = uigridlayout(p, [8 2]);
 rg.RowHeight   = {'fit', 30, 'fit', 'fit', 'fit', 'fit', 30, 'fit'};
 rg.ColumnWidth = {'fit', '1x'};

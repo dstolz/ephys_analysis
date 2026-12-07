@@ -49,14 +49,14 @@ det.baseline = [];
 if nChunks > 1
     det.baseline = artifactBaseline(obj, plan, chanOrder, filt, det, Fs, ctx);
 end
-det.alsoUnreferenced = run.CommonModeUnreferenced && (obj.referenceMode() ~= "none" || obj.localReferenceOn()) ...
-    && det.method ~= "commonmode";
+det.alsoUnreferenced = run.CommonModeUnreferenced && (obj.referenceMode() ~= "none" || obj.localReferenceOn() ...
+    || icaMayApply(obj)) && det.method ~= "commonmode";   % ICA too can take a broad artifact out
 det.commonThreshold = run.CommonModeThreshold;
 
 pool = [];
 nWorkers = 1;
 if run.UseParallel && nChunks > 1
-    copies = 5 + wcarCopies(obj, plan) + det.alsoUnreferenced;
+    copies = 5 + wcarCopies(obj, plan) + icaCopies(obj) + det.alsoUnreferenced;
     [pool, nWorkers] = parallelChunkPool(plan, obj.NumChannels, run.MaxWorkers, copies, run.caller);
 end
 R = mapChunks(@(i) artifactChunk(obj, plan(i), chanOrder, filt, det, Fs), ...

@@ -937,8 +937,10 @@ classdef EphysPipeline < handle
             %   (until reset), keyed by a fingerprint of what decides it
             %   (artifactFingerprint): the schema, the detector settings,
             %   the channels of the common reference (settled first,
-            %   EphysDataset.prepareReference), ExcludeChannels and the
-            %   recording files; a change to any of them detects again.
+            %   EphysDataset.prepareReference), ExcludeChannels, the
+            %   recording files and, while ICA.Enabled is on, the ICA
+            %   components taken out (the model and the choice settled
+            %   first, prepareICAFor); a change to any of them detects again.
             %   cachedDetection asks whether the cache matches without
             %   detecting. The bounds moved by hand
             %   (d.ArtifactAdjustments, EphysDataset.adjustArtifacts) are
@@ -963,6 +965,11 @@ classdef EphysPipeline < handle
                 source = "manual periods only (auto-detection off)";
                 return
             end
+            % Detection runs on the denoised signal (ICA.Enabled): the ICA
+            % model and the components taken out are settled first, so the
+            % fingerprint holds them; a fit is reported in the first quarter
+            % of the detection's progress.
+            icaLo = 0.25 * obj.prepareICAFor(d, report, [0 0.25]);
             % Detection runs on the common-referenced signal: the channels
             % the reference leaves out are settled first (nothing to do
             % without a reference), so the fingerprint holds those it is
@@ -998,6 +1005,9 @@ classdef EphysPipeline < handle
                     if acfg.LocalReference
                         ref.local = d.LocalReferenceMap;   % subtracted first, as referenceInfo records it
                     end
+                    if d.icaOn()
+                        ref.ica = d.icaRecord();   % taken out before both, as referenceInfo records it
+                    end
                     created = "";
                     if isfield(c, 'created'); created = string(c.created); end
                     d.recordDetection(EphysDataset.detectionSettings(acfg), auto, ref, ...
@@ -1006,9 +1016,15 @@ classdef EphysPipeline < handle
                 end
             end
             if source == ""
-                % The weighted CAR's state first (Reference "wcar"), in the
-                % first half of the detection's progress when it is worked out.
-                lo = 0.5 * obj.prepareWCARFor(d, report, [0 0.5]);
+                % The weighted CAR's state first (Reference "wcar"), worked
+                % out over the denoised channels, so after the ICA model: in
+                % the first half of the detection's progress when it is
+                % worked out (what the ICA fit left of it: [0.25 0.5] after
+                % a fit, else [0 0.5]).
+                lo = icaLo;
+                if obj.prepareWCARFor(d, report, [icaLo 0.5])
+                    lo = 0.5;
+                end
                 cb = @(i, nChunks, name) report(lo + (1 - lo) * (i - 1) / max(nChunks, 1), 1, "detecting: " + string(name));
                 popt = namedargs2cell(EphysPipelineConfig.parallelOptions(obj.Config.Parallel));
                 detectStarted = datetime('now', 'TimeZone', 'local');
@@ -1071,6 +1087,54 @@ classdef EphysPipeline < handle
                 obj.log("[reference] %s: adaptive weighted CAR state over %d channel(s), every %.3g s " + ...
                     "(Q %.4g uV^2%s; worked out in %.1f s, kept in %s_wcar.mat)", d.Name, numel(st.channels), ...
                     st.grid / st.Fs, st.Q, autoNote(st.QAuto), st.seconds, d.Name);
+            end
+        end
+
+        function worked = prepareICAFor(obj, d, report, span)
+            %prepareICAFor  Dataset D's ICA model and components (ICA.Enabled) before a step reads it.
+            %   WORKED = pipe.prepareICAFor(D, REPORT, SPAN) is
+            %   EphysDataset.prepareICA, with REPORT(fraction, 1, message)
+            %   hearing the fit, FRACTION going through SPAN ([lo hi],
+            %   default [0 1]) of the caller's share, as prepareWCARFor
+            %   reports the weighted CAR's state: the fit is the progress
+            %   of the step that reads the dataset first. Called before
+            %   prepareWCARFor, wherever that is called: the weighted CAR's
+            %   state is worked out over the denoised channels. A model
+            %   fitted or read from <Name>_ica.mat is logged, with the
+            %   components taken out and whether they were chosen by hand
+            %   or suggested (Selection "auto": icaSuggest, for a dataset
+            %   never reviewed); a changed choice is logged too. WORKED is
+            %   true when the model was fitted here (its progress reported),
+            %   so the caller's next progress starts after SPAN; false when
+            %   nothing was done: ICA is off, D held the model or it was
+            %   read. A dataset a run must not read (icaProblems: Selection
+            %   "manual" and its components never chosen, a choice made on
+            %   another model, no random access) stops the step on it,
+            %   before and after the fit (requireICA; plan() shows it as
+            %   "error: ICA").
+            %
+            %   See also EphysDataset.prepareICA, EphysDataset.icaProblems,
+            %   EphysPipeline.requireICA, EphysPipeline.prepareWCARFor.
+            if nargin < 4; span = [0 1]; end
+            worked = false;
+            if ~d.icaOn()
+                return
+            end
+            EphysPipeline.requireICA(d);
+            before = d.ICAState;
+            choice = {d.ICARemove, d.ICARemoveSource};
+            t0 = tic;
+            st = d.prepareICA(ProgressFcn=@(done, total, msg) ...
+                report(span(1) + (span(2) - span(1)) * done / max(total, 1), 1, msg));
+            EphysPipeline.requireICA(d);   % a model fitted again voids the choice made on the one before
+            made = ~isequal(before, d.ICAState);
+            if made
+                worked = toc(t0) >= st.seconds;   % a model read from <Name>_ica.mat took longer once, when it was fitted
+                obj.log("[ica] %s: ICA model over %d channel(s), %d component(s) (%s; fitted in %.1f s, kept in %s_ica.mat)", ...
+                    d.Name, numel(st.channels), st.nComponents, st.method, st.seconds, d.Name);
+            end
+            if made || ~isequal(choice, {d.ICARemove, d.ICARemoveSource})
+                obj.log("[ica] %s: %s", d.Name, EphysPipeline.icaChoiceText(d));
             end
         end
 
@@ -1172,8 +1236,8 @@ classdef EphysPipeline < handle
         function applyConfigToDatasets(cfg, P)
             %applyConfigToDatasets  Push the config's shared settings onto every dataset.
             %   Sets PythonExe, CondaEnv, Sorter (Sorting.Sorter: whose run
-            %   folder is the dataset's sorted output), ArtifactConfig (the Artifacts and
-            %   Reference sections, EphysPipelineConfig.artifactConfig), TrialConfig,
+            %   folder is the dataset's sorted output), ArtifactConfig (the Artifacts,
+            %   Reference and ICA sections, EphysPipelineConfig.artifactConfig), TrialConfig,
             %   ReaderOptions (Acquisition), OutputDir (<OutputRoot>/<Name>, or
             %   "" - outputs next to the recording - without an output root or
             %   for a dataset without its recording, whose outputs are its folder),
@@ -1185,7 +1249,11 @@ classdef EphysPipeline < handle
             %   folders are recordings (Open Ephys modes): rescan the project
             %   (EphysProject.discover) for that. Never touches
             %   the per-dataset manifest state: ProbeFile, ExcludeChannels,
-            %   ManualArtifacts, SortingDir, BehaviorFile.
+            %   ManualArtifacts, SortingDir, BehaviorFile, nor the ICA choice
+            %   (ICARemove, ICARemoveSource, ICAModelKey) or the model a
+            %   dataset holds: EphysDataset.prepareICA fits again when the
+            %   ICA settings that decide the model changed (its
+            %   fingerprint), and only a new model voids the choice.
             arguments
                 cfg (1,1) EphysPipelineConfig
                 P (1,1) EphysProject
@@ -1195,7 +1263,7 @@ classdef EphysPipeline < handle
             P.OutputRoot = cfg.Project.OutputRoot;
             P.NamePattern = cfg.Project.NamePattern;
             P.ReaderOptions = cfg.Acquisition;
-            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference);
+            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA);
             tcfg = EphysPipelineConfig.trialConfig(cfg);
             handling = EphysPipelineConfig.artifactHandling(cfg);
             for k = 1:P.NumDatasets
@@ -1221,11 +1289,11 @@ classdef EphysPipeline < handle
         function acfg = detectionConfig(cfg)
             %detectionConfig  The dataset ArtifactConfig CFG detects artifacts with.
             %   ACFG = EphysPipeline.detectionConfig(CFG): the detector
-            %   settings and the common reference as an
+            %   settings, the common reference and the ICA denoising as an
             %   EphysDataset.ArtifactConfig (EphysPipelineConfig.artifactConfig),
             %   what artifactIntervalsFor gives each dataset and
             %   cachedDetection compares with.
-            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference);
+            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA);
         end
 
         function [fp, referenced] = artifactFingerprint(acfg, d)
@@ -1237,15 +1305,21 @@ classdef EphysPipeline < handle
             %   how the periods are erased, not which they are), the channels
             %   the common reference is taken over (detection runs on the
             %   referenced signal), the channels left out (excludedChannels), the recording files and
-            %   the sample count, and while ArtifactConfig.LocalReference is on
-            %   D's local reference map (LocalReferenceMap). <Name>_artifacts.json is used while its
+            %   the sample count, while ArtifactConfig.LocalReference is on
+            %   D's local reference map (LocalReferenceMap), and while
+            %   ArtifactConfig.ICA.Enabled is on and D takes components out
+            %   (ICARemove) the model's key and those components (the ICA
+            %   options themselves only decide the model, whose key holds
+            %   them; with ICA off, or nothing taken out, the reads and so the
+            %   fingerprint are what they were without it). <Name>_artifacts.json is used while its
             %   fingerprint is FP (artifactIntervalsFor, cachedDetection).
             %   REFERENCED is true when ACFG has a common reference. Nothing
             %   is read or written: the reference channels are D's as they
             %   stand (EphysDataset.referenceChannels), so a run settles them
-            %   first (EphysDataset.prepareReference).
+            %   first (EphysDataset.prepareReference); so are the ICA
+            %   components (EphysPipeline.prepareICAFor).
             acfg = EphysDataset.normalizeArtifactConfig(acfg);
-            det = rmfield(acfg, intersect(fieldnames(acfg), {'Fill', 'NoiseBandHz', 'NoiseSeed'}));
+            det = rmfield(acfg, intersect(fieldnames(acfg), {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA'}));
             if string(acfg.Reference) ~= "wcar"   % the weighted CAR's options decide only its own detections
                 det = rmfield(det, 'ReferenceWCAR');
             end
@@ -1263,6 +1337,9 @@ classdef EphysPipeline < handle
             if acfg.LocalReference   % wrapped only then, so the fingerprints without it stay as they were
                 s = struct('fingerprint', {s}, 'local', {EphysDataset.localReferenceRecord(d.LocalReferenceMap)});
             end
+            if acfg.ICA.Enabled && ~isempty(d.ICARemove)   % likewise: only while components are taken out
+                s = struct('fingerprint', {s}, 'ica', {struct('model', d.ICAModelKey, 'remove', d.ICARemove)});
+            end
             fp = string(jsonencode(s));
         end
 
@@ -1278,7 +1355,9 @@ classdef EphysPipeline < handle
             %            reference is on while D's ReferenceExcludeSource is ""
             %            (the first referenced read suggests the channels it
             %            leaves out, which the fingerprint holds), bad channels
-            %            are on while D's BadChannelsSource is "" (likewise), or D's
+            %            are on while D's BadChannelsSource is "" (likewise), ICA
+            %            denoising is on while D's ICARemoveSource is "" (its
+            %            components are not chosen yet), or D's
             %            sample count is not known
             %     MATCH  true when the file holds a detection with that
             %            fingerprint, so CFG detects the same periods; false
@@ -1302,7 +1381,8 @@ classdef EphysPipeline < handle
             end
             [fp, referenced] = EphysPipeline.artifactFingerprint(acfg, d);
             if (referenced && d.ReferenceExcludeSource == "") ...
-                    || (acfg.ExcludeBadChannels && d.BadChannelsSource == "")
+                    || (acfg.ExcludeBadChannels && d.BadChannelsSource == "") ...
+                    || (acfg.ICA.Enabled && d.ICARemoveSource == "")
                 return
             end
             ok = true;
@@ -1317,6 +1397,39 @@ classdef EphysPipeline < handle
         function f = artifactsFile(d)
             %artifactsFile  The artifact cache of dataset D: <outputFolder>/<Name>_artifacts.json.
             f = string(fullfile(d.outputFolder(), d.Name + "_artifacts.json"));
+        end
+
+        function requireICA(d)
+            %requireICA  Stop when dataset D's recording must not be read for ICA denoising.
+            %   EphysPipeline.requireICA(D) errors (EphysPipeline:ICA) with
+            %   what EphysDataset.icaProblems names - with ICA.Selection
+            %   "manual", components never chosen for D; a choice made on
+            %   another model; no random access - while ICA.Enabled is on;
+            %   does nothing otherwise. prepareICAFor calls it, and so does
+            %   the standalone script (EphysPipelineScript.standalone)
+            %   before its steps, so both stop with the same message; plan()
+            %   shows the same problems as "error: ICA" rows.
+            if ~d.icaOn(); return; end
+            p = d.icaProblems();
+            if ~isempty(p)
+                error('EphysPipeline:ICA', '%s: ICA denoising cannot be applied: %s', d.Name, strjoin(p, " "));
+            end
+        end
+
+        function t = icaChoiceText(d)
+            %icaChoiceText  The ICA components dataset D's reads take out, and who chose them, in words.
+            %   "removes component(s) 1, 3 (chosen by hand)" / "(suggested)",
+            %   or "removes no component (...)". For the log (prepareICAFor).
+            switch d.ICARemoveSource
+                case "manual";    who = "chosen by hand";
+                case "suggested"; who = "suggested";
+                otherwise;        who = "none chosen";
+            end
+            if isempty(d.ICARemove)
+                t = "removes no component (" + who + ")";
+            else
+                t = "removes component(s) " + EphysDataset.formatChannelList(d.ICARemove) + " (" + who + ")";
+            end
         end
 
         function file = scriptFileFor(root, name)

@@ -44,7 +44,7 @@ function s = detectionSettings(obj)
 %detectionSettings  The Artifacts tab's settings (the reference panel's
 %   included) in the form the preview records.
 s = EphysDataset.normalizeArtifactConfig(EphysPipelineConfig.artifactConfig( ...
-    obj.gatherArtifactsSection(), obj.gatherReferenceSection()));
+    obj.gatherArtifactsSection(), obj.gatherReferenceSection(), obj.gatherICASection()));
 d = obj.currentDataset();
 if s.LocalReference && ~isempty(d)   % the active dataset's map, as the preview recorded it (onDetectArtifacts)
     s.LocalReferenceMap = d.LocalReferenceMap;

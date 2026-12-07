@@ -116,6 +116,11 @@ else
     if cfg.Reference.Mode == "wcar" && ~isempty(wcar)
         w(5) = w(5) + ", " + join(wcar, " + ") + " weighted CAR";
     end
+    ica = ["LFP" "MUA" "SPIKE"];
+    ica = ica([G.LFP G.MUA G.SPIKE] & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA]);
+    if cfg.ICA.Enabled && ~isempty(ica)   % named only while on: the line reads as before otherwise
+        w(5) = w(5) + ", " + join(ica, " + ") + " ICA denoised";
+    end
 end
 
 w(6) = "threshold detection .mat";

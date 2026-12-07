@@ -3,7 +3,8 @@ function refreshICAPanel(obj)
 %   Every control but Enable ICA denoising is live only while it is ticked,
 %   and the settings are shown only then (they take no room while ICA is
 %   off); the Components number only while Automatic is unticked; ICA
-%   components... only with a dataset. The line below says the active
+%   components... only with a dataset, Fit ticked only with a scanned
+%   project. The line below says the active
 %   dataset's state, from its properties and files only, never fitting
 %   (the fit can take minutes): whether a model was fitted (ICAState, or
 %   <Name>_ica.mat), how many components it has and which are removed, set
@@ -35,6 +36,7 @@ obj.syncConvertEnableStates();
 
 d = obj.currentDataset();
 obj.ICAComponentsButton.Enable = onOff(on && ~isempty(d));
+obj.ICAFitTickedButton.Enable = onOff(on && ~isempty(obj.Project) && obj.Project.NumDatasets > 0);
 L = obj.ICAStatusLabel;
 L.FontColor = [0.4 0.4 0.4];
 if ~on
@@ -73,7 +75,7 @@ if ~isnan(nComp)
 elseif inFile
     txt = d.Name + ": model fitted (kept in " + d.Name + "_ica.mat)";
 else
-    txt = d.Name + ": not fitted yet (fitted on the first read, or open ICA components...)";
+    txt = d.Name + ": not fitted yet (fitted on the first read, by ICA components..., or for every ticked dataset by Fit ticked)";
 end
 if how == "" && d.ICAModelKey ~= ""   % a hand-made choice a refit voided ("waiting": no suggestion replaces it)
     txt = txt + "; none removed (the choice made by hand was voided by a new fit).";

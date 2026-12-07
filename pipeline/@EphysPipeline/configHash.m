@@ -6,7 +6,7 @@ function h = configHash(c, step, d)
 %   "export:<format>": "cfg-" and 16 hexadecimal digits
 %   (EphysDataset.optionsHash) of the step's section of the config - but
 %   for what only says where or whether the file is written (Enabled,
-%   Overwrite, OverwriteStale, OutputDir, Suffix, MatVersion, how a sort is
+%   Overwrite (Signals: <TYPE>_Overwrite), OverwriteStale, OutputDir, Suffix, MatVersion, how a sort is
 %   run: Execution, MaxConcurrent, Devices, DryRun, SkipExisting, PythonExe,
 %   CondaEnv, BinDir) - with what else decides the result for D: the common
 %   reference (and, while Reference.Local is on, D's local reference map),
@@ -62,7 +62,8 @@ ica = icaEnabled(c);
 o = struct('step', char(step));
 switch key
     case "signals"
-        G = without(c.Signals, ["Enabled" "Overwrite" "OverwriteStale" "OutputDir" "Suffix" "MatVersion"]);
+        G = without(c.Signals, ["Enabled" "Overwrite" "OverwriteStale" "OutputDir" "Suffix" "MatVersion" ...
+            "LFP_Overwrite" "MUA_Overwrite" "SPIKE_Overwrite" "AUX_Overwrite"]);
         takesICA = ica && signalsTakeICA(G);
         if ~takesICA   % the ticks decide nothing then (and a config from before them hashes as it did)
             G = without(G, ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]);

@@ -797,6 +797,30 @@ if S.sec("2", "edits and the unsaved marker")
     app.SigEnableCheckBox.Value = false;
     app.onConvertControlsChanged();
     check(~app.Config.Signals.Enabled && ~app.RunSignalsCheckBox.Value, 'and back');
+    % the Signals tab: the step, what it computes and what it overwrites stay above the settings tabs
+    sig0 = app.Config.Signals;
+    app.applyConvertConfig(EphysPipelineConfig.defaults("Signals"));
+    app.onConvertControlsChanged();
+    inSettings = @(c) isequal(ancestor(c, 'uitabgroup'), app.SigSettingsTabs);   % else the app's own tab strip
+    header = {app.SigEnableCheckBox, app.ConvLFPCheckBox, app.ConvMUACheckBox, app.ConvSPIKECheckBox, app.ConvAUXCheckBox, ...
+        app.SigOverwriteLFPCheckBox, app.SigOverwriteMUACheckBox, app.SigOverwriteSPIKECheckBox, app.SigOverwriteAUXCheckBox};
+    check(~any(cellfun(inSettings, header)) && inSettings(app.ConvLFPFsField) && inSettings(app.SigRefMUACheckBox) ...
+        && app.ConvLFPFsField.Parent.Parent == app.SigLFPTab && app.ConvMUAFsField.Parent.Parent == app.SigMUATab ...
+        && app.ConvSpikeFsField.Parent.Parent == app.SigSPIKETab && app.SigICASPIKECheckBox.Parent.Parent == app.SigSPIKETab ...
+        && isequal(string({app.SigSettingsTabs.Children.Title}), ["LFP" "MUA (off)" "SPIKE (off)" "AUX (off)" "Channels & artifacts" "Output"]), ...
+        'Signals tab: Enable, Compute and Overwrite above a tab per signal type ("(off)" while not computed), then the shared tabs');
+    app.ConvMUACheckBox.Value = true; app.SigOverwriteMUACheckBox.Value = true;
+    app.onConvertControlsChanged();
+    G = app.Config.Signals;
+    check(G.MUA && G.MUA_Overwrite && ~G.LFP_Overwrite && app.SigMUATab.Title == "MUA" ...
+        && strcmp(app.SigOverwriteSPIKECheckBox.Enable, 'off') && strcmp(app.SigOverwriteMUACheckBox.Enable, 'on') ...
+        && contains(app.SigSummaryLabel.Text, "MUA replaced") && contains(app.SigSummaryLabel.Text, "LFP kept"), ...
+        'each signal''s Overwrite goes to Signals.<TYPE>_Overwrite, is live while it is computed, and the summary says what is replaced and kept');
+    cfgOw = app.Config; cfgOw.Signals.LFP_Overwrite = true; cfgOw.Signals.MUA_Overwrite = false;
+    app.applyConvertConfig(cfgOw.Signals);
+    check(app.SigOverwriteLFPCheckBox.Value && ~app.SigOverwriteMUACheckBox.Value, 'a config''s per-signal Overwrite shows in the boxes');
+    app.applyConvertConfig(sig0);
+    app.onConvertControlsChanged();
     app.SortEnableCheckBox.Value = true;
     app.SortSkipExistingCheckBox.Value = true;
     app.SortEnableCheckBox.ValueChangedFcn(app.SortEnableCheckBox, []);   % as a click would
@@ -1998,6 +2022,114 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
         && contains(app.StatusBar.Text, "ICA denoising is set on the Artifacts tab"), ...
         'a click on the Diagram''s ICA box opens the Artifacts tab on the ICA tab, its controls marked');
     app.clearFlowHighlight();
+
+    % Fit ticked: the ticked datasets' models fitted ahead of their review, then only read back
+    icaFile = fullfile(dA.outputFolder(), dA.Name + "_ica.mat");
+    if isfile(icaFile); delete(icaFile); end
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
+    app.ICASelectionDropDown.Value = 'manual';
+    app.ICAHighpassField.Value = 0;   % the fixture's recording is 17 ms long: no high-pass of the fit sample
+    app.onArtifactControlsChanged();
+    ticked0 = app.tickedDatasetIndices();
+    app.onSelectDatasets("all");
+    check(string(app.ICAFitTickedButton.Text) == "Fit ticked" && strcmp(app.ICAFitTickedButton.Enable, 'on') ...
+        && isequal(app.ICAFitTickedButton.Parent, app.ICAComponentsButton.Parent), ...
+        'ICA on, a project scanned: Fit ticked is on, beside ICA components...');
+    app.onICAFitTicked();
+    sFit = string(app.StatusBar.Text);
+    check(isfile(icaFile) && isstruct(dA.ICAState) && contains(sFit, "1 fitted, 0 already kept") ...
+        && contains(sFit, "1 need their components reviewed") && isempty(dA.ICARemove) && dA.ICARemoveSource == "", ...
+        'Fit ticked fits the ticked dataset''s model and keeps it in <Name>_ica.mat; Selection by hand: nothing chosen, it needs review');
+    key1 = string(dA.ICAState.key);
+    app.onICAFitTicked();
+    check(contains(string(app.StatusBar.Text), "0 fitted, 1 already kept") && string(dA.ICAState.key) == key1, ...
+        'a second Fit ticked fits nothing: the model kept is used, so ICA components... opens without a fit');
+
+    % the Artifacts plot follows the ICA components window: its ticks, the component it shows, its modality
+    ax = app.ArtViewAxes;
+    subOf = @() strjoin(string(ax.Subtitle.String), " ");
+    near = @(X, Y) max(abs(X - Y), [], 'all') <= 1e-5 * max([1, max(abs(Y), [], 'all')]);
+    app.ArtViewICADropDown.Value = 'after';
+    app.ArtViewICAFollowCheckBox.Value = true;
+    app.ArtViewChannelsField.Value = 2;
+    app.showArtifactView([0 0.012]);
+    w = app.ArtView.win;
+    check(isstruct(w) && isfield(w, 'ica') && ~isempty(w.ica) && near(w.X, double(w.ica.before)) ...
+        && strcmp(app.ArtViewICADropDown.Enable, 'on') && strcmp(app.ArtViewICAFollowCheckBox.Enable, 'off') ...
+        && contains(subOf(), "NOT ICA denoised"), ...
+        'a model kept, components not reviewed: the window read as stored, nothing taken out; ICA on, Follow component off without the window');
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    check(~isempty(dlg) && dlg.isOpen() && ~dlg.Modal && string(dlg.Fig.WindowStyle) == "normal" ...
+        && abs(dlg.TimeSec - (w.s0 + size(w.X, 1) / 2) / w.Fs) < 1e-9 && abs(dlg.WindowSec - size(w.X, 1) / w.Fs) < 1e-9 ...
+        && strcmp(app.ArtViewICAFollowCheckBox.Enable, 'on'), ...
+        'ICA components... opens not modal (the plot usable beside it), on the stretch the plot shows; Follow component on');
+    xl = [w.s0, w.s0 + 200] / w.Fs;   % zoomed in
+    ax.XLim = xl;
+    dlg.tick(1);
+    w2 = app.ArtView.win;
+    st = dlg.State;
+    Y = double(w2.ica.raw);
+    Y(:, st.channels) = Y(:, st.channels) * icaProjection(st, 1).';
+    if w2.ica.referenced; Y = dA.applyReference(Y); end
+    a2 = w2.acfg;
+    if a2.Filter && size(Y, 1) > 6 * a2.FilterOrder
+        Y = dA.filterContinuous(Y, Type=a2.FilterType, Cutoff=a2.FilterCutoff, Order=a2.FilterOrder, Fs=w2.Fs);
+    end
+    Y = Y(w2.ica.keep, :);
+    check(near(w2.X, Y) && ~near(w2.X, double(w2.ica.before)) && w2.ica.live && isequal(w2.ica.remove, 1) ...
+        && contains(subOf(), "ICA component(s) 1 removed (ticked, not saved)") && isequal(ax.XLim, xl), ...
+        'a tick in the window: the plot takes it out at once (projection, reference, filter, from the window as stored), says so, keeps its zoom');
+    kk = min(2, size(st.U, 1));
+    dlg.select(kk);
+    [~, o] = sort(abs(st.A(:, kk)), 'descend');
+    top = reshape(double(st.channels(o(1:2))), 1, []);
+    check(isequal(sort(app.ArtView.drawn.ch), sort(top)) && contains(subOf(), "carrying most of ICA component " + kk), ...
+        'a component picked, Follow component: the lanes are the 2 channels that carry most of it');
+    app.ArtViewICAFollowCheckBox.Value = false;
+    app.drawArtifactView();
+    check(~contains(subOf(), "carrying most"), 'Follow component unticked: the lanes the window picks');
+    app.ArtViewICAFollowCheckBox.Value = true;
+    app.ArtViewICADropDown.Value = 'overlay';
+    app.drawArtifactView();
+    check(~isempty(findobj(ax.Children, 'flat', 'DisplayName', 'Original (before ICA)')) ...
+        && contains(subOf(), "original in light blue"), 'ICA removed + original: the original drawn under it, in the legend');
+    app.ArtViewICADropDown.Value = 'original';
+    app.drawArtifactView();
+    check(isempty(findobj(ax.Children, 'flat', 'DisplayName', 'Original (before ICA)')) ...
+        && contains(subOf(), "original (without ICA)"), 'Original (no ICA): the window without ICA alone');
+    app.ArtViewICADropDown.Value = 'after';
+    dlg.Ctl.Modal.Value = true;
+    dlg.Ctl.Modal.ValueChangedFcn(dlg.Ctl.Modal, []);   % as a click on the box
+    check(dlg.Modal && string(dlg.Fig.WindowStyle) == "modal" && isequal(AppPrefs.getpref(g, 'ICADialogModal'), true), ...
+        'the Modal box makes the window modal, remembered (ICADialogModal)');
+    dlg.cancel();
+    w3 = app.ArtView.win;
+    check(~w3.ica.live && isempty(w3.ica.remove) && near(w3.X, double(w3.ica.before)) ...
+        && strcmp(app.ArtViewICAFollowCheckBox.Enable, 'off') && contains(subOf(), "NOT ICA denoised"), ...
+        'Cancel: the plot goes back to the dataset''s choice (none reviewed), Follow component off');
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    check(dlg.Modal && string(dlg.Fig.WindowStyle) == "modal", 'ICA components... opens modal as last left');
+    dlg.setModal(false);
+    dlg.tick(1);
+    dlg.save();
+    w4 = app.ArtView.win;
+    check(isequal(dA.ICARemove, 1) && ~w4.ica.live && isequal(w4.ica.remove, 1) && near(w4.X, Y) ...
+        && contains(subOf(), "ICA component(s) 1 removed") && ~contains(subOf(), "not saved"), ...
+        'Save: the dataset''s choice, which the plot keeps taking out once the window is closed');
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
+    app.saveManifests(dA);
+    AppPrefs.setpref(g, 'ICADialogModal', false);
+    app.ArtViewChannelsField.Value = 8;
+    app.onSelectDatasets("none");
+    if ~isempty(ticked0); app.onSelectDatasets("all"); end
+    app.ICAEnableCheckBox.Value = false;
+    app.onArtifactControlsChanged();
+    check(strcmp(app.ICAFitTickedButton.Enable, 'off'), 'ICA off: Fit ticked off');
+    delete(icaFile);
 
     % put back
     app.applyConfig(c0);

@@ -21,13 +21,27 @@ function showArtifactView(obj, span)
 %   go to ArtView.win, and drawArtifactView draws them with the detected
 %   artifacts and the manual periods. Display only: nothing is written.
 %
+%   ICA view: while the dataset has an ICA model to take components out
+%   with (artICAModel: the ICA components window open on it, or ICA on and
+%   its choice reviewed), the window is read as stored and the ICA
+%   projection, the reference and the filter are taken here
+%   (artICASignal), so that ArtView.win.ica keeps the recording as stored
+%   (raw, with the filter margin: for refreshArtifactICA to take other
+%   components out without reading again) and the window without ICA
+%   (before); win.X is the window with the components taken out (the
+%   window's ticks while it is open, else the dataset's choice).
+%   drawArtifactView draws one, the other or both (ArtViewICADropDown).
+%   Under the weighted CAR, which a window cannot take on its own, the ICA
+%   view is not referenced. An open ICA components window is then told the
+%   stretch drawn, for its time course and spectrum.
+%
 %   Readers with random access read just the window. The others read the
 %   chunk holding the artifact (one *.rhd file) and keep it in ArtView.chunk,
 %   so stepping through the artifacts of one file reads it once; the window
 %   is then clipped to that chunk, as detection was.
 %
-%   See also drawArtifactView, onDetectArtifacts, EphysDataset.analyzeArtifacts,
-%   EphysDataset.manualArtifactMask.
+%   See also drawArtifactView, refreshArtifactICA, onDetectArtifacts,
+%   EphysDataset.analyzeArtifacts, EphysDataset.manualArtifactMask.
 
 if nargin < 2
     span = obj.ArtView.free;          % what is shown
@@ -101,19 +115,33 @@ if acfg.Filter
     pad = round(max(0.05, 10 / min(acfg.FilterCutoff)) * Fs);
 end
 
+ica = [];
 try
-    [X, s0] = readSpan(obj, d, max(0, a - pad), b + pad, anchor);
-    if acfg.Filter && size(X, 1) > 6 * acfg.FilterOrder
-        X = d.filterContinuous(X, Type=acfg.FilterType, Cutoff=acfg.FilterCutoff, ...
-            Order=acfg.FilterOrder, Fs=Fs);
-    end
+    im = artICAModel(obj, d, true);    % a model to take components out with: read as stored
+    asStored = ~isempty(im.state);
+    [X, s0] = readSpan(obj, d, max(0, a - pad), b + pad, anchor, asStored);
     g = s0 + (0:size(X, 1) - 1)';      % recording sample of each row
     keep = g >= a & g <= b;             % drop the filter margin
     first = find(keep, 1);
     if isempty(first)
         error('EphysPipelineApp:ArtifactView:Empty', 'No samples around the artifact.');
     end
-    X = X(keep, :);
+    if asStored
+        ica = struct('raw', single(X), 'raw0', s0, 'keep', keep, 'Fs', Fs, 'acfg', acfg, ...
+            'referenced', d.referenceMode() ~= "wcar", 'before', [], 'key', "", ...
+            'remove', zeros(1, 0), 'live', false, 'reviewed', im.reviewed, 'dropped', im.dropped);
+        ica.before = single(artICASignal(d, ica, [], []));
+        X = artICASignal(d, ica, im.state, im.remove);
+        ica.key = artICAKey(im);
+        ica.remove = im.remove;
+        ica.live = im.live;
+    else
+        if acfg.Filter && size(X, 1) > 6 * acfg.FilterOrder
+            X = d.filterContinuous(X, Type=acfg.FilterType, Cutoff=acfg.FilterCutoff, ...
+                Order=acfg.FilterOrder, Fs=Fs);
+        end
+        X = X(keep, :);
+    end
     s0 = s0 + first - 1;
 catch ME
     obj.ArtView.win = struct('error', string(ME.message));
@@ -150,31 +178,48 @@ else
     obj.ArtView.free = [s0, s0 + m - 1] / Fs;   % as read (a chunk may clip it)
 end
 w.view = viewNote(acfg);
-if ~isempty(icaReviewProblems(d, obj.Config.ICA.Selection))   % ICA on, not reviewed: read without it
+if isempty(ica) && ~isempty(icaReviewProblems(d, obj.Config.ICA.Selection))   % ICA on, not reviewed: read without it
     w.view = w.view + ", NOT ICA denoised (components not reviewed)";
 end
 w.acfg = acfg;            % the settings it was read with (measureArtifactSelection)
+w.ica = ica;              % the ICA view ([] = none: X is the recording as read)
 obj.ArtView.win = w;
 obj.drawArtifactView();
+pushICAStretch(obj, d);
 end
 
 
-function [X, s0] = readSpan(obj, d, a, b, anchor)
+function pushICAStretch(obj, d)
+%pushICAStretch  The open ICA components window shows its time course over the stretch drawn.
+dlg = icaDialogOn(obj, d);
+w = obj.ArtView.win;
+if isempty(dlg) || ~isstruct(w) || isfield(w, 'error'); return; end
+m = size(w.X, 1);
+t = (w.s0 + m / 2) / w.Fs;   % the window's samples exactly: off = s0, n = m
+wid = m / w.Fs;
+if abs(dlg.TimeSec - t) > 0.5 / w.Fs || abs(dlg.WindowSec - wid) > 0.5 / w.Fs
+    dlg.setStretch(t, wid);
+end
+end
+
+
+function [X, s0] = readSpan(obj, d, a, b, anchor, asStored)
 %readSpan  Recording samples a..b (0-based, inclusive) in microvolts.
 %   Clipped to the recording with random access, and otherwise to the chunk
 %   holding sample ANCHOR, which is read once and kept in ArtView.chunk.
-%   S0 is the recording sample of X's first row.
+%   S0 is the recording sample of X's first row. ASSTORED true reads the
+%   recording as stored (no ICA, no reference: the ICA view takes them).
 if d.supportsRandomAccess()
     if isfinite(d.NumSamples)
         b = min(b, d.NumSamples - 1);
     end
-    X = d.readWindowUV(a, max(0, b - a + 1));
+    X = d.readWindowUV(a, max(0, b - a + 1), Reference=~asStored);
     s0 = a;
     return
 end
 
 c = obj.ArtView.chunk;
-if isempty(c) || c.folder ~= string(d.Folder) || anchor < c.offset ...
+if isempty(c) || c.folder ~= string(d.Folder) || c.asStored ~= asStored || anchor < c.offset ...
         || anchor >= c.offset + size(c.X, 1)
     plan = d.streamPlan();
     ns = [plan.nSamples];
@@ -189,8 +234,8 @@ if isempty(c) || c.folder ~= string(d.Folder) || anchor < c.offset ...
     dlg = uiprogressdlg(obj.Fig, "Title", "Artifacts", "Indeterminate", "on", ...
         "Message", "Reading " + plan(i).name + "...");
     closer = onCleanup(@() delete(dlg));
-    c = struct('folder', string(d.Folder), 'offset', starts(i), ...
-        'X', single(d.readChunkUV(plan(i))));
+    c = struct('folder', string(d.Folder), 'offset', starts(i), 'asStored', asStored, ...
+        'X', single(d.readChunkUV(plan(i), Reference=~asStored)));
     obj.ArtView.chunk = c;
     clear closer
 end

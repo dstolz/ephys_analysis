@@ -12,10 +12,13 @@ function test_ICAComponentsDialog()
 %     3. tick / clear / suggest change remove(); the summary's variance
 %        share is the sum of varShare over the ticked components
 %     4. the time course is (X(:, channels) - mean) * U(k, :)' at the
-%        stretch's times; the spectrum is pwelch of it, on log axes;
-%        Before / after are X and X(:, channels) * P' (P = I - A(:,R) U(R,:))
-%        on the channels with the largest |weight| (read back through
-%        LaneOffset); Channels; nothing ticked: after = before; a new stretch
+%        stretch's times; the spectrum is pwelch of it, on log axes; a
+%        stretch given at open (Time, Window) and a new one (setStretch)
+%     4b. OnChange is called after a tick, Suggest, Clear, a pick, Fit
+%        again and once at close (Save, Cancel), with remove(), Selected
+%        and isOpen() as they are then; an OnChange that errors is shown;
+%        Modal: not modal by default, Modal=true, the Modal box
+%        (setModal) and OnModalChanged
 %     5. a stretch past the end or before the start, a bad time, a ReadFcn
 %        that errors, a read of the wrong size: a message, never an error
 %     6. Save calls OnSave with the sorted ticks and closes; an OnSave
@@ -25,8 +28,8 @@ function test_ICAComponentsDialog()
 %        one argument gets the (hidden: empty) progress dialog
 %     8. a Remove naming a component the model lacks, a model with no
 %        components: in red, Save off until fixed; a state that is not one
-%   Every window is built hidden (Visible=false), modal but never waiting
-%   on a person (no uiwait, no alert), and deleted when its section ends.
+%   Every window is built hidden (Visible=false), never waiting on a person
+%   (no uiwait, no alert), and deleted when its section ends.
 %   Needs the Signal Processing Toolbox (pwelch) and icaSuggest /
 %   icaProjection.
 %
@@ -75,6 +78,8 @@ probe = struct('chanMap', 0:7, 'xc', [0 0 0 0 20 20 20 20], 'yc', [0 20 40 60 10
 nReads = 0;
 saved = {};
 gotPd = {};
+seen = struct('remove', {}, 'selected', {}, 'open', {});   % what OnChange saw (noteChange)
+modalSeen = {};                                              % what OnModalChanged got (noteModal)
 windows = {};    % an onCleanup per window: emptied at the end of each section, which deletes them
 
 fprintf('\n== 1. without a probe: the table, the summary, no read until a component is picked ==\n');
@@ -82,7 +87,8 @@ nReads = 0;
 dlg = openDlg(st, Remove=2, Source="manual", ReadFcn=@readX, Rules=rules);
 check(isempty(dlg.Picker), 'no probe: no ProbePicker');
 check(nReads == 0, 'nothing read while no component is picked');
-check(string(dlg.Fig.WindowStyle) == "modal" && string(dlg.Fig.Visible) == "off", 'modal, built hidden');
+check(string(dlg.Fig.WindowStyle) == "normal" && ~dlg.Modal && ~dlg.Ctl.Modal.Value ...
+    && string(dlg.Fig.Visible) == "off", 'not modal by default (the app usable beside it), built hidden');
 D = sortrows(dlg.Ctl.Table.Data, 'Component');
 check(isequal(D.Component, (1:nC).'), 'one row per component');
 check(isequal(D.Remove, [false; true; false; false]), 'Remove ticked as given');
@@ -160,7 +166,7 @@ dlg2 = openDlg(st, ReadFcn=@readX);
 check(string(dlg2.Ctl.Suggest.Enable) == "off", 'no rules: Suggest off');
 windows = {};
 
-fprintf('\n== 4. the time course, the spectrum, Before / after ==\n');
+fprintf('\n== 4. the time course, the spectrum, the stretch ==\n');
 nReads = 0;
 dlg = openDlg(st, ReadFcn=@readX);
 dlg.tick(1);
@@ -178,38 +184,70 @@ SL = dlg.Plots.SpectrumLine;
 check(~isempty(SL) && max(abs(SL.YData(:) - pxx(keep))) <= 1e-9 * max(pxx) ...
     && string(dlg.Ctl.SpectrumAxes.XScale) == "log" && string(dlg.Ctl.SpectrumAxes.YScale) == "log", ...
     'the spectrum is pwelch of the time course, on log axes');
-P = eye(nG) - A(:, 1) * U(1, :);
-Xa = X(:, ch) * P.';
-[~, order] = sort(abs(A(:, 2)), 'descend');
-check(isequal(dlg.LaneChannels, ch(order(1:6))), 'six lanes: the channels with the largest |weight|, largest first');
-okB = numel(dlg.Plots.Before) == 6;
-okA = numel(dlg.Plots.After) == 6;
-for j = 1:min(6, numel(dlg.Plots.Before))
-    yb = dlg.Plots.Before(j).YData(:) - dlg.LaneOffset(j);
-    ya = dlg.Plots.After(j).YData(:) - dlg.LaneOffset(j);
-    okB = okB && max(abs(yb - X(:, ch(order(j))))) <= 1e-9 * scale;
-    okA = okA && max(abs(ya - Xa(:, order(j)))) <= 1e-9 * scale;
-end
-check(okB, 'before: each lane is the channel as stored');
-check(okA, 'after: each lane is X(:, channels) * P'' with P = I - A(:,R) * U(R,:)');
-dlg.setLanes(3);
-check(isequal(dlg.LaneChannels, ch(order(1:3))) && numel(dlg.Plots.After) == 3, 'Channels 3: three lanes');
+check(~isfield(dlg.Ctl, 'LanesAxes') && ~isfield(dlg.Ctl, 'Time') && ~isfield(dlg.Ctl, 'Lanes') ...
+    && ~isfield(dlg.Plots, 'Before'), 'no Before / after of its own: the caller draws what the ticks take out');
 dlg.tick(1, false);
-okE = true;
-for j = 1:3
-    okE = okE && isequal(dlg.Plots.After(j).YData, dlg.Plots.Before(j).YData);
-end
-check(okE, 'nothing ticked: after = before');
-check(nReads == 1, 'ticks and lanes redraw from the stretch read, without reading again');
+check(nReads == 1, 'ticks redraw nothing that reads');
 dlg.setStretch(4, 1);
 check(nReads == 2 && max(abs(dlg.Plots.TimeLine.XData(:) - (3500 + (0:999).') / Fs)) <= 1e-12, ...
     'a new time and window: one read, 3.5 to 4.5 s');
-check(dlg.TimeSec == 4 && dlg.WindowSec == 1 && dlg.Ctl.Time.Value == 4 && dlg.Ctl.Window.Value == 1, ...
-    'the fields show the stretch');
+check(dlg.TimeSec == 4 && dlg.WindowSec == 1, 'TimeSec and WindowSec are the stretch');
+nReads = 0;
+dlgT = openDlg(st, ReadFcn=@readX, Time=4, Window=1);
+dlgT.select(2);
+check(nReads == 1 && dlgT.TimeSec == 4 && dlgT.WindowSec == 1 ...
+    && max(abs(dlgT.Plots.TimeLine.XData(:) - (3500 + (0:999).') / Fs)) <= 1e-12, ...
+    'Time and Window at open: the stretch the caller shows (3.5 to 4.5 s)');
+
+fprintf('\n== 4b. OnChange, Modal ==\n');
+seen = struct('remove', {}, 'selected', {}, 'open', {});
+dlg = openDlg(st, ReadFcn=@readX, Rules=rules, OnSave=@onSave, FitFcn=@() st);
+dlg.OnChange = @() noteChange(dlg);
+dlg.tick(3);
+check(numel(seen) == 1 && isequal(seen(1).remove, 3) && seen(1).open, 'a tick: OnChange, remove() already the new ticks');
+dlg.select(2);
+check(numel(seen) == 2 && isequal(seen(2).selected, 2), 'a pick: OnChange, Selected already the component');
+dlg.suggest();
+check(numel(seen) == 3 && isequal(seen(3).remove, rs), 'Suggest: OnChange');
+dlg.clear();
+check(numel(seen) == 4 && isempty(seen(4).remove), 'Clear: OnChange');
+dlg.fitAgain();
+check(numel(seen) == 5, 'Fit again: OnChange');
+dlg.tick(1);
+saved = {};
+dlg.save();
+check(numel(seen) == 7 && ~seen(7).open && isequal(saved{1}, 1), 'Save: OnSave, then OnChange once closed (isOpen false)');
+seen = struct('remove', {}, 'selected', {}, 'open', {});
+dlg = openDlg(st, ReadFcn=@readX);
+dlg.OnChange = @() noteChange(dlg);
+dlg.cancel();
+check(numel(seen) == 1 && ~seen(1).open, 'Cancel: OnChange once closed');
+dlg = openDlg(st, ReadFcn=@readX, OnChange=@() error('test:Draw', 'the plot is gone'));
+threw = false;
+try
+    dlg.tick(2);
+catch
+    threw = true;
+end
+check(~threw && isequal(dlg.remove(), 2) && contains(string(dlg.Ctl.Message.Text), "the plot is gone"), ...
+    'an OnChange that errors: the tick kept, the error shown, never thrown');
+modalSeen = {};
+dlg = openDlg(st, ReadFcn=@readX, Modal=true, OnModalChanged=@(tf) noteModal(tf));
+check(dlg.Modal && string(dlg.Fig.WindowStyle) == "modal" && dlg.Ctl.Modal.Value, 'Modal=true: modal, the box ticked');
+dlg.Ctl.Modal.Value = false;
+dlg.Ctl.Modal.ValueChangedFcn(dlg.Ctl.Modal, []);   % as a click on the box
+check(~dlg.Modal && string(dlg.Fig.WindowStyle) == "normal" && isequal(modalSeen, {false}), ...
+    'the Modal box unticked: not modal, OnModalChanged(false) to remember it');
+dlg.setModal(true);
+check(dlg.Modal && string(dlg.Fig.WindowStyle) == "modal" && dlg.Ctl.Modal.Value && numel(modalSeen) == 1, ...
+    'setModal(true): modal, the box follows; OnModalChanged only for the box');
+windows = {};
+dlg = openDlg(st, ReadFcn=@readX);
 
 fprintf('\n== 5. what cannot be read: a message, never an error ==\n');
+dlg.select(2);
 dlg.setStretch(19.5, 2);
-check(contains(dlg.ReadMessage, "past the end") && isempty(dlg.Plots.TimeLine) && isempty(dlg.Plots.Before), ...
+check(contains(dlg.ReadMessage, "past the end") && isempty(dlg.Plots.TimeLine), ...
     'a stretch past the end of the recording: a message, nothing drawn');
 dlg.setStretch(0.5, 2);
 check(contains(dlg.ReadMessage, "before the recording"), 'a stretch before the start: a message');
@@ -357,6 +395,15 @@ end
 
     function onSave(r)
         saved{end + 1} = r;
+    end
+
+    function noteChange(d)
+        %noteChange  An OnChange that keeps what the caller would read: remove(), Selected, isOpen().
+        seen(end + 1) = struct('remove', d.remove(), 'selected', d.Selected, 'open', d.isOpen());
+    end
+
+    function noteModal(tf)
+        modalSeen{end + 1} = tf;
     end
 
     function s = fitWith(pd)

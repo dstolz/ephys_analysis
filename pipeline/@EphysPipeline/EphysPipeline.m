@@ -1225,6 +1225,7 @@ classdef EphysPipeline < handle
     methods (Static)
         h = configHash(c, step, d)
         [write, status, message, state] = outputDecision(c, step, d, overwrite, overwriteStale)
+        [write, status, message, prov] = signalsDecision(c, d, exists, prov)
 
         function tf = overlapSorting(cfg, steps)
             %overlapSorting  Whether run() sorts each dataset as soon as its artifacts are found.

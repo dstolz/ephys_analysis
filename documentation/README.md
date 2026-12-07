@@ -526,8 +526,11 @@ beside this repository, which `usePicard` finds) is called only by `icaFit` with
 denoising](EphysDataset.md#ica-denoising). Method `"rica"` needs only the
 Statistics and Machine Learning Toolbox. Picard's `LICENSE` file is the
 BSD-style 3-clause text ("Copyright (c) 2016, Picard"), and the header of
-`picard.m` says "License: BSD (3-clause)". Nothing of it is bundled, so
-[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) has no entry for it.
+`picard.m` says "License: BSD (3-clause)". One file of it is bundled, changed:
+[`pipeline/private/picardoProgress.m`](../pipeline/private/picardoProgress.m) is
+Picard's `picardo.m` with a call at each iteration, so a fit can show its
+progress and be canceled; it carries Picard's license text and is listed in
+[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 `EphysPipelineConfig.validate` reports a missing Picard as an error while ICA is
 on with `"picard"`, and `test_ICADenoise` and `test_ICADataset` skip their Picard
 checks without it.

@@ -15,13 +15,16 @@ cfg.ExcludeHandling = string(obj.ConvExcludeHandlingDropDown.Value);
 cfg.OutputDir  = strtrim(string(obj.ConvOutputDirField.Value));
 cfg.Suffix     = string(obj.ConvSuffixField.Value);
 cfg.MatVersion = string(obj.ConvMatVersionDropDown.Value);
-cfg.Overwrite  = logical(obj.ConvOverwriteCheckBox.Value);
 cfg.SeparateFiles = logical(obj.ConvSeparateFilesCheckBox.Value);
 
 cfg.LFP   = logical(obj.ConvLFPCheckBox.Value);
 cfg.MUA   = logical(obj.ConvMUACheckBox.Value);
 cfg.SPIKE = logical(obj.ConvSPIKECheckBox.Value);
 cfg.AUX   = logical(obj.ConvAUXCheckBox.Value);
+cfg.LFP_Overwrite   = logical(obj.SigOverwriteLFPCheckBox.Value);
+cfg.MUA_Overwrite   = logical(obj.SigOverwriteMUACheckBox.Value);
+cfg.SPIKE_Overwrite = logical(obj.SigOverwriteSPIKECheckBox.Value);
+cfg.AUX_Overwrite   = logical(obj.SigOverwriteAUXCheckBox.Value);
 cfg.BlankArtifacts = logical(obj.SigBlankArtifactsCheckBox.Value);
 cfg.LFP_Reference   = logical(obj.SigRefLFPCheckBox.Value);
 cfg.MUA_Reference   = logical(obj.SigRefMUACheckBox.Value);

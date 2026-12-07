@@ -176,21 +176,36 @@ turn it on, and the components are chosen for each recording.
    if you do not have it, pick *RICA (MATLAB)*.
 2. Make the recording you want the active one, and press **ICA components...**.
    The first time, the app fits the components on a sample of the recording.
-   This can take a few minutes, and a progress bar shows how far it is.
-3. A window opens. On the left, a table with one row per component. Click a
-   row to see that component on the right: how much of it each channel
-   carries (on the probe), its time course and its spectrum. At the bottom,
-   the channels that carry it most, as recorded (gray) and with the ticked
-   components removed (color).
-4. Tick **Remove** on the components that are noise. Some hints:
+   This can take a few minutes, longer with many channels, and a progress bar
+   shows how far it is. To stop it, press **Cancel**; to make it quicker,
+   untick **Automatic** and ask for fewer components.
+3. A window opens beside the app. On the left, a table with one row per
+   component. Click a row to see that component on the right: how much of it
+   each channel carries (on the probe), its time course and its spectrum.
+   The Artifacts tab's plot shows the channels that carry it most (with
+   **Follow component** ticked). You can still zoom, pan and step through
+   that plot with the usual keys and the mouse: click the plot first. Tick
+   **Modal** in the window if you would rather it stay in front.
+4. Tick **Remove** on the components that are noise. The Artifacts plot
+   takes them out as you tick. Set **ICA** above the plot to
+   *ICA removed + original* to see the recording without ICA in light blue
+   under it. Some hints:
    weights spread over the whole probe and a high **CAR corr.** suggest noise
    that every channel shares; a high **Line ratio** suggests mains hum;
    weights on a few neighboring sites are more likely neural, so keep them.
    These are guides, not rules. A removed component takes its share out of
-   every channel, spikes included, so look at the gray and colored traces.
+   every channel, spikes included, so compare the two on the plot.
    **Suggest** ticks what the app's rules pick, as a start.
 5. Press **Save**. The choice is kept in the recording's manifest. Do the same
    for each recording.
+
+**Many recordings to review?** Fit them all first, then review them without
+waiting. Tick the recordings on the **Project** tab and press **Fit ticked**
+on the ICA tab. The app fits each one in turn (leave it running, even
+overnight) and keeps each model. Afterwards, **ICA components...** opens on
+any of them at once. The status line says how many still need a review. A
+model already kept is not fitted again, so pressing **Fit ticked** again
+costs little.
 
 **Rather not review every recording?** Under **Components picked**, choose
 *Automatically (suggestion rules)*. A recording you have not reviewed takes the
@@ -208,10 +223,11 @@ never reviewed, and the run does not start. **Detect / Preview** and the
 Spikes preview stop with the same message, and Visualize draws the traces
 without ICA, saying so. Review the recording, or choose *Automatically*.
 
-The **Signals** tab has an **ICA denoising** row to pick which signals (LFP,
-MUA, SPIKE) take it. Turning ICA on (even if you remove nothing), or changing a recording's
+On the **Signals** tab, each signal's own tab (LFP, MUA, SPIKE) has an **ICA
+denoising** box to say whether that signal takes it. Turning ICA on (even if you remove nothing), or changing a recording's
 components, makes the files written without them out of date: the plan lists them as
-stale, and a step writes them again only with its **Overwrite** ticked. The
+stale, and a step writes them again only with its **Overwrite** ticked (on the
+Signals tab, the **Overwrite existing** box of each signal to write again). The
 details are in [the Artifacts tab page](EphysPipelineApp.md#ica-components), and the
 method in [ICA denoising](EphysDataset.md#ica-denoising).
 
@@ -331,6 +347,7 @@ any processing.
 | choose which datasets a run takes | tick them in the Project table; **Clear ticks (= all)** unticks every row, and with no row ticked a run takes all the datasets |
 | find the recordings that still need work | Project tab, the **Status:** boxes under the table's filters: **No behavior**, **Not paired**, **Not approved**, **Not sorted**, **Not curated in phy**, **No probe**. Tick one and only those recordings show; tick several and a recording in any of them shows. [More](EphysPipelineApp.md#status-filter) |
 | run one step again, on the ticked datasets | that step's tab: **Run this step** |
+| make one derived signal again (say the LFP with a new filter) and keep the others | Signals tab, at the top: tick the signal under **Overwrite existing** and leave the others unticked, then **Run this step**. Only that signal's file is written again; the plan on the right says which files are replaced and which are kept. Set the signal's options on its own tab (LFP, MUA, SPIKE, AUX) below. [More](EphysPipelineApp.md#signals) |
 | reference each shank, or the whole probe, to one channel | Artifacts tab, **Reference**: tick **Local reference first**, then press **Local reference...**. The window draws the probe. Click a site and it becomes the reference of its own shank. To use it for other shanks, click those shanks first, then the site. Pick **One reference for the whole probe** to use one site for every shank. Each reference gets its own color, and its site is drawn as a diamond. Press **Save**, or **Save to ticked datasets** for recordings on the same probe. A recording with channels switched off during recording gets the channels it has; the ones it lacks are left out. A reference on its own shank becomes zeros and is left out of every step. A common reference, if you chose one, comes after it. [More](EphysPipelineApp.md#local-reference) |
 | use the same reference channels for every new recording on a probe | In the **Local reference...** window, pick the references and press **Save and use for new datasets**. This saves them on the recording and makes them the default for its probe. It also ticks **Give new datasets their probe's default** on the Artifacts tab (**Reference**). Save the config. From then on, each recording on that probe that has no references of its own gets the default when you press **Scan** and when a run starts. A recording that already has its own keeps them. [More](EphysPipelineApp.md#a-probes-default) |
 | remove noise that many channels share (movement, the reference electrode) | Artifacts tab, **ICA**: tick **Enable ICA denoising**, press **ICA components...**, tick the noise components and **Save**. [The task](#remove-shared-noise-with-ica) |

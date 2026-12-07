@@ -84,8 +84,17 @@ function st = prepareICA(obj, opts)
 %     Refresh       false (default); true fits the model again
 %     Cache         true (default): read and write <Name>_ica.mat
 %     ProgressFcn   ProgressFcn(done, total, message) before each segment
-%                   of the fit sample and before the fit; it may throw to
-%                   abort
+%                   of the fit sample, before the fit, during it (icaFit's
+%                   ProgressFcn: every Picard iteration, before each rica
+%                   fit) and before the components are measured; it may
+%                   throw to abort. done / total goes from 0 to 1 over the
+%                   whole work, never back: reading the sample is its
+%                   first quarter, the fit (usually far the longer) the
+%                   rest. A ProgressFcn that takes a fourth argument gets
+%                   INFO too: INFO.phase, "sample" (reading the fit
+%                   sample) or "fit", and INFO.fraction, 0 to 1 within that
+%                   phase (the progress dialog restarts its estimate of
+%                   the time left at a new phase).
 %     Model         a model to use in place of a fit ([] default): a
 %                   struct with icaFit's fields, at least U [nComp x nGood]
 %                   and A [nGood x nComp] for the channels the fit would
@@ -199,7 +208,7 @@ else
     nRows = nSeg * segLen;
     checkFitMemory(obj, nRows, nGood, c, want);
     pad = highpassPad(c.FitHighpassHz, Fs, 1e-6);
-    total = nSeg + 1;
+    total = 4 * nSeg;   % the sample's nSeg segments, then the fit as 3 * nSeg (see ProgressFcn)
     fprintf(['ICA of %s: fitting (%s) on %d channel(s), %d segment(s) of %.4g s (%d rows), ' ...
         'high-pass %.4g Hz.\n'], obj.Name, c.Method, nGood, nSeg, segLen / Fs, nRows, c.FitHighpassHz);
 
@@ -208,7 +217,7 @@ else
     X = zeros(nRows, nGood);
     exclude = false(nRows, 1);
     for i = 1:nSeg
-        report(i - 1, total, sprintf('ICA: fit sample, segment %d/%d', i, nSeg));
+        report(i - 1, total, sprintf('ICA: fit sample, segment %d/%d', i, nSeg), "sample", (i - 1) / nSeg);
         a = starts(i);
         r0 = max(0, a - pad);
         r1 = min(N, a + segLen + pad);
@@ -240,9 +249,13 @@ else
     end
     fit = struct('segments', nSeg, 'segmentSamples', segLen, 'samplesWanted', want, 'starts', starts, ...
         'excludedIntervals', periodsIn(obj.ManualArtifacts, starts, segLen, Fs), 'highpassHz', c.FitHighpassHz);
-    report(nSeg, total, sprintf('ICA: fitting (%s)', c.Method));
+    report(nSeg, total, sprintf('ICA: fitting (%s)', c.Method), "fit", 0);
+    fitProgress = [];
+    if ~isempty(opts.ProgressFcn)
+        fitProgress = @(f, msg) report(nSeg + 3 * nSeg * f, total, msg, "fit", f);
+    end
     model = icaFit(X, Fs=Fs, Method=c.Method, NumComponents=c.NumComponents, Exclude=exclude, ...
-        SegmentSamples=segLen, LineHz=c.LineHz);
+        SegmentSamples=segLen, LineHz=c.LineHz, ProgressFcn=fitProgress);
     X = []; %#ok<NASGU> frees the sample
 end
 
@@ -274,11 +287,25 @@ if opts.Cache
 end
 st = settleChoice(obj, st, c);
 
-    function report(done, total, msg)
-        if ~isempty(opts.ProgressFcn)
+    function report(done, total, msg, phase, fraction)
+        if isempty(opts.ProgressFcn); return; end
+        if takesInfo(opts.ProgressFcn)
+            opts.ProgressFcn(done, total, string(msg), struct('phase', phase, 'fraction', fraction));
+        else
             opts.ProgressFcn(done, total, string(msg));
         end
     end
+end
+
+
+function tf = takesInfo(f)
+%takesInfo  True when the progress function F takes a fourth argument (INFO), or any number (varargin).
+tf = false;
+try
+    n = nargin(f);
+    tf = n >= 4 || n < 0;
+catch
+end
 end
 
 

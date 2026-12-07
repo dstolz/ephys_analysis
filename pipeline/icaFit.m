@@ -23,9 +23,12 @@ function model = icaFit(X, opts)
 %     3. Rotate Z to independence, starting from the identity (nothing
 %        random: the same X gives the same model, bit for bit):
 %        "picard" (default): Picard-O (Ablin, Cardoso & Gramfort 2018,
-%           "Faster ICA under orthogonal constraint", ICASSP), called as
+%           "Faster ICA under orthogonal constraint", ICASSP), as
 %           picard(Z', 'mode', 'ortho', 'whiten', false, 'w_init', eye(k),
-%           'maxiter', MaxIterations, 'tol', Tolerance). Mode 'ortho' is
+%           'maxiter', MaxIterations, 'tol', Tolerance) runs it (Picard's
+%           defaults: L-BFGS memory 7, lambda_min 0.01, 10 line-search
+%           tries), through picardoProgress, a copy of Picard's picardo.m
+%           that reports every iteration (ProgressFcn). Mode 'ortho' is
 %           picard's default and the one meant for data whitened
 %           beforehand: the rotation W stays orthogonal. Its score
 %           function is psi(y) = tanh(y) (the log-cosh density), and each
@@ -104,6 +107,19 @@ function model = icaFit(X, opts)
 %     Tolerance       NaN (default) = 1e-7 for picard (the gradient test
 %                     above, as python-picard), 1e-6 for rica (its
 %                     GradientTolerance).
+%     ProgressFcn     [] (default) or ProgressFcn(FRACTION, MESSAGE), called
+%                     while the components are rotated and before they are
+%                     measured; it may throw to stop the fit (a canceled
+%                     dialog). FRACTION, from 0 to 1, is how far the fit is.
+%                     picard reports at every iteration, FRACTION the
+%                     gradient's way down to Tolerance on a log scale,
+%                     log(g1 / g) / log(g1 / Tolerance), g1 the first
+%                     iteration's gradient and g the smallest so far (once
+%                     the fit settles it falls about steadily per
+%                     iteration, so it can drive an estimate of the time
+%                     left). rica reports nothing within one of its fits,
+%                     only before each: FRACTION 1 - 2^-(fits done).
+%                     MESSAGE names the iteration or fit, in words.
 %
 %   MODEL fields
 %     schema (1), method, options (the options as run: Method,
@@ -174,6 +190,7 @@ arguments
     opts.LineHz (1,1) double = 60
     opts.MaxIterations (1,1) double = NaN
     opts.Tolerance (1,1) double = NaN
+    opts.ProgressFcn = []
 end
 
 if ~ismatrix(X)
@@ -238,9 +255,9 @@ Wh = (C ./ sd).';                     % [k x nCh]: Z = Xf * Wh'
 % 3. Rotate.
 switch opts.Method
     case "picard"
-        [W, conv, iters, solver] = rotatePicard(Z, maxIter, tol);
+        [W, conv, iters, solver] = rotatePicard(Z, maxIter, tol, opts.ProgressFcn);
     case "rica"
-        [W, conv, iters, solver] = rotateRica(Z, maxIter, tol);
+        [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, opts.ProgressFcn);
 end
 clear Z
 
@@ -265,6 +282,9 @@ S = S .* sg;
 varS = varS(ord);
 
 % Measures.
+if ~isempty(opts.ProgressFcn)
+    opts.ProgressFcn(1, "ICA: measuring the components");
+end
 m = struct();
 m.varShare = (sum(A.^2, 1) .* varS / totVar).';
 m.breadth = (sum(A.^2, 1).^2 ./ (nCh * sum(A.^4, 1))).';
@@ -378,13 +398,23 @@ end
 end
 
 
-function [W, conv, iters, solver] = rotatePicard(Z, maxIter, tol)
+function [W, conv, iters, solver] = rotatePicard(Z, maxIter, tol, progressFcn)
 %rotatePicard  Picard-O on the whitened sample Z [nFit x k]; W [k x k], S = Z * W'.
-k = size(Z, 2);
+%   What picard(Z', 'mode', 'ortho', 'whiten', false, 'w_init', eye(k),
+%   'maxiter', maxIter, 'tol', tol) does, step for step: no centering
+%   (picard's default), eye(k) * Z' (= Z'), picardo with picard's defaults
+%   m 7, lambda_min 0.01, ls_tries 10, and W = W_algo * eye * eye. It runs
+%   picardoProgress, picardo with a call at each iteration, so as to call
+%   PROGRESSFCN(FRACTION, MESSAGE) (see icaFit's help).
 solver = struct('function', "picard", 'mode', "ortho", 'whiten', false, 'w_init', "eye", ...
     'maxiter', maxIter, 'tol', tol);
-[Y, W] = picard(Z.', 'mode', 'ortho', 'whiten', false, 'w_init', eye(k), ...
-    'maxiter', maxIter, 'tol', tol);
+first = NaN;    % the first iteration's gradient
+best = Inf;     % the smallest so far
+iterFcn = [];
+if ~isempty(progressFcn)
+    iterFcn = @iteration;
+end
+[Y, W] = picardoProgress(Z.', 7, maxIter, tol, 0.01, 10, iterFcn);
 g = picardGradient(Y);
 conv = struct('criterion', "max |projected relative gradient| of Picard-O (tanh score)", ...
     'value', g, 'threshold', tol);
@@ -394,6 +424,18 @@ if ~(g < tol)
         'gradient is %.3g, above Tolerance %.3g. Raise MaxIterations, or fit on more samples.'], ...
         maxIter, g, tol);
 end
+
+    function iteration(n, gn)
+        %iteration  PROGRESSFCN at Picard's iteration N, of gradient GN.
+        if isnan(first); first = gn; end
+        best = min(best, gn);
+        f = 1;
+        if first > tol && best > tol
+            f = min(max(log(first / best) / log(first / tol), 0), 1);
+        end
+        progressFcn(f, sprintf("ICA: fitting (picard), iteration %d (at most %d), gradient %.2g (done below %.2g)", ...
+            n, maxIter, gn, tol));
+    end
 end
 
 
@@ -411,9 +453,10 @@ gmax = max(max(abs(G)));
 end
 
 
-function [W, conv, iters, solver] = rotateRica(Z, maxIter, tol)
+function [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, progressFcn)
 %rotateRica  rica on the whitened sample Z [nFit x k], sign-adaptive, made
-%   orthonormal; W [k x k], S = Z * W'.
+%   orthonormal; W [k x k], S = Z * W'. PROGRESSFCN(FRACTION, MESSAGE)
+%   before each fit (rica has no hook within one).
 k = size(Z, 2);
 lambda = 10;
 sigma = ones(k, 1);
@@ -424,6 +467,10 @@ rounds = 0;
 settled = false;
 while ~settled && rounds < 5
     rounds = rounds + 1;
+    if ~isempty(progressFcn)
+        progressFcn(1 - 2^-(rounds - 1), sprintf("ICA: fitting (rica), fit %d (at most 5, until the " + ...
+            "sub-Gaussian components settle; no progress shown within a fit)", rounds));
+    end
     args = {'IterationLimit', maxIter, 'GradientTolerance', tol, 'Lambda', lambda, ...
         'Standardize', false, 'ContrastFcn', 'logcosh', 'InitialTransformWeights', Wt, ...
         'VerbosityLevel', 0};

@@ -435,7 +435,9 @@ classdef EphysPipelineApp < handle
         ICASelectionDropDown       matlab.ui.control.DropDown     % ICA.Selection: manual / auto
         ICAStatusLabel             matlab.ui.control.Label        % the active dataset's components, or what a run would stop on
         ICAComponentsButton        matlab.ui.control.Button       % ICA components...: the active dataset's components (onICAComponents)
-        ICADialog = []                                            % the open ICAComponentsDialog ([] when none)
+        ICAFitTickedButton         matlab.ui.control.Button       % Fit ticked: the ticked datasets' models fitted ahead of their review (onICAFitTicked)
+        ICADialog = []                                           % the open ICAComponentsDialog ([] when none)
+        ICADialogDataset = []                                    % the dataset ICADialog was opened on
         ArtEnableCheckBox   matlab.ui.control.CheckBox
         ArtMethodDropDown   matlab.ui.control.DropDown
         ArtThresholdField   matlab.ui.control.NumericEditField
@@ -478,6 +480,8 @@ classdef EphysPipelineApp < handle
         ArtViewLanesField   matlab.ui.control.NumericEditField   % uV between lanes (Scale: Manual)
         ArtViewShankDropDown matlab.ui.control.DropDown
         ArtViewShankColorCheckBox matlab.ui.control.CheckBox
+        ArtViewICADropDown  matlab.ui.control.DropDown           % ICA view: original / after / overlay (drawArtifactView)
+        ArtViewICAFollowCheckBox matlab.ui.control.CheckBox      % lanes follow the ICA component picked in ICA components...
         ArtViewShadeButton  matlab.ui.control.StateButton        % shade the artifacts over the signal (S)
         ArtViewResetButton  matlab.ui.control.Button
         ArtViewNoteLabel    matlab.ui.control.Label              % what red / black mean on a run
@@ -659,12 +663,21 @@ classdef EphysPipelineApp < handle
         ConvBrowseOutputButton  matlab.ui.control.Button
         ConvSuffixField         matlab.ui.control.EditField
         ConvMatVersionDropDown  matlab.ui.control.DropDown
-        ConvOverwriteCheckBox   matlab.ui.control.CheckBox
         ConvSeparateFilesCheckBox matlab.ui.control.CheckBox
-        ConvLFPCheckBox         matlab.ui.control.CheckBox
+        ConvLFPCheckBox         matlab.ui.control.CheckBox     % Compute: (always in view, above the settings tabs)
         ConvMUACheckBox         matlab.ui.control.CheckBox
         ConvSPIKECheckBox       matlab.ui.control.CheckBox
         ConvAUXCheckBox         matlab.ui.control.CheckBox
+        SigOverwriteLFPCheckBox   matlab.ui.control.CheckBox   % Overwrite existing: Signals.LFP_Overwrite (always in view)
+        SigOverwriteMUACheckBox   matlab.ui.control.CheckBox   % ... MUA_Overwrite
+        SigOverwriteSPIKECheckBox matlab.ui.control.CheckBox   % ... SPIKE_Overwrite
+        SigOverwriteAUXCheckBox   matlab.ui.control.CheckBox   % ... AUX_Overwrite
+        SigSummaryLabel         matlab.ui.control.Label        % one line: computed, replaced, kept (syncConvertEnableStates)
+        SigSettingsTabs         matlab.ui.container.TabGroup   % LFP | MUA | SPIKE | AUX | Channels & artifacts | Output
+        SigLFPTab               matlab.ui.container.Tab        % a signal's tab: "(off)" while it is not computed
+        SigMUATab               matlab.ui.container.Tab
+        SigSPIKETab             matlab.ui.container.Tab
+        SigAUXTab               matlab.ui.container.Tab
         SigBlankArtifactsCheckBox matlab.ui.control.CheckBox   % erase the artifact periods before deriving
         SigRefLFPCheckBox       matlab.ui.control.CheckBox     % the common reference subtracted from the LFP
         SigRefMUACheckBox       matlab.ui.control.CheckBox     % ... from the MUA
@@ -1311,6 +1324,8 @@ classdef EphysPipelineApp < handle
         refreshReferencePanel(obj)
         refreshICAPanel(obj)
         onICAComponents(obj)
+        refreshArtifactICA(obj)
+        onICAFitTicked(obj)
         onSuggestReferenceExclude(obj)
         onReferenceExcludeEdited(obj)
         onLocalReference(obj)

@@ -18,6 +18,11 @@ function [s, unknown] = normalizeSection(section, in)
 %   array of objects (a struct array, or a cell array when the objects'
 %   fields differ) or [] for none.
 %
+%   Signals.Overwrite, the one switch of the step before each signal had
+%   its own, is read as <TYPE>_Overwrite of every signal type when true
+%   (and dropped either way), so a saved config, or a script setting
+%   cfg.Signals.Overwrite = true, still overwrites.
+%
 %   See also EphysPipelineConfig.defaults, writeJsonFile.
 
 arguments
@@ -26,7 +31,29 @@ arguments
 end
 
 def = EphysPipelineConfig.defaults(section);
+if section == "Signals"
+    in = legacySignalsOverwrite(in);
+end
 [s, unknown] = coerceStruct(def, in, section);
+end
+
+
+function in = legacySignalsOverwrite(in)
+%legacySignalsOverwrite  Signals.Overwrite (one switch) as the per-signal <TYPE>_Overwrite.
+if ~(isstruct(in) && isscalar(in) && isfield(in, 'Overwrite')); return; end
+v = in.Overwrite;
+in = rmfield(in, 'Overwrite');
+if isempty(v); return; end
+if ischar(v) || isstring(v)
+    on = any(lower(strtrim(string(v))) == ["1" "true" "yes" "on"]);
+else
+    on = logical(v(1));
+end
+if on
+    for t = ["LFP" "MUA" "SPIKE" "AUX"]
+        in.(t + "_Overwrite") = true;
+    end
+end
 end
 
 

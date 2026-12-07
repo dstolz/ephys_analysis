@@ -19,8 +19,14 @@ function T = plan(obj, opts)
 %                                  dataset, changed since); kept unless Overwrite
 %                                  is on or OverwriteStale rewrites stale outputs
 %     exists: overwrite (stale)    OverwriteStale is on and the output is stale
-%     exists: skip / overwrite     the output file exists (Overwrite decides); skip
-%                                  also when no record says what it was made with
+%     exists: skip / overwrite     the output file exists (Overwrite decides; for
+%                                  Signals each file's own <TYPE>_Overwrite,
+%                                  signalsDecision); skip also when no record
+%                                  says what it was made with
+%     skip: no aux inputs recorded the Signals step's _AUX file: the last run
+%                                  asked for AUX and the recording had none
+%                                  (written along when another file is, or
+%                                  with AUX_Overwrite)
 %     exists: skip (SkipExisting)  sorted output exists and Sorting.SkipExisting
 %                                  (the Note says "up to date" or "stale")
 %     skip: Kilosort4 running / queued
@@ -282,10 +288,13 @@ for step = steps
                 end
 
             case "signals"
-                % One row per output file (per signal type when SeparateFiles).
+                % One row per output file (per signal type when SeparateFiles);
+                % each file's own <TYPE>_Overwrite decides it (signalsDecision).
                 outs = obj.outputPathFor("signals", d);
-                anyExists = any(has(outs));
-                for out = outs
+                there = has(outs);
+                [~, sst, smsg] = EphysPipeline.signalsDecision(c, d, there);
+                for j = 1:numel(outs)
+                    out = outs(j);
                     if ~hasFiles
                         add(step, k, out, "no recording files", "");
                     elseif c.Signals.LFP && ~isnan(d.Fs) && c.Signals.LFP_Fs > d.Fs
@@ -294,17 +303,10 @@ for step = steps
                         add(step, k, out, "error: MUA_Fs above the recording rate", sprintf("%g > %g Hz", c.Signals.MUA_Fs, d.Fs));
                     elseif busy ~= ""
                         add(step, k, out, "skip: in use by another session", busy);
-                    elseif anyExists
-                        [wr, st, msg] = obj.existingOutput("signals", d, c.Signals.Overwrite, c.Signals.OverwriteStale);
-                        if wr && ~has(out)
-                            add(step, k, out, "ready", "");
-                        else
-                            note = existingNote(st, msg, has(out) || wr);
-                            if ~has(out) && ~wr; note = "another output file of this dataset exists"; end
-                            add(step, k, out, st, note);
-                        end
+                    elseif there(j)
+                        add(step, k, out, sst(j), existingNote(sst(j), smsg(j), true));
                     else
-                        add(step, k, out, "ready", "");
+                        add(step, k, out, sst(j), smsg(j));   % ready, or skip: no aux inputs recorded
                     end
                 end
 

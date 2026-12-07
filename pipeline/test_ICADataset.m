@@ -24,7 +24,10 @@ function test_ICADataset()
 %        choice is a problem (icaProblems) that toBin refuses while a read
 %        returns the recording without ICA; under "auto" a hand-made choice
 %        a refit voids is not replaced by a suggestion and stops toBin;
-%        icaHash is a pure query; Picard when it is on the path
+%        icaHash is a pure query; Picard when it is on the path; the
+%        progress: a ProgressFcn of four arguments hears the phases
+%        ("sample", "fit") and done/total never goes back, and one that
+%        throws during the fit stops it with nothing kept
 %     5. icaRecord and icaHash: off, the hash following ICARemove and the
 %        model's key, UR and AR rebuilding P, the compact record
 %     6. toBin end to end: its .bin is the projected, referenced recording
@@ -59,6 +62,15 @@ nPass = 0; nFail = 0;
 nFits = 0;
     function countProgress(~, ~, ~)
         nFits = nFits + 1;   % prepareICA reports only while it fits
+    end
+heard = [];
+    function hearPhase(done, total, info)
+        heard(end + 1) = struct('done', done, 'total', total, 'phase', info.phase, 'fraction', info.fraction);
+    end
+    function stopInFit(info)
+        if info.phase == "fit" && info.fraction > 0
+            error('test:Canceled', 'canceled by the test');   % as prepareICAInDialog does on Cancel
+        end
     end
 
 % --- fixture ----------------------------------------------------------------
@@ -281,10 +293,34 @@ setICA(dsF, icaF);
 dsF.ManualArtifacts = [6.4 6.6];            % inside the second segment (6.5-7 s)
 nFits = 0;
 st1 = dsF.prepareICA(ProgressFcn=@countProgress);
-check(isstruct(st1) && nFits == 5 && isfile(cacheF) && st1.fit.segments == 4 && st1.fit.segmentSamples == 1000 ...
+check(isstruct(st1) && nFits >= 7 && isfile(cacheF) && st1.fit.segments == 4 && st1.fit.segmentSamples == 1000 ...
     && isequal(st1.fit.starts, [0 13000 26000 39000]) && isequal(st1.fit.excludedIntervals, [6.4 6.6]) ...
     && isequal(st1.channels, 1:nF) && size(st1.U, 2) == nF && dsF.ICAModelKey == "", ...
-    'prepareICA: four segments of 0.5 s spread evenly, the manual period noted, cached; no choice, so no model key');
+    ['prepareICA: four segments of 0.5 s spread evenly, the manual period noted, cached; no choice, so no model key; ' ...
+     'progress at each segment, the fit, each rica fit and the measures']);
+heard = struct('done', {}, 'total', {}, 'phase', {}, 'fraction', {});
+dsP = EphysDataset(fitDir);
+dsP.OutputDir = fullfile(root, 'outProgress');
+setICA(dsP, icaF);
+dsP.prepareICA(ProgressFcn=@(done, total, ~, info) hearPhase(done, total, info));
+ph = string({heard.phase});
+overall = [heard.done] ./ [heard.total];
+check(numel(heard) >= 7 && all(ph(1:4) == "sample") && all(ph(5:end) == "fit") ...
+    && isequal([heard(1:4).fraction], (0:3) / 4) && heard(5).fraction == 0 && heard(end).fraction == 1 ...
+    && all(diff(overall) >= 0) && overall(1) == 0 && overall(end) == 1 && abs(overall(5) - 0.25) < 1e-12, ...
+    ['a ProgressFcn of four arguments: INFO.phase "sample" then "fit", INFO.fraction 0 to 1 within each; ' ...
+     'done/total never goes back, the sample its first quarter']);
+dsX = EphysDataset(fitDir);
+dsX.OutputDir = fullfile(root, 'outCanceled');
+setICA(dsX, icaF);
+idX = '';
+try
+    dsX.prepareICA(ProgressFcn=@(~, ~, ~, info) stopInFit(info));
+catch ME
+    idX = ME.identifier;
+end
+check(strcmp(idX, 'test:Canceled') && isempty(dsX.ICAState) && ~isfile(fullfile(dsX.OutputDir, "icafit_ica.mat")), ...
+    'a ProgressFcn that throws during the fit (a canceled dialog) stops prepareICA: its error, no model held or cached');
 nFits = 0;
 stR = dsF.prepareICA(ProgressFcn=@countProgress);
 check(nFits == 0 && stR.created == st1.created && isequal(stR.U, st1.U), 'a second call: the model held, no fit');

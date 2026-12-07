@@ -1331,8 +1331,12 @@ with the dataset (`ICAState`) and never fits it again.
   sample gives the same model.
 
 Options: `Refresh` (fit again), `Cache` (`true`: read and write `<Name>_ica.mat`),
-`ProgressFcn(done, total, message)` before each segment and before the fit (it
-may throw to abort), and `Model`, a model fitted elsewhere (a struct with
+`ProgressFcn(done, total, message)` before each segment, before the fit, during
+it (every Picard iteration; rica only before each of its fits) and before the
+components are measured (it may throw to abort; `done / total` never goes back,
+the sample is its first quarter and the fit the rest; a `ProgressFcn` of four
+arguments also gets `info`, with `info.phase` `"sample"` or `"fit"` and
+`info.fraction`, 0 to 1 within that phase), and `Model`, a model fitted elsewhere (a struct with
 `icaFit`'s `U` and `A` for the channels the fit would take), used in place of a
 fit. The ICA options are checked first (`EphysDataset.validateICA`: a value out
 of range is `EphysDataset:ICA:Bad`). `st` holds `icaFit`'s model (below) plus `key`, `fingerprint`, `inputs`,
@@ -2896,6 +2900,7 @@ of its rows the erased periods cover.
 | --- | --- |
 | `File` | `<outputFolder>/<Name>_extract.mat` (the base name when `SeparateFiles`) |
 | `SeparateFiles` | `false`: one file; `true`: one file per signal type |
+| `Types` | all: with `SeparateFiles`, the signal types whose files are written. The others are derived all the same (the automatic bad channels come from the LFP), but not saved, so each file written is the one a write of them all gives. A type `dataTypeOut` does not derive is an error (`EphysDataset:toMat:Types`). Ignored without `SeparateFiles` |
 | `SignalOptions` | `struct()`: `deriveSignals` options (omitted `labelField`, `lineNames` and `invertedLines`: `TrialConfig`) |
 | `MatVersion` | `"-v7.3"` (or `"-v7"`) |
 | `Overwrite` | `false`: error `EphysDataset:toMat:Exists` if any output file exists |
@@ -3523,7 +3528,7 @@ changed. The analysis app does the same from the manifest's
 | `EphysDataset:runKilosort:MostlySilenced` | the artifact intervals cover more than `MaxSilencedFraction` of the recording |
 | `EphysDataset:launchSorting:DryRun` / `LaunchFailed` / `SetAsideFailed` | a dry run's result, a background launch that did not start, or an earlier sort's curation that could not be moved aside |
 | `EphysDataset:BadArtifactIntervals` | an `ArtifactIntervals` option that is not `[k x 2]` |
-| `EphysDataset:toMat:Exists` / `MkdirFailed` | `toMat` output refused: a file exists and `Overwrite` is off, or the output folder cannot be made |
+| `EphysDataset:toMat:Exists` / `MkdirFailed` / `Types` | `toMat` output refused: a file exists and `Overwrite` is off, the output folder cannot be made, or `Types` names a signal `dataTypeOut` does not derive |
 | `EphysDataset:saveAtomically:SaveWarning` / `SaveIncomplete` / `MkdirFailed` / `MoveFailed` | a `.mat` output discarded (`save()` warned, a variable is missing) or not put in place |
 | `EphysDataset:spikesToMat:Exists`, `behaviorToMat:Exists`, `exportNWB:Exists` | target file exists and `Overwrite` is off |
 | `EphysDataset:readPhyUnits:NoResultsDir` / `NoOutput` / `NoSampleRate` / `Mismatch` / `NoClusterLabels` / `NoGroupMatch` | sorted output missing or inconsistent |

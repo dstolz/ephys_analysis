@@ -270,7 +270,8 @@ else
     file = dsName + G.Suffix + ".mat";
 end
 signals.outs = pill("out", "Signal files", file, ...
-    "ConvOutputDirField,ConvSuffixField,ConvSeparateFilesCheckBox,ConvMatVersionDropDown", true);
+    "ConvOutputDirField,ConvSuffixField,ConvSeparateFilesCheckBox,ConvMatVersionDropDown," + ...
+    "SigOverwriteLFPCheckBox,SigOverwriteMUACheckBox,SigOverwriteSPIKECheckBox,SigOverwriteAUXCheckBox", true);
 
 K = cfg.Spikes;
 lines = "threshold detection";

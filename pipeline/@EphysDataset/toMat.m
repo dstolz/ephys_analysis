@@ -45,6 +45,14 @@ function out = toMat(obj, opts)
 %                    <outputFolder()>/<Name>_extract.mat); the base name
 %                    of the per-type files when SeparateFiles
 %     SeparateFiles  false (default): one file; true: one file per signal
+%     Types          with SeparateFiles, the signal types whose files are
+%                    written (default: every type of dataTypeOut). The
+%                    others are still derived, so every file written is
+%                    the one a write of them all gives (the automatic bad
+%                    channels, for one, come from the LFP); the Signals
+%                    step writes only the files it replaces or misses
+%                    (EphysPipeline.signalsDecision). Without
+%                    SeparateFiles it is ignored.
 %     SignalOptions  struct of deriveSignals options (dataTypeOut, LFP_Fs,
 %                    keepAmpChannels, ...); omitted fields use its defaults
 %                    (labelField, lineNames and invertedLines: TrialConfig)
@@ -72,6 +80,7 @@ arguments
     opts.SignalOptions (1,1) struct = struct()
     opts.MatVersion (1,1) string {mustBeMember(opts.MatVersion, ["-v7.3", "-v7"])} = "-v7.3"
     opts.SeparateFiles (1,1) logical = false
+    opts.Types (1,:) string = string.empty(1, 0)
     opts.Overwrite (1,1) logical = false
     opts.ProgressFcn = []
     opts.Provenance = []   % ephysProvenance() of the run writing it ([] = made here)
@@ -89,6 +98,15 @@ if opts.SeparateFiles
         types = unique(string(opts.SignalOptions.dataTypeOut), 'stable');
     else
         types = "LFP";   % deriveSignals' default
+    end
+    if ~isempty(opts.Types)   % derived all the same; only these are saved
+        unknownTypes = setdiff(upper(opts.Types), upper(types));
+        if ~isempty(unknownTypes)
+            error('EphysDataset:toMat:Types', ...
+                'Types lists %s, which dataTypeOut (%s) does not derive.', ...
+                strjoin(unknownTypes, ", "), strjoin(types, ", "));
+        end
+        types = types(ismember(upper(types), upper(opts.Types)));
     end
     files = EphysDataset.signalFiles(file, types);
 else
@@ -201,7 +219,9 @@ function r = signalsRecord(files, info, opts, prov)
 %   (Processing.signals): the files, every deriveSignals option as run
 %   (info.importOptions: the rates produced, the filters, the channels kept
 %   and interpolated, the line names, ...) with toMat's own, the signal
-%   types written, the common reference and the signals it was subtracted
+%   types the recording gave (types; a requested AUX is missing from it
+%   when there are no aux inputs; the files written, with Types only some
+%   of them, are files), the common reference and the signals it was subtracted
 %   from, the ICA projection taken out first (only when a signal took it,
 %   so a record made without it is as it was), the LFP filters as
 %   designed, how the bad channels were filled and the artifact periods

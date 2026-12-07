@@ -10,6 +10,16 @@ says how to cut a release.
 
 ### Fixed
 
+- ICA components... (and Fit again) no longer looks hung during the fit. The progress dialog stayed on "ICA:
+  fitting (picard) · a few seconds left" for as long as the fit took (many minutes with 64 channels and the
+  automatic component count), since Picard reports nothing while it iterates and the time left came from reading
+  the sample. The fit now runs through `picardoProgress` (Picard's `picardo.m` with a call at each iteration; the
+  same model bit for bit), so the dialog shows the iteration, the gradient against where it stops, and a time left
+  of the fit itself; RICA shows which of its fits runs. **Cancel** stops the fit (Picard: at its next iteration)
+  and keeps nothing. `icaFit` takes `ProgressFcn`; `EphysDataset.prepareICA`'s `ProgressFcn` hears the fit too
+  (the sample is the first quarter of `done / total`), with the phase when it takes a fourth argument. A pipeline
+  run's Cancel now also stops an ICA fit at its next iteration.
+
 - The apps' startup window (`AppSplash`) stays above all other windows. On Windows it opened behind MATLAB's desktop:
   Windows lets a process change the z-order only when it may take the foreground, and since R2025a the desktop is a
   process of its own, so the window's TopMost was ignored without an error. The window now runs on a thread of its
@@ -48,6 +58,33 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp, ICA components: the Artifacts tab's plot now shows what the components take out, in place of the
+  window's own *Before / after* plot (gone, with its **Time (s)**, **Window (s)** and **Channels** fields). Every tick,
+  **Suggest**, **Clear** and **Fit again** redraws the plot at once (saved or not, the zoom kept); when the window
+  closes it goes back to the dataset's saved choice. A new **ICA** list above the plot draws *Original (no ICA)*,
+  *ICA removed* or *ICA removed + original* (the original in light blue under it), whenever ICA is enabled and the
+  dataset has a model. **Follow component** draws the channels that carry most of the component selected in the
+  window. The plot is read as stored and has the components taken out, the reference subtracted and the detection
+  filter applied, in that order; under the weighted CAR it is drawn without the reference. The window's time course
+  and spectrum are over the stretch the plot shows. The window is no longer modal by default, so the plot keeps its
+  keys and mouse while it is open; its **Modal** box makes it modal again, and the choice is remembered
+  (`ICADialogModal`). `ICAComponentsDialog` takes `OnChange`, `Modal`, `OnModalChanged`, `Time` and `Window`, and
+  no longer takes `Lanes` or has `setLanes`, `LaneChannels` or `LaneOffset`.
+
+- EphysPipelineApp, Signals tab: each signal type has its own settings tab (**LFP**, **MUA**, **SPIKE**, **AUX**, each
+  with its common-reference and ICA ticks), then **Channels & artifacts** and **Output**. Above the tabs, always in view:
+  **Enable the Signals step**, **Reset to defaults**, which signals to **Compute**, and **Overwrite existing**, now one
+  box per signal, with a line saying which files a run replaces and which it keeps. A signal's tab reads *LFP (off)*
+  while it is not computed.
+- Signals step: `Signals.Overwrite` is replaced by `LFP_Overwrite`, `MUA_Overwrite`, `SPIKE_Overwrite` and
+  `AUX_Overwrite`. With one file per signal type, a run writes again only the files whose signal's Overwrite is on (or
+  that are stale, with `OverwriteStale`), writes the missing ones and keeps the rest, each with its own plan and result
+  row; every computed signal is still derived, so the files match a full run. One file for every signal is replaced
+  when any computed signal's Overwrite is on. A saved config, or a script line, with `Signals.Overwrite = true` turns
+  all four on. `EphysDataset.toMat` takes `Types` (the signal files to write); `EphysPipeline.signalsDecision` says,
+  per file, what the plan, the run and a generated script do. A recording found without aux inputs no longer counts
+  its missing `_AUX` file as work (`skip: no aux inputs recorded`). The Overwrite switches are not part of the
+  options hash, so no existing output turns stale.
 - EphysPipelineApp, Artifacts tab: the left column holds its settings on four tabs, in the order a read of the
   recording applies them: **Bad channels**, **ICA**, **Reference** and **Detection** (shown first). The **Dataset** box sits
   above them and **Detect / Preview**, with its status line, below them, so both are in reach from any tab; the manual
@@ -101,6 +138,12 @@ says how to cut a release.
 
 ### Added
 
+- EphysPipelineApp, Artifacts tab, ICA: **Fit ticked** fits the ICA model of every ticked dataset in one go, under
+  one cancelable progress dialog, and keeps each in `<Name>_ica.mat`. A batch of datasets can then be reviewed one
+  after another without a fit between them: **ICA components...** reads each model back. A model already kept for
+  the settings in force is not fitted again. The status line says how many were fitted, how many were already kept
+  and how many datasets still need their components reviewed. `prepareICAInDialog` takes `Heading` and returns
+  whether it fitted.
 - ICA denoising, an optional setting for every read of the recording, off by default. An independent component
   analysis model is fitted once per recording on a sample of it (segments spread over the recording, high-passed,
   the manual artifact periods left out) and kept in `<Name>_ica.mat`; the components chosen are then taken out of the

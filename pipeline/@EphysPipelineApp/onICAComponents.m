@@ -10,13 +10,24 @@ function onICAComponents(obj)
 %   of channels disabled at acquisition left out; the window opens without
 %   one too), stretches of the recording read as stored, the suggestion
 %   rules of ArtifactConfig.ICA (Suggest_*), Fit again
-%   (prepareICA(Refresh=true)). Save keeps the ticked components on the
+%   (prepareICA(Refresh=true)). Cancel in the progress dialog stops a fit
+%   (prepareICAInDialog:Canceled): the status line says so, nothing is
+%   kept and no window opens. Save keeps the ticked components on the
 %   dataset as its choice ("manual", with the model's key) and writes its
 %   manifest. An open window is closed first: it belongs to the dataset
 %   it was opened on.
 %
+%   The Artifacts plot follows the window (its OnChange is
+%   refreshArtifactICA): it takes out the components ticked as they are
+%   ticked, its lanes follow the component picked (Follow component), and
+%   once the window closes it goes back to the dataset's saved choice. The
+%   window's time course and spectrum are over the stretch the plot shows
+%   (read from the window the plot holds, else as stored). It opens modal
+%   or not as its Modal box was last left (preference ICADialogModal,
+%   default not modal, so the plot can be used beside it).
+%
 %   See also ICAComponentsDialog, prepareICAInDialog, refreshICAPanel,
-%   EphysDataset.prepareICA, icaSuggest.
+%   refreshArtifactICA, EphysDataset.prepareICA, icaSuggest.
 
 d = obj.currentDataset();
 if isempty(d)
@@ -39,7 +50,7 @@ if isnan(d.Fs) || isempty(d.PerFile) || ~isfield(d.PerFile, 'numAmplifierSamples
     d.refreshMetadata();   % the sampling rate and the length of the recording
 end
 
-dlg = uiprogressdlg(obj.Fig, "Title", "ICA components", "Indeterminate", "on", "Cancelable", "off", ...
+dlg = uiprogressdlg(obj.Fig, "Title", "ICA components", "Indeterminate", "on", "Cancelable", "on", ...
     "Message", "Fitting the components on a sample of the recording, as stored...");
 before = struct('remove', d.ICARemove, 'source', d.ICARemoveSource, 'model', d.ICAModelKey);
 try
@@ -48,6 +59,11 @@ try
 catch ME
     if isvalid(dlg); close(dlg); end
     obj.refreshICAPanel();
+    if strcmp(ME.identifier, 'prepareICAInDialog:Canceled')
+        obj.setStatus("ICA components: the fit of " + d.Name + " was canceled; nothing was kept.", ...
+            "Lower the components (untick Automatic) for a shorter fit, or press ICA components... again.");
+        return
+    end
     obj.reportFailure("ICA components", "fit the ICA components", string(d.Name), ME, ...
         "check that the recording files are there and can be read at any point, then press ICA components... again");
     obj.setStatus("ICA fit failed: " + string(ME.message));
@@ -90,11 +106,45 @@ end
 c = EphysDataset.normalizeArtifactConfig(d.ArtifactConfig).ICA;
 rules = struct('Breadth', c.Suggest_Breadth, 'CarCorr', c.Suggest_CarCorr, 'LineRatio', c.Suggest_LineRatio, ...
     'Kurtosis', c.Suggest_Kurtosis, 'ArtifactRatio', c.Suggest_ArtifactRatio);
+% the stretch the Artifacts plot shows, for the time course and spectrum (NaN: the middle of the recording)
+tSec = NaN;
+wSec = 2;
+w = obj.ArtView.win;
+if isstruct(w) && ~isfield(w, 'error') && ~isempty(w.X)
+    tSec = (w.s0 + size(w.X, 1) / 2) / w.Fs;
+    wSec = size(w.X, 1) / w.Fs;
+end
+modal = false;
+if AppPrefs.ispref(obj.PrefGroup, 'ICADialogModal')
+    modal = isequal(AppPrefs.getpref(obj.PrefGroup, 'ICADialogModal'), true);
+end
+obj.ICADialogDataset = d;
 obj.ICADialog = ICAComponentsDialog(st, Remove=d.ICARemove, Source=d.ICARemoveSource, Dataset=d.Name, ...
     Probe=probe, NumChannels=d.NumChannels, NumSamples=d.NumSamples, ...
-    ReadFcn=@(off, n) d.readWindowUV(off, n, Reference=false), ...   % as stored: no ICA, no reference
+    ReadFcn=@(off, n) readAsStored(obj, d, off, n), ...   % as stored: no ICA, no reference
     Rules=rules, FitFcn=@(pd) refitICA(obj, d, pd), OnSave=@(remove) saveICAChoice(obj, d, remove), ...
+    OnChange=@() obj.refreshArtifactICA(), Time=tSec, Window=wSec, ...
+    Modal=modal, OnModalChanged=@(tf) AppPrefs.setpref(obj.PrefGroup, 'ICADialogModal', logical(tf)), ...
     Message=voided, Parent=obj.Fig);
+try
+    obj.refreshArtifactICA();   % the plot takes the window's ticks (read again as stored if it was read without a model)
+catch ME
+    obj.setStatus("ICA components: the Artifacts plot could not follow the window: " + string(ME.message));
+end
+end
+
+
+function X = readAsStored(obj, d, off, n)
+%readAsStored  N samples of dataset D from sample OFF (0-based), as stored: from the Artifacts plot's window when it holds them.
+w = obj.ArtView.win;
+if isstruct(w) && isfield(w, 'ica') && ~isempty(w.ica) && isequal(obj.currentDataset(), d)
+    a = off - w.ica.raw0;
+    if a >= 0 && a + n <= size(w.ica.raw, 1)
+        X = double(w.ica.raw(a + (1:n), :));
+        return
+    end
+end
+X = d.readWindowUV(off, n, Reference=false);
 end
 
 

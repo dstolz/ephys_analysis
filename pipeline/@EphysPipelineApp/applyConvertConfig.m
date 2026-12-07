@@ -14,13 +14,16 @@ obj.setDropIfMember(obj.ConvExcludeHandlingDropDown, cfg.ExcludeHandling, "Signa
 obj.ConvOutputDirField.Value = char(string(cfg.OutputDir));
 obj.ConvSuffixField.Value    = char(string(cfg.Suffix));
 obj.setDropIfMember(obj.ConvMatVersionDropDown, cfg.MatVersion, "Signals.MatVersion");
-obj.ConvOverwriteCheckBox.Value     = logical(cfg.Overwrite);
 obj.ConvSeparateFilesCheckBox.Value = logical(cfg.SeparateFiles);
 
 obj.ConvLFPCheckBox.Value   = logical(cfg.LFP);
 obj.ConvMUACheckBox.Value   = logical(cfg.MUA);
 obj.ConvSPIKECheckBox.Value = logical(cfg.SPIKE);
 obj.ConvAUXCheckBox.Value   = logical(cfg.AUX);
+obj.SigOverwriteLFPCheckBox.Value   = logical(cfg.LFP_Overwrite);
+obj.SigOverwriteMUACheckBox.Value   = logical(cfg.MUA_Overwrite);
+obj.SigOverwriteSPIKECheckBox.Value = logical(cfg.SPIKE_Overwrite);
+obj.SigOverwriteAUXCheckBox.Value   = logical(cfg.AUX_Overwrite);
 obj.SigBlankArtifactsCheckBox.Value = logical(cfg.BlankArtifacts);
 obj.SigRefLFPCheckBox.Value   = logical(cfg.LFP_Reference);
 obj.SigRefMUACheckBox.Value   = logical(cfg.MUA_Reference);

@@ -132,6 +132,8 @@ if AppPrefs.ispref(g, 'ArtifactViewOptions')
         applyIf(v, 'lanes',      @(x) set(obj.ArtViewLanesField, 'Value', x));
         applyIf(v, 'shankColor', @(x) set(obj.ArtViewShankColorCheckBox, 'Value', logical(x)));
         applyIf(v, 'shade',      @(x) set(obj.ArtViewShadeButton, 'Value', logical(x)));
+        applyIf(v, 'icaView',    @(x) set(obj.ArtViewICADropDown, 'Value', char(x)));
+        applyIf(v, 'icaFollow',  @(x) set(obj.ArtViewICAFollowCheckBox, 'Value', logical(x)));
         if obj.ArtViewScaleDropDown.Value == "manual" && obj.ArtViewLanesField.Value <= 0
             obj.ArtViewScaleDropDown.Value = 'artifact';
         end

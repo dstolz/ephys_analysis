@@ -48,8 +48,9 @@ function buildArtifactsTab(obj)
 %   of the recording, as stored, before the local and the common
 %   reference. Which components is each dataset's own, kept in its
 %   manifest (EphysDataset.ICARemove), picked in ICA components...
-%   (onICAComponents, ICAComponentsDialog). Its settings take no room
-%   while ICA is off.
+%   (onICAComponents, ICAComponentsDialog); Fit ticked fits the ticked
+%   datasets' models beforehand (onICAFitTicked), so that review needs
+%   no fit between datasets. Its settings take no room while ICA is off.
 %
 %   Before that, the bad channels (Artifacts.ExcludeBadChannels): with the box
 %   ticked, the active dataset's channels whose noise floor lies outside
@@ -191,9 +192,9 @@ obj.ArtViewContextField = uieditfield(nav, "numeric", "Value", 0, "Limits", [0 6
     "Not used for a stretch shown with Go to (s).", ...
     "ValueChangedFcn", @(~,~) obj.showArtifactView());
 
-chans = uigridlayout(mid, [1 6]);
+chans = uigridlayout(mid, [1 9]);
 chans.Padding = [0 0 0 0]; chans.ColumnSpacing = 6;
-chans.ColumnWidth = {'fit', 50, 'fit', 110, 'fit', '1x'};
+chans.ColumnWidth = {'fit', 50, 'fit', 110, 'fit', '1x', 'fit', 170, 'fit'};
 uilabel(chans, "Text", "Channels:");
 obj.ArtViewChannelsField = uieditfield(chans, "numeric", "Value", 8, "Limits", [1 Inf], ...
     "RoundFractionalValues", "on", "Tooltip", ...
@@ -207,6 +208,21 @@ obj.ArtViewShankDropDown = uidropdown(chans, "Items", {'All shanks'}, "ItemsData
 obj.ArtViewShankColorCheckBox = uicheckbox(chans, "Text", "Color by shank", "Value", true, ...
     "Enable", "off", "Tooltip", ...
     "Draw each shank's kept signal in its own color (needs a probe assigned to the dataset).", ...
+    "ValueChangedFcn", @(~,~) obj.drawArtifactView());
+uilabel(chans, "Text", "");
+uilabel(chans, "Text", "ICA:", "HorizontalAlignment", "right");
+obj.ArtViewICADropDown = uidropdown(chans, ...
+    "Items", {'Original (no ICA)', 'ICA removed', 'ICA removed + original'}, ...
+    "ItemsData", {'original', 'after', 'overlay'}, "Value", 'after', "Enable", "off", "Tooltip", ...
+    "With ICA denoising on and a model fitted: draw the recording without ICA (Original), with the " + ...
+    "chosen components taken out (ICA removed), or that with the original under it in light blue. " + ...
+    "While ICA components... is open, the components ticked there are taken out as you tick them " + ...
+    "(saved or not); once it closes, the dataset's saved choice.", ...
+    "ValueChangedFcn", @(~,~) obj.drawArtifactView());
+obj.ArtViewICAFollowCheckBox = uicheckbox(chans, "Text", "Follow component", "Value", true, ...
+    "Enable", "off", "Tooltip", ...
+    "While ICA components... is open: draw the channels that carry most of the component picked " + ...
+    "there (the largest mixing weights; Channels: how many), instead of those the artifact is largest on.", ...
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
 
 sc = uigridlayout(mid, [1 8]);
@@ -259,7 +275,8 @@ uilabel(mid, "WordWrap", "on", "FontColor", [0.45 0.45 0.45], "Text", ...
     "Orange: detected (automatic) artifacts; purple: manual periods. With Mark artifacts on, drag to mark a " + ...
     "manual period and click a purple one to remove it; Esc stops marking. With Measure on (M), drag to " + ...
     "select a stretch (blue) and score it with every method (Selection tab, right); a click clears it. " + ...
-    "Gray lanes are bad or excluded channels; right-click a lane to mark its channel bad or not.");
+    "Gray lanes are bad or excluded channels; right-click a lane to mark its channel bad or not. " + ...
+    "With ICA components... open, the plot follows its ticks and the component picked there (ICA, Follow component).");
 
 % =========== right: the preview's summary and per-channel table, and the selection's ===========
 obj.ArtResultTabs = uitabgroup(g);
@@ -618,14 +635,14 @@ end
 
 
 function buildICAPanel(obj, parent, changed)
-% ICA denoising (the config's ICA section): Enable and ICA components...
-% on one row, the settings below it (live, and shown, only while Enable is
-% ticked: refreshICAPanel), then the active dataset's state, on the tab
-% PARENT. FitSegmentSec, FitSamples, LineHz and the Suggest_*
+% ICA denoising (the config's ICA section): Enable, ICA components... and
+% Fit ticked on one row, the settings below it (live, and shown, only while
+% Enable is ticked: refreshICAPanel), then the active dataset's state, on
+% the tab PARENT. FitSegmentSec, FitSamples, LineHz and the Suggest_*
 % rules have no control (gatherICASection keeps the config's values).
-ig = uigridlayout(parent, [3 2]);
+ig = uigridlayout(parent, [3 3]);
 ig.RowHeight   = {'fit', 0, 'fit'};   % the settings' row: no room while ICA is off (refreshICAPanel)
-ig.ColumnWidth = {'1x', 'fit'};
+ig.ColumnWidth = {'1x', 'fit', 'fit'};
 ig.RowSpacing  = 6;
 ig.Scrollable  = "on";
 
@@ -644,10 +661,17 @@ obj.ICAComponentsButton = uibutton(ig, "Text", "ICA components...", "Enable", "o
     "before and after; tick the ones to remove and Save, in its manifest.", ...
     "ButtonPushedFcn", @(~, ~) obj.onICAComponents());
 place(obj.ICAComponentsButton, 1, 2);
+obj.ICAFitTickedButton = uibutton(ig, "Text", "Fit ticked", "Enable", "off", ...
+    "Tooltip", "Fit the ICA model of every ticked dataset (Project tab) now, one after another, and keep each in " + ...
+    "<Name>_ica.mat; a model already kept for these settings is only read back. Start it over a batch (it can " + ...
+    "take minutes a dataset) and leave it: ICA components... then opens on each of them at once, with no fit " + ...
+    "between datasets. Under ""Automatically"", the rules also pick the components of each dataset never reviewed.", ...
+    "ButtonPushedFcn", @(~, ~) obj.onICAFitTicked());
+place(obj.ICAFitTickedButton, 1, 3);
 
 % the settings: two label / field pairs a row, as the weighted CAR's
 sg = uigridlayout(ig, [3 5]);
-sg.Layout.Row = 2; sg.Layout.Column = [1 2];
+sg.Layout.Row = 2; sg.Layout.Column = [1 3];
 sg.Visible = "off";
 sg.Padding = [0 0 0 0]; sg.RowSpacing = 4; sg.ColumnSpacing = 6;
 sg.RowHeight = {22, 22, 22};
@@ -700,7 +724,7 @@ obj.ICASelectionDropDown = uidropdown(pg, ...
     "ValueChangedFcn", changed);
 
 obj.ICAStatusLabel = uilabel(ig, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
-place(obj.ICAStatusLabel, 3, [1 2]);
+place(obj.ICAStatusLabel, 3, [1 3]);
 end
 
 

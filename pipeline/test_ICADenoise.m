@@ -8,6 +8,10 @@ function test_ICADenoise()
 %        over 20 draws for either method); a second fit of the same input
 %        is the same model bit for bit; the order (variance explained),
 %        the sign rule, U * A = I and the fields
+%     1b. progress: picardoProgress gives picard's own result bit for bit,
+%        with its per-iteration call or without; icaFit's ProgressFcn
+%        hears the fit (fractions 0 to 1, never back) without changing
+%        the model, and one that throws stops the fit
 %     2. projection: removing component k takes the matched source's
 %        mixing column out (|P m_j| / |m_j|) and leaves the others
 %        (|P m_i - m_i| / |m_i|), to 0.1 (the prototype: at most 0.042);
@@ -117,6 +121,47 @@ for meth = meths
             sprintf('rica: the defaults as run (GradientTolerance 1e-6, IterationLimit 1000, Lambda 10; %s iterations)', ...
             num2str(m1.iterations)));
     end
+end
+
+fprintf('\n== 1b. progress ==\n');
+skipNote();
+gs = [];
+    function hearIter(n, g)
+        gs(end + 1) = g;
+        if n ~= numel(gs); gs(end + 1) = NaN; end   % an iteration missed or repeated fails the check
+    end
+fr = [];
+msgs = strings(0);
+    function hearFit(f, msg)
+        fr(end + 1) = f;
+        msgs(end + 1) = msg;
+    end
+    function stopAt(~, ~)
+        error('test:Stop', 'stopped by the test');   % as prepareICAInDialog does on Cancel
+    end
+if havePicard
+    Xc = X - mean(X, 1);
+    [E, D] = eig(cov(Xc, 1));
+    Zt = E * diag(1 ./ sqrt(diag(D))) * E.' * Xc.';   % whitened, [p x nS]
+    [Y1, W1] = picard(Zt, 'mode', 'ortho', 'whiten', false, 'w_init', eye(p), 'maxiter', 500, 'tol', 1e-7);
+    [Y2, W2] = picardoProgress(Zt, 7, 500, 1e-7, 0.01, 10, []);
+    [Y3, W3] = picardoProgress(Zt, 7, 500, 1e-7, 0.01, 10, @hearIter);
+    check(isequal(Y1, Y2) && isequal(W1, W2) && isequal(Y2, Y3) && isequal(W2, W3) ...
+        && numel(gs) >= 2 && gs(end) < 1e-7 && all(gs(1:end-1) >= 1e-7), ...
+        sprintf(['picardoProgress is picard(''mode'', ''ortho'', ''whiten'', false, ''w_init'', eye) bit for bit, ' ...
+        'with its call or without; the call hears each of the %d iterations'' gradient, the last below tol'], numel(gs)));
+end
+for meth = meths
+    fr = [];
+    msgs = strings(0);
+    mP = icaFit(X, Fs=Fs, Method=meth, ProgressFcn=@hearFit);
+    check(isequal(mP.U, mods.(meth).U) && isequal(mP.A, mods.(meth).A) && numel(fr) >= 2 ...
+        && all(fr >= 0 & fr <= 1) && all(diff(fr) >= 0) && fr(end) == 1 && msgs(end) == "ICA: measuring the components" ...
+        && all(startsWith(msgs(1:end-1), "ICA: fitting (" + meth + ")")), ...
+        sprintf('%s: ProgressFcn hears the fit (%d reports, FRACTION 0 to 1, never back, 1 at the measures); the model is the same', ...
+        meth, numel(fr)));
+    check(strcmp(errorId(@() icaFit(X, Fs=Fs, Method=meth, ProgressFcn=@stopAt)), 'test:Stop'), ...
+        sprintf('%s: a ProgressFcn that throws stops the fit with its error', meth));
 end
 
 fprintf('\n== 2. projection ==\n');

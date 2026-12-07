@@ -937,6 +937,53 @@ if license('test', 'Signal_Toolbox')
     check(isequal(sort(nw.signals), ["LFP" "MUA"]) && size(sL, 2) == size(Ml.Y.LFP, 1) && size(sM, 2) == size(Mm.Y.MUA, 1), ...
         'the NWB export finds and merges the per-type files');
     check(isequal(A.invalid_times, ivS), 'and carries the periods the Signals step erased');
+    % Per-signal Overwrite: LFP_Overwrite alone replaces the LFP file and keeps the MUA one
+    check(all([cfgM.Signals.LFP_Overwrite cfgM.Signals.MUA_Overwrite cfgM.Signals.SPIKE_Overwrite cfgM.Signals.AUX_Overwrite]), ...
+        'the legacy cfg.Signals.Overwrite = true set every signal''s Overwrite');
+    cfgP = cfgM;
+    cfgP.Signals.LFP_Overwrite = true; cfgP.Signals.MUA_Overwrite = false;
+    cfgP.Signals.SPIKE_Overwrite = false; cfgP.Signals.AUX_Overwrite = false;
+    keptMark = true; %#ok<NASGU>   % a variable only the old files hold
+    save(files(1), 'keptMark', '-append'); save(files(2), 'keptMark', '-append');
+    hasMark = @(f) ismember('keptMark', who('-file', f));
+    pipe.Config = cfgP;
+    Tp = pipe.plan(Steps="signals");
+    check(isequal(Tp.Output.', files) && Tp.Status(1) == "exists: overwrite" && Tp.Status(2) == "exists: up to date", ...
+        'plan: the LFP file is overwritten, the MUA file up to date and kept (the Overwrite switches are not hashed)');
+    pipe.reset(); pipe.runSignals();
+    R = pipe.Results;
+    Mp = load(files(1));
+    check(height(R) == 2 && any(R.Status == "done" & R.Output == files(1)) && any(R.Status == "skipped" & R.Output == files(2)) ...
+        && ~hasMark(files(1)) && hasMark(files(2)) && isequal(Mp.Y.LFP, Ml.Y.LFP), ...
+        'run: only the LFP file is written again (the same data), the MUA file is kept and has a skipped row');
+    Tp2 = pipe.plan(Steps="signals");
+    check(isequal(string(d1.Processing.signals.files), files(1)) && Tp2.Status(2) == "exists: up to date", ...
+        'the record lists the file written and stays current while the kept file was current');
+    cfgS = cfgP; cfgS.Signals.LFP_Fs = 500;   % other options: the MUA file is stale now
+    pipe.Config = cfgS; pipe.reset(); pipe.runSignals();
+    cfgK = cfgS; cfgK.Signals.LFP_Overwrite = false;
+    pipe.Config = cfgK;
+    Tk = pipe.plan(Steps="signals");
+    check(any(pipe.Results.Status == "done" & pipe.Results.Output == files(1)) && hasMark(files(2)) ...
+        && all(Tk.Status == "exists: stale (options changed)"), ...
+        'a stale file kept beside a rewritten one keeps the record stale: no file reads as up to date');
+    cfgK.Signals.OverwriteStale = true;
+    pipe.Config = cfgK; pipe.reset(); pipe.runSignals();
+    check(all(pipe.Results.Status == "done") && ~hasMark(files(2)), 'OverwriteStale then writes the kept file again');
+    cfgA = cfgM; cfgA.Signals.AUX = true;
+    pipe.Config = cfgA; pipe.reset(); pipe.runSignals();
+    filesA = pipe.outputPathFor("signals", d1);
+    cfgA.Signals.LFP_Overwrite = false; cfgA.Signals.MUA_Overwrite = false; cfgA.Signals.AUX_Overwrite = false;
+    pipe.Config = cfgA;
+    Ta = pipe.plan(Steps="signals");
+    if isfile(filesA(3))
+        check(Ta.Status(3) == "exists: up to date", 'a recorded AUX file is kept like the others');
+    else
+        check(Ta.Status(3) == "skip: no aux inputs recorded" && all(Ta.Status(1:2) == "exists: up to date"), ...
+            'a recording without aux inputs: its missing _AUX file does not make the step run again');
+        pipe.reset(); pipe.runSignals();
+        check(all(pipe.Results.Status == "skipped"), 'and the run skips the dataset');
+    end
     cfgO = cfgM; cfgO.Signals.SeparateFiles = false;
     pipe.Config = cfgO; pipe.reset(); pipe.runSignals();
     Mo = load(pipe.Results.Output(1));

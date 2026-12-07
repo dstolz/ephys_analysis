@@ -21,10 +21,14 @@ function runSignals(obj, opts)
 %   signal is derived and recorded in every file (info.artifacts). Output:
 %   <Signals.OutputDir or output folder>/
 %   <Name><Suffix>.mat, or <Name><Suffix>_<TYPE>.mat per signal type when
-%   Signals.SeparateFiles, skipped when any exists unless Signals.Overwrite,
-%   or Signals.OverwriteStale and the files were made with other options
-%   than the config's now (existingOutput). A dataset another session works
-%   on (RunLock) is skipped. One result row per output file.
+%   Signals.SeparateFiles. A file there is kept unless its signal's
+%   Signals.<TYPE>_Overwrite is on, or Signals.OverwriteStale and it was
+%   made with other options than the config's now; a missing one is
+%   written (signalsDecision). Every computed signal is derived, and only
+%   the files to write are saved (toMat's Types), so with LFP_Overwrite
+%   alone the LFP file is replaced and the MUA file kept. A dataset whose
+%   files are all kept is skipped. A dataset another session works on
+%   (RunLock) is skipped. One result row per output file.
 %
 %   Options: Datasets (indices), DryRun (log only).
 
@@ -56,14 +60,18 @@ for k = 1:n
         addRows("skipped", busy);
         continue
     end
-    overwrite = G.Overwrite;
-    if any(isfile(out))
-        [overwrite, ~, kept] = obj.existingOutput("signals", d, G.Overwrite, G.OverwriteStale);
-        if ~overwrite
-            addRows("skipped", kept);
-            continue
+    there = isfile(out);
+    [wr, ~, why] = EphysPipeline.signalsDecision(c, d, there);
+    if ~any(wr)
+        for jj = 1:numel(out)
+            obj.addResult("signals", d.Name, "skipped", why(jj), out(jj), toc(t0));
         end
+        continue
     end
+    for jj = find(~wr)   % kept while the others are written
+        obj.addResult("signals", d.Name, "skipped", why(jj), out(jj), 0);
+    end
+    out = out(wr);   % the rows below are the files written
     try
         d.prepareBadChannels();   % settled before the channels are picked
         [~, bad] = d.excludedChannels();
@@ -73,8 +81,15 @@ for k = 1:n
             sigOpts.probeFile = obj.probeFor(d);   % the geometry for them: its own probe, else the default
         end
         takesICA = c.ICA.Enabled && ~isempty(sigOpts.icaSignals);   % a signal takes the ICA projection
+        writeTypes = sigOpts.dataTypeOut;   % one file holds them all
+        if G.SeparateFiles
+            writeTypes = writeTypes(wr);   % the files to write, in outputPathFor's order
+        end
         if opts.DryRun
-            what = "would write " + strjoin(sigOpts.dataTypeOut, "+");
+            what = "would write " + strjoin(writeTypes, "+");
+            if ~all(wr)
+                what = what + " (derives " + strjoin(sigOpts.dataTypeOut, "+") + ")";
+            end
             if takesICA
                 what = what + ", " + strjoin(sigOpts.icaSignals, "+") + " ICA denoised";
             end
@@ -110,9 +125,12 @@ for k = 1:n
             end
         end
         cb = @(done, total, msg) obj.progress("signals", d.Name, k, n, lo + (1 - lo) * done / max(total, 1), 1, msg);
+        % the hash after prepareICAFor settled the components; kept files not
+        % made with these options keep the record from reading as up to date
+        [~, ~, ~, prov] = EphysPipeline.signalsDecision(c, d, there, obj.provenanceFor("signals", d));
         r = d.toMat(File=obj.outputPathFor("signals:base", d), SeparateFiles=G.SeparateFiles, ...
-            SignalOptions=sigOpts, MatVersion=G.MatVersion, ...
-            Overwrite=overwrite, ProgressFcn=cb, Provenance=obj.provenanceFor("signals", d));
+            Types=writeTypes, SignalOptions=sigOpts, MatVersion=G.MatVersion, ...
+            Overwrite=any(there(wr)), ProgressFcn=cb, Provenance=prov);
         d.writeManifest();   % its processing block: how the signals were made
         if any(sigOpts.dataTypeOut == "AUX") && ~any(contains(r.types, "AUX"))
             obj.log("[signals] %s: no aux (accelerometer) inputs recorded; AUX not written", d.Name);

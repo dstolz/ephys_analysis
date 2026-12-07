@@ -1,5 +1,5 @@
 classdef ICAComponentsDialog < handle
-    %ICAComponentsDialog  A dataset's ICA components, reviewed and ticked for removal, in a modal window.
+    %ICAComponentsDialog  A dataset's ICA components, reviewed and ticked for removal, in a window of its own.
     %   The window lists the components of a dataset's ICA model
     %   (EphysDataset.prepareICA), one row each, with the measures the
     %   suggestion rules read (icaSuggest): the share of the fit sample's
@@ -12,19 +12,18 @@ classdef ICAComponentsDialog < handle
     %   Click a row to see the component: its mixing weights (how much of
     %   it each channel carries) on the probe at the true site positions,
     %   colored blue (negative) through white to red (positive), or by
-    %   channel without a probe; a stretch of its time course around Time
-    %   (s), Window (s) long, read from the recording as stored; its power
-    %   spectrum over that stretch. Below, the Channels channels that carry
-    %   most of it, each as stored (gray) and with the ticked components
-    %   removed (color): the projection every step applies to the
-    %   recording as stored (icaProjection; before any reference), drawn
-    %   from one matrix product, which can differ from the reads' own
-    %   arithmetic (EphysDataset.applyICA) in the last digits.
+    %   channel without a probe; its time course over a stretch of the
+    %   recording as stored, WindowSec long around TimeSec (setStretch: the
+    %   app gives the stretch its Artifacts plot shows); its power spectrum
+    %   over that stretch. What the ticked components take out of the
+    %   channels is drawn by the caller (the app's Artifacts plot), told of
+    %   every change through OnChange.
     %
     %     dlg = ICAComponentsDialog(st, Remove=ds.ICARemove, Source=ds.ICARemoveSource, ...
     %         Dataset=ds.Name, Probe=probe, NumChannels=ds.NumChannels, NumSamples=ds.NumSamples, ...
     %         ReadFcn=@(off, n) ds.readWindowUV(off, n, Reference=false), Rules=rules, ...
-    %         FitFcn=@() ds.prepareICA(Refresh=true), OnSave=@(remove) keep(remove), Parent=fig);
+    %         FitFcn=@() ds.prepareICA(Refresh=true), OnSave=@(remove) keep(remove), ...
+    %         OnChange=@() redraw(), Modal=false, Parent=fig);
     %
     %   ST is the state of EphysDataset.prepareICA (the icaFit model's
     %   fields: U, A, mean, Fs, rank, measures, ...; plus key and channels,
@@ -50,18 +49,33 @@ classdef ICAComponentsDialog < handle
     %                  and returns the new state ([] = no Fit again button).
     %                  A function of one argument gets the window's progress
     %                  dialog (a uiprogressdlg, or [] while the window is
-    %                  hidden) to show its progress in.
+    %                  hidden) to show its progress in. The dialog has a
+    %                  Cancel button: FitFcn stops (throws) once its
+    %                  CancelRequested is true, as prepareICAInDialog does,
+    %                  and the window says the fit was canceled.
     %     OnSave       OnSave(REMOVE): Save calls it with the ticked
     %                  component numbers (a sorted row vector), then closes;
     %                  an error it raises is shown and the window stays open
+    %     OnChange     OnChange(): called after every change the caller may
+    %                  draw (a tick, Suggest, Clear, the component shown,
+    %                  Fit again) and once the window closes (Save, Cancel);
+    %                  read remove(), Selected, State and isOpen() in it. An
+    %                  error it raises is shown, never thrown
+    %     Time         the middle of the stretch at open (s; default NaN:
+    %                  the middle of the recording)
+    %     Window       the stretch's length at open (s; default 2)
+    %     Modal        true makes the window modal (WindowStyle "modal"),
+    %                  false (default) leaves the app usable beside it; the
+    %                  Modal box in the window changes it (setModal)
+    %     OnModalChanged  OnModalChanged(TF): called when the Modal box is
+    %                  changed, to remember the choice ([] = none)
     %     Parent       the uifigure to center on ([] = none)
     %     Visible      false builds the window hidden (tests)
-    %     Lanes        how many channels Before / after shows (default 6)
     %     Message      a note shown in red beside the buttons at open (""
     %                  = none), e.g. that the dataset's earlier choice was
     %                  voided by a new model
     %
-    %   The window is modal but does not block (no uiwait): OnSave saves.
+    %   The window does not block (no uiwait), modal or not: OnSave saves.
     %   Cancel or closing it saves nothing. Fit again replaces the model
     %   and clears the ticks, since component numbers do not carry over to a
     %   new fit (a fit that gives the same model, the same key, keeps them).
@@ -72,21 +86,18 @@ classdef ICAComponentsDialog < handle
     %
     %   Properties (read-only): Fig, Ctl (the controls: Intro, Table,
     %   Summary, Problems, WeightsTitle, WeightAxes, TimeAxes, SpectrumAxes,
-    %   LanesAxes, Time, Window, Lanes, Message, Suggest, Clear, FitAgain,
-    %   Cancel, Save), Picker (the ProbePicker, [] without a probe), Plots
-    %   (the lines drawn: Weights (the stem, without a probe), TimeLine,
-    %   SpectrumLine, Before and After, one line per lane), State, Selected
-    %   (the component shown, [] = none), Missing (numbers ticked that the
-    %   model lacks), How ("none" | "suggested" | "manual"), Problems,
-    %   Suggestion (remove, why: what the rules give), ReadMessage (why the
-    %   stretch is not shown, "" when it is), TimeSec, WindowSec, Lanes,
-    %   LaneChannels (the recording channel of each lane, top to bottom) and
-    %   LaneOffset (what was added to lane j's samples to draw it: a lane's
-    %   YData less LaneOffset(j) is the signal), RemovedShare (the share of
-    %   the fit sample's variance the ticked components carry).
+    %   Message, Suggest, Clear, FitAgain, Modal, Cancel, Save), Picker (the
+    %   ProbePicker, [] without a probe), Plots (the lines drawn: Weights
+    %   (the stem, without a probe), TimeLine, SpectrumLine), State,
+    %   Selected (the component shown, [] = none), Missing (numbers ticked
+    %   that the model lacks), How ("none" | "suggested" | "manual"),
+    %   Problems, Suggestion (remove, why: what the rules give), ReadMessage
+    %   (why the stretch is not shown, "" when it is), TimeSec, WindowSec,
+    %   Modal, RemovedShare (the share of the fit sample's variance the
+    %   ticked components carry).
     %   Methods, the paths the controls take: tick(K, TF), select(K),
     %   suggest, clear, remove (the ticked numbers), setStretch(TIME,
-    %   WINDOW), setLanes(N), fitAgain, save, cancel, isOpen.
+    %   WINDOW), setModal(TF), fitAgain, save, cancel, isOpen.
     %
     %   See also EphysDataset.prepareICA, icaProjection, icaSuggest, ProbePicker,
     %   LocalReferenceDialog, EphysPipelineApp.
@@ -95,7 +106,7 @@ classdef ICAComponentsDialog < handle
         Fig = []                                   % the uifigure
         Ctl = struct()                             % the controls
         Picker = []                                % the ProbePicker drawing the weights ([] without a probe)
-        Plots = struct('Weights', [], 'TimeLine', [], 'SpectrumLine', [], 'Before', [], 'After', [])
+        Plots = struct('Weights', [], 'TimeLine', [], 'SpectrumLine', [])
         State = []                                 % the ICA state shown (EphysDataset.prepareICA)
         Selected (1,:) double = []                 % the component shown ([] = none)
         Missing (1,:) double = []                  % component numbers ticked that the model lacks
@@ -105,9 +116,7 @@ classdef ICAComponentsDialog < handle
         ReadMessage (1,1) string = ""              % why the stretch is not shown ("" = it is)
         TimeSec (1,1) double = 0                   % the middle of the stretch shown (s)
         WindowSec (1,1) double = 2                 % the stretch's length (s)
-        Lanes (1,1) double = 6                     % how many channels Before / after shows
-        LaneChannels (1,:) double = []             % the recording channel of each lane, top to bottom
-        LaneOffset (1,:) double = []               % added to lane j's samples to draw them
+        Modal (1,1) logical = false                % the window is modal
     end
 
     properties (Dependent)
@@ -119,6 +128,8 @@ classdef ICAComponentsDialog < handle
         FitFcn = []                                % ST = FitFcn() | FitFcn(PROGRESSDLG)
         ReadFcn = []                               % X = ReadFcn(SAMPLEOFFSET, NSAMP), as stored
         Rules = []                                 % icaSuggest's rules
+        OnChange = []                              % OnChange(): the ticks, the component shown or the model changed, or the window closed
+        OnModalChanged = []                        % OnModalChanged(TF): the Modal box changed
     end
 
     properties (Access = private)
@@ -136,8 +147,6 @@ classdef ICAComponentsDialog < handle
     properties (Constant, Access = private)
         Gray = [0.38 0.38 0.38]
         Red = [0.75 0.1 0.1]
-        BeforeColor = [0.62 0.62 0.62]
-        AfterColor = [0.85 0.33 0.10]
         TraceColor = [0.15 0.45 0.80]
     end
 
@@ -155,9 +164,13 @@ classdef ICAComponentsDialog < handle
                 opts.Rules = []
                 opts.FitFcn = []
                 opts.OnSave = []
+                opts.OnChange = []
+                opts.Time (1,1) double = NaN
+                opts.Window (1,1) double = 2
+                opts.Modal (1,1) logical = false
+                opts.OnModalChanged = []
                 opts.Parent = []
                 opts.Visible (1,1) logical = true
-                opts.Lanes (1,1) double = 6
                 opts.Message (1,1) string = ""
             end
             ICAComponentsDialog.checkState(st);
@@ -168,7 +181,9 @@ classdef ICAComponentsDialog < handle
             obj.Rules = opts.Rules;
             obj.FitFcn = opts.FitFcn;
             obj.OnSave = opts.OnSave;
-            if opts.Lanes >= 1; obj.Lanes = round(opts.Lanes); end
+            obj.OnChange = opts.OnChange;
+            obj.OnModalChanged = opts.OnModalChanged;
+            obj.Modal = opts.Modal;
             obj.State = st;
             obj.loadRemove(opts.Remove);
             switch lower(opts.Source)
@@ -178,7 +193,10 @@ classdef ICAComponentsDialog < handle
             end
             obj.computeSuggestion();
             Fs = obj.fs();
-            if obj.NumSamples > 0 && isfinite(obj.NumSamples) && Fs > 0
+            if isfinite(opts.Window) && opts.Window > 0; obj.WindowSec = opts.Window; end
+            if isfinite(opts.Time) && opts.Time >= 0
+                obj.TimeSec = opts.Time;                  % the stretch the caller shows
+            elseif obj.NumSamples > 0 && isfinite(obj.NumSamples) && Fs > 0
                 obj.TimeSec = obj.NumSamples / Fs / 2;   % the middle of the recording
             else
                 obj.TimeSec = obj.WindowSec / 2;          % its start
@@ -223,7 +241,7 @@ classdef ICAComponentsDialog < handle
             obj.How = "manual";
             obj.Changed = true;
             obj.refresh();
-            obj.drawLanes();
+            obj.notifyChange();
         end
 
         function select(obj, k)
@@ -238,6 +256,7 @@ classdef ICAComponentsDialog < handle
             obj.showMessage("");
             obj.styleTable();
             obj.drawSelected();
+            obj.notifyChange();
         end
 
         function suggest(obj)
@@ -258,7 +277,7 @@ classdef ICAComponentsDialog < handle
             obj.Changed = true;
             obj.showMessage("");
             obj.refresh();
-            obj.drawLanes();
+            obj.notifyChange();
         end
 
         function clear(obj)
@@ -270,7 +289,7 @@ classdef ICAComponentsDialog < handle
             obj.Changed = true;
             obj.showMessage("");
             obj.refresh();
-            obj.drawLanes();
+            obj.notifyChange();
         end
 
         function setStretch(obj, t, w)
@@ -279,30 +298,24 @@ classdef ICAComponentsDialog < handle
             if obj.Done; return; end
             if ~(isscalar(t) && isnumeric(t) && isfinite(t) && t >= 0 && isscalar(w) && isnumeric(w) && isfinite(w) && w > 0)
                 obj.showMessage("The time is 0 s or later, and the window longer than 0 s.");
-                obj.Ctl.Time.Value = obj.TimeSec;
-                obj.Ctl.Window.Value = obj.WindowSec;
                 return
             end
             obj.TimeSec = double(t);
             obj.WindowSec = double(w);
-            obj.Ctl.Time.Value = obj.TimeSec;
-            obj.Ctl.Window.Value = obj.WindowSec;
             obj.showMessage("");
             obj.drawSelected();
         end
 
-        function setLanes(obj, n)
-            %setLanes  Show N channels in Before / after.
+        function setModal(obj, tf)
+            %setModal  Make the window modal (TF true) or leave the app usable beside it (false).
             if obj.Done; return; end
-            if ~(isscalar(n) && isnumeric(n) && n >= 1 && n == round(n))
-                obj.showMessage("Channels is a whole number, 1 or more.");
-                obj.Ctl.Lanes.Value = obj.Lanes;
-                return
+            obj.Modal = logical(tf);
+            obj.Ctl.Modal.Value = obj.Modal;
+            if obj.Modal
+                obj.Fig.WindowStyle = "modal";
+            else
+                obj.Fig.WindowStyle = "normal";
             end
-            obj.Lanes = double(n);
-            obj.Ctl.Lanes.Value = obj.Lanes;
-            obj.showMessage("");
-            obj.drawLanes();
         end
 
         function fitAgain(obj)
@@ -310,7 +323,7 @@ classdef ICAComponentsDialog < handle
             if obj.Done || isempty(obj.FitFcn); return; end
             pd = [];
             if obj.Fig.Visible
-                pd = uiprogressdlg(obj.Fig, "Title", "Fit again", "Indeterminate", "on", ...
+                pd = uiprogressdlg(obj.Fig, "Title", "Fit again", "Indeterminate", "on", "Cancelable", "on", ...
                     "Message", "Fitting the components again on the recording's evenly spaced fit stretches...");
             end
             closer = onCleanup(@() closeProgress(pd));
@@ -325,7 +338,11 @@ classdef ICAComponentsDialog < handle
                 end
                 ICAComponentsDialog.checkState(st);
             catch ME
-                obj.showMessage("The fit failed, so the model shown is kept: " + string(ME.message));
+                if ~isempty(pd) && isvalid(pd) && pd.CancelRequested
+                    obj.showMessage("Fit again was canceled, so the model shown is kept.");
+                else
+                    obj.showMessage("The fit failed, so the model shown is kept: " + string(ME.message));
+                end
                 return
             end
             delete(closer);
@@ -348,6 +365,7 @@ classdef ICAComponentsDialog < handle
             obj.showMessage("");
             obj.refresh();
             obj.drawSelected();
+            obj.notifyChange();
         end
 
         function save(obj)
@@ -378,8 +396,10 @@ classdef ICAComponentsDialog < handle
         function build(obj, opts)
             name = "ICA components";
             if opts.Dataset ~= ""; name = name + ": " + opts.Dataset; end
-            fig = uifigure("Name", name, "Visible", "off", "Position", [100 100 1280 840], ...
-                "WindowStyle", "modal", "Tag", "ICAComponentsDialog");
+            style = "normal";
+            if obj.Modal; style = "modal"; end
+            fig = uifigure("Name", name, "Visible", "off", "Position", [100 100 1280 640], ...
+                "WindowStyle", style, "Tag", "ICAComponentsDialog");
             parent = opts.Parent;
             if ~isempty(parent) && isvalid(parent)
                 p = parent.Position;
@@ -391,14 +411,15 @@ classdef ICAComponentsDialog < handle
             gray = ICAComponentsDialog.Gray;
             red = ICAComponentsDialog.Red;
 
-            g = uigridlayout(fig, [4 1], "RowHeight", {'fit', '1x', 260, 34}, "RowSpacing", 6);
+            g = uigridlayout(fig, [3 1], "RowHeight", {'fit', '1x', 34}, "RowSpacing", 6);
             c = struct();
             c.Intro = uilabel(g, "WordWrap", "on", "Text", ...
                 "Each row is one component that ICA found in a sample of the recording, as stored. Tick Remove on " + ...
                 "the components that are noise (shared by every channel alike, line noise, artifacts); every step " + ...
                 "then takes them out of the recording before anything else, and keeps the rest. Click a row to see " + ...
-                "the component: how much of it each channel carries, its time course and its spectrum, and below, " + ...
-                "the channels that carry most of it, as stored (gray) and with the ticked components removed (color).");
+                "the component: how much of it each channel carries, and its time course and spectrum over the " + ...
+                "stretch the Artifacts plot shows. The Artifacts plot follows the ticks as you change them " + ...
+                "(ICA view: original, ICA removed, or both); with Modal off you can use it while this window is open.");
 
             % --- the table (left) and the selected component (right)
             m = uigridlayout(g, [1 2], "ColumnWidth", {'1x', '1x'}, "Padding", [0 0 0 0], "ColumnSpacing", 10);
@@ -452,29 +473,8 @@ classdef ICAComponentsDialog < handle
             c.SpectrumAxes.Layout.Row = 2;
             c.SpectrumAxes.Layout.Column = 2;
 
-            % --- the stretch and Before / after
-            b = uigridlayout(g, [2 1], "RowHeight", {26, '1x'}, "Padding", [0 0 0 0], "RowSpacing", 4);
-            ctl = uigridlayout(b, [1 7], "ColumnWidth", {'fit', 90, 'fit', 90, 'fit', 60, '1x'}, ...
-                "RowHeight", {'1x'}, "Padding", [0 0 0 0], "ColumnSpacing", 6);
-            ctl.Layout.Row = 1;
-            uilabel(ctl, "Text", "Time (s):");
-            c.Time = uieditfield(ctl, "numeric", "Value", obj.TimeSec, "Limits", [0 Inf], ...
-                "Tooltip", "The middle of the stretch shown, in seconds from the start of the recording.", ...
-                "ValueChangedFcn", @(src, ~) obj.setStretch(src.Value, obj.WindowSec));
-            uilabel(ctl, "Text", "Window (s):");
-            c.Window = uieditfield(ctl, "numeric", "Value", obj.WindowSec, "Limits", [0 Inf], ...
-                "Tooltip", "How long a stretch to show, in seconds.", ...
-                "ValueChangedFcn", @(src, ~) obj.setStretch(obj.TimeSec, src.Value));
-            uilabel(ctl, "Text", "Channels:");
-            c.Lanes = uieditfield(ctl, "numeric", "Value", obj.Lanes, "Limits", [1 Inf], ...
-                "RoundFractionalValues", "on", ...
-                "Tooltip", "How many channels Before / after shows: those that carry most of the component shown.", ...
-                "ValueChangedFcn", @(src, ~) obj.setLanes(src.Value));
-            c.LanesAxes = uiaxes(b);
-            c.LanesAxes.Layout.Row = 2;
-
             % --- the buttons
-            fg = uigridlayout(g, [1 6], "ColumnWidth", {90, 90, 110, '1x', 90, 90}, "RowHeight", {30}, ...
+            fg = uigridlayout(g, [1 7], "ColumnWidth", {90, 90, 110, '1x', 'fit', 90, 90}, "RowHeight", {30}, ...
                 "Padding", [0 0 0 0]);
             c.Suggest = uibutton(fg, "Text", "Suggest", "ButtonPushedFcn", @(~, ~) obj.suggest(), ...
                 "Tooltip", "Tick the components the rules suggest (the Suggested column), in place of the ticks " + ...
@@ -494,14 +494,20 @@ classdef ICAComponentsDialog < handle
             c.FitAgain.Layout.Column = 3;
             c.Message = uilabel(fg, "Text", "", "WordWrap", "on", "FontColor", red);
             c.Message.Layout.Column = 4;
+            c.Modal = uicheckbox(fg, "Text", "Modal", "Value", obj.Modal, ...
+                "ValueChangedFcn", @(src, ~) obj.onModalBox(src.Value), ...
+                "Tooltip", "Ticked: the window stays in front and the app cannot be used until it closes. " + ...
+                "Unticked: the app stays usable, so you can zoom, pan and page the Artifacts plot (keys and " + ...
+                "mouse) while you pick components here. Remembered for next time.");
+            c.Modal.Layout.Column = 5;
             c.Cancel = uibutton(fg, "Text", "Cancel", "ButtonPushedFcn", @(~, ~) obj.cancel(), ...
                 "Tooltip", "Close, saving nothing.");
-            c.Cancel.Layout.Column = 5;
+            c.Cancel.Layout.Column = 6;
             c.Save = uibutton(fg, "Text", "Save", "ButtonPushedFcn", @(~, ~) obj.save(), ...
                 "Tooltip", "Keep the ticked components as this dataset's choice, in its manifest, and close. " + ...
                 "Every step then removes them." + newline + ...
                 "Script name: ds.ICARemove (ds.ICARemoveSource = ""manual"")");
-            c.Save.Layout.Column = 6;
+            c.Save.Layout.Column = 7;
             styleButton([c.Suggest, c.Clear, c.FitAgain, c.Cancel]);
             styleButton(c.Save, "confirm");
             obj.Ctl = c;
@@ -694,12 +700,10 @@ classdef ICAComponentsDialog < handle
         end
 
         function drawSelected(obj)
-            %drawSelected  The shown component's weights, time course and spectrum, and Before / after.
+            %drawSelected  The shown component's weights, time course and spectrum.
             c = obj.Ctl;
             k = obj.Selected;
-            obj.Plots = struct('Weights', [], 'TimeLine', [], 'SpectrumLine', [], 'Before', [], 'After', []);
-            obj.LaneChannels = [];
-            obj.LaneOffset = [];
+            obj.Plots = struct('Weights', [], 'TimeLine', [], 'SpectrumLine', []);
             if isempty(k)
                 hint = "Click a component in the table to see it here.";
                 c.WeightsTitle.Text = "Mixing weights: click a component in the table.";
@@ -712,8 +716,6 @@ classdef ICAComponentsDialog < handle
                 end
                 obj.noteIn(c.TimeAxes, hint);
                 obj.noteIn(c.SpectrumAxes, hint);
-                obj.noteIn(c.LanesAxes, "Before / after: click a component in the table to see the channels " + ...
-                    "that carry most of it, as stored and with the ticked components removed.");
                 return
             end
             obj.drawWeights(k);
@@ -721,11 +723,9 @@ classdef ICAComponentsDialog < handle
             if isempty(X)
                 obj.noteIn(c.TimeAxes, obj.ReadMessage);
                 obj.noteIn(c.SpectrumAxes, obj.ReadMessage);
-                obj.noteIn(c.LanesAxes, obj.ReadMessage);
                 return
             end
             obj.drawTime(k, X);
-            obj.drawLanes();
         end
 
         function drawWeights(obj, k)
@@ -784,71 +784,26 @@ classdef ICAComponentsDialog < handle
             end
         end
 
-        function drawLanes(obj)
-            %drawLanes  Before / after: the channels that carry most of the shown component, as stored and projected.
-            k = obj.Selected;
-            if obj.Done || isempty(k); return; end
-            X = obj.currentStretch();
-            if isempty(X); return; end
-            ax = obj.Ctl.LanesAxes;
-            st = obj.State;
-            obj.LaneChannels = [];
-            obj.LaneOffset = [];
-            obj.Plots.Before = [];
-            obj.Plots.After = [];
+        function notifyChange(obj)
+            %notifyChange  OnChange(): the caller draws what the ticks take out; an error it raises is shown, not thrown.
+            if isempty(obj.OnChange); return; end
             try
-                P = obj.projection();
+                obj.OnChange();
             catch ME
-                obj.noteIn(ax, "The projection cannot be made: " + string(ME.message));
-                return
+                if ~obj.Done
+                    obj.showMessage("The Artifacts plot could not follow: " + string(ME.message));
+                end
             end
-            [~, order] = sort(abs(double(st.A(:, k))), "descend");
-            nL = min(obj.Lanes, numel(order));
-            idx = reshape(order(1:nL), 1, []);
-            ch = reshape(double(st.channels(idx)), 1, []);
-            B = X(:, ch);
-            Xa = X(:, st.channels) * P.';   % the pipeline's projection of the recording as stored (a matrix product: for drawing; applyICA is the reads' arithmetic)
-            Aft = Xa(:, idx);
-            spread = max([max(B, [], 1) - min(B, [], 1), max(Aft, [], 1) - min(Aft, [], 1)]);
-            if ~(spread > 0 && isfinite(spread)); spread = 1; end
-            gap = 1.1 * spread;
-            centers = -(0:nL - 1) * gap;
-            off = centers - mean(B, 1, "omitnan");
-            off(~isfinite(off)) = centers(~isfinite(off));
-            t = (obj.Stretch.offset + (0:size(X, 1) - 1).') / obj.fs();
-            ICAComponentsDialog.resetAxes(ax);
-            hold(ax, "on");
-            before = gobjects(1, nL);
-            after = gobjects(1, nL);
-            for j = 1:nL
-                before(j) = plot(ax, t, B(:, j) + off(j), "Color", ICAComponentsDialog.BeforeColor, "LineWidth", 0.75);
-                after(j) = plot(ax, t, Aft(:, j) + off(j), "Color", ICAComponentsDialog.AfterColor, "LineWidth", 0.75);
-            end
-            hold(ax, "off");
-            xlim(ax, [t(1) t(end)]);
-            [yt, o] = sort(centers);
-            ax.YTick = yt;
-            ax.YTickLabel = cellstr("Ch " + string(ch(o)));
-            xlabel(ax, "Time (s)");
-            r = obj.remove();
-            if isempty(r)
-                title(ax, "Before / after: nothing ticked, so after = as stored");
-            else
-                title(ax, "Before (gray, as stored) / after (color): component(s) " + strjoin(string(r), ", ") + " removed");
-            end
-            obj.LaneChannels = ch;
-            obj.LaneOffset = off;
-            obj.Plots.Before = before;
-            obj.Plots.After = after;
         end
 
-        function P = projection(obj)
-            %projection  The projection the pipeline applies for the ticks (icaProjection; the identity when none).
-            r = obj.remove();
-            if isempty(r)
-                P = eye(numel(obj.State.channels));
-            else
-                P = icaProjection(obj.State, r);
+        function onModalBox(obj, tf)
+            %onModalBox  The Modal box: the window's modality, remembered through OnModalChanged.
+            obj.setModal(tf);
+            if isempty(obj.OnModalChanged); return; end
+            try
+                obj.OnModalChanged(logical(tf));
+            catch ME
+                obj.showMessage("The Modal choice could not be remembered: " + string(ME.message));
             end
         end
 
@@ -932,6 +887,7 @@ classdef ICAComponentsDialog < handle
             if obj.Done; return; end
             obj.Done = true;
             if ~isempty(obj.Fig) && isvalid(obj.Fig); delete(obj.Fig); end
+            obj.notifyChange();   % closed: the caller goes back to the dataset's saved choice
         end
     end
 

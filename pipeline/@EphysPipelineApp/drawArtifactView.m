@@ -29,6 +29,18 @@ function drawArtifactView(obj)
 %   kept signal is colored by shank ("Color by shank"). Otherwise the
 %   lanes are in recording order.
 %
+%   ICA view (a window read with one, showArtifactView: win.ica): ICA
+%   (ArtViewICADropDown) draws the window without ICA ("original"), with
+%   the components taken out ("after": the ICA components window's ticks
+%   while it is open, saved or not, else the dataset's choice;
+%   refreshArtifactICA), or that with the original under it in light blue
+%   ("overlay"). While the window is open and Follow component
+%   (ArtViewICAFollowCheckBox) is ticked, the lanes are the channels that
+%   carry most of the component it shows (the largest |mixing weight|, on
+%   the chosen shank; Channels: how many). The subtitle says which
+%   components are out. With ICA unticked on its tab since the read, the
+%   window is drawn without ICA, as a run would read it.
+%
 %   The dataset's bad channels and the Probe tab's exclusions are drawn
 %   light gray, "(bad)" / "(excluded)" after their names, the legend saying
 %   whether the bad ones are left out (Leave out bad channels). A
@@ -95,8 +107,11 @@ if isempty(w) || isfield(w, 'error')
     return
 end
 
+% --- the ICA view: the window without ICA, with the components out, or both -----
+[Xmain, Xorig, icaNote, comp] = icaView(obj, d, w);
+
 % --- what a run removes -------------------------------------------------------
-[m, nCh] = size(w.X);
+[m, nCh] = size(Xmain);
 inWin = @(iv) iv(:, 2) >= w.s0 / w.Fs & iv(:, 1) <= (w.s0 + m - 1) / w.Fs;
 manual = zeros(0, 2);
 if ~isempty(d) && ~isempty(d.ManualArtifacts)
@@ -121,7 +136,7 @@ removed = maskManual | (autoRemoved(obj) & maskDetected);
 % --- channels: the ones the artifact stands out most on (on the chosen shank) --
 kept = ~removed;
 if ~any(kept); kept = true(m, 1); end
-Xc = w.X - median(w.X(kept, :), 1);          % centerd on the kept signal
+Xc = Xmain - median(Xmain(kept, :), 1);      % centerd on the kept signal
 sd = 1.4826 * median(abs(Xc(kept, :)), 1);   % its robust SD per channel
 good = sd > 0 & isfinite(sd);
 sd(~good) = max([sd(good), 1]);
@@ -137,6 +152,20 @@ end
 [~, ord] = sort(max(abs(Xc(focus, pool)), [], 1) ./ sd(pool), 'descend');
 nShow = min(numel(pool), max(1, round(obj.ArtViewChannelsField.Value)));
 ch = pool(ord(1:nShow));
+followed = false;                            % the lanes follow the ICA component shown
+if ~isempty(comp.k)
+    fch = reshape(double(comp.state.channels), 1, []);
+    wt = reshape(abs(double(comp.state.A(:, comp.k))), 1, []);
+    on = ismember(fch, pool);
+    fch = fch(on);
+    wt = wt(on);
+    if ~isempty(fch)
+        [~, o] = sort(wt, 'descend');
+        nShow = min(numel(fch), max(1, round(obj.ArtViewChannelsField.Value)));
+        ch = fch(o(1:nShow));
+        followed = true;
+    end
+end
 byProbe = useProbe && logical(obj.ArtProbeOrderCheckBox.Value);
 if byProbe
     pos(L.order) = 1:nCh;                    % place on the probe
@@ -146,6 +175,10 @@ else
     ch = sort(ch);
 end
 Y = Xc(:, ch);
+Yo = [];                                     % the original under it (overlay)
+if ~isempty(Xorig)
+    Yo = Xorig(:, ch) - median(Xorig(kept, ch), 1);
+end
 
 laneColor = repmat([0.1 0.1 0.1], nShow, 1);
 byShank = useProbe && logical(obj.ArtViewShankColorCheckBox.Value);
@@ -179,6 +212,10 @@ if ~fixed
 end
 clipped = any(abs(Y) > half, 'all');
 Y = min(max(Y, -half), half);
+if ~isempty(Yo)
+    clipped = clipped || any(abs(Yo) > half, 'all');
+    Yo = min(max(Yo, -half), half);
+end
 spacing = 2.1 * half;
 obj.ArtViewLanesField.Value = spacing;         % shows the spacing drawn
 offsets = (nShow - 1:-1:0) * spacing;         % first channel on top
@@ -194,6 +231,9 @@ if isequal(V.drawn.key, key)
 end
 detail = 2 ^ max(0, ceil(log2(diff(span) / diff(xl)) - 1e-9));   % finer envelope when zoomed in
 maxBins = 10000 * detail;
+if ~isempty(Yo)
+    [~, Yo] = envelope(t, Yo, removed, maxBins);   % binned as Y is: the same times
+end
 [t, Y, removed] = envelope(t, Y, removed, maxBins);
 obj.ArtView.drawn = struct('key', key, 'span', span, 'factor', detail, ...
     'decimated', m > 2 * maxBins, 'ch', ch, 'spacing', spacing);
@@ -248,6 +288,11 @@ if byShank
     keptName(isnan(L.shank(ch))) = "Not on the probe";
 end
 keptName(isOut) = outName(isOut);
+hOrig = gobjects(0, 1);
+if ~isempty(Yo)                              % under the rest, a little wider, so it shows around it
+    hOrig = drawLanes(ax, t, Yo + offsets, repmat(origColor(), nShow, 1), ...
+        repmat("Original (before ICA)", 1, nShow), 1.6);
+end
 hRem  = drawLanes(ax, t, yRem, repmat(red, nShow, 1), repmat("Removed (replaced)", 1, nShow));
 hKept = drawLanes(ax, t, yKept, laneColor, keptName);
 
@@ -258,6 +303,9 @@ for j = first(:).'
     hLeg(end+1, 1) = legendLine(ax, hKept(keptName == keptName(j)), laneColor(j, :), keptName(j)); %#ok<AGROW>
 end
 hLeg = [hLeg; legendLine(ax, hRem, red, "Removed (replaced)"); hDet(1:min(1, end)); hMan(1:min(1, end)); hSel];
+if ~isempty(Yo)
+    hLeg = [hLeg; legendLine(ax, hOrig, origColor(), "Original (before ICA)")];
+end
 hold(ax, 'off');
 % Right-click on a lane offers to mark its channel bad (buildArtifactsTab's
 % menu); the lines and shadings carry the axes' menu, as theirs is their own.
@@ -281,16 +329,19 @@ where = "";
 if numel(pool) < nCh
     where = " on shank " + shankSel;
 end
-if nShow == numel(pool)
+if followed
+    chText = sprintf("the %d channel(s)%s carrying most of ICA component %d", nShow, where, comp.k);
+elseif nShow == numel(pool)
     chText = sprintf("all %d channels%s", nShow, where);
 elseif w.k == 0
     chText = sprintf("the %d of %d channels%s largest here", nShow, numel(pool), where);
 else
     chText = sprintf("the %d of %d channels%s it is largest on", nShow, numel(pool), where);
 end
-sub = chText + " | " + w.view;
+view = w.view + icaNote;
+sub = chText + " | " + view;
 if strlength(sub) > 60
-    sub = chText + newline + w.view;         % two lines fit a narrow plot
+    sub = chText + newline + view;           % two lines fit a narrow plot
 end
 subtitle(ax, sub, 'Interpreter', 'none');
 if spacing >= 100
@@ -332,15 +383,79 @@ c = [0.68 0.68 0.68];
 end
 
 
-function h = drawLanes(ax, t, Y, colors, names)
+function h = drawLanes(ax, t, Y, colors, names, width)
 % One line per lane (a column of Y, in the color of its row of COLORS,
-% named by its entry of NAMES), leaving out lanes with nothing to draw:
-% their entries of H stay placeholders. A single line holding every lane
-% breaks the uifigure renderer (R2025a: "Could not find node in peer tree")
-% when it is redrawn beside one that is all NaN.
+% named by its entry of NAMES, WIDTH wide: 0.8 by default), leaving out
+% lanes with nothing to draw: their entries of H stay placeholders. A single
+% line holding every lane breaks the uifigure renderer (R2025a: "Could not
+% find node in peer tree") when it is redrawn beside one that is all NaN.
+if nargin < 6; width = 0.8; end
 h = gobjects(size(Y, 2), 1);
 for j = find(any(~isnan(Y), 1))
-    h(j) = plot(ax, t, Y(:, j), 'Color', colors(j, :), 'LineWidth', 0.8, 'DisplayName', names(j));
+    h(j) = plot(ax, t, Y(:, j), 'Color', colors(j, :), 'LineWidth', width, 'DisplayName', names(j));
+end
+end
+
+
+function c = origColor()
+% Light blue: the recording without ICA, drawn under the signal with the
+% components taken out (ICA: overlay); apart from the black kept signal, the
+% gray of the left-out channels and the red of the removed samples.
+c = [0.60 0.78 1.00];
+end
+
+
+function [X, Xo, note, comp] = icaView(obj, d, w)
+% What the lanes draw (X), the original drawn under them (Xo, [] = none),
+% the subtitle's words on ICA (NOTE, "" without an ICA view) and the
+% component whose channels the lanes follow (COMP.k [] = none, with its
+% model COMP.state): from the window's ICA view (win.ica), ICA
+% (ArtViewICADropDown), the ICA components window open on D and Follow
+% component.
+X = w.X;
+Xo = [];
+note = "";
+comp = struct('k', [], 'state', []);
+if ~isfield(w, 'ica') || isempty(w.ica)
+    return
+end
+ica = w.ica;
+if ~logical(obj.ICAEnableCheckBox.Value)     % ICA unticked since the read: a run reads without it
+    X = double(ica.before);
+    note = ", ICA off";
+    return
+end
+r = ica.remove;
+if ~isempty(r)
+    after = "ICA component(s) " + strjoin(string(r), ", ") + " removed";
+    if ica.live; after = after + " (ticked, not saved)"; end
+elseif ~ica.reviewed
+    after = "NOT ICA denoised (components not reviewed)";
+elseif ica.live
+    after = "no ICA component ticked";
+else
+    after = "no ICA component removed";
+end
+switch string(obj.ArtViewICADropDown.Value)
+    case "original"
+        X = double(ica.before);
+        note = ", original (without ICA)";
+    case "overlay"
+        Xo = double(ica.before);
+        note = ", " + after + ", original in light blue";
+    otherwise
+        note = ", " + after;
+end
+if ~isempty(ica.dropped)
+    note = note + ", component(s) " + strjoin(string(ica.dropped), ", ") + " not in the model left out";
+end
+if ~ica.referenced
+    note = note + ", not referenced (the weighted CAR is not taken on a window)";
+end
+dlg = icaDialogOn(obj, d);
+if ~isempty(dlg) && logical(obj.ArtViewICAFollowCheckBox.Value) && ~isempty(dlg.Selected)
+    comp.k = dlg.Selected;
+    comp.state = dlg.State;
 end
 end
 
@@ -425,6 +540,9 @@ obj.ArtViewLanesField.Enable = onOff(drawn);
 obj.ArtViewShankDropDown.Enable = onOff(drawn && hasProbe);
 obj.ArtViewShankColorCheckBox.Enable = onOff(drawn && hasProbe);
 obj.ArtViewResetButton.Enable = onOff(drawn);
+icaOn = drawn && isfield(w, 'ica') && ~isempty(w.ica) && logical(obj.ICAEnableCheckBox.Value);
+obj.ArtViewICADropDown.Enable = onOff(icaOn);
+obj.ArtViewICAFollowCheckBox.Enable = onOff(icaOn && ~isempty(icaDialogOn(obj, obj.currentDataset())));
 obj.ArtViewGotoField.Enable = onOff(~isempty(obj.currentDataset()));
 obj.ArtMarkButton.Enable = onOff(drawn);
 if ~isempty(obj.ArtMeasureButton)

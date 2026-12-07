@@ -400,11 +400,10 @@ classdef EphysPipelineScript
             L(end+1, 1) = "    d = P.Datasets(k);";
             L(end+1, 1) = "    outFile = fullfile(" + EphysPipelineScript.outDirExpr(G.OutputDir) + ", d.Name + " + lit(G.Suffix) + " + "".mat"");";
             L(end+1, 1) = "    outFiles = " + sigFilesExpr + ";";
-            L(end+1, 1) = "    overwrite = signals.Overwrite;";
-            L(end+1, 1) = "    if any(isfile(outFiles))";
-            L(end+1, 1) = "        [overwrite, ~, kept] = EphysPipeline.outputDecision(stepOptions, ""signals"", d, signals.Overwrite, signals.OverwriteStale);";
-            L(end+1, 1) = "        if ~overwrite; fprintf('%s: skipped, %s: %s\n', d.Name, kept, strjoin(outFiles, ', ')); continue; end";
-            L(end+1, 1) = "    end";
+            L(end+1, 1) = "    there = isfile(outFiles);   % each file kept unless its signal's <TYPE>_Overwrite (or OverwriteStale) says otherwise";
+            L(end+1, 1) = "    [toWrite, ~, why] = EphysPipeline.signalsDecision(stepOptions, d, there);";
+            L(end+1, 1) = "    if ~any(toWrite); fprintf('%s: skipped, %s: %s\n', d.Name, strjoin(unique(why), '; '), strjoin(outFiles, ', ')); continue; end";
+            L(end+1, 1) = "    for j = find(~toWrite); fprintf('%s: kept %s (%s)\n', d.Name, outFiles(j), why(j)); end";
             L(end+1, 1) = "    try";
             L(end+1, 1) = "        d.prepareBadChannels();";
             L(end+1, 1) = "        [~, bad] = d.excludedChannels();";
@@ -421,7 +420,10 @@ classdef EphysPipelineScript
                     L(end+1, 1) = "        sigOpts.artifactIntervals = d.artifactIntervals(IncludeAuto=false);   % erased before deriving";
                 end
             end
-            L(end+1, 1) = "        r = d.toMat(File=outFile, SeparateFiles=signals.SeparateFiles, SignalOptions=sigOpts, MatVersion=signals.MatVersion, Overwrite=overwrite, Provenance=provenanceFor(""signals"", d));";
+            L(end+1, 1) = "        writeTypes = sigOpts.dataTypeOut;   % every signal is derived; only the files to write are saved";
+            L(end+1, 1) = "        if signals.SeparateFiles; writeTypes = writeTypes(toWrite); end";
+            L(end+1, 1) = "        [~, ~, ~, prov] = EphysPipeline.signalsDecision(stepOptions, d, there, provenanceFor(""signals"", d));";
+            L(end+1, 1) = "        r = d.toMat(File=outFile, SeparateFiles=signals.SeparateFiles, Types=writeTypes, SignalOptions=sigOpts, MatVersion=signals.MatVersion, Overwrite=any(there(toWrite)), Provenance=prov);";
             L(end+1, 1) = "        d.writeManifest();   % its processing block: how the signals were made";
             L(end+1, 1) = "        fprintf('%s: wrote %s\n', d.Name, strjoin(r.file, ', '));";
             L(end+1, 1) = "    catch ME";

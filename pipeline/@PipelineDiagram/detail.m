@@ -254,7 +254,7 @@ if ~I.Enabled
 end
 G = cfg.Signals;
 target = "ICAEnableCheckBox,ICAMethodDropDown,ICAComponentsAutoCheckBox,ICAComponentsField," + ...
-    "ICAHighpassField,ICASelectionDropDown,ICAComponentsButton";
+    "ICAHighpassField,ICASelectionDropDown,ICAComponentsButton,ICAFitTickedButton";
 if isnan(I.NumComponents)
     comps = "components: automatic";
 else
@@ -685,7 +685,7 @@ else
     f = dsName + G.Suffix + ".mat";
 end
 n = node("out", type + " file", [f, G.MatVersion], ...
-    "ConvOutputDirField,ConvSuffixField,ConvSeparateFilesCheckBox,ConvMatVersionDropDown");
+    "ConvOutputDirField,ConvSuffixField,ConvSeparateFilesCheckBox,ConvMatVersionDropDown,SigOverwrite" + type + "CheckBox");
 n.children = kids;
 end
 

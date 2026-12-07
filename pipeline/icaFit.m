@@ -67,10 +67,14 @@ function model = icaFit(X, opts)
 %     signs did not settle.
 %
 %   Rank
-%     The numerical rank is the number of singular values of the centered
-%     fit sample above 10 * nChan * eps(class(X)) times the largest, so
-%     rounding (single: about 1e-5 for 8 channels; double: 2e-14) does not
-%     count as a direction. A rank below nChan (one channel the sum of
+%     The numerical rank is the number of principal directions of the
+%     centered fit sample whose RMS is above RankTolerance = 100 * nChan *
+%     eps(class(X)) times the size of the samples (the largest |X| of the
+%     fit rows, or the largest direction's RMS when larger), so rounding
+%     (single: about 1e-4 of that size for 8 channels; double: 2e-13) does
+%     not count as a direction: data rounded at that size, offsets
+%     included, leave a null direction of about nChan * eps of it. A rank
+%     below nChan (one channel the sum of
 %     others, an average-referenced recording) is reported in MODEL.rank
 %     and the null directions are left out of the fit: U maps them to 0,
 %     so every projection leaves them as they are. It is not an error.
@@ -131,8 +135,9 @@ function model = icaFit(X, opts)
 %                      width; NaN when not even 3..4 fit). About 1-2 for a
 %                      source without line noise.
 %       carCorr        correlation of the time course with the fit
-%                      sample's mean across channels (NaN when that mean is
-%                      zero to rounding: an average-referenced recording).
+%                      sample's mean across channels (NaN when that mean's
+%                      RMS is not above the rank's rounding level: an
+%                      average-referenced recording).
 %       artifactRatio  the share of the component's energy (sum of
 %                      squares of S over all rows) in the Exclude rows,
 %                      over the share of rows excluded: about 1 for a
@@ -209,7 +214,7 @@ if isempty(latent) || ~(latent(1) > 0)
     error('icaFit:Rank', 'The fit sample has no variance: there is nothing to fit.');
 end
 rmsDir = sqrt(max(latent, 0));
-rankAbs = rankTol * max(max(abs(X(fitRows, :)), [], 'all'), rmsDir(1));
+rankAbs = rankTol * max(double(max(abs(X(fitRows, :)), [], 'all')), rmsDir(1));
 r = nnz(rmsDir > rankAbs);
 if r == 0
     error('icaFit:Rank', 'The fit sample has no variance above rounding: there is nothing to fit.');
@@ -263,7 +268,7 @@ m.varShare = (sum(A.^2, 1) .* varS / totVar).';
 m.breadth = (sum(A.^2, 1).^2 ./ (nCh * sum(A.^4, 1))).';
 m.kurtosis = kurtosis(S).';
 car = mean(Xf, 2);
-if mean(car.^2) > (rankTol^2) * (totVar / nCh)
+if sqrt(mean(car.^2)) > rankAbs
     m.carCorr = corr(S, car);
 else
     m.carCorr = NaN(k, 1);            % no common average to correlate with

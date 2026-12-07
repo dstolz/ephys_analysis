@@ -114,7 +114,8 @@ Three ideas make the rest easy:
    recordings, then tick the datasets to process.
 3. **Trials.** Each recording's behavior file is matched to its trials. Name
    the digital lines if needed, then look at each dataset's pairing and press
-   **Approve pairing**. When a count does not match (a session started late,
+   **Approve pairing**, or **Approve, next** to approve it and open the next
+   dataset that still needs a look. When a count does not match (a session started late,
    say), cut the extra trials at the start or the end, then approve. **Auto
    approve when the counts match** approves the clean ones for you; a dataset
    whose trial times disagree with the session's clock is left for you to

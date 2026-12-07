@@ -2859,6 +2859,40 @@ if S.sec("3b2", "Trials tab: prefetch the ticked datasets, auto approve")
     if isempty(ticked0); app.onSelectDatasets("none"); end
 end
 
+if S.sec("3b3", "Trials tab: Approve, next")
+    % A second recording with the same session, so there is a next pairing to
+    % review; removed at the end.
+    app.setTrialsLineItems("din0", "din0");
+    app.onTrialsSettingsChanged();
+    fN = fullfile(proj, 'recN_260102_120000'); mkdir(fN);
+    writeSyntheticRHD(fullfile(fN, 'recN.rhd'), ampRaw, digRaw, Fs, spb);
+    app.onScan();
+    app.onSelectDatasets("none");   % the Dataset box lists every dataset
+    names = [app.Project.Datasets.Name];
+    iA = find(names == "recA_260101_120000"); iN = find(names == "recN_260102_120000");
+    dA = app.Project.Datasets(iA); dN = app.Project.Datasets(iN);
+    dN.BehaviorFile = behFile; dN.writeManifest();
+    dA.setTrialPairing([]); dN.setTrialPairing([]);
+    app.selectDataset(iN);
+    app.clearTrialsView();
+    check(strcmp(app.TrialsApproveNextButton.Enable, 'off'), 'Approve, next is off while no pairing is shown');
+    app.onTrialsLoad("recorded");
+    check(strcmp(app.TrialsApproveNextButton.Enable, 'on') && app.TrialsApproveNextButton.Text == "Approve, next", ...
+        'Approve, next is on once a pairing is shown');
+    app.onTrialsApproveNext();
+    check(dN.TrialPairing.status == "approved" && app.currentDataset() == dA && app.TrialsEventsIdx == iA ...
+        && ~isempty(app.TrialsPairing) && ~app.TrialsPairing.recorded ...
+        && contains(app.StatusBar.Text, "approved recN_260102_120000; loaded recA_260101_120000 (0 more"), ...
+        'Approve, next approves the shown pairing, then loads the next dataset to review, wrapping around to the first');
+    app.onTrialsApproveNext();
+    check(dA.TrialPairing.status == "approved" && app.currentDataset() == dA && app.TrialsPairing.status == "approved" ...
+        && contains(app.StatusBar.Text, "No other dataset"), 'with none left to review, it approves and stays');
+    rmdir(fN, 's');
+    app.onScan();
+    app.selectDataset(1);
+    check(app.Project.NumDatasets == 1, 'the second recording removed again');
+end
+
 if S.sec("3c", "Sorting tab: optimize for probe, reset to defaults")
     detailView();
     dS = app.currentDataset();

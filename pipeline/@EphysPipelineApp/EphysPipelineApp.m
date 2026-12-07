@@ -337,6 +337,7 @@ classdef EphysPipelineApp < handle
         TrialsPrefetchButton  matlab.ui.control.Button
         TrialsResetButton     matlab.ui.control.Button
         TrialsApproveButton   matlab.ui.control.Button
+        TrialsApproveNextButton matlab.ui.control.Button   % approve, then load the next dataset whose pairing needs review
         TrialsRevokeButton    matlab.ui.control.Button
         TrialsWriteButton     matlab.ui.control.Button
         TrialsEpsychToWorkspaceButton   matlab.ui.control.Button
@@ -1294,7 +1295,8 @@ classdef EphysPipelineApp < handle
         syncTrialsButtons(obj)
         syncTrialsCuts(obj)
         onTrialsCutsChanged(obj)
-        onTrialsApprove(obj, status)
+        ok = onTrialsApprove(obj, status)
+        onTrialsApproveNext(obj)
         onTrialsWriteBehavior(obj)
         onTrialsToWorkspace(obj, source)
         onTrialsSettingsChanged(obj)

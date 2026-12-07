@@ -1,14 +1,17 @@
-function onTrialsApprove(obj, status)
+function ok = onTrialsApprove(obj, status)
 %onTrialsApprove  Save the shown pairing in the manifest as approved / unreviewed.
 %   An existing <name>_behavior.mat is rewritten with it (setTrialPairing).
+%   OK is false when nothing was saved (a run going, or no pairing shown).
 arguments
     obj (1,1) EphysPipelineApp
     status (1,1) string {mustBeMember(status, ["approved" "unreviewed"])}
 end
+ok = false;
 if obj.refuseWhileRunning("Trial pairing"); return; end
 P = obj.TrialsPairing;
 d = obj.currentDataset();
 if isempty(P) || isempty(d); return; end
+ok = true;
 [file, saved] = d.setTrialPairing(P, status);
 if ~saved
     obj.saveManifests(d);   % tries once more, and says why the manifest (which holds the pairing) is not written

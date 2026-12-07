@@ -5,9 +5,11 @@ function buildTrialsTab(obj)
 %   trial line (EphysDataset.behaviorSource, readBehavior).
 %   Top: dataset, Load (reads the digital events once, cached per dataset),
 %   Prefetch ticked (reads and caches them for every ticked dataset at once,
-%   onTrialsPrefetch), Reset cuts, Approve / Mark unreviewed, Write behavior
-%   .mat, the trial source / <name>_behavior.mat to the base workspace,
-%   and the pairing summary with the count-mismatch warning. Left: the
+%   onTrialsPrefetch), Reset cuts, Approve / Approve, next (approve, then
+%   load the next dataset whose pairing needs review: onTrialsApproveNext) /
+%   Mark unreviewed, Write behavior .mat. Under them, the pairing summary
+%   with the count-mismatch warning, and the trial source /
+%   <name>_behavior.mat to the base workspace at its right end. Left: the
 %   config's pairing settings (Behavior section: pair in the behavior step,
 %   auto approve a pairing whose counts match without cuts, trial line), the
 %   derived events (Derived events...: new lines from a line's intervals in
@@ -39,11 +41,11 @@ changed = @(~,~) obj.onTrialsSettingsChanged();
 cutsChanged = @(~,~) obj.onTrialsCutsChanged();
 
 % --- row 1: dataset + actions ------------------------------------------------
-top = uigridlayout(g, [1 11]);
+top = uigridlayout(g, [1 10]);
 top.Layout.Row = 1; top.Layout.Column = [1 2];
-top.ColumnWidth = {'fit', 240, 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x', 'fit', 'fit'};
+top.ColumnWidth = {'fit', 240, 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x'};
 top.RowHeight = {30};
-top.ColumnSpacing = 6;   % the eight buttons just fit the default 1240 px width
+top.ColumnSpacing = 6;
 top.Padding = [0 0 0 0];
 uilabel(top, "Text", "Dataset:");
 obj.TrialsDatasetDropDown = obj.datasetPicker(top);
@@ -59,25 +61,35 @@ obj.TrialsResetButton = uibutton(top, "Text", "Reset cuts", ...
 obj.TrialsApproveButton = uibutton(top, "Text", "Approve pairing", ...
     "Tooltip", "Save this pairing (its cuts) as reviewed in the dataset manifest.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsApprove("approved"));
+obj.TrialsApproveNextButton = uibutton(top, "Text", "Approve, next", ...
+    "Tooltip", "Approve this pairing, then load the next dataset in the Dataset box with a trial source and no approved pairing.", ...
+    "ButtonPushedFcn", @(~,~) obj.onTrialsApproveNext());
 obj.TrialsRevokeButton = uibutton(top, "Text", "Mark unreviewed", ...
     "Tooltip", "Keep these cuts in the manifest but mark the pairing as not reviewed.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsApprove("unreviewed"));
 obj.TrialsWriteButton = uibutton(top, "Text", "Write behavior .mat", ...
     "Tooltip", "Write <name>_behavior.mat with the pairing columns now.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsWriteBehavior());
-obj.TrialsEpsychToWorkspaceButton = uibutton(top, "Text", "Trial source to workspace", ...
+
+% --- row 2: summary, and the files to the workspace at its right end -----------
+mid = uigridlayout(g, [1 2]);
+mid.Layout.Row = 2; mid.Layout.Column = [1 2];
+mid.ColumnWidth = {'1x', 'fit'};
+mid.RowHeight = {'fit'};
+mid.Padding = [0 0 0 0];
+obj.TrialsSummaryLabel = uilabel(mid, "Text", "Scan a project, pick a dataset with a trial source (Epsych2 session or TDT epocs) and press Load.", ...
+    "WordWrap", "on", "FontSize", 15, "FontColor", [0.3 0.3 0.3]);
+ws = uigridlayout(mid, [1 2]);
+ws.ColumnWidth = {'fit', 'fit'};
+ws.RowHeight = {30};
+ws.ColumnSpacing = 6;
+ws.Padding = [0 0 0 0];
+obj.TrialsEpsychToWorkspaceButton = uibutton(ws, "Text", "Trial source to workspace", ...
     "Tooltip", "Load the trial source into the base workspace: the associated Epsych2 session file as saved (Data, Info) as epsych_<name>, or a TDT block's epoc stores as epocs_<name>.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsToWorkspace("epsych"));
-obj.TrialsEpsychToWorkspaceButton.Layout.Column = 10;
-obj.TrialsBehaviorToWorkspaceButton = uibutton(top, "Text", "Behavior to workspace", ...
+obj.TrialsBehaviorToWorkspaceButton = uibutton(ws, "Text", "Behavior to workspace", ...
     "Tooltip", "Load the behavior struct of <name>_behavior.mat (trials with the pairing columns, info, meta, pairing) into the base workspace as behavior_<name>.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsToWorkspace("behavior"));
-obj.TrialsBehaviorToWorkspaceButton.Layout.Column = 11;
-
-% --- row 2: summary --------------------------------------------------------
-obj.TrialsSummaryLabel = uilabel(g, "Text", "Scan a project, pick a dataset with a trial source (Epsych2 session or TDT epocs) and press Load.", ...
-    "WordWrap", "on", "FontSize", 15, "FontColor", [0.3 0.3 0.3]);
-obj.TrialsSummaryLabel.Layout.Row = 2; obj.TrialsSummaryLabel.Layout.Column = [1 2];
 
 % --- row 3 left: settings and cuts -------------------------------------------
 sp = uipanel(g, "Title", "Digital lines and pairing");

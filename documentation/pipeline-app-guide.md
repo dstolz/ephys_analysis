@@ -133,7 +133,8 @@ Three ideas make the rest easy:
    tick them on the Project tab, type the channels in **Bad** and press
    **Apply to ticked datasets**. To reference each shank to one of its own
    channels, tick **Local reference first** and press **Local reference...**
-   (see the task below).
+   (see the task below). To remove noise that many channels share, such as
+   movement, tick **Enable ICA denoising** ([next section](#remove-shared-noise-with-ica)).
 6. **Choose the steps.** Switch on what you need on the Sorting, Signals,
    Spikes, Export and Analysis tabs, and set their options. The defaults are a
    good start. The **Diagram** tab draws what your config will do, from top
@@ -158,6 +159,60 @@ Three ideas make the rest easy:
 10. **Clean up** (optional). Once everything is written, free the disk space
     the raw recordings and the sorter's copies take, keeping what has a
     checked copy elsewhere.
+
+## Remove shared noise with ICA
+
+Some noise reaches many channels at once: the animal moves, or the reference
+electrode picks something up. A common reference removes part of it. *ICA*
+(independent component analysis) can remove more. It splits the recording
+into *components*. You mark the ones that are noise, and the app subtracts
+them from every channel before any step uses the data. It is off until you
+turn it on, and the components are chosen for each recording.
+
+1. On the **Artifacts** tab, in the panel *ICA denoising, before every step*,
+   tick **Enable ICA denoising**. The defaults are a good start. *Picard
+   (maximum likelihood)* needs a free package ([below](#when-something-goes-wrong));
+   if you do not have it, pick *RICA (MATLAB)*.
+2. Make the recording you want the active one, and press **ICA components...**.
+   The first time, the app fits the components on a sample of the recording.
+   This can take a few minutes, and a progress bar shows how far it is.
+3. A window opens. On the left, a table with one row per component. Click a
+   row to see that component on the right: how much of it each channel
+   carries (on the probe), its time course and its spectrum. At the bottom,
+   the channels that carry it most, as recorded (gray) and with the ticked
+   components removed (color).
+4. Tick **Remove** on the components that are noise. Some hints:
+   weights spread over the whole probe and a high **CAR corr.** suggest noise
+   that every channel shares; a high **Line ratio** suggests mains hum;
+   weights on a few neighboring sites are more likely neural, so keep them.
+   These are guides, not rules. A removed component takes its share out of
+   every channel, spikes included, so look at the gray and colored traces.
+   **Suggest** ticks what the app's rules pick, as a start.
+5. Press **Save**. The choice is kept in the recording's manifest. Do the same
+   for each recording.
+
+**Rather not review every recording?** Under **Components picked**, choose
+*Automatically (suggestion rules)*. A recording you have not reviewed takes the
+components the rules pick when a step first reads it, and one you reviewed
+keeps your choice. The rules are only a starting point: open a few
+recordings in the window to check them. If you change the method or the number
+of components, the components are fitted again, and your earlier choice no
+longer applies, because the numbers belong to the old fit. You then review the
+recording again. With *Automatically*, the rules do not replace a choice you
+made yourself: the plan says `error: ICA` until you review it.
+
+**If you run before reviewing.** With the default, *By hand (a run stops until
+reviewed)*, the plan says `error: ICA` for a recording whose components were
+never reviewed, and the run does not start. **Detect / Preview** and the
+Spikes preview stop with the same message, and Visualize draws the traces
+without ICA, saying so. Review the recording, or choose *Automatically*.
+
+The **Signals** tab has an **ICA denoising** row to pick which signals (LFP,
+MUA, SPIKE) take it. Turning ICA on (even if you remove nothing), or changing a recording's
+components, makes the files written without them out of date: the plan lists them as
+stale, and a step writes them again only with its **Overwrite** ticked. The
+details are in [the Artifacts tab page](EphysPipelineApp.md#ica-components), and the
+method in [ICA denoising](EphysDataset.md#ica-denoising).
 
 ## Tag your datasets
 
@@ -277,6 +332,7 @@ any processing.
 | run one step again, on the ticked datasets | that step's tab: **Run this step** |
 | reference each shank, or the whole probe, to one channel | Artifacts tab, **Reference**: tick **Local reference first**, then press **Local reference...**. The window draws the probe. Click a site and it becomes the reference of its own shank. To use it for other shanks, click those shanks first, then the site. Pick **One reference for the whole probe** to use one site for every shank. Each reference gets its own color, and its site is drawn as a diamond. Press **Save**, or **Save to ticked datasets** for recordings on the same probe. A recording with channels switched off during recording gets the channels it has; the ones it lacks are left out. A reference on its own shank becomes zeros and is left out of every step. A common reference, if you chose one, comes after it. [More](EphysPipelineApp.md#local-reference) |
 | use the same reference channels for every new recording on a probe | In the **Local reference...** window, pick the references and press **Save and use for new datasets**. This saves them on the recording and makes them the default for its probe. It also ticks **Give new datasets their probe's default** on the Artifacts tab (**Reference**). Save the config. From then on, each recording on that probe that has no references of its own gets the default when you press **Scan** and when a run starts. A recording that already has its own keeps them. [More](EphysPipelineApp.md#a-probes-default) |
+| remove noise that many channels share (movement, the reference electrode) | Artifacts tab, **ICA**: tick **Enable ICA denoising**, press **ICA components...**, tick the noise components and **Save**. [The task](#remove-shared-noise-with-ica) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |
@@ -297,6 +353,7 @@ the recording's own folder when no output folder is set. The main ones:
 | --- | --- |
 | `<Name>_extract.mat` | the LFP, MUA, spike-band and accelerometer signals, and the digital events |
 | `<Name>_spikes.mat` | the spikes detected by threshold |
+| `<Name>_ica.mat` | the fitted ICA components, when ICA denoising is on |
 | `kilosort4/` (or the sorter's folder) | the sorted units, as phy reads them |
 | `<Name>_behavior.mat` | the behavior trials, paired with the recording |
 | `<Name>.nwb` | the NWB file, when the Export step is on |
@@ -360,6 +417,21 @@ See [Lab database](database.md) for the details.
   were picked on another probe. The Note column says which. Open
   **Local reference...** on the Artifacts tab (**Reference**) for that dataset and fix it, or
   untick **Local reference first**.
+- **The plan says "error: ICA".** **Enable ICA denoising** is ticked, the
+  components are picked *By hand*, and a dataset's components were not
+  reviewed, or your choice no longer applies because the components were fitted
+  again. With *Automatically (suggestion rules)* it appears only for a choice
+  you made yourself that was voided that way. The Note column says which. Open
+  **ICA components...** for that dataset, tick what to remove and press
+  **Save**; or, for a recording never reviewed, choose *Automatically
+  (suggestion rules)*; or untick **Enable ICA denoising**.
+- **Validate config says ICA needs the Picard package** (or the Statistics and
+  Machine Learning Toolbox). *Picard (maximum likelihood)* needs the free
+  Picard package (github.com/pierreablin/picard), which is not included: put
+  its `matlab_octave` folder on MATLAB's path, keep a copy named `picard` beside
+  this repository's folder, or set the `PICARD_DIR` environment variable to
+  it ([Installation](../pipeline/INSTALL.md) has the steps). Or set **Method** to *RICA (MATLAB)*, which needs the Statistics and
+  Machine Learning Toolbox and nothing else.
 - **A channel was switched off in RHX during a recording.** The recording is
   read as if that channel had been off from the start: its channels are the
   ones every file of the recording holds. **Dataset → View manifest...**

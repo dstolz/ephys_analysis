@@ -43,8 +43,10 @@ function st = prepareWCAR(obj, opts)
 %   plain CAR is taken over (referenceChannels, settled first with
 %   prepareReference), the local reference while it is on
 %   (LocalReferenceMap, subtracted from every row read before the
-%   filter, applyLocalReference), and the ReferenceWCAR options that
-%   decide the state (all but Estimate, which only picks the weights
+%   filter, applyLocalReference), the ICA projection while one is taken
+%   (icaHash: the model and the components removed; applyICA comes before
+%   the local reference, on every row read), and the ReferenceWCAR options
+%   that decide the state (all but Estimate, which only picks the weights
 %   subtracted).
 %
 %   Options
@@ -88,6 +90,9 @@ end
 obj.requireReader('prepareWCAR');
 if isnan(obj.Fs) || isempty(obj.PerFile)
     obj.refreshMetadata();
+end
+if icaMayApply(obj)
+    obj.prepareICA();   % the choice settled before icaHash goes into the state key (stateKey)
 end
 if ~obj.supportsRandomAccess()
     error('EphysDataset:prepareWCAR:NoRandomAccess', ...
@@ -150,7 +155,7 @@ end
 % Checkpoints every grid samples (about 1 s; more apart when the state of
 % many channels at a high Order would pass 8 MB), windows of about 250 MB of
 % double and at least the padding on both sides, on the grid.
-pad = padRows(def.HighpassHz, Fs);
+pad = highpassPad(def.HighpassHz, Fs, 1e-12);
 perCheck = 8 * (M * M + M * nCh + max(M - 1, 0));
 grid = round(Fs) * max(1, ceil(perCheck * ceil(N / round(Fs)) / 2^23));
 budget = opts.WindowSamples;
@@ -256,7 +261,8 @@ end
 function key = stateKey(obj, Fs, N, nCh, def, QGiven)
 %stateKey  What the state depends on, as JSON text: the reader, the files,
 %   the sample count, rate and channel count, the reference channels, the
-%   local reference while it is on, and the options (DEF: weightedCAR's
+%   local reference while it is on, the ICA projection while one is taken
+%   (icaHash), and the options (DEF: weightedCAR's
 %   resolved ones) but Estimate, which only picks what is subtracted.
 s = struct('schema', "wcar-state/1", 'reader', string(obj.Reader.Kind), ...
     'files', {cellstr(obj.Files(:).')}, 'nSamples', N, 'fs', Fs, 'nChannels', nCh, ...
@@ -265,6 +271,10 @@ s = struct('schema', "wcar-state/1", 'reader', string(obj.Reader.Kind), ...
     'W0', def.W0, 'P0', def.P0);
 if obj.localReferenceOn()   % only then, so the keys of states without it stay as they were
     s.local = EphysDataset.localReferenceRecord(obj.LocalReferenceMap);
+end
+ica = obj.icaHash();          % likewise: only while a projection is taken
+if ica ~= ""
+    s.ica = ica;
 end
 key = string(jsonencode(s));
 end
@@ -277,18 +287,6 @@ st.options.Estimate = string(est);
 end
 
 
-function n = padRows(hpHz, Fs)
-%padRows  Samples after which the zero-phase high-pass has forgotten an edge:
-%   its slowest mode falls by its largest pole radius per sample, to 1e-12
-%   after N. 0 without a high-pass.
-n = 0;
-if hpHz > 0
-    [~, p, ~] = butter(4, hpHz / (Fs / 2), 'high');   % three outputs: zeros, poles, gain
-    n = max(0, ceil(log(1e-12) / log(max(abs(p)))));
-end
-end
-
-
 function b = rawBuffer()
 %rawBuffer  The rows of the last window (bufferRows), so a pass reads each
 %   row once: the next window's padding before it is the end of this one.
@@ -298,8 +296,9 @@ end
 
 function [X, r0, b] = bufferRows(b, obj, r0, r1, nCh)
 %bufferRows  Rows [r0, r1) (0-based), all channels, as recorded but for
-%   the local reference (applyLocalReference, when on), reusing those of
-%   buffer B the last call read; B is returned holding these.
+%   the ICA projection (applyICA, when one is taken) and the local
+%   reference (applyLocalReference, when on), in that order, reusing those
+%   of buffer B the last call read; B is returned holding these.
 keep = [];
 if ~isempty(b.X)
     k0 = r0 - b.start;                           % first reused row of b.X (0-based)
@@ -318,7 +317,7 @@ if size(X, 1) ~= r1 - from || size(X, 2) ~= nCh
         '%s returned %d x %d for rows %d-%d (expected %d x %d).', obj.Name, ...
         size(X, 1), size(X, 2), from + 1, r1, r1 - from, nCh);
 end
-X = obj.applyLocalReference(X);   % the rows new to the buffer; those kept were taken already
+X = obj.applyLocalReference(obj.applyICA(X));   % the rows new to the buffer; those kept were taken already
 if ~isempty(keep)
     X = [keep; X];
 end

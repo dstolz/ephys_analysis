@@ -6,7 +6,7 @@ function test_EphysPipelineConfig()
 %   layouts, probe parameter files (write, load, refusals, the shipped
 %   files), the derived-signal options builder (every
 %   error id and each ExcludeHandling mode), the detection option builders
-%   and validate(). No recordings or toolboxes are needed.
+%   and validate(), and the ICA denoising section. No recordings or toolboxes are needed.
 %
 %   Usage:  test_EphysPipelineConfig
 
@@ -704,6 +704,145 @@ check(any(iss.Field == "NewDatasetTags" & iss.Severity == "warning" & contains(i
     'more tags for new datasets than TagSet.MaxTags warns');
 cfg.Project.NewDatasetTags = "pilot";
 check(~any(cfg.validate(CheckPaths=false).Field == "NewDatasetTags"), 'valid tags for new datasets: no issue');
+
+fprintf('\n== 7. ICA denoising ==\n');
+% The ICA section: EphysDataset.defaultICA is its one source; a setting, not a step.
+dI = EphysDataset.defaultICA();
+cI = EphysPipelineConfig();
+check(isequaln(EphysPipelineConfig.defaults("ICA"), dI) && isequaln(cI.ICA, dI) && ~cI.ICA.Enabled ...
+    && any(EphysPipelineConfig.Sections == "ICA") && ~cI.isStep("ica") ...
+    && find(EphysPipelineConfig.Sections == "ICA") == find(EphysPipelineConfig.Sections == "Reference") + 1, ...
+    'the ICA section (a setting, after Reference) equals EphysDataset.defaultICA, field for field, and is off');
+check(isequal(fieldnames(EphysPipelineConfig.defaults("ICA")), fieldnames(dI)), ...
+    'the ICA section has the dataset defaults'' fields in the same order');
+G0 = EphysPipelineConfig.defaults("Signals");
+fG = fieldnames(G0);
+check(G0.LFP_ICA && G0.MUA_ICA && G0.SPIKE_ICA ...
+    && find(strcmp(fG, 'LFP_ICA')) == find(strcmp(fG, 'SPIKE_Reference')) + 1 ...
+    && find(strcmp(fG, 'SPIKE_ICA')) == find(strcmp(fG, 'SPIKE_Reference')) + 3, ...
+    'Signals.LFP_ICA / MUA_ICA / SPIKE_ICA are on by default, after the <TYPE>_Reference fields');
+cI.ICA = struct('Enabled', "true", 'Method', "rica", 'NumComponents', "12", 'FitSamples', "100000", ...
+    'Suggest_Breadth', "NaN", 'Suggest_Kurtosis', "5");
+check(cI.ICA.Enabled && cI.ICA.Method == "rica" && cI.ICA.NumComponents == 12 && cI.ICA.FitSamples == 1e5 ...
+    && isnan(cI.ICA.Suggest_Breadth) && cI.ICA.Suggest_Kurtosis == 5 && cI.ICA.FitSegmentSec == dI.FitSegmentSec, ...
+    'a partial ICA section is coerced and completed');
+cI.ICA.NumComponents = NaN; cI.ICA.Suggest_CarCorr = NaN; cI.ICA.Suggest_ArtifactRatio = 3; cI.ICA.Selection = "auto";
+cI.Signals.MUA_ICA = false;
+fI = fullfile(root, 'ica.json');
+cI = cI.save(fI);
+cI2 = EphysPipelineConfig.load(fI);
+check(cI2.isequalConfig(cI) && isequaln(cI2.ICA, cI.ICA) && isnan(cI2.ICA.NumComponents) && isnan(cI2.ICA.Suggest_CarCorr) ...
+    && cI2.ICA.Suggest_ArtifactRatio == 3 && cI2.ICA.Selection == "auto" && ~cI2.Signals.MUA_ICA && cI2.Signals.LFP_ICA ...
+    && isempty(cI2.LoadWarnings), 'the ICA section and the Signals ICA ticks round-trip through JSON exactly (NaN included)');
+sOld = cI.toStruct();
+sOld = rmfield(sOld, 'ICA');
+sOld.Signals = rmfield(sOld.Signals, {'LFP_ICA', 'MUA_ICA', 'SPIKE_ICA'});
+cOld = EphysPipelineConfig.fromStruct(sOld);
+check(isequaln(cOld.ICA, dI) && cOld.Signals.LFP_ICA && cOld.Signals.MUA_ICA && cOld.Signals.SPIKE_ICA && isempty(cOld.LoadWarnings), ...
+    'an older config without the ICA section or the Signals ICA ticks loads with the defaults, without a warning');
+[~, unkI] = EphysPipelineConfig.normalizeSection("ICA", struct('Method', "rica", 'Bogus', 1));
+check(isequal(unkI, "ICA.Bogus"), 'an unknown ICA field is reported by normalizeSection');
+
+% artifactConfig: the optional third argument
+A0 = EphysPipelineConfig.defaults("Artifacts"); R0 = EphysPipelineConfig.defaults("Reference");
+acDef = EphysDataset.defaultArtifactConfig();
+ac2 = EphysPipelineConfig.artifactConfig(A0, R0);
+Ix = dI; Ix.Enabled = true; Ix.Method = "rica"; Ix.Selection = "auto"; Ix.LineHz = 50;
+ac3 = EphysPipelineConfig.artifactConfig(A0, R0, Ix);
+check(isequaln(ac2.ICA, acDef.ICA) && isequaln(ac2, EphysPipelineConfig.artifactConfig(A0, R0)) ...
+    && ~ac2.ICA.Enabled && isequaln(ac3.ICA, Ix) && ac3.ICA.LineHz == 50 ...
+    && isequal(fieldnames(ac3), fieldnames(ac2)) && ac3.Reference == ac2.Reference, ...
+    'artifactConfig: two arguments leave the dataset default ICA; the third sets ArtifactConfig.ICA');
+ac3p = EphysPipelineConfig.artifactConfig(A0, R0, struct('Enabled', true));
+check(ac3p.ICA.Enabled && ac3p.ICA.Method == dI.Method && ac3p.ICA.FitSamples == dI.FitSamples, ...
+    'artifactConfig: a partial ICA section is completed');
+
+% signalOptions: icaSignals
+Gi = EphysPipelineConfig.defaults("Signals"); Gi.LFP = true; Gi.MUA = true; Gi.SPIKE = true;
+check(isequal(EphysPipelineConfig.signalOptions(Gi).icaSignals, ["LFP" "MUA" "SPIKE"]) ...
+    && isequal(EphysPipelineConfig.signalOptions(EphysPipelineConfig.defaults("Signals")).icaSignals, "LFP"), ...
+    'signalOptions.icaSignals: the ticked signals, all ticked for ICA by default');
+Gi.MUA_ICA = false;
+check(isequal(EphysPipelineConfig.signalOptions(Gi).icaSignals, ["LFP" "SPIKE"]), 'signalOptions.icaSignals leaves out a type not ticked for ICA');
+Gi.LFP_ICA = false; Gi.SPIKE_ICA = false;
+sIc = EphysPipelineConfig.signalOptions(Gi);
+check(isfield(sIc, 'icaSignals') && isempty(sIc.icaSignals) && isequal(sIc.dataTypeOut, ["LFP" "MUA" "SPIKE"]), ...
+    'signalOptions.icaSignals is set, and empty, when no derived signal is ticked for ICA');
+Gi = EphysPipelineConfig.defaults("Signals"); Gi.LFP = false; Gi.SPIKE = true; Gi.AUX = true;
+check(isequal(EphysPipelineConfig.signalOptions(Gi).icaSignals, "SPIKE"), 'signalOptions.icaSignals: a type that is not derived is not listed (AUX never is)');
+
+% validate
+    function tf = hasIssue(iss, step, field, sev)
+        tf = any(iss.Step == step & iss.Field == field & iss.Severity == sev);
+    end
+cV = EphysPipelineConfig(); cV.Project.Root = root;
+check(~any(startsWith(cV.validate(CheckPaths=false).Field, "ICA")) && ~any(cV.validate(CheckPaths=false).Field == "LFP_ICA"), ...
+    'ICA off, at its defaults: validate has nothing to say about it');
+bad = {'Method', "ica"; 'NumComponents', 0; 'NumComponents', 2.5; 'NumComponents', -3; 'NumComponents', Inf; ...
+       'FitHighpassHz', -1; 'FitHighpassHz', Inf; 'FitHighpassHz', NaN; ...
+       'FitSegmentSec', 0; 'FitSegmentSec', NaN; 'FitSamples', 0; 'FitSamples', 10.5; 'FitSamples', NaN; 'FitSamples', Inf; ...
+       'Selection', "semi"; 'LineHz', 0; 'LineHz', NaN; ...
+       'Suggest_Breadth', 0; 'Suggest_Breadth', 1.5; 'Suggest_CarCorr', -0.1; 'Suggest_CarCorr', 2; ...
+       'Suggest_LineRatio', 0; 'Suggest_LineRatio', -1; 'Suggest_LineRatio', Inf; ...
+       'Suggest_Kurtosis', Inf; 'Suggest_Kurtosis', -Inf; 'Suggest_ArtifactRatio', 0; 'Suggest_ArtifactRatio', Inf};
+allBad = true;
+for k = 1:size(bad, 1)
+    cB = cV; cB.ICA.(bad{k, 1}) = bad{k, 2};   % checked with ICA off too (a hand-edited file)
+    allBad = allBad && hasIssue(cB.validate(CheckPaths=false), "reference", "ICA." + string(bad{k, 1}), "error");
+end
+check(allBad, 'validate: each ICA setting out of range is an error (reference step, Field "ICA.<name>")');
+okVals = {'NumComponents', NaN; 'NumComponents', 8; 'FitHighpassHz', 0; 'Method', "rica"; 'Selection', "auto"; 'FitSamples', 5000; ...
+          'Suggest_Breadth', NaN; 'Suggest_Breadth', 1; 'Suggest_CarCorr', 0; 'Suggest_CarCorr', NaN; 'Suggest_LineRatio', NaN; ...
+          'Suggest_Kurtosis', NaN; 'Suggest_Kurtosis', -2; 'Suggest_ArtifactRatio', NaN; 'Suggest_ArtifactRatio', 2};
+noneBad = true;
+for k = 1:size(okVals, 1)
+    cB = cV; cB.ICA.(okVals{k, 1}) = okVals{k, 2};
+    noneBad = noneBad && ~any(startsWith(cB.validate(CheckPaths=false).Field, "ICA."));
+end
+check(noneBad, 'validate: NaN (rule off), the boundaries and ordinary values of the ICA settings are accepted');
+
+% The package the method needs, only when ICA is on. Written to hold with or without it.
+havePicard = usePicard();
+haveRica = ~isempty(which('rica'));
+cP = cV; cP.ICA.Enabled = true; cP.ICA.Method = "picard";
+iP = cP.validate(CheckPaths=false);
+mP = iP.Message(iP.Step == "reference" & iP.Field == "ICA.Method" & iP.Severity == "error");
+check(havePicard == isempty(mP) && (havePicard || (isscalar(mP) && contains(mP, "matlab_octave") && contains(mP, "PICARD_DIR"))), ...
+    'validate: ICA on with "picard" is an error naming matlab_octave, a checkout beside the repository and PICARD_DIR, unless usePicard finds it');
+cP.ICA.Enabled = false;
+check(~hasIssue(cP.validate(CheckPaths=false), "reference", "ICA.Method", "error"), 'validate: with ICA off the missing Picard package is no problem');
+cRi = cV; cRi.ICA.Enabled = true; cRi.ICA.Method = "rica";
+iRi = cRi.validate(CheckPaths=false);
+mRi = iRi.Message(iRi.Step == "reference" & iRi.Field == "ICA.Method" & iRi.Severity == "error");
+check(haveRica == isempty(mRi) && (haveRica || (isscalar(mRi) && contains(mRi, "Statistics and Machine Learning Toolbox"))), ...
+    'validate: ICA on with "rica" is an error naming the Statistics and Machine Learning Toolbox, unless rica is on the path');
+
+% selection "auto" with every rule off
+cAu = cRi; cAu.ICA.Selection = "auto";
+cAu.ICA.Suggest_Breadth = NaN; cAu.ICA.Suggest_LineRatio = NaN; cAu.ICA.Suggest_Kurtosis = NaN; cAu.ICA.Suggest_ArtifactRatio = NaN;
+check(hasIssue(cAu.validate(CheckPaths=false), "reference", "ICA.Selection", "warning"), ...
+    'validate: Selection "auto" with every rule off (Breadth, LineRatio, Kurtosis, ArtifactRatio NaN) is a warning');
+cAu.ICA.Suggest_Breadth = 0.8; cAu.ICA.Suggest_CarCorr = NaN;
+check(hasIssue(cAu.validate(CheckPaths=false), "reference", "ICA.Selection", "warning"), ...
+    'validate: the global rule is off when CarCorr is NaN, whatever Breadth is');
+cAu.ICA.Suggest_LineRatio = 10;
+check(~hasIssue(cAu.validate(CheckPaths=false), "reference", "ICA.Selection", "warning"), ...
+    'validate: one rule on is enough for "auto"');
+cAu.ICA.Suggest_LineRatio = NaN; cAu.ICA.Suggest_CarCorr = 0.8; cAu.ICA.Selection = "manual"; cAu.ICA.Suggest_Breadth = NaN;
+check(~hasIssue(cAu.validate(CheckPaths=false), "reference", "ICA.Selection", "warning"), 'validate: "manual" selection has no rules to warn about');
+
+% Signals step with ICA on, none of the derived signals ticked for it
+cSg = cRi; cSg.Signals.Enabled = true; cSg.Signals.LFP = true; cSg.Signals.MUA = true; cSg.Signals.SPIKE = false;
+cSg.Signals.LFP_ICA = false; cSg.Signals.MUA_ICA = false; cSg.Signals.SPIKE_ICA = true;
+iSg = cSg.validate(CheckPaths=false);
+check(hasIssue(iSg, "signals", "LFP_ICA", "warning") && contains(iSg.Message(iSg.Field == "LFP_ICA"), "other reads still take it"), ...
+    'validate: Signals on, ICA on and none of the derived signals ticked for it is a warning (the other reads still take it)');
+cSg.Signals.MUA_ICA = true;
+check(~hasIssue(cSg.validate(CheckPaths=false), "signals", "LFP_ICA", "warning"), 'validate: one derived signal ticked for ICA, no warning');
+cSg.Signals.MUA_ICA = false; cSg.ICA.Enabled = false;
+check(~hasIssue(cSg.validate(CheckPaths=false), "signals", "LFP_ICA", "warning"), 'validate: ICA off, no warning about the Signals ticks');
+cSg.ICA.Enabled = true; cSg.Signals.Enabled = false;
+check(~hasIssue(cSg.validate(CheckPaths=false), "signals", "LFP_ICA", "warning"), 'validate: Signals step off, no warning about the Signals ticks');
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

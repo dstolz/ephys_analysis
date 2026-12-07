@@ -33,6 +33,15 @@ classdef EphysPipelineConfig
     %                (a probe's default local reference, "17: 1-16; 40:
     %                33-48" on the probe's channels, taken by each dataset on
     %                it without a map of its own: on Scan, as a run starts)
+    %     ICA        Enabled, Method ("picard" | "rica"), NumComponents,
+    %                FitHighpassHz / FitSegmentSec / FitSamples (the sample
+    %                the model is fitted on), Selection ("manual" | "auto"),
+    %                LineHz and the Suggest_* thresholds of the automatic
+    %                suggestion: independent-component denoising of the
+    %                amplifier data. The components to remove are chosen per
+    %                dataset (EphysDataset.ICARemove); every read then
+    %                projects them out before the references. A setting, not
+    %                a step; carried onto the datasets' ArtifactConfig.ICA
     %     Behavior   Enabled, Search (off: the associated sessions only, no
     %                search), SearchDirs, Match, MaxStartOffsetMin, Overwrite,
     %                WriteFile, PairTrials, AutoApprove, TrialLine
@@ -54,7 +63,9 @@ classdef EphysPipelineConfig
     %                ones with Artifacts.ApplyToSignals), LFP_Reference /
     %                MUA_Reference / SPIKE_Reference (which signals the
     %                common reference of the Reference section is subtracted
-    %                from; not the LFP by default),
+    %                from; not the LFP by default), LFP_ICA / MUA_ICA /
+    %                SPIKE_ICA (which signals the ICA projection of the ICA
+    %                section is applied to; all by default),
     %                ExcludeHandling, LabelField ("custom" | "native" names),
     %                LineNames ("native=name" digital-line names) and
     %                InvertedLines (digital-line polarity); the line naming
@@ -116,6 +127,7 @@ classdef EphysPipelineConfig
         Parallel    struct = EphysPipelineConfig.defaults("Parallel")
         Probe       struct = EphysPipelineConfig.defaults("Probe")
         Reference   struct = EphysPipelineConfig.defaults("Reference")
+        ICA         struct = EphysPipelineConfig.defaults("ICA")
         Behavior    struct = EphysPipelineConfig.defaults("Behavior")
         Artifacts   struct = EphysPipelineConfig.defaults("Artifacts")
         Sorting     struct = EphysPipelineConfig.defaults("Sorting")
@@ -135,8 +147,8 @@ classdef EphysPipelineConfig
     properties (Constant)
         Schema   = "ephys-pipeline-config"
         Version  = 1
-        Sections = ["Project" "Acquisition" "Parallel" "Probe" "Reference" "Behavior" "Artifacts" "Sorting" "Signals" "Spikes" "Export" "Analysis" "Transfer" "AnalysisCopy"]
-        % Execution order of the steps (Project, Acquisition, Parallel, Reference, Transfer and AnalysisCopy are not steps; Probe is a preflight).
+        Sections = ["Project" "Acquisition" "Parallel" "Probe" "Reference" "ICA" "Behavior" "Artifacts" "Sorting" "Signals" "Spikes" "Export" "Analysis" "Transfer" "AnalysisCopy"]
+        % Execution order of the steps (Project, Acquisition, Parallel, Reference, ICA, Transfer and AnalysisCopy are not steps; Probe is a preflight).
         StepNames = ["probe" "behavior" "artifacts" "sorting" "signals" "spikes" "export" "analysis"]
         % Section that holds each step's settings.
         StepSections = ["Probe" "Behavior" "Artifacts" "Sorting" "Signals" "Spikes" "Export" "Analysis"]
@@ -172,6 +184,7 @@ classdef EphysPipelineConfig
         function obj = set.Parallel(obj, s);  obj.Parallel  = EphysPipelineConfig.normalizeSection("Parallel", s);  end
         function obj = set.Probe(obj, s);     obj.Probe     = EphysPipelineConfig.normalizeSection("Probe", s);     end
         function obj = set.Reference(obj, s); obj.Reference = EphysPipelineConfig.normalizeSection("Reference", s); end
+        function obj = set.ICA(obj, s);       obj.ICA       = EphysPipelineConfig.normalizeSection("ICA", s);       end
         function obj = set.Behavior(obj, s);  obj.Behavior  = EphysPipelineConfig.normalizeSection("Behavior", s);  end
         function obj = set.Artifacts(obj, s); obj.Artifacts = EphysPipelineConfig.normalizeSection("Artifacts", s); end
         function obj = set.Sorting(obj, s);   obj.Sorting   = EphysPipelineConfig.normalizeSection("Sorting", s);   end
@@ -355,14 +368,20 @@ classdef EphysPipelineConfig
             tc.DerivedEvents  = B.DerivedEvents;
         end
 
-        function cfg = artifactConfig(a, r)
-            %artifactConfig  The Artifacts and Reference sections as an EphysDataset.ArtifactConfig.
-            %   CFG = EphysPipelineConfig.artifactConfig(A, R): the detection
-            %   and fill settings of the Artifacts section A, and the common
-            %   reference of the Reference section R (Mode, BadLow, BadHigh
-            %   as Reference, ReferenceBadLow, ReferenceBadHigh; the WCAR_*
-            %   fields as ReferenceWCAR, wcarOptions; Local as LocalReference),
-            %   which every read of the dataset's recording takes.
+        function cfg = artifactConfig(a, r, i)
+            %artifactConfig  The Artifacts, Reference and ICA sections as an EphysDataset.ArtifactConfig.
+            %   CFG = EphysPipelineConfig.artifactConfig(A, R, I): the
+            %   detection and fill settings of the Artifacts section A, the
+            %   common reference of the Reference section R (Mode, BadLow,
+            %   BadHigh as Reference, ReferenceBadLow, ReferenceBadHigh; the
+            %   WCAR_* fields as ReferenceWCAR, wcarOptions; Local as
+            %   LocalReference) and the ICA denoising of the ICA section I
+            %   (as ICA, field for field), which every read of the
+            %   dataset's recording takes. Without I the ICA field keeps
+            %   the dataset's default (off), so CFG = artifactConfig(A, R)
+            %   is as it was before the ICA section existed.
+            %
+            %   See also EphysPipelineConfig.wcarOptions, EphysDataset.defaultArtifactConfig.
             a = EphysPipelineConfig.normalizeSection("Artifacts", a);
             r = EphysPipelineConfig.normalizeSection("Reference", r);
             cfg = EphysDataset.defaultArtifactConfig();
@@ -374,6 +393,9 @@ classdef EphysPipelineConfig
             cfg.ReferenceBadHigh = r.BadHigh;
             cfg.ReferenceWCAR    = EphysPipelineConfig.wcarOptions(r);
             cfg.LocalReference   = r.Local;
+            if nargin > 2
+                cfg.ICA = EphysPipelineConfig.normalizeSection("ICA", i);
+            end
         end
 
         function w = wcarOptions(r)

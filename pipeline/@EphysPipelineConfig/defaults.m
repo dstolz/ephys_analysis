@@ -72,6 +72,26 @@ switch section
             'LocalDefaultProbes', string.empty(1,0), ... % the probe files that have a default local reference (matched by file name)
             'LocalDefaultMaps',   string.empty(1,0));    % each one's map, on the probe's channels (c = chanMap value c-1): "17: 1-16; 40: 33-48"
 
+    case "ICA"
+        % ICA denoising of the amplifier data: fitted once per dataset on a sample of
+        % the recording, the components chosen are projected out of every read
+        % (before the references). EphysDataset.defaultICA is the one source.
+        i = EphysDataset.defaultICA();
+        s = struct( ...
+            'Enabled',       i.Enabled, ...       % fit the model and remove the chosen components in every step
+            'Method',        i.Method, ...        % "picard" (needs the picard package) | "rica" (Statistics and Machine Learning Toolbox)
+            'NumComponents', i.NumComponents, ... % NaN = the rank of the fit sample (one per channel when full rank)
+            'FitHighpassHz', i.FitHighpassHz, ... % zero-phase high-pass of the fit sample only (the data are not filtered); 0 = none
+            'FitSegmentSec', i.FitSegmentSec, ... % length of each segment of the fit sample, seconds
+            'FitSamples',    i.FitSamples, ...    % rows wanted in the fit sample (at least 30 x channels^2 are used)
+            'Selection',     i.Selection, ...     % "manual" (pick the components in the app) | "auto" (take the suggestion)
+            'LineHz',        i.LineHz, ...        % mains frequency the line-noise measure looks at (Hz)
+            'Suggest_Breadth',       i.Suggest_Breadth, ...       % global rule: mixing weights spread over this share of the channels (0-1] ...
+            'Suggest_CarCorr',       i.Suggest_CarCorr, ...       % ... and the source correlates with the channel mean at least this much [0, 1]; either NaN = rule off
+            'Suggest_LineRatio',     i.Suggest_LineRatio, ...     % line-noise rule: power at the mains peaks over its neighbors, at least this; NaN = off
+            'Suggest_Kurtosis',      i.Suggest_Kurtosis, ...      % kurtosis at least this (spiky sources); NaN = off
+            'Suggest_ArtifactRatio', i.Suggest_ArtifactRatio);    % energy share in the artifact periods over their share of rows, at least this; NaN = off
+
     case "Behavior"
         s = struct( ...
             'Enabled',           false, ...
@@ -159,6 +179,9 @@ switch section
             'LFP_Reference',      false, ...   % subtract the reference (the Reference section, the weighted CAR too) from the LFP
             'MUA_Reference',      true, ...    % ... from the MUA
             'SPIKE_Reference',    true, ...    % ... from the SPIKE band
+            'LFP_ICA',            true, ...    % remove the ICA components (the ICA section, when on) from the LFP
+            'MUA_ICA',            true, ...    % ... from the MUA
+            'SPIKE_ICA',          true, ...    % ... from the SPIKE band
             'LFP_Fs',             1000, ...
             'LFP_HighpassOn',     false, ...
             'LFP_HighpassHz',     1, ...

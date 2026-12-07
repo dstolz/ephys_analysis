@@ -11,8 +11,10 @@ function [html, summary] = detail(cfg, d, opts)
 %   recording. Under it, Leave out channels: the channels every step leaves
 %   out (the dataset's bad channels while Artifacts.ExcludeBadChannels is
 %   on, and its Probe-tab exclusions; EphysDataset.excludedChannels). The
-%   common reference (the Reference section) comes next,
-%   drawn once: every step subtracts it once from its own read of the
+%   ICA denoising (the ICA section, when it is on) and then the common
+%   reference (the Reference section) come next, each drawn once. ICA is the
+%   first thing every step takes out of the recording as stored, before
+%   the local and the common reference: every step subtracts it once from its own read of the
 %   recording (the Signals it leaves out, such as the LFP, say so on their
 %   own branch). The tree then branches into Artifacts, Signals (LFP / MUA /
 %   SPIKE / AUX / digital events) and Spikes (threshold detection), and runs
@@ -81,7 +83,7 @@ steps = [{artifacts}, steps];
 % The recording, the channels every step leaves out and, once, the common
 % reference every step's read takes.
 L = channelsLeftOut(cfg, d);
-raw = chain({rawNode(d), leftOutNode(L, d), referenceNode(cfg, d, L)});
+raw = chain([{rawNode(d), leftOutNode(L, d)}, icaNodes(cfg, d), {referenceNode(cfg, d, L)}]);
 if opts.HideUnused
     kept = pruneUnused(raw);
     raw = kept{1};
@@ -237,6 +239,71 @@ end
 end
 
 
+function list = icaNodes(cfg, d)
+%icaNodes  The ICA denoising box (the ICA section) as a cell array: {} while ICA is off, so the
+%   page is what it was without the feature.
+%   Drawn once, before the references: every step projects the components
+%   chosen out of its read of the recording as stored (EphysDataset.applyICA;
+%   the signals' own <TYPE>_ICA ticks decide which of Signals take it). The
+%   state of the dataset D is read from its properties only (ICARemove,
+%   ICARemoveSource, ICAModelKey): nothing here fits a model.
+I = cfg.ICA;
+if ~I.Enabled
+    list = {};
+    return
+end
+G = cfg.Signals;
+target = "ICAEnableCheckBox,ICAMethodDropDown,ICAComponentsAutoCheckBox,ICAComponentsField," + ...
+    "ICAHighpassField,ICASelectionDropDown,ICAComponentsButton";
+if isnan(I.NumComponents)
+    comps = "components: automatic";
+else
+    comps = sprintf("components: %d", I.NumComponents);
+end
+if I.FitHighpassHz > 0
+    hp = sprintf("fit on > %g Hz", I.FitHighpassHz);
+else
+    hp = "fit on the unfiltered data";
+end
+lines = [sprintf("%s, %s", I.Method, comps), ...
+    hp + sprintf(", %g s segments", I.FitSegmentSec), ...
+    sprintf("fit sample about %.0f rows", I.FitSamples)];
+if I.Selection == "manual"
+    lines(end+1) = "components picked by hand";
+else
+    rules = strings(1, 0);
+    if isfinite(I.Suggest_Breadth) && isfinite(I.Suggest_CarCorr); rules(end+1) = "global"; end
+    if isfinite(I.Suggest_LineRatio); rules(end+1) = "line noise"; end
+    if isfinite(I.Suggest_Kurtosis); rules(end+1) = "spiky"; end
+    if isfinite(I.Suggest_ArtifactRatio); rules(end+1) = "artifact periods"; end
+    if isempty(rules); rules = "no rule on"; end
+    lines(end+1) = "components picked automatically: " + join(rules, ", ");
+end
+lines(end+1) = "taken out of each read as stored, before the references";
+types = ["LFP" "MUA" "SPIKE"];
+off = types([G.LFP G.MUA G.SPIKE] & ~[G.LFP_ICA G.MUA_ICA G.SPIKE_ICA]);
+if ~isempty(off)
+    lines(end+1) = "not Signals' " + join(off, " / ");
+    target = target + ",SigICALFPCheckBox,SigICAMUACheckBox,SigICASPIKECheckBox";
+end
+if ~isempty(d)
+    if ~isempty(d.ICARemove)
+        lines(end+1) = "removed: " + EphysDataset.formatChannelList(d.ICARemove) + ...
+            " (" + ternary(d.ICARemoveSource == "manual", "set by hand", "suggested") + ")";
+    elseif d.ICARemoveSource ~= ""
+        lines(end+1) = "removed: none (" + ternary(d.ICARemoveSource == "manual", "set by hand", "suggested") + ")";
+    elseif d.ICAModelKey ~= ""   % a hand-made choice a refit voided: no suggestion replaces it
+        lines(end+1) = "choice voided by a new fit: a run stops until components are picked";
+    elseif I.Selection == "auto"
+        lines(end+1) = "not reviewed: suggested at the first read";
+    else
+        lines(end+1) = "not reviewed: a run stops until components are picked";
+    end
+end
+list = {node("op", "ICA denoising", lines, target)};
+end
+
+
 function n = referenceNode(cfg, d, L)
 %referenceNode  The common reference (the Reference section), drawn once
 %   between the recording and the steps: each step subtracts it once,
@@ -357,7 +424,11 @@ if S.BinDir ~= ""
     if binLeaf == ""; binLeaf = S.BinDir; end
     binFile = "<Name>.bin in " + binLeaf + " (toBin)";
 end
-writeBin = node("stage", "Write .bin", ["the recording, int16, channel-interleaved", binFile], "SortBinDirField,PythonExeField,CondaEnvField");
+binLines = ["the recording, int16, channel-interleaved", binFile];
+if cfg.ICA.Enabled
+    binLines = ["the recording, ICA denoised first,", "int16, channel-interleaved", binFile];
+end
+writeBin = node("stage", "Write .bin", binLines, "SortBinDirField,PythonExeField,CondaEnvField");
 attach = node("op", "Attach probe map", [probe, "chanMap indexes .bin rows"], "ProbeDatasetDropDown,ProbeDefaultField,ExcludeChannelsField");
 if S.Sorter ~= "kilosort4"
     n = spikeInterfaceTree(cfg, S, {blank, writeBin, attach});
@@ -367,7 +438,8 @@ end
 hp = node("op", "KS4 high-pass", sprintf("%g Hz", K.highpass_cutoff), "ks4.highpass_cutoff");
 ks4 = EphysPipelineConfig.ks4Settings(S);
 if cfg.Reference.Mode ~= "none"
-    ksCar = node("off", "KS4 CAR", ["off (do_CAR = false): the .bin", "already carries the common reference"], "ArtRefDropDown");
+    ksCar = node("off", "KS4 CAR", ["off (do_CAR = false): the .bin", ...
+        ternary(cfg.ICA.Enabled, "already carries ICA and the common reference", "already carries the common reference")], "ArtRefDropDown");
 elseif isfield(ks4, 'do_CAR') && isequal(ks4.do_CAR, false)
     ksCar = node("off", "KS4 CAR", "off (do_CAR = false in the extra settings)", "ExtraSettingsArea");
 else
@@ -405,7 +477,8 @@ function n = spikeInterfaceTree(cfg, S, first)
 sorter = S.Sorter;
 target = "SortSorterDropDown,SIParamsArea";
 if cfg.Reference.Mode ~= "none"
-    ref = node("off", "Its common reference", ["kept out: the .bin", "already carries the common reference"], "ArtRefDropDown");
+    ref = node("off", "Its common reference", ["kept out: the .bin", ...
+        ternary(cfg.ICA.Enabled, "already carries ICA and the common reference", "already carries the common reference")], "ArtRefDropDown");
 else
     ref = node("op", "Its common reference", ["its own (spykingcircus2, tridesclous2, ...", "on 32 channels or more): the one here"], target);
 end
@@ -449,7 +522,7 @@ A = cfg.Artifacts;
 types = ["LFP" "MUA" "SPIKE" "AUX"];
 host = types(find([G.LFP G.MUA G.SPIKE G.AUX], 1));
 kids = @(type) downstreamUnder(host, type, downstream);
-stage = @(type, on) ampHead(cfg.Reference.Mode, type, on, cfg.Reference.Local);
+stage = @(type, on) ampHead(cfg.Reference.Mode, type, on, cfg.Reference.Local, cfg.ICA.Enabled, G.(type + "_ICA"));
 
 sel = strings(1, 0);
 if G.KeepChannels ~= ""; sel(end+1) = "keep " + G.KeepChannels; end
@@ -531,22 +604,33 @@ n = step("signals", "Signals", G.Enabled, "", "SigEnableCheckBox", {read});
 end
 
 
-function head = ampHead(ref, type, on, local)
+function head = ampHead(ref, type, on, local, ica, icaOn)
 %ampHead  The first box of an amplifier signal's branch: the signal, which
-%   says the reference it takes (ON: its <TYPE>_Reference; LOCAL:
-%   Reference.Local, the local reference first).
+%   says the ICA denoising (ICA: ICA.Enabled; ICAON: its <TYPE>_ICA) and
+%   the reference it takes (ON: its <TYPE>_Reference; LOCAL:
+%   Reference.Local, the local reference first). ICA and ICAON are left
+%   out for the page drawn without ICA.
+if nargin < 5; ica = false; icaOn = false; end
 target = "Conv" + type + "CheckBox,SigRef" + type + "CheckBox";
 pre = "";
 if on && local; pre = "local, then "; end
 if on && ref == "wcar"
-    head = {node("stage", type, ["amplifier", pre + "adaptive weighted CAR referenced"], target)};
+    lines = ["amplifier", pre + "adaptive weighted CAR referenced"];
 elseif on && ref ~= "none"
-    head = {node("stage", type, ["amplifier", pre + "common " + upper(ref) + " referenced"], target)};
+    lines = ["amplifier", pre + "common " + upper(ref) + " referenced"];
 elseif on && local
-    head = {node("stage", type, ["amplifier", "local referenced (no common reference)"], target)};
+    lines = ["amplifier", "local referenced (no common reference)"];
 else
-    head = {node("stage", type, ["amplifier", "as recorded (no common reference)"], target)};
+    lines = ["amplifier", "as recorded (no common reference)"];
 end
+if ica   % ICA comes first, before what it says about the reference
+    target = target + ",SigICA" + type + "CheckBox";
+    if icaOn && lines(2) == "as recorded (no common reference)"
+        lines(2) = "no common reference";   % denoised: no longer as recorded
+    end
+    lines = [lines(1), ternary(icaOn, "ICA denoised", "no ICA (not ticked)"), lines(2)];
+end
+head = {node("stage", type, lines, target)};
 end
 
 
@@ -612,6 +696,9 @@ A = cfg.Artifacts;
 
 chunk = ["max chunk " + numOr(K.MaxChunkSamples, "auto") + " samples", ...
     "edge pad " + msOrAuto(K.EdgePadMs, "auto (>= 10 ms)"), parallelText(cfg.Parallel)];
+if cfg.ICA.Enabled
+    chunk(end+1) = "ICA denoised, then the reference";
+end
 switch K.Channels
     case "all";             ch = "all";
     case "excludeManifest"; ch = "all minus manifest exclusions";

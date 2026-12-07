@@ -19,6 +19,9 @@ arguments
     opts.MarkSaved (1,1) logical = false
 end
 prev = obj.Config;
+if ~isempty(obj.ICADialog) && isvalid(obj.ICADialog)
+    delete(obj.ICADialog);   % the ICA components window shows a model of the settings it was opened with
+end
 obj.Applying = true;
 restore = onCleanup(@() setApplying(obj, false));
 obj.ApplyRejected = string.empty(1, 0);
@@ -66,6 +69,7 @@ obj.applyAcquisitionSection(cfg.Acquisition);
 obj.applyParallelSection(cfg.Parallel);
 obj.applyProbeSection(cfg.Probe);
 obj.applyReferenceSection(cfg.Reference);
+obj.applyICASection(cfg.ICA);
 obj.applyBehaviorSection(cfg.Behavior);
 obj.applyArtifactsSection(cfg.Artifacts);
 obj.applySortingSection(cfg.Sorting);

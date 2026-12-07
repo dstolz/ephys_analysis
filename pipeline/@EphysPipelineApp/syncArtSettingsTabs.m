@@ -1,18 +1,19 @@
 function syncArtSettingsTabs(obj, issues)
 %syncArtSettingsTabs  Sign the Artifacts tab's settings tabs that need attention.
 %   The Artifacts tab keeps its settings on tabs in its left column
-%   (ArtSettingsTabs: Bad channels, Reference, Detection), so a problem on
+%   (ArtSettingsTabs: Bad channels, ICA, Reference, Detection), so a problem on
 %   a tab not shown would go unseen. A tab's title takes the sign the main
 %   tab strip uses (syncTabStrip, stateGlyph): " x" for an error, " !" for
 %   a warning; its tooltip adds the reasons. Two sources:
 %     - the config's issues (EphysPipelineConfig.validate, without path
 %       checks) about the fields the tab edits, found by its Tag:
-%       "badchannels" Artifacts.ExcludeBadChannels, "reference" the
-%       Reference section, "detection" the rest of the Artifacts section
+%       "badchannels" Artifacts.ExcludeBadChannels, "ica" the ICA section
+%       (validate files them under step "reference", fields "ICA.*"),
+%       "reference" the Reference section, "detection" the rest of the Artifacts section
 %       while automatic detection is on (as the main tab: syncTabStrip);
 %     - the tab's own status lines: a line drawn in red says what a run
-%       would stop on (the local reference's: refreshReferencePanel), an
-%       error.
+%       would stop on (the local reference's: refreshReferencePanel; ICA's:
+%       refreshICAPanel), an error.
 %
 %   syncArtSettingsTabs(obj, ISSUES) takes the config's issues (syncTabStrip
 %   passes those it read) and keeps each tab's share in the tab's UserData.
@@ -52,8 +53,10 @@ function [state, reasons] = configState(obj, tag, issues)
 switch tag
     case "badchannels"
         on = issues.Step == "artifacts" & issues.Field == "ExcludeBadChannels";
+    case "ica"
+        on = issues.Step == "reference" & startsWith(issues.Field, "ICA.");
     case "reference"
-        on = issues.Step == "reference";
+        on = issues.Step == "reference" & ~startsWith(issues.Field, "ICA.");
     case "detection"
         on = issues.Step == "artifacts" & issues.Field ~= "ExcludeBadChannels" & obj.Config.Artifacts.Enabled;
     otherwise

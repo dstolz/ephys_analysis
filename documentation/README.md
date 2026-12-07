@@ -28,7 +28,7 @@ organized by event.
 | --- | --- |
 | [Pipeline app guide](pipeline-app-guide.md), [Analysis app guide](analysis-app-guide.md), [Dataset browser guide](dataset-browser-guide.md) | for people who use the windows rather than scripts: what each tool is for, a typical session and common tasks, in plain words, pointing to the reference pages below |
 | [EphysPipeline](EphysPipeline.md) | `EphysPipelineConfig` (the config and its schema), `EphysPipeline` (plan / run / cancel; background Kilosort4 runs N at a time over the listed GPUs: `sortingSlot`, `waitForSortingSlot`; the Analysis step, which runs an analysis config's figures and report over the selected datasets), `EphysPipelineScript` (generated scripts), Epsych2 session readers |
-| [EphysDataset](EphysDataset.md) | one recording: readers and the universal data struct, layouts, metadata, streaming, filtering, artifacts, spike detection, `.bin` writing, Kilosort4 runs, sorted-unit loader, derived signals, spikes file, the NWB export, behavior, manifest |
+| [EphysDataset](EphysDataset.md) | one recording: readers and the universal data struct, layouts, metadata, streaming, filtering, ICA denoising, artifacts, spike detection, `.bin` writing, Kilosort4 runs, sorted-unit loader, derived signals, spikes file, the NWB export, behavior, manifest |
 | [EphysProject](EphysProject.md) | discovering many recordings, `refresh`, dataset keys, batch operations |
 | [DatasetTracker](DatasetTracker.md) | read-only filesystem inventory (recordings, probe maps, `.bin` files, Kilosort4 runs) |
 | [DatasetOutputs](DatasetOutputs.md) | one dataset's processed files (signals, spikes, behavior, the NWB file, sorted units), found wherever they live and loaded on demand |
@@ -364,7 +364,11 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   band-stop, low- and high-pass filters of the analysis app's **Filter...**
   windows (the config's `Source.SignalFilter` and a panel's
   `options.filter`: `selectChannels`' `Filter`, `DatasetOutputs.prepared`),
-  their responses drawn by `FilterDialog`); `dpss`, the Slepian tapers of a
+  their responses drawn by `FilterDialog`); `pwelch` and `hann` for ICA
+  denoising: the line ratio of each component's spectrum (`icaFit`) and the
+  spectrum its window draws (`ICAComponentsDialog`), with `butter` and
+  `filtfilt` (through `EphysDataset.filterContinuous`) for the zero-phase
+  high-pass of the fit sample (`EphysDataset.prepareICA`); `dpss`, the Slepian tapers of a
   phase coherence (ITPC) panel, `phaseCoherence` (which needs no Chronux).
 - Statistics and Machine Learning Toolbox (`mad` in automatic
   derived-signal bad-channel detection, a robust z of each channel's RMS,
@@ -374,7 +378,9 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   `mad` for the adaptive weighted CAR's
   automatic `Q` and `prctile` for its weight summary, `weightedCAR`,
   `deriveSignals` and the streamed weighted CAR of `Reference.Mode` `"wcar"`,
-  `prepareWCAR`; `signrank` and `kruskalwallis` in
+  `prepareWCAR`; `pca` (the whitening), `kurtosis`, `corr` (a component's
+  correlation with the common average) and `rica` (`ICA.Method` `"rica"`) in
+  ICA denoising, `icaFit`; `signrank` and `kruskalwallis` in
   the analysis module's response statistics, `responseStats` and the
   *Responsive only* unit selection, and for the gate of `responseOnset` (a
   response onset is kept for a unit whose epochs' rates change, `signrank`);
@@ -512,6 +518,19 @@ post-processing script
 `test_MTRFExport` when it is present; the [mTRFExport](mTRFExport.md)
 connector prepares the data without it (`mTRFExport.hasMTRF` reports whether
 it is on the path).
+[Picard](https://github.com/pierreablin/picard) (not bundled; clone it and
+put its `matlab_octave` folder on the path, or set the environment variable
+`PICARD_DIR` to the checkout or to that folder, or keep a checkout named `picard`
+beside this repository, which `usePicard` finds) is called only by `icaFit` with
+`Method="picard"`, the default of `ICA.Method`, for [ICA
+denoising](EphysDataset.md#ica-denoising). Method `"rica"` needs only the
+Statistics and Machine Learning Toolbox. Picard's `LICENSE` file is the
+BSD-style 3-clause text ("Copyright (c) 2016, Picard"), and the header of
+`picard.m` says "License: BSD (3-clause)". Nothing of it is bundled, so
+[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) has no entry for it.
+`EphysPipelineConfig.validate` reports a missing Picard as an error while ICA is
+on with `"picard"`, and `test_ICADenoise` and `test_ICADataset` skip their Picard
+checks without it.
 
 ## Tests
 

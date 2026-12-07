@@ -1,0 +1,410 @@
+function test_ICADenoise()
+%test_ICADenoise  ICA denoising core: icaFit, icaProjection, icaSuggest, usePicard.
+%   Checks, for each method available ("rica" always; "picard" when
+%   usePicard finds it):
+%     1. recovery: 8 Laplacian sources (fixed RandStream) through a known,
+%        well-conditioned mixing matrix, with channel offsets: the Amari
+%        index of U * M is below 0.02 (the numpy prototype: at most 0.005
+%        over 20 draws for either method); a second fit of the same input
+%        is the same model bit for bit; the order (variance explained),
+%        the sign rule, U * A = I and the fields
+%     2. projection: removing component k takes the matched source's
+%        mixing column out (|P m_j| / |m_j|) and leaves the others
+%        (|P m_i - m_i| / |m_i|), to 0.1 (the prototype: at most 0.042);
+%        P * P = P to 1e-10; removing none is eye exactly; on data, the
+%        source's share leaves every channel; a rank-deficient sample (a
+%        channel the sum of two others; an average-referenced mixture)
+%        gives nComponents = rank < nChannels, and the null direction's
+%        data pass through any projection unchanged; NumComponents below
+%        the rank
+%     3. chunk independence: the projection applied element-wise (as
+%        EphysDataset.applyICA does) to rows cut in arbitrary chunks, a
+%        1-row chunk among them, equals the whole exactly (isequal); X * P'
+%        equals it to rounding (BLAS: not bit for bit, printed)
+%     4. measures on a mixture of (a) a common-mode source, equal on every
+%        channel, (b) a 60 Hz sinusoid, (c) a source on one channel, (d) a
+%        source weak everywhere and strong in the Exclude rows, and 4
+%        others: breadth near 1 for (a) and near 1/n for (c); lineRatio
+%        large for (b); artifactRatio > 1 for (d) (NaN without Exclude);
+%        varShare sums to at most 1; channelShare matches A
+%     5. icaSuggest with the pipeline's default thresholds (Breadth 0.8,
+%        CarCorr 0.8, LineRatio 10, others NaN): (a) and (b) suggested, (c)
+%        not; why names the rule; every rule off suggests none; unknown
+%        rules refused
+%     6. input checks (each error's identifier), NoPicard when Picard is
+%        missing, double output, single input
+%     7. an informational timing (32 channels, 2^17 samples)
+%   Without Picard its checks are skipped and the suite ends Incomplete
+%   (after the rica checks ran), as test_NeuroGLMExport does without
+%   neuroGLM. Needs the Statistics and Machine Learning and the Signal
+%   Processing Toolboxes; no files are written.
+%
+%   Usage:  test_ICADenoise
+%
+%   See also icaFit, icaProjection, icaSuggest, usePicard.
+
+here = fileparts(mfilename('fullpath'));
+addpath(here);
+addpath(fileparts(here));
+
+nPass = 0; nFail = 0;
+    function check(cond, msg)
+        if cond
+            nPass = nPass + 1;
+            fprintf('  PASS: %s\n', msg);
+        else
+            nFail = nFail + 1;
+            fprintf(2, '  FAIL: %s\n', msg);
+            LegacySuiteTest.checkFailed(msg);   % one failure per check in run_all_tests' report
+        end
+    end
+    function id = errorId(fcn)
+        id = '';
+        try
+            fcn();
+        catch ME
+            id = ME.identifier;
+        end
+    end
+
+havePicard = usePicard();
+meths = "rica";
+if havePicard
+    meths = ["picard" "rica"];
+end
+    function skipNote()
+        if ~havePicard
+            fprintf('  (Picard checks skipped: picard is not on the path; set PICARD_DIR)\n');
+        end
+    end
+
+fprintf('\n== 1. recovery ==\n');
+skipNote();
+check(islogical(havePicard) && isscalar(havePicard) && usePicard() == havePicard, ...
+    'usePicard returns a logical scalar, the same when called again');
+rs = RandStream('mt19937ar', 'Seed', 1);
+Fs = 1000; nS = 60000; p = 8;
+S0 = laplacian(rs, nS, p);
+M = eye(p) + 0.4 * randn(rs, p, p);              % X = S0 * M': column j is source j's weights
+offs = 50 * randn(rs, 1, p);
+X = S0 * M.' + offs;
+fprintf('    cond(M) = %.1f\n', cond(M));
+mods = struct();
+for meth = meths
+    m1 = icaFit(X, Fs=Fs, Method=meth);
+    m2 = icaFit(X, Fs=Fs, Method=meth);
+    mods.(meth) = m1;
+    a = amari(m1.U * M);
+    check(a < 0.02, sprintf('%s: Amari index of U * M %.4f < 0.02', meth, a));
+    check(isequal(m1.U, m2.U) && isequal(m1.A, m2.A) && isequaln(m1.measures, m2.measures) ...
+        && isequal(m1.mean, m2.mean), sprintf('%s: a second fit of the same input gives the same model, bit for bit', meth));
+    [~, im] = max(abs(m1.A), [], 1);
+    check(all(diff(m1.measures.varShare) <= 0) && all(m1.A(sub2ind([p p], im, 1:p)) > 0) ...
+        && max(abs(m1.U * m1.A - eye(p)), [], 'all') < 1e-10, ...
+        sprintf('%s: ordered by variance explained, largest mixing weight positive, U * A = I', meth));
+    check(m1.schema == 1 && m1.method == meth && m1.nComponents == p && m1.rank == p ...
+        && m1.nChannels == p && m1.nSamples == nS && isequal(size(m1.U), [p p]) && isequal(size(m1.A), [p p]) ...
+        && m1.converged && max(abs(m1.mean - mean(X, 1))) < 1e-9 * max(abs(offs)) && m1.Fs == Fs ...
+        && isequal(size(m1.channelShare), [p p]) && isnan(m1.options.NumComponents) ...
+        && all(structfun(@(v) isequal(size(v), [p 1]), m1.measures)), ...
+        sprintf('%s: the model''s fields (sizes, rank, mean, options, measures as [nComp x 1])', meth));
+    if meth == "picard"
+        check(m1.convergence.value < m1.options.Tolerance && m1.options.Tolerance == 1e-7 ...
+            && m1.options.MaxIterations == 500 && isnan(m1.iterations), ...
+            sprintf('picard: the projected gradient of the returned solution (%.2g) is below Tolerance 1e-7', m1.convergence.value));
+    else
+        check(m1.options.Tolerance == 1e-6 && m1.options.MaxIterations == 1000 && m1.options.Solver.Lambda == 10, ...
+            sprintf('rica: the defaults as run (GradientTolerance 1e-6, IterationLimit 1000, Lambda 10; %s iterations)', ...
+            num2str(m1.iterations)));
+    end
+end
+
+fprintf('\n== 2. projection ==\n');
+skipNote();
+for meth = meths
+    mdl = mods.(meth);
+    Sx = (X - mdl.mean) * mdl.U.';
+    [~, match] = max(abs(corr(Sx, S0)), [], 2);   % component -> source
+    worst = 0;
+    idem = 0;
+    for c = 1:p
+        P = icaProjection(mdl, c);
+        j = match(c);
+        others = setdiff(1:p, j);
+        e1 = norm(P * M(:, j)) / norm(M(:, j));
+        e2 = max(vecnorm(P * M(:, others) - M(:, others)) ./ vecnorm(M(:, others)));
+        worst = max([worst e1 e2]);
+        idem = max(idem, max(abs(P * P - P), [], 'all'));
+    end
+    check(isequal(sort(match.'), 1:p) && worst < 0.1, sprintf(['%s: removing component k takes its source''s ' ...
+        'mixing column out and leaves the others (worst relative error %.3f < 0.1)'], meth, worst));
+    check(idem < 1e-10, sprintf('%s: P * P = P to 1e-10 for every single component (%.2g)', meth, idem));
+    [P0, U0, A0] = icaProjection(mdl, []);
+    check(isequal(P0, eye(p)) && isequal(size(U0), [0 p]) && isequal(size(A0), [p 0]), ...
+        sprintf('%s: removing none gives eye exactly (UR [0 x n], AR [n x 0])', meth));
+    [P2, U2, A2] = icaProjection(mdl, [3 1]);
+    check(isequal(U2, mdl.U([3 1], :)) && isequal(A2, mdl.A(:, [3 1])) && isequal(P2, eye(p) - A2 * U2) ...
+        && max(abs(P2 * P2 - P2), [], 'all') < 1e-10, sprintf('%s: UR = U(R,:), AR = A(:,R), P = I - AR * UR (two components)', meth));
+    P = icaProjection(mdl, 1);
+    j = match(1);
+    others = setdiff(1:p, j);
+    Xs = S0 * M.';                                % the mixture without offsets
+    shareJ = S0(:, j) * M(:, j).';
+    err = max(abs(Xs * P.' - S0(:, others) * M(:, others).'), [], 'all') / max(abs(shareJ), [], 'all');
+    check(err < 0.1, sprintf(['%s: on the data, source %d''s share leaves every channel and the other ' ...
+        'sources stay (largest error %.3f of its peak)'], meth, j, err));
+    scale = max(abs(X), [], 'all');
+    check(max(abs(X * P.' - (X - (X * mdl.U(1, :).') * mdl.A(:, 1).')), [], 'all') < 1e-12 * scale, ...
+        sprintf('%s: X * P'' = X - (X * UR'') * AR''', meth));
+
+    % Rank-deficient: channel 8 = channel 1 + channel 2.
+    Xr = X;
+    Xr(:, p) = Xr(:, 1) + Xr(:, 2);
+    mr = icaFit(Xr, Fs=Fs, Method=meth);
+    v = zeros(p, 1);
+    v([1 2 p]) = [1 1 -1];
+    v = v / norm(v);                              % the null direction
+    Pr = icaProjection(mr, 1);
+    ct = randn(rs, nS, 1);
+    d = (Xr + ct * v.') * Pr.' - Xr * Pr.' - ct * v.';
+    check(mr.rank == p - 1 && mr.nComponents == p - 1 && isequal(size(mr.U), [p - 1 p]) ...
+        && isequal(size(mr.A), [p p - 1]) && isequal(size(mr.channelShare), [p p - 1]), ...
+        sprintf('%s: a channel that is the sum of two others: rank and nComponents %d < %d channels, no error', meth, p - 1, p));
+    check(max(abs(mr.U * v)) < 1e-10 * norm(mr.U) && max(abs(Pr * v - v)) < 1e-10 ...
+        && max(abs(d), [], 'all') < 1e-9 * scale && isequal(icaProjection(mr, []), eye(p)), ...
+        sprintf('%s: U maps the null direction to 0, so its data pass through a removal unchanged', meth));
+    % Average-referenced mixture.
+    Xa = X - mean(X, 2);
+    ma = icaFit(Xa, Fs=Fs, Method=meth);
+    one = ones(p, 1) / sqrt(p);
+    Pa = icaProjection(ma, [1 2]);
+    check(ma.rank == p - 1 && ma.nComponents == p - 1 && max(abs(Pa * one - one)) < 1e-10 ...
+        && max(abs(Pa * Pa - Pa), [], 'all') < 1e-10 && all(isnan(ma.measures.carCorr)), ...
+        sprintf(['%s: an average-referenced mixture: rank %d, the common mode passes through, ' ...
+        'carCorr NaN (no common average)'], meth, p - 1));
+    m4 = icaFit(X, Fs=Fs, Method=meth, NumComponents=4);
+    P4 = icaProjection(m4, 2);
+    check(m4.nComponents == 4 && m4.rank == p && isequal(size(m4.U), [4 p]) ...
+        && max(abs(m4.U * m4.A - eye(4)), [], 'all') < 1e-10 && max(abs(P4 * P4 - P4), [], 'all') < 1e-10 ...
+        && sum(m4.measures.varShare) < 1, ...
+        sprintf('%s: NumComponents 4 of rank 8: A = pinv(U), U * A = I, P a projection, varShare sums below 1', meth));
+end
+
+fprintf('\n== 3. chunk independence ==\n');
+mdl = mods.(meths(1));
+[P, UR, AR] = icaProjection(mdl, [1 3]);
+whole = projectRows(X, UR, AR);
+cuts = sort(unique([0 1 2 9 1000 1001 randi(rs, nS - 1, 1, 6) nS]));
+parts = cell(numel(cuts) - 1, 1);
+blas = cell(numel(cuts) - 1, 1);
+for i = 1:numel(cuts) - 1
+    rows = cuts(i) + 1:cuts(i + 1);
+    parts{i} = projectRows(X(rows, :), UR, AR);
+    blas{i} = X(rows, :) * P.';
+end
+check(isequal(vertcat(parts{:}), whole), sprintf(['%s: applied element-wise in %d chunks (a 1-row chunk ' ...
+    'among them), the rows equal the whole exactly'], meths(1), numel(parts)));
+dB = max(abs(vertcat(blas{:}) - X * P.'), [], 'all');
+check(max(abs(whole - X * P.'), [], 'all') < 1e-12 * max(abs(X), [], 'all') && dB < 1e-12 * max(abs(X), [], 'all'), ...
+    sprintf(['the element-wise form equals X * P'' to rounding; X * P'' in the same chunks differs from ' ...
+    'the whole by %.3g (BLAS rounding, not bit for bit)'], dB));
+
+fprintf('\n== 4. measures ==\n');
+skipNote();
+rs = RandStream('mt19937ar', 'Seed', 4);
+Fs = 1000; seg = 2000; nSeg = 30; nS = seg * nSeg; p = 8;
+t = (0:nS - 1).' / Fs;
+src = zeros(nS, p);
+src(:, 1) = 3 * laplacian(rs, nS, 1);                       % (a) common mode
+src(:, 2) = 2 * sin(2 * pi * 60 * t + 0.3);                 % (b) 60 Hz
+src(:, 3) = laplacian(rs, nS, 1);                           % (c) one channel
+excl = false(nS, 1);
+excl([5001:6000, 40001:41500]) = true;
+dd = 0.3 * laplacian(rs, nS, 1);                            % (d) weak everywhere,
+dd(excl) = dd(excl) + 8 * laplacian(rs, nnz(excl), 1);      %     strong in the Exclude rows
+src(:, 4) = dd;
+src(:, 5:p) = laplacian(rs, nS, p - 4);
+Mm = zeros(p);
+Mm(:, 1) = 1;                                               % equal weights
+Mm(:, 2) = 0.5 + 0.5 * rand(rs, p, 1);
+Mm(3, 3) = 1;                                               % channel 3 only
+Mm(:, 4) = randn(rs, p, 1);
+Mm(:, 5:p) = randn(rs, p, p - 4);
+Xm = src * Mm.';
+fprintf('    cond(M) = %.1f\n', cond(Mm));
+rules = struct('Breadth', 0.8, 'CarCorr', 0.8, 'LineRatio', 10, 'Kurtosis', NaN, 'ArtifactRatio', NaN);
+fits = struct();
+for meth = meths
+    mm = icaFit(Xm, Fs=Fs, Method=meth, Exclude=excl, SegmentSamples=seg, LineHz=60);
+    ms = mm.measures;
+    Xfit = Xm(~excl, :) - mm.mean;
+    Sm = Xfit * mm.U.';
+    Cm = abs(corr(Sm, src(~excl, :)));
+    [~, comp] = max(Cm, [], 1);                             % source -> component
+    ca = comp(1); cb = comp(2); cc = comp(3); cd = comp(4);
+    fits.(meth) = struct('model', mm, 'comp', comp);
+    fprintf(['    %s: (a) comp %d breadth %.3f carCorr %.3f; (b) comp %d lineRatio %.3g kurtosis %.2f; ' ...
+        '(c) comp %d breadth %.3f; (d) comp %d artifactRatio %.2f\n'], meth, ca, ms.breadth(ca), ms.carCorr(ca), ...
+        cb, ms.lineRatio(cb), ms.kurtosis(cb), cc, ms.breadth(cc), cd, ms.artifactRatio(cd));
+    sep = Cm(sub2ind(size(Cm), comp(1:4), 1:4));
+    check(numel(unique(comp(1:4))) == 4 && all(sep > 0.95), ...
+        sprintf('%s: (a)-(d) each found as a component (|corr| %s)', meth, mat2str(sep, 3)));
+    check(ms.breadth(ca) > 0.95 && ms.breadth(cc) < 1.5 / p && all(ms.breadth > 0 & ms.breadth <= 1 + 1e-12), ...
+        sprintf('%s: breadth near 1 for (a) (%.3f), near 1/n for (c) (%.3f; 1/n = %.3f), all in (0, 1]', ...
+        meth, ms.breadth(ca), ms.breadth(cc), 1 / p));
+    oth = setdiff(1:p, cb);
+    check(ms.lineRatio(cb) > 100 && median(ms.lineRatio(oth)) < 3, ...
+        sprintf('%s: lineRatio large for (b) (%.3g), about 1 for the others (median %.2f)', ...
+        meth, ms.lineRatio(cb), median(ms.lineRatio(oth))));
+    check(ms.artifactRatio(cd) > 1 && ms.artifactRatio(cd) == max(ms.artifactRatio), ...
+        sprintf('%s: artifactRatio > 1 for (d) (%.2f), the largest', meth, ms.artifactRatio(cd)));
+    check(ms.carCorr(ca) > 0.8 && ms.kurtosis(ca) > 4 && ms.kurtosis(cb) < 2, ...
+        sprintf('%s: carCorr of (a) %.3f; kurtosis of (a) %.2f (Laplacian, 6), of (b) %.2f (sinusoid, 1.5)', ...
+        meth, ms.carCorr(ca), ms.kurtosis(ca), ms.kurtosis(cb)));
+    varS = mean(Sm.^2, 1);
+    varCh = mean(Xfit.^2, 1);
+    check(sum(ms.varShare) <= 1 + 1e-12 && sum(ms.varShare) > 1 - 1e-9 ...
+        && max(abs(mm.channelShare - mm.A.^2 .* varS ./ varCh.'), [], 'all') < 1e-9 ...
+        && all(sum(mm.channelShare, 2) <= 1 + 1e-9), ...
+        sprintf('%s: varShare sums to %.12f (at most 1); channelShare = A.^2 .* var(S) ./ var(X), rows at most 1', ...
+        meth, sum(ms.varShare)));
+    mn = icaFit(Xm, Fs=Fs, Method=meth, SegmentSamples=seg);
+    m0 = icaFit(Xm, Fs=Fs, Method=meth, LineHz=0);
+    check(all(isnan(mn.measures.artifactRatio)) && all(isnan(m0.measures.lineRatio)) ...
+        && mn.options.nExcluded == 0 && mm.options.nExcluded == nnz(excl) && mm.nSamples == nS - nnz(excl), ...
+        sprintf('%s: artifactRatio NaN without Exclude rows, lineRatio NaN with LineHz 0; the fit rows', meth));
+end
+
+fprintf('\n== 5. icaSuggest ==\n');
+skipNote();
+for meth = meths
+    mm = fits.(meth).model;
+    comp = fits.(meth).comp;
+    ca = comp(1); cb = comp(2); cc = comp(3); cd = comp(4);
+    [rm, why] = icaSuggest(mm, rules);
+    fprintf('    %s: suggested %s: %s\n', meth, mat2str(rm), strjoin(why, " | "));
+    check(ismember(ca, rm) && ismember(cb, rm) && ~ismember(cc, rm) && isrow(rm) && issorted(rm) ...
+        && isa(rm, 'double'), sprintf('%s: (a) and (b) suggested, (c) not; a sorted row', meth));
+    check(isstring(why) && isequal(size(why), size(rm)) && contains(why(rm == ca), "global") ...
+        && contains(why(rm == cb), "line"), sprintf('%s: why names the rule ("global" for (a), "line" for (b))', meth));
+    off = struct('Breadth', NaN, 'CarCorr', NaN, 'LineRatio', NaN, 'Kurtosis', NaN, 'ArtifactRatio', NaN);
+    [r0, w0] = icaSuggest(mm, off);
+    [r1, ~] = icaSuggest(mm, struct());
+    [r2, ~] = icaSuggest(mm, struct('Breadth', 0.8, 'CarCorr', NaN, 'LineRatio', NaN));
+    check(isequal(size(r0), [1 0]) && isequal(size(w0), [1 0]) && isempty(r1) && isempty(r2), ...
+        sprintf('%s: every rule off (NaN or missing; CarCorr NaN turns "global" off) suggests none', meth));
+    [r3, w3] = icaSuggest(mm, struct('ArtifactRatio', 5));
+    check(isequal(r3, cd) && contains(w3, "artifact"), sprintf('%s: ArtifactRatio 5 suggests (d) alone ("artifact")', meth));
+    [r4, ~] = icaSuggest(mm, struct('Kurtosis', 1e6));
+    check(isempty(r4), sprintf('%s: a Kurtosis threshold no component reaches suggests none', meth));
+end
+check(strcmp(errorId(@() icaSuggest(fits.(meths(1)).model, struct('Breath', 0.8))), 'icaSuggest:Rules') ...
+    && strcmp(errorId(@() icaSuggest(fits.(meths(1)).model, struct('LineRatio', "10"))), 'icaSuggest:Rules'), ...
+    'an unknown rule or a threshold that is not a number is refused');
+
+fprintf('\n== 6. input checks ==\n');
+z = X(1:2000, :);
+r = {'Method', "rica"};
+bad = {
+    'Fs',             {z, r{:}}
+    'Fs',             {z, 'Fs', -1, r{:}}
+    'Method',         {z, 'Fs', 1000, 'Method', "fastica"}
+    'NumComponents',  {z, 'Fs', 1000, r{:}, 'NumComponents', 0}
+    'NumComponents',  {z, 'Fs', 1000, r{:}, 'NumComponents', p + 1}
+    'NumComponents',  {z, 'Fs', 1000, r{:}, 'NumComponents', 2.5}
+    'NumComponents',  {Xr(1:2000, :), 'Fs', 1000, r{:}, 'NumComponents', p}
+    'Exclude',        {z, 'Fs', 1000, r{:}, 'Exclude', false(10, 1)}
+    'Exclude',        {z, 'Fs', 1000, r{:}, 'Exclude', 2 * ones(2000, 1)}
+    'SegmentSamples', {z, 'Fs', 1000, r{:}, 'SegmentSamples', 300}
+    'SegmentSamples', {z, 'Fs', 1000, r{:}, 'SegmentSamples', 0}
+    'LineHz',         {z, 'Fs', 1000, r{:}, 'LineHz', -60}
+    'MaxIterations',  {z, 'Fs', 1000, r{:}, 'MaxIterations', 0}
+    'Tolerance',      {z, 'Fs', 1000, r{:}, 'Tolerance', 0}
+    'NonFinite',      {[z(1:end - 1, :); NaN(1, p)], 'Fs', 1000, r{:}}
+    'TooFewSamples',  {z(1:p, :), 'Fs', 1000, r{:}}
+    'TooFewSamples',  {z, 'Fs', 1000, r{:}, 'Exclude', (1:2000).' > 5}
+    'Rank',           {repmat(z(1, :), 100, 1), 'Fs', 1000, r{:}}};
+allOk = true;
+for k = 1:size(bad, 1)
+    args = bad{k, 2};
+    id = errorId(@() icaFit(args{:}));
+    if ~strcmp(id, ['icaFit:' bad{k, 1}])
+        allOk = false;
+        fprintf(2, '    %s -> %s\n', bad{k, 1}, id);
+    end
+end
+check(allOk, 'icaFit: every bad input is refused with its own identifier (NumComponents above the rank too)');
+if havePicard
+    fprintf('    (NoPicard not checked: Picard is on the path)\n');
+else
+    check(strcmp(errorId(@() icaFit(z, Fs=1000)), 'icaFit:NoPicard'), ...
+        'without Picard, Method "picard" (the default) is error icaFit:NoPicard');
+end
+mdl = mods.(meths(1));
+badR = {p + 1, 0, 1.5, [1 1], NaN};
+allOk = true;
+for k = 1:numel(badR)
+    allOk = allOk && strcmp(errorId(@() icaProjection(mdl, badR{k})), 'icaProjection:Remove');
+end
+check(allOk, 'icaProjection: a component beyond nComponents, 0, a fraction, a repeat or NaN is icaProjection:Remove');
+[Pd, Ud, Ad] = icaProjection(mdl, 2);
+check(isa(mdl.U, 'double') && isa(mdl.A, 'double') && isa(mdl.mean, 'double') && isa(Pd, 'double') ...
+    && isa(Ud, 'double') && isa(Ad, 'double'), 'the model and the projection are double');
+mSingle = icaFit(single(X), Fs=1000, Method=meths(1));
+a = amari(mSingle.U * M);
+check(isa(mSingle.U, 'double') && mSingle.nComponents == p && mSingle.rank == p && a < 0.02 ...
+    && mSingle.options.RankTolerance == 30 * p * double(eps('single')), ...
+    sprintf('single input is accepted and worked in double (Amari %.4f; rank tolerance in single''s eps)', a));
+
+fprintf('\n== 7. timing (informational) ==\n');
+skipNote();
+rs = RandStream('mt19937ar', 'Seed', 7);
+nT = 2^17; pT = 32;
+XT = laplacian(rs, nT, pT) * (eye(pT) + 0.2 * randn(rs, pT, pT)).';
+for meth = meths
+    t0 = tic;
+    icaFit(XT, Fs=30000, Method=meth);
+    fprintf('    %s: %.1f s for %d channels x %d samples\n', meth, toc(t0), pT, nT);
+end
+
+fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
+if nFail > 0
+    error('test_ICADenoise:Failures', '%d checks failed.', nFail);
+end
+tc = LegacySuiteTest.current();
+if ~isempty(tc) && isvalid(tc)
+    tc.assumeTrue(havePicard, 'Picard is not on the path (set PICARD_DIR): its checks were skipped; the rica checks ran.');
+end
+end
+
+
+function x = laplacian(rs, n, p)
+%laplacian  [n x p] unit-variance Laplacian samples from the stream RS
+%   (inverse CDF of uniform samples in (0, 1)).
+u = rand(rs, n, p) - 0.5;
+x = -sign(u) .* log(1 - 2 * abs(u)) / sqrt(2);
+end
+
+
+function a = amari(G)
+%amari  Amari index of the global matrix G = U * M (0 = perfect separation
+%   up to order and scale, 1 = worst): (1 / (2k(k-1))) * [sum over rows of
+%   (sum_j |g_ij| / max_j |g_ij| - 1) + the same over columns].
+G = abs(G);
+k = size(G, 1);
+a = (sum(sum(G, 2) ./ max(G, [], 2) - 1) + sum(sum(G, 1) ./ max(G, [], 1) - 1)) / (2 * k * (k - 1));
+end
+
+
+function X = projectRows(X, UR, AR)
+%projectRows  X - (X * UR') * AR', the products taken column by column in a
+%   fixed order, element-wise (as EphysDataset.applyICA): a row's result
+%   does not depend on the rows taken with it.
+S = zeros(size(X, 1), size(UR, 1));
+for j = 1:size(X, 2)
+    S = S + X(:, j) .* UR(:, j).';
+end
+for i = 1:size(UR, 1)
+    X = X - S(:, i) .* AR(:, i).';
+end
+end

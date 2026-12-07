@@ -9,7 +9,12 @@ function runSignals(obj, opts)
 %   (MUA and SPIKE by default, not the LFP; see deriveSignals'
 %   referenceSignals). The weighted CAR runs here over the whole recording
 %   in memory (deriveSignals), as the streamed reads of the other steps
-%   give it (prepareWCAR). With
+%   give it (prepareWCAR). With ICA.Enabled, the dataset's ICA
+%   components (ICARemove) are taken out first, before the references, of
+%   the signals whose Signals.<TYPE>_ICA is on (deriveSignals' icaSignals;
+%   logged as ICA): the model and the components are settled before the
+%   signals are derived (prepareICAFor; a dataset whose components a run
+%   must not take, EphysDataset.icaProblems, is an "error" row). With
 %   Signals.BlankArtifacts the dataset's artifact periods (the manual ones,
 %   plus the automatic detection when Artifacts.ApplyToSignals, as Sorting
 %   and Spikes take them: artifactIntervalsForStep) are erased before any
@@ -67,8 +72,12 @@ for k = 1:n
         if isfield(sigOpts, 'badChannels')
             sigOpts.probeFile = obj.probeFor(d);   % the geometry for them: its own probe, else the default
         end
+        takesICA = c.ICA.Enabled && ~isempty(sigOpts.icaSignals);   % a signal takes the ICA projection
         if opts.DryRun
             what = "would write " + strjoin(sigOpts.dataTypeOut, "+");
+            if takesICA
+                what = what + ", " + strjoin(sigOpts.icaSignals, "+") + " ICA denoised";
+            end
             if (c.Reference.Mode ~= "none" || c.Reference.Local) && ~isempty(sigOpts.referenceSignals)
                 how = upper(c.Reference.Mode);
                 if c.Reference.Local && c.Reference.Mode == "none"
@@ -94,6 +103,12 @@ for k = 1:n
             if src == "computed"; lo = 0.5; end
             sigOpts.artifactIntervals = iv;
         end
+        if takesICA   % the model and its components first, in a quarter of what is left when it is fitted here
+            if obj.prepareICAFor(d, @(done, total, msg) obj.progress("signals", d.Name, k, n, done / max(total, 1), 1, msg), ...
+                    [lo, lo + (1 - lo) / 4])
+                lo = lo + (1 - lo) / 4;
+            end
+        end
         cb = @(done, total, msg) obj.progress("signals", d.Name, k, n, lo + (1 - lo) * done / max(total, 1), 1, msg);
         r = d.toMat(File=obj.outputPathFor("signals:base", d), SeparateFiles=G.SeparateFiles, ...
             SignalOptions=sigOpts, MatVersion=G.MatVersion, ...
@@ -101,6 +116,10 @@ for k = 1:n
         d.writeManifest();   % its processing block: how the signals were made
         if any(sigOpts.dataTypeOut == "AUX") && ~any(contains(r.types, "AUX"))
             obj.log("[signals] %s: no aux (accelerometer) inputs recorded; AUX not written", d.Name);
+        end
+        if takesICA
+            obj.log("[signals] %s: ICA denoising (%s), taken out of %s first", d.Name, ...
+                EphysPipeline.icaChoiceText(d), strjoin(sigOpts.icaSignals, ", "));
         end
         if isfield(r.reference, 'local') && ~isempty(r.reference.local)
             obj.log("[signals] %s: local reference (%s), subtracted from %s first", d.Name, ...

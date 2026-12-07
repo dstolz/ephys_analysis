@@ -1,0 +1,19 @@
+function applyICASection(obj, I)
+%applyICASection  ICA section -> the Artifacts tab's ICA settings tab.
+%   Values the controls cannot show are reported (setControlValue,
+%   setDropIfMember). NumComponents NaN ticks Automatic and leaves the
+%   number field as it is.
+%
+%   See also gatherICASection, refreshICAPanel.
+if isempty(obj.ICAEnableCheckBox) || ~isvalid(obj.ICAEnableCheckBox); return; end
+I = EphysPipelineConfig.normalizeSection("ICA", I);
+obj.ICAEnableCheckBox.Value = logical(I.Enabled);
+obj.setDropIfMember(obj.ICAMethodDropDown, I.Method, "ICA.Method");
+obj.setControlValue(obj.ICAHighpassField, I.FitHighpassHz, "ICA.FitHighpassHz");
+obj.setDropIfMember(obj.ICASelectionDropDown, I.Selection, "ICA.Selection");
+obj.ICAComponentsAutoCheckBox.Value = isnan(I.NumComponents);
+if ~isnan(I.NumComponents)
+    obj.setControlValue(obj.ICAComponentsField, I.NumComponents, "ICA.NumComponents");
+end
+obj.refreshICAPanel();
+end

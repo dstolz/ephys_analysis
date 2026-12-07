@@ -153,6 +153,9 @@ switch cfg.Reference.Mode
     case "wcar"; ref = "common reference: weighted CAR";   % fits one line of the box
     otherwise;  ref = "no common reference";
 end
+if cfg.ICA.Enabled   % ICA comes first: it is taken out before the references
+    ref = ["ICA denoising: " + cfg.ICA.Method, ref];
+end
 L = channelsLeftOut(cfg, d);
 if L.on   % Leave out bad channels: out of every step, so said on what they all read
     ref(end+1) = "bad channels left out: " + L.text;
@@ -249,6 +252,11 @@ else
     lines = join(types, " + ") + " + digital events";
 end
 lines(end+1) = ternary(G.BlankArtifacts, "artifact periods erased first", "artifact periods left in");
+ica = ["LFP" "MUA" "SPIKE"];
+ica = ica([G.LFP G.MUA G.SPIKE] & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA]);
+if cfg.ICA.Enabled && ~isempty(ica)
+    lines(end+1) = "ICA: " + join(ica, " + ");
+end
 wcar = ["LFP" "MUA" "SPIKE"];
 wcar = wcar([G.LFP G.MUA G.SPIKE] & [G.LFP_Reference G.MUA_Reference G.SPIKE_Reference]);
 if cfg.Reference.Mode == "wcar" && ~isempty(wcar)

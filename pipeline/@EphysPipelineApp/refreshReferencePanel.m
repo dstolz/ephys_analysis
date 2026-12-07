@@ -14,12 +14,15 @@ function refreshReferencePanel(obj)
 %   a map is shown and checked with the one its probe's default gives it
 %   (EphysPipeline.localReferenceDefault). A line in red signs its
 %   settings tab too (syncArtSettingsTabs), as the tab may not be shown.
+%   The ICA tab is refreshed here too (refreshICAPanel).
 %
 %   See also buildArtifactsTab, onSuggestReferenceExclude, onReferenceExcludeEdited,
-%   onSuggestBadChannels, onBadChannelsEdited, onLocalReference, syncArtSettingsTabs.
+%   onSuggestBadChannels, onBadChannelsEdited, onLocalReference, refreshICAPanel,
+%   syncArtSettingsTabs.
 
 if isempty(obj.ArtRefExcludeField) || ~isvalid(obj.ArtRefExcludeField); return; end
 refreshBadChannels(obj);
+obj.refreshICAPanel();   % the ICA tab too
 on = string(obj.ArtRefDropDown.Value) ~= "none";
 bounds = on || logical(obj.ArtBadCheckBox.Value);
 obj.ArtRefLowField.Enable  = matlab.lang.OnOffSwitchState(bounds);

@@ -294,6 +294,18 @@ pC.Config = cfgOn;
 d1.ICARemoveSource = "manual";   % reviewed: nothing to remove
 TC = pC.plan(Steps=icaSteps);
 check(~any(TC.Status == "error: ICA") && isempty(d1.icaProblems()), 'components reviewed by hand: no ICA error');
+d1.ICARemoveSource = ""; d1.ICAModelKey = "model-old";   % a hand-made choice a refit voided: waiting for a person
+pC.Config = cfgAuto;
+TC = pC.plan(Steps=icaSteps);
+check(all(TC.Status == "error: ICA") && ~isempty(d1.icaProblems()), ...
+    'Selection "auto", a hand-made choice voided by a refit (waiting): every reading row stops on it');
+d1.ICAModelKey = "";
+cfgBadI = cfgOn; cfgBadI.ICA.FitSamples = 0;   % validate reports it, once
+pC.Config = cfgBadI;
+TC = pC.plan(Steps=icaSteps);
+check(~any(TC.Status == "error: ICA") && any(cfgBadI.validate(CheckPaths=false).Field == "ICA.FitSamples"), ...
+    'an ICA value out of range is validate''s issue, not an "error: ICA" row per dataset');
+pC.Config = cfgOn;
 pC.reset();
 pC.runSignals(DryRun=true);
 check(contains(pC.Results.Message(1), "LFP ICA denoised"), 'the signals dry run names the signals that take ICA');

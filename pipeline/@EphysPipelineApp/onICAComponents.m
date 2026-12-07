@@ -58,13 +58,20 @@ if isempty(st)
     return
 end
 voided = "";
-if before.model ~= "" && before.model ~= d.ICAModelKey && (~isempty(before.remove) || before.source ~= "")
-    % prepareICA voided a choice made on another model (and wrote the manifest): said, not only warned
+hadChoice = ~isempty(before.remove) || before.source ~= "";
+hasChoice = ~isempty(d.ICARemove) || d.ICARemoveSource ~= "";
+if hadChoice && before.model ~= "" && (~hasChoice || d.ICAModelKey ~= before.model)
+    % prepareICA voided a choice made on another model (and wrote the manifest): said, not only warned.
+    % Told from the state it left: no choice (under "auto", a hand-made one keeps the old key), or a new suggestion.
     was = "none";
     if ~isempty(before.remove); was = EphysDataset.formatChannelList(before.remove); end
     voided = sprintf("The components chosen before (%s, %s) belonged to another model; the model was " + ...
-        "fitted again (other settings, channels or recording), so that choice is void (saved so): pick them again.", ...
-        was, before.source);
+        "fitted again (other settings, channels or recording), so that choice is void (saved so)", was, before.source);
+    if hasChoice
+        voided = voided + ", and the rules suggested again: check them and Save.";
+    else
+        voided = voided + ": pick them again.";
+    end
     obj.setStatus(d.Name + ": " + voided, "Pick the components to remove again, and Save.");
 end
 

@@ -39,9 +39,12 @@ function st = prepareICA(obj, opts)
 %   FitSegmentSec and FitSamples. Not the manual periods, Selection, LineHz
 %   or the Suggest_* rules: changing those keeps the model (the measures
 %   icaSuggest reads were taken at the LineHz of the fit). ST.key names the
-%   model: it is made from the fingerprint, so a model fitted again from
-%   the same fingerprint (a deleted <Name>_ica.mat, Refresh) has the same
-%   key and keeps the choice; any other model has another key.
+%   model itself: optionsHash of the fingerprint, how it was made ("fit" or
+%   "given"), the channels fitted and U (a chain of optionsHash over U's
+%   rows, so to jsonencode's digits). A model fitted again (a deleted
+%   <Name>_ica.mat, Refresh, another machine or release) keeps its key, and
+%   the choice made on it, only when it reproduces U; any other model has
+%   another key and voids the choice (below).
 %
 %   The choice (ICARemove, ICARemoveSource, ICAModelKey: the key of the
 %   model the choice was made on, "" while there is no choice) is settled
@@ -295,7 +298,8 @@ if chosen && obj.ICAModelKey ~= "" && obj.ICAModelKey ~= key
     end
     warning('EphysDataset:prepareICA:ChoiceVoided', ...
         ['The ICA components of %s (%s, %s) were chosen on model %s, but its model is now %s ' ...
-         '(fitted again: other settings, channels or recording). Components are numbered per model, ' ...
+         '(fitted again: other settings, channels or recording, or a fit that did not reproduce the ' ...
+         'model). Components are numbered per model, ' ...
          'so the choice is voided; choose them again.%s'], obj.Name, ...
         EphysDataset.formatChannelList(obj.ICARemove), obj.ICARemoveSource, obj.ICAModelKey, key, more);
     obj.ICARemove = double.empty(1, 0);

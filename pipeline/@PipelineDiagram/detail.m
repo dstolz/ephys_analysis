@@ -246,7 +246,7 @@ function list = icaNodes(cfg, d)
 %   chosen out of its read of the recording as stored (EphysDataset.applyICA;
 %   the signals' own <TYPE>_ICA ticks decide which of Signals take it). The
 %   state of the dataset D is read from its properties only (ICARemove,
-%   ICARemoveSource): nothing here fits a model.
+%   ICARemoveSource, ICAModelKey): nothing here fits a model.
 I = cfg.ICA;
 if ~I.Enabled
     list = {};
@@ -292,6 +292,8 @@ if ~isempty(d)
             " (" + ternary(d.ICARemoveSource == "manual", "set by hand", "suggested") + ")";
     elseif d.ICARemoveSource ~= ""
         lines(end+1) = "removed: none (" + ternary(d.ICARemoveSource == "manual", "set by hand", "suggested") + ")";
+    elseif d.ICAModelKey ~= ""   % a hand-made choice a refit voided: no suggestion replaces it
+        lines(end+1) = "choice voided by a new fit: a run stops until components are picked";
     elseif I.Selection == "auto"
         lines(end+1) = "not reviewed: suggested at the first read";
     else

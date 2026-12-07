@@ -1129,7 +1129,7 @@ classdef EphysPipeline < handle
             d.prepareBadChannels();
             EphysPipeline.requireICA(d);
             before = d.ICAState;
-            choice = {d.ICARemove, d.ICARemoveSource};
+            choice = {d.ICARemove, d.ICARemoveSource, d.ICAModelKey};
             t0 = tic;
             st = d.prepareICA(ProgressFcn=@(done, total, msg) ...
                 report(span(1) + (span(2) - span(1)) * done / max(total, 1), 1, msg));
@@ -1140,7 +1140,7 @@ classdef EphysPipeline < handle
                 obj.log("[ica] %s: ICA model over %d channel(s), %d component(s) (%s; fitted in %.1f s, kept in %s_ica.mat)", ...
                     d.Name, numel(st.channels), st.nComponents, st.method, st.seconds, d.Name);
             end
-            if made || ~isequal(choice, {d.ICARemove, d.ICARemoveSource})
+            if made || ~isequal(choice, {d.ICARemove, d.ICARemoveSource, d.ICAModelKey})
                 obj.log("[ica] %s: %s", d.Name, EphysPipeline.icaChoiceText(d));
             end
         end
@@ -1411,7 +1411,9 @@ classdef EphysPipeline < handle
             %   EphysPipeline.requireICA(D) errors (EphysPipeline:ICA) with
             %   what EphysDataset.icaProblems names - with ICA.Selection
             %   "manual", components never chosen for D; a choice made on
-            %   another model; no random access - while ICA.Enabled is on;
+            %   another model; with Selection "auto", a choice made by hand
+            %   that a refit voided (waiting for a person); an ICA option out
+            %   of range; no random access - while ICA.Enabled is on;
             %   does nothing otherwise. prepareICAFor calls it, and so does
             %   the standalone script (EphysPipelineScript.standalone)
             %   before its steps, so both stop with the same message; plan()

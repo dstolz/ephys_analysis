@@ -465,8 +465,9 @@ end
 % Settle the common reference's channels, the ICA model and its
 % components, and the weighted CAR's state before any chunk is read.
 obj.prepareReference();
+requireICA(obj, "detectSpikes");   % before a fit: what prepareICA cannot settle (never fits)
 obj.prepareICA();
-requireICA(obj, "detectSpikes");
+requireICA(obj, "detectSpikes");   % after: a model fitted again may void the choice
 obj.prepareWCAR();
 Fs = obj.Fs;
 if isnan(Fs) || Fs <= 0

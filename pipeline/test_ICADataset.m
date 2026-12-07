@@ -22,7 +22,9 @@ function test_ICADataset()
 %        the choice with a warning, the manifest round trip, Selection
 %        "auto" suggests and writes the manifest, Selection "manual" with no
 %        choice is a problem (icaProblems) that toBin refuses while a read
-%        returns the recording without ICA; Picard when it is on the path
+%        returns the recording without ICA; under "auto" a hand-made choice
+%        a refit voids is not replaced by a suggestion and stops toBin;
+%        icaHash is a pure query; Picard when it is on the path
 %     5. icaRecord and icaHash: off, the hash following ICARemove and the
 %        model's key, UR and AR rebuilding P, the compact record
 %     6. toBin end to end: its .bin is the projected, referenced recording
@@ -228,15 +230,19 @@ lastwarn('');
 st2 = dsP.prepareICA(Model=M2);
 [~, wid] = lastwarn();
 check(st2.key ~= stP.key && strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') && isempty(dsP.ICARemove) ...
-    && dsP.ICARemoveSource == "" && dsP.ICAModelKey == st2.key && dsP.icaHash() == "", ...
-    'another model: another key, the choice voided with a warning, no hash');
+    && dsP.ICARemoveSource == "" && dsP.ICAModelKey == "" && dsP.icaHash() == "", ...
+    'another model (Selection "manual"): another key, the choice voided with a warning, no model key, no hash');
 dsP.ICARemove = R;
-check(dsP.ICARemoveSource == "" && dsP.icaHash() ~= h1 && dsP.ICARemoveSource == "manual", ...
-    'the same components on another model: another hash (a choice set without a source is "manual")');
-dsP.prepareICA(Model=M);                   % back to the first model
+hPure = dsP.icaHash();
+check(dsP.ICARemoveSource == "" && dsP.ICAModelKey == "", 'icaHash settles nothing (a pure query)');
+dsP.prepareICA();
+check(dsP.ICARemoveSource == "manual" && dsP.ICAModelKey == st2.key && dsP.icaHash() ~= h1 && dsP.icaHash() ~= hPure, ...
+    'the same components on another model, settled: "manual" (set without a source), its key, another hash');
+dsP.prepareICA(Model=M);                   % back to the first model (voids the choice made on M2)
 dsP.ICARemove = R;
 dsP.ICARemoveSource = "manual";
-check(dsP.icaHash() == h1, 'the first model again: its key, its hash');
+dsP.prepareICA();
+check(dsP.ICAModelKey == stP.key && dsP.icaHash() == h1, 'the first model again: its key, its hash');
 
 fprintf('\n== 6. toBin ==\n');
 setRef(dsP, "car", false);
@@ -277,8 +283,8 @@ nFits = 0;
 st1 = dsF.prepareICA(ProgressFcn=@countProgress);
 check(isstruct(st1) && nFits == 5 && isfile(cacheF) && st1.fit.segments == 4 && st1.fit.segmentSamples == 1000 ...
     && isequal(st1.fit.starts, [0 13000 26000 39000]) && isequal(st1.fit.excludedIntervals, [6.4 6.6]) ...
-    && isequal(st1.channels, 1:nF) && size(st1.U, 2) == nF && dsF.ICAModelKey == st1.key, ...
-    'prepareICA: four segments of 0.5 s spread evenly, the manual period noted, cached, the key kept');
+    && isequal(st1.channels, 1:nF) && size(st1.U, 2) == nF && dsF.ICAModelKey == "", ...
+    'prepareICA: four segments of 0.5 s spread evenly, the manual period noted, cached; no choice, so no model key');
 nFits = 0;
 stR = dsF.prepareICA(ProgressFcn=@countProgress);
 check(nFits == 0 && stR.created == st1.created && isequal(stR.U, st1.U), 'a second call: the model held, no fit');
@@ -297,17 +303,18 @@ check(nFits == 0, 'the manual periods, LineHz, Selection and the rules keep the 
 dsF.ICARemove = 1;
 dsF.ICARemoveSource = "manual";
 dsF.prepareICA();
-check(isequal(dsF.ICARemove, 1), 'the model held: the choice kept');
+check(isequal(dsF.ICARemove, 1) && dsF.ICAModelKey == st1.key, 'the model held: the choice kept, on its model''s key');
 setICA(dsF, struct('FitSamples', 6000));
 lastwarn('');
 nFits = 0;
 st3 = dsF.prepareICA(ProgressFcn=@countProgress);
 [~, wid] = lastwarn();
 check(nFits > 0 && st3.key ~= st1.key && st3.fit.samplesWanted == 6000 && strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') ...
-    && isempty(dsF.ICARemove) && dsF.ICARemoveSource == "" && dsF.ICAModelKey == st3.key, ...
-    'FitSamples changed: fitted again, another key, the choice voided with a warning');
+    && isempty(dsF.ICARemove) && dsF.ICARemoveSource == "" && dsF.ICAModelKey == "", ...
+    'FitSamples changed: fitted again, another key, the choice voided with a warning (Selection "manual")');
 dsF.ICARemove = [1 3];
 dsF.ICARemoveSource = "manual";
+dsF.ICAModelKey = st3.key;
 dsF.writeManifest();
 m = EphysDataset.readManifest(dsF.manifestFile());
 dsN = EphysDataset(fitDir);
@@ -346,6 +353,29 @@ dsM.ICARemoveSource = "manual";
 dsM.ICAModelKey = "another-model";
 pM = dsM.icaProblems();
 check(isscalar(pM) && contains(pM, "another model"), 'a choice made on another model: icaProblems says so');
+% Selection "auto" never replaces a choice made by hand that a refit voided.
+dsAu.ICARemove = 1;
+dsAu.ICARemoveSource = "manual";
+setICA(dsAu, struct('FitSamples', 4000));   % another model
+pAu = dsAu.icaProblems();
+check(isscalar(pAu) && contains(pAu, "another model"), ...
+    '"auto", a choice made by hand on another model: icaProblems says so before any fit');
+check(strcmp(errorId(@() dsAu.toBin(BinFile=fullfile(root, 'binAu', 'a.bin'))), 'EphysDataset:ICA:Problems') ...
+    && ~isfile(fullfile(root, 'binAu', 'a.bin')), 'toBin refuses it before fitting');
+lastwarn('');
+stAu2 = dsAu.prepareICA();
+[~, wid] = lastwarn();
+pAu = dsAu.icaProblems();
+check(strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') && stAu2.key ~= stAu.key && isempty(dsAu.ICARemove) ...
+    && dsAu.ICARemoveSource == "" && dsAu.ICAModelKey == stAu.key && isscalar(pAu) && contains(pAu, "voided"), ...
+    '"auto": the voided hand-made choice is not replaced by a suggestion; the old key marks it; icaProblems says so');
+dsAu.prepareICA();
+check(isempty(dsAu.ICARemove) && dsAu.ICARemoveSource == "" && isequal(dsAu.readWindowUV(0, 500), XF(1:500, :)) ...
+    && dsAu.icaHash() == "", 'a second call suggests nothing either; reads take nothing out');
+dsAu.ICARemove = 2;
+dsAu.ICARemoveSource = "manual";
+dsAu.ICAModelKey = stAu2.key;               % chosen again on the model at hand
+check(isempty(dsAu.icaProblems()), 'chosen again on the model at hand: no problem');
 if usePicard()
     dsPic = EphysDataset(fitDir);
     dsPic.OutputDir = fullfile(root, 'outPicard');

@@ -203,8 +203,9 @@ refuseRecordingFiles(obj, targets, "toBin");
 % components, and the weighted CAR's state (worked out over the denoised
 % rows) before any chunk is read.
 obj.prepareReference();
+requireICA(obj, "toBin");   % before a fit: what prepareICA cannot settle (never fits)
 obj.prepareICA();
-requireICA(obj, "toBin");
+requireICA(obj, "toBin");   % after: a model fitted again may void the choice
 obj.prepareWCAR();
 
 % Resolve automatic artifact-blanking config (per-call -> ds.ArtifactConfig).

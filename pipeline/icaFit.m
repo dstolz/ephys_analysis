@@ -68,12 +68,13 @@ function model = icaFit(X, opts)
 %
 %   Rank
 %     The numerical rank is the number of principal directions of the
-%     centered fit sample whose RMS is above RankTolerance = 100 * nChan *
+%     centered fit sample whose RMS is above RankTolerance = 30 * nChan *
 %     eps(class(X)) times the size of the samples (the largest |X| of the
 %     fit rows, or the largest direction's RMS when larger), so rounding
-%     (single: about 1e-4 of that size for 8 channels; double: 2e-13) does
+%     (single: about 3e-5 of that size for 8 channels; double: 5e-14) does
 %     not count as a direction: data rounded at that size, offsets
-%     included, leave a null direction of about nChan * eps of it. A rank
+%     included, leave a null direction of up to about 6 * nChan * eps of
+%     it (a numpy check of 200 rank-deficient mixtures). A rank
 %     below nChan (one channel the sum of
 %     others, an average-referenced recording) is reported in MODEL.rank
 %     and the null directions are left out of the fit: U maps them to 0,
@@ -210,7 +211,7 @@ totVar = sum(varCh);
 %    enough: channel offsets make the rounding of a null direction (an
 %    average-referenced recording) larger than eps times the signal.
 [coeff, ~, latent] = pca(Xf, 'Centered', false, 'Economy', true, 'Algorithm', 'svd');
-rankTol = 100 * nCh * double(eps(class(X)));
+rankTol = 30 * nCh * double(eps(class(X)));
 if isempty(latent) || ~(latent(1) > 0)
     error('icaFit:Rank', 'The fit sample has no variance: there is nothing to fit.');
 end

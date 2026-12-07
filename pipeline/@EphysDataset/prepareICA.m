@@ -31,32 +31,51 @@ function st = prepareICA(obj, opts)
 %   ICA.FitSamples; it is never fitted on fewer rows than asked.
 %
 %   The state is kept in ds.ICAState and saved as
-%   <outputFolder>/<Name>_ica.mat (variable icaState), reused while its
-%   fingerprint matches: the reader, the recording files (names, modified
-%   times), the sample count, rate and channel count, the channels fitted,
-%   and ICA.Method, NumComponents, FitHighpassHz, FitSegmentSec and
-%   FitSamples. Not the manual periods, Selection, LineHz or the Suggest_*
-%   rules: changing those keeps the model (the measures icaSuggest reads
-%   were taken at the LineHz of the fit). ST.key names the model: a model
-%   fitted again from the same fingerprint has the same key (icaFit is
-%   deterministic), any other another.
+%   <outputFolder>/<Name>_ica.mat (variable icaState, with fingerprint, key
+%   and nComponents beside it, which icaProblems reads without the model),
+%   reused while its fingerprint matches: the reader, the recording files
+%   (names, modified times), the sample count, rate and channel count, the
+%   channels fitted, and ICA.Method, NumComponents, FitHighpassHz,
+%   FitSegmentSec and FitSamples. Not the manual periods, Selection, LineHz
+%   or the Suggest_* rules: changing those keeps the model (the measures
+%   icaSuggest reads were taken at the LineHz of the fit). ST.key names the
+%   model: it is made from the fingerprint, so a model fitted again from
+%   the same fingerprint (a deleted <Name>_ica.mat, Refresh) has the same
+%   key and keeps the choice; any other model has another key.
 %
-%   The choice (ICARemove, ICARemoveSource, ICAModelKey) is settled on
-%   every call, held state or not:
+%   The choice (ICARemove, ICARemoveSource, ICAModelKey: the key of the
+%   model the choice was made on, "" while there is no choice) is settled
+%   on every call, held state or not:
 %     - a choice made on another model (ICAModelKey not "" and not ST.key)
 %       is voided: ICARemove none, ICARemoveSource "", with the warning
 %       EphysDataset:prepareICA:ChoiceVoided (components are numbered per
-%       fit and do not carry from one model to another);
-%     - ICAModelKey becomes ST.key;
-%     - components set by hand without a source (a script setting
-%       ICARemove) are marked "manual";
-%     - with ICA.Selection "auto" and ICARemoveSource "", icaSuggest
-%       chooses them (its rules from the Suggest_* options), marked
-%       "suggested".
-%   The manifest is written when the choice was voided or suggested, as
-%   prepareReference does for ReferenceExclude. With Selection "manual" a
-%   dataset whose components were never chosen reads as without ICA
-%   (applyICA removes nothing) and a run stops on it (icaProblems).
+%       fit and do not carry from one model to another). ICAModelKey goes
+%       back to "", except for a choice made by hand (source "manual", or
+%       components set without a source) under Selection "auto": it keeps
+%       the old key, which marks the dataset as waiting for a person. Such a
+%       choice is never replaced by a suggestion: until components are
+%       chosen again the reads take nothing out and icaProblems stops the
+%       steps that write (toBin, detectSpikes, artifactIntervals,
+%       deriveSignals);
+%     - components set without a source (a script setting ICARemove) are
+%       marked "manual";
+%     - a choice ("manual" or "suggested") made before any model takes
+%       ICAModelKey = ST.key;
+%     - with ICA.Selection "auto", ICARemoveSource "" and ICAModelKey ""
+%       (never chosen, or a voided suggestion), icaSuggest chooses (its
+%       rules from the Suggest_* options), marked "suggested", ICAModelKey
+%       ST.key.
+%   The manifest is written when any of these changed something, as
+%   prepareReference does for ReferenceExclude; never from a pool worker
+%   (the entry points settle the choice on the client first). With
+%   Selection "manual" a dataset whose components were never chosen reads
+%   as without ICA (applyICA removes nothing) and a run stops on it
+%   (icaProblems). To choose from a script: st = ds.prepareICA(); then
+%   ds.ICARemove = [...]; ds.ICARemoveSource = "manual";
+%   ds.ICAModelKey = st.key (the components of that model).
+%
+%   The ICA options are checked first (EphysDataset.validateICA: error
+%   EphysDataset:ICA:Bad for a value out of its range).
 %
 %   Options
 %     Refresh       false (default); true fits the model again
@@ -67,8 +86,11 @@ function st = prepareICA(obj, opts)
 %     Model         a model to use in place of a fit ([] default): a
 %                   struct with icaFit's fields, at least U [nComp x nGood]
 %                   and A [nGood x nComp] for the channels the fit would
-%                   take (a model fitted elsewhere, or a test's). It is
-%                   kept and cached as a fit is, under a key of its own.
+%                   take (a model fitted elsewhere, or a test's), finite.
+%                   It is kept and cached as a fit is, under a key of its
+%                   own (so a later call without Model reuses it from the
+%                   cache, as a fit, until Refresh). Without icaFit's
+%                   measures, Selection "auto" cannot suggest from it.
 %
 %   ST fields: icaFit's model (schema, method, options, Fs, nSamples,
 %   nChannels, nComponents, rank, mean, U, A, converged, iterations,
@@ -97,9 +119,10 @@ end
 st = [];
 acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
 c = acfg.ICA;
-if ~c.Enabled
+if isequal(c.Enabled, false)
     return
 end
+c = EphysDataset.validateICA(c);   % EphysDataset:ICA:Bad for a value out of range
 given = ~isempty(opts.Model);
 obj.requireReader('prepareICA');
 if isnan(obj.Fs) || isempty(obj.PerFile)
@@ -231,10 +254,13 @@ fprintf('ICA of %s: %d component(s) over %d channel(s), in %.1f s (model %s).\n'
     size(st.U, 1), nGood, st.seconds, key);
 if opts.Cache
     icaState = st; %#ok<NASGU> saved by name
+    fingerprint = st.fingerprint; %#ok<NASGU> and, small, what icaProblems reads without the model
+    key = st.key;
+    nComponents = size(st.U, 1); %#ok<NASGU>
     try
         outDir = fileparts(cacheFile);
         if ~isfolder(outDir); mkdir(outDir); end
-        save(cacheFile, 'icaState');
+        save(cacheFile, 'icaState', 'fingerprint', 'key', 'nComponents');
     catch ME
         warning('EphysDataset:prepareICA:Cache', ...
             'Could not save the ICA model of %s: %s', obj.Name, ME.message);
@@ -253,24 +279,38 @@ end
 function st = settleChoice(obj, st, c)
 %settleChoice  The components' choice made valid for the model ST (see the help).
 changed = false;
+key = string(st.key);
 chosen = ~isempty(obj.ICARemove) || obj.ICARemoveSource ~= "";
-if obj.ICAModelKey ~= "" && obj.ICAModelKey ~= st.key && chosen
+if chosen && obj.ICAModelKey ~= "" && obj.ICAModelKey ~= key
+    byHand = obj.ICARemoveSource ~= "suggested";   % "manual", or set by a script without a source
+    wait = byHand && c.Selection == "auto";
+    more = '';
+    if wait
+        more = [' It is not replaced by a suggestion (Selection "auto" suggests only for a dataset ' ...
+            'whose components were never chosen by hand); until they are chosen again the reads take ' ...
+            'no component out and the steps that write stop on it (icaProblems).'];
+    end
     warning('EphysDataset:prepareICA:ChoiceVoided', ...
         ['The ICA components of %s (%s, %s) were chosen on model %s, but its model is now %s ' ...
          '(fitted again: other settings, channels or recording). Components are numbered per model, ' ...
-         'so the choice is voided; choose them again.'], obj.Name, ...
-        EphysDataset.formatChannelList(obj.ICARemove), obj.ICARemoveSource, obj.ICAModelKey, st.key);
+         'so the choice is voided; choose them again.%s'], obj.Name, ...
+        EphysDataset.formatChannelList(obj.ICARemove), obj.ICARemoveSource, obj.ICAModelKey, key, more);
     obj.ICARemove = double.empty(1, 0);
     obj.ICARemoveSource = "";
+    if ~wait
+        obj.ICAModelKey = "";   % no choice, so no model it was made on
+    end                         % else the old key marks a hand-made choice voided (icaProblems)
     changed = true;
-end
-if obj.ICAModelKey ~= st.key
-    obj.ICAModelKey = st.key;
 end
 if ~isempty(obj.ICARemove) && obj.ICARemoveSource == ""
     obj.ICARemoveSource = "manual";   % set by hand (a script) without saying where it came from
+    changed = true;
 end
-if c.Selection == "auto" && obj.ICARemoveSource == ""
+if obj.ICARemoveSource ~= "" && obj.ICAModelKey ~= key
+    obj.ICAModelKey = key;            % the model the choice is made on (a choice set before any fit)
+    changed = true;
+end
+if c.Selection == "auto" && obj.ICARemoveSource == "" && obj.ICAModelKey == ""
     rules = struct('Breadth', c.Suggest_Breadth, 'CarCorr', c.Suggest_CarCorr, ...
         'LineRatio', c.Suggest_LineRatio, 'Kurtosis', c.Suggest_Kurtosis, ...
         'ArtifactRatio', c.Suggest_ArtifactRatio);
@@ -278,6 +318,7 @@ if c.Selection == "auto" && obj.ICARemoveSource == ""
     remove = reshape(double(remove), 1, []);
     obj.ICARemove = remove;
     obj.ICARemoveSource = "suggested";
+    obj.ICAModelKey = key;
     if isempty(remove)
         fprintf('ICA of %s: no component suggested (Selection "auto").\n', obj.Name);
     else
@@ -286,8 +327,19 @@ if c.Selection == "auto" && obj.ICARemoveSource == ""
     end
     changed = true;
 end
-if changed
-    obj.writeManifest();
+if changed && ~onWorker()
+    obj.writeManifest();   % never from a pool worker: the client settled the choice before the chunks
+end
+end
+
+
+function tf = onWorker()
+%onWorker  True on a parallel pool worker (getCurrentTask), false otherwise
+%   and without the Parallel Computing Toolbox.
+tf = false;
+try
+    tf = ~isempty(getCurrentTask());
+catch
 end
 end
 
@@ -303,6 +355,9 @@ if size(U, 2) ~= nGood || ~isequal(size(A), [nGood, size(U, 1)]) || isempty(U)
     error('EphysDataset:prepareICA:BadModel', ...
         ['The model given for %s has U %s and A %s; the fit takes %d channel(s), so U must be ' ...
          '[components x %d] and A [%d x components].'], name, mat2str(size(U)), mat2str(size(A)), nGood, nGood, nGood);
+end
+if ~all(isfinite(U), 'all') || ~all(isfinite(A), 'all')
+    error('EphysDataset:prepareICA:BadModel', 'The model given for %s has NaN or Inf in U or A.', name);
 end
 model.U = U;
 model.A = A;

@@ -132,8 +132,9 @@ end
 % Settle the common reference's channels, the ICA model and its
 % components, and the weighted CAR's state before any chunk is read.
 obj.prepareReference();
+requireICA(obj, "artifactIntervals");   % before a fit: what prepareICA cannot settle (never fits)
 obj.prepareICA();
-requireICA(obj, "artifactIntervals");
+requireICA(obj, "artifactIntervals");   % after: a model fitted again may void the choice
 obj.prepareWCAR();
 
 % Resolve detection params (per-call overrides ds.ArtifactConfig).

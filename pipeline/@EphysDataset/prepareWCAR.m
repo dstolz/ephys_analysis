@@ -91,6 +91,9 @@ obj.requireReader('prepareWCAR');
 if isnan(obj.Fs) || isempty(obj.PerFile)
     obj.refreshMetadata();
 end
+if icaMayApply(obj)
+    obj.prepareICA();   % the choice settled before icaHash goes into the state key (stateKey)
+end
 if ~obj.supportsRandomAccess()
     error('EphysDataset:prepareWCAR:NoRandomAccess', ...
         ['The weighted CAR of %s cannot be streamed: its reader cannot read a window of the ' ...

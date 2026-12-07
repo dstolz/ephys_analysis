@@ -174,9 +174,12 @@ classdef EphysDataset < handle
         % "suggested" or "manual".
         ICARemoveSource (1,1) string {mustBeMember(ICARemoveSource, ["" "suggested" "manual"])} = ""
 
-        % The key of the model ICARemove was chosen on ("" = none yet). A
+        % The key of the model ICARemove was chosen on ("" = no choice). A
         % model with another key (fitted again: other settings, other
-        % channels, the recording changed) voids the choice (prepareICA).
+        % channels, the recording changed) voids the choice (prepareICA);
+        % under ICA.Selection "auto" a voided choice made by hand keeps the
+        % old key with ICARemove empty and ICARemoveSource "": it waits
+        % for a person and is not replaced by a suggestion (icaProblems).
         ICAModelKey (1,1) string = ""
 
         PythonExe (1,1) string = ""              % python/conda exe path for KS4 spawn
@@ -753,19 +756,20 @@ classdef EphysDataset < handle
         end
 
         function h = icaHash(obj)
-            %icaHash  A hash of the ICA projection the reads take: "" when there is none.
+            %icaHash  A hash of the ICA choice as the dataset holds it: "" when there is none.
             %   H = ds.icaHash() is "" while ArtifactConfig.ICA.Enabled is
-            %   off or no component is removed (ICARemove empty after
-            %   prepareICA); else optionsHash of the model's key and
-            %   ICARemove. The weighted CAR's state key holds it (only when
-            %   it is not "", so the states worked out without ICA stay
-            %   valid), and so do the caches of what a read returns.
-            %   It settles the model and the choice first (prepareICA) when
-            %   something may be removed, so it can fit the model.
+            %   off or ICARemove is empty; else optionsHash of ICAModelKey
+            %   and ICARemove. A pure query of the properties: it fits
+            %   nothing, settles nothing and writes nothing, so it names the
+            %   projection the reads take only once prepareICA has settled
+            %   the choice (it voids a choice made on another model and
+            %   suggests under Selection "auto"); call prepareICA first
+            %   where that matters. prepareWCAR does, and its state key
+            %   holds the hash (only when it is not "", so the states
+            %   worked out without ICA stay valid).
             h = "";
-            st = icaInForce(obj);
-            if isempty(st); return; end
-            h = EphysDataset.optionsHash(struct('key', st.key, 'remove', obj.ICARemove));
+            if ~obj.icaOn() || isempty(obj.ICARemove); return; end
+            h = EphysDataset.optionsHash(struct('key', obj.ICAModelKey, 'remove', obj.ICARemove));
         end
 
         function tf = supportsRandomAccess(obj)

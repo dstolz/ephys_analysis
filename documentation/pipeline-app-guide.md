@@ -131,7 +131,9 @@ Three ideas make the rest easy:
    see what the detector finds, and mark extra noisy periods by hand on the
    plot. The strip under the plot shows the whole recording, with the
    artifacts found in orange and your periods in purple. Click it to look at
-   that part. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
+   that part. Press **?** above the plot to see what its colors mean and
+   which keys move it. With a probe, the colored **Shanks** buttons show or
+   hide each shank's channels, in the shank's color. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
    channels for you. To mark the same bad channels on several recordings,
    tick them on the Project tab, type the channels in **Bad** and press
    **Apply to ticked datasets**. To reference each shank to one of its own

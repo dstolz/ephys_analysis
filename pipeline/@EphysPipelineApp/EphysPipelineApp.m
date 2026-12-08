@@ -479,12 +479,14 @@ classdef EphysPipelineApp < handle
         ArtViewChannelsField matlab.ui.control.NumericEditField
         ArtViewScaleDropDown matlab.ui.control.DropDown
         ArtViewLanesField   matlab.ui.control.NumericEditField   % uV between lanes (Scale: Manual)
-        ArtViewShankDropDown matlab.ui.control.DropDown
+        ArtViewShankGrid    matlab.ui.container.GridLayout       % holds the Shanks toggles (setShankButtons)
+        ArtViewShankButtons matlab.ui.control.StateButton        % one per shank, in its color: the shanks drawn (the plot's legend)
         ArtViewShankColorCheckBox matlab.ui.control.CheckBox
         ArtViewICADropDown  matlab.ui.control.DropDown           % ICA view: original / after / overlay (drawArtifactView)
         ArtViewICAFollowCheckBox matlab.ui.control.CheckBox      % lanes follow the ICA component picked in ICA components...
         ArtViewShadeButton  matlab.ui.control.StateButton        % shade the artifacts over the signal (S)
         ArtViewResetButton  matlab.ui.control.Button
+        ArtViewHelpButton   matlab.ui.control.Button             % "?": the plot's colors, mouse and keys
         ArtViewNoteLabel    matlab.ui.control.Label              % what red / black mean on a run
         ArtViewAxes         matlab.ui.control.UIAxes
         ArtOverviewAxes     matlab.ui.control.UIAxes             % the whole recording under the plot: click to show a time (drawArtifactOverview)

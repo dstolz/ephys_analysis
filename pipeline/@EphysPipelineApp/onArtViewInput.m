@@ -336,7 +336,7 @@ end
 function [b, x] = nearBound(obj)
 % The chosen artifact's bound nearer the pointer ("on" / "off") and the
 % pointer's time X (s); "" with the pointer off the plot box (over the
-% labels or the legend, say), nothing drawn or no artifact chosen (a
+% labels, say), nothing drawn or no artifact chosen (a
 % stretch of the recording).
 b = "";
 x = NaN;
@@ -629,7 +629,7 @@ elseif isempty(h)
         face = col.selection;
     end
     xregion(ax, span(1), span(2), 'FaceColor', face, 'FaceAlpha', 0.35, ...
-        'Tag', 'artMarkBand');   % visible, so findobj finds it; the legend lists its own handles
+        'Tag', 'artMarkBand');   % visible, so findobj finds it
 else
     h(1).Value = span;
 end

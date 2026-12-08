@@ -1,4 +1,4 @@
-"""Write the button and section icons of the analysis app, the dataset browser and the pipeline app (Tick Datasets) as SVG files.
+"""Write the button and section icons of the analysis app, the dataset browser and the pipeline app (Tick Datasets, the Artifacts plot's help) as SVG files.
 
     python tools/makeButtonIcons.py
 

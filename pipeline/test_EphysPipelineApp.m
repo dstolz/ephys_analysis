@@ -1416,7 +1416,7 @@ if S.sec("3a0", "Artifacts tab: the artifact viewer")
     rightClick = @() cm.ContextMenuOpeningFcn(cm, []);
     pick = @() cm.Children(end).MenuSelectedFcn(cm.Children(end), []);   % the first item
     innerBox = @(pp) [pp(1:2) + ax.InnerPosition(1:2) - ax.OuterPosition(1:2), ax.InnerPosition(3:4)];
-    topLane = @(b) [b(1) + b(3) / 2, b(2) + b(4) * (nL - 0.5) / nL];   % the plot box moves as the legend grows
+    topLane = @(b) [b(1) + b(3) / 2, b(2) + b(4) * (nL - 0.5) / nL];   % the plot box, read again after each draw
     drawnow;
     app.Fig.CurrentPoint = topLane(innerBox(getpixelposition(ax, true)));
     rightClick();
@@ -1494,18 +1494,22 @@ end
 
 if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     check(~app.ArtProbeOrderCheckBox.Value && strcmp(app.ArtProbeOrderCheckBox.Enable, 'off') ...
-        && isequal(app.ArtViewShankDropDown.ItemsData, {'all'}) && app.ArtViewShankColorCheckBox.Value ...
+        && isempty(app.ArtViewShankButtons) && app.ArtViewShankColorCheckBox.Value ...
         && numel(app.ArtChannelTable.ColumnName) == 4, ...
         'without a probe: no probe order or shanks to pick, color by shank on by default, no Shank column');
+    check(app.ArtViewHelpButton.Text == "" && endsWith(string(app.ArtViewHelpButton.Icon), "help.svg") ...
+        && isempty(findall(app.TabArtifacts, 'Type', 'uilabel', '-regexp', 'Text', '^Click the strip')), ...
+        'the plot''s help is on "?", not in a text under it');
     dA = app.Project.Datasets(1);
     dA.ProbeFile = probe2;   % two shanks, the channels crossing between them (the setup)
     L = dA.channelLayout();
     check(L.hasProbe && isequal(L.order, [4 2 3 1]) && isequal(L.shank, [2 1 2 1]) && isequal(L.shanks, [1 2]), ...
         'channelLayout places the channels: by shank, the top of each shank first');
     app.syncArtProbeControls();
+    shb = app.ArtViewShankButtons;
     check(app.ArtProbeOrderCheckBox.Value && strcmp(app.ArtProbeOrderCheckBox.Enable, 'on') ...
-        && isequal(app.ArtViewShankDropDown.ItemsData, {'all', '1', '2'}), ...
-        'with a probe: probe order is on by default and its shanks are offered');
+        && isequal([shb.UserData], [1 2]) && all([shb.Value]), ...
+        'with a probe: probe order is on by default and a Shanks button per shank, all on');
     detected();
     w = app.ArtView.win;
     lanes = @() string(ax.YTickLabel(:)).';   % bottom lane first
@@ -1517,18 +1521,26 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     k2 = findobj(ax, 'Type', 'line', 'DisplayName', 'Shank 2');
     check(~isempty(k1) && ~isempty(k2) && ~isequal(k1(1).Color, k2(1).Color) ...
         && isempty(findobj(ax, 'Type', 'line', 'DisplayName', 'Kept')), 'color by shank: each shank in its own color');
+    c1 = k1(1).Color; c2 = k2(1).Color;   % the lines go with the next draw
+    check(isempty(ax.Legend) && isequal(shb(1).BackgroundColor, c1) && isequal(shb(2).BackgroundColor, c2) ...
+        && all(strcmp({shb.Enable}, 'on')), 'no legend: the Shanks buttons are filled with their shanks'' colors');
     app.ArtProbeOrderCheckBox.Value = false;
     app.ArtProbeOrderCheckBox.ValueChangedFcn(app.ArtProbeOrderCheckBox, []);
     check(isequal(lanes(), w.names(4:-1:1)) && isempty(findall(ax, 'Type', 'constantline', 'InterceptAxis', 'y')) ...
         && isequal(cell2mat(app.ArtChannelTable.Data(:, 1)).', 1:4), 'unticked: recording order again, plot and table');
-    app.ArtViewShankDropDown.Value = '2';
-    app.drawArtifactView();
-    check(numel(ax.YTick) == 2 && all(ismember(lanes(), w.names([1 3]))) && contains(join(string(ax.Subtitle.String)), "on shank 2"), ...
-        'Shank draws that shank''s channels only');
+    shb(1).Value = false;
+    shb(1).ValueChangedFcn(shb(1), []);
+    check(numel(ax.YTick) == 2 && all(ismember(lanes(), w.names([1 3]))) && contains(join(string(ax.Subtitle.String)), "on shank 2") ...
+        && isequal(shb(1).FontColor, c1) && ~isequal(shb(1).BackgroundColor, c1) && isequal(shb(2).BackgroundColor, c2), ...
+        'a shank toggled off: the other''s channels only; its button keeps its color in its text');
+    shb(2).Value = false;
+    shb(2).ValueChangedFcn(shb(2), []);
+    check(shb(2).Value && numel(ax.YTick) == 2, 'the last shank shown stays on');
     app.ArtViewShankColorCheckBox.Value = false;
     app.drawArtifactView();
-    check(~isempty(findobj(ax, 'Type', 'line', 'DisplayName', 'Kept')), 'color by shank off: the kept signal is black again');
-    app.ArtViewShankDropDown.Value = 'all';
+    check(~isempty(findobj(ax, 'Type', 'line', 'DisplayName', 'Kept')) && isequal(shb(2).BackgroundColor, [0.1 0.1 0.1]), ...
+        'color by shank off: the kept signal is black again, and so is the Shanks button');
+    shb(1).Value = true;
     app.ArtViewShankColorCheckBox.Value = true;
     app.drawArtifactView();
 
@@ -1585,15 +1597,15 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     app.applyArtifactsSection(art0);
     app.onArtifactControlsChanged();
     app.selectDataset(1, Reset=true);
-    check(~app.ArtProbeOrderCheckBox.Value && isequal(app.ArtViewShankDropDown.ItemsData, {'all'}), ...
+    check(~app.ArtProbeOrderCheckBox.Value && isempty(app.ArtViewShankButtons), ...
         'without the probe again the probe controls go back off');
     app.ProbeDefaultField.Value = char(probe2);
     app.onConfigChanged();
-    check(app.ArtProbeOrderCheckBox.Value && isequal(app.ArtViewShankDropDown.ItemsData, {'all', '1', '2'}), ...
+    check(app.ArtProbeOrderCheckBox.Value && isequal([app.ArtViewShankButtons.UserData], [1 2]), ...
         'a dataset without a probe of its own is laid out on the default probe (as the pipeline uses it)');
     app.ProbeDefaultField.Value = '';
     app.onConfigChanged();
-    check(~app.ArtProbeOrderCheckBox.Value && isequal(app.ArtViewShankDropDown.ItemsData, {'all'}), ...
+    check(~app.ArtProbeOrderCheckBox.Value && isempty(app.ArtViewShankButtons), ...
         'and without a default probe the probe controls go back off');
 end
 
@@ -2118,7 +2130,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.ArtViewICADropDown.Value = 'overlay';
     app.drawArtifactView();
     check(~isempty(findobj(ax.Children, 'flat', 'DisplayName', 'Original (before ICA)')) ...
-        && contains(subOf(), "original in light blue"), 'ICA removed + original: the original drawn under it, in the legend');
+        && contains(subOf(), "original in light blue"), 'ICA removed + original: the original drawn under it, named in the subtitle');
     app.ArtViewICADropDown.Value = 'original';
     app.drawArtifactView();
     check(isempty(findobj(ax.Children, 'flat', 'DisplayName', 'Original (before ICA)')) ...

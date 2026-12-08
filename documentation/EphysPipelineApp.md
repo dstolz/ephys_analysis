@@ -1507,10 +1507,10 @@ which stays live while the box is ticked.
 | **Apply to ticked datasets** | gives every dataset ticked in the Project table the Bad field's list, in place of its own, set by hand, and writes their manifests; with none ticked it asks you to tick some. A click on it commits the field first, so the active dataset takes the list too |
 | right-click a lane of the viewer's plot | **Mark ch *N* as bad** / **Unmark ch *N* as bad** adds the lane's channel to the Bad list or takes it off (set by hand, as typing it); **Leave out bad channels** ticks or unticks the box |
 
-The viewer draws the bad channels' lanes light gray, *(bad)* after their
-names, and its legend says whether they are left out (*Bad channel (left
-out)*) or only listed (*kept: Leave out unticked*); the Probe tab's exclusions
-are gray too, *(excluded)*. The preview's per-channel table grays their rows.
+The viewer draws the bad channels' lanes light gray, with *(bad, left out)*
+after their names while **Leave out bad channels** is ticked and *(bad)* while
+they are only listed; the Probe tab's exclusions are gray too, *(excluded)*.
+The preview's per-channel table grays their rows.
 
 The **ICA** tab, ICA denoising before every step, is for noise that many
 channels share. Movement, or the reference electrode's own signal, shows up on
@@ -1592,7 +1592,7 @@ outside the tabs.
 | Order channels by probe layout | display only, not saved: the viewer's lanes and the per-channel table in probe order (below). Needs a probe (the dataset's, else the config's default probe), and is ticked by default when there is one |
 | Dataset (above the tabs) | the active dataset, the same choice as the Dataset menu and the other tabs' Dataset boxes |
 | **Detect / Preview** | `analyzeArtifacts` over the active dataset (streamed, read-only; on the process pool when the Run tab's **Parallel** box is ticked): summary + per-channel table, and the detected artifacts in the viewer. With ICA on, the model is worked out first; if that replaces the model an open **ICA components...** window shows (an ICA setting changed), the window is closed, its unsaved ticks dropped, and the status bar says so |
-| Detected artifacts: ◀ / number / ▶, Go to (s), Context (ms), Channels, Shank, Color by shank, Scale, **Shade artifacts**, **Reset view** | the artifact viewer (display only, below) |
+| Detected artifacts: ◀ / number / ▶, Go to (s), Context (ms), Channels, **Shanks**, Color by shank, Scale, **Shade artifacts**, **Reset view**, **?** | the artifact viewer (display only, below) |
 | The strip under the plot | display only: the whole recording; a click shows that time in the plot (*The whole recording*, below) |
 | **Measure**, the **Selection** tab | display only: a stretch dragged over the plot, scored by every detection method (*Measuring a stretch*, below) |
 | Ctrl+drag on the viewer, **Restore bounds** | the active dataset's `ArtifactAdjustments`: detected artifacts with their onset or offset moved by hand (written to its manifest; *Moving a detected artifact's bounds*, below) |
@@ -1657,7 +1657,10 @@ off to show the signal under it; the dashed bounds stay. What counts as removed 
 manual periods always, and detected artifacts only when **Enable automatic
 detection** is ticked together with *Erase in sorting*, *Apply in spike detection* or *Erase in the
 signals*. The line above the plot says which of them apply, and it warns when a detection setting has changed
-since the preview. **Scale** fits the lanes to the whole window, or to the
+since the preview. The plot has no legend and no text under it, so it takes
+the full height: **?** (right of **Reset view**) says what each color means and
+lists the mouse and keys (below), and the **Shanks** buttons name the shanks'
+colors (*Probe layout*, below). **Scale** fits the lanes to the whole window, or to the
 kept signal: six robust SDs of the signal outside the artifacts (at most the whole
 window's fit), so the artifact and any leftover of it are clipped and you can
 check that none of it is left on either side. **Manual** takes the lane spacing typed in **Lanes
@@ -1668,7 +1671,7 @@ without random access reads the chunk that holds the artifact once and keeps
 it while you step through that chunk's artifacts. A new active dataset clears
 the viewer.
 
-**ICA** (beside **Shank**) is on while ICA denoising is enabled and the
+**ICA** (on the row of **Shanks**) is on while ICA denoising is enabled and the
 dataset has a fitted model: *ICA removed* (the default) draws the signal as a
 run reads it, with the chosen components taken out; *Original (no ICA)*
 without them; *ICA removed + original* both, the original in light blue
@@ -1727,19 +1730,22 @@ default. The lanes are then drawn as
 the channels sit on the probe: shank by shank, from the top of each shank down
 (larger `yc` first, as the Probe tab draws the probe), with a dotted line
 between shanks. The per-channel table follows the same order and gains a Shank
-column. **Shank** limits the lanes to one shank's channels, and **Channels**
-still picks the ones the artifact is largest on. **Color by shank** (on by
-default) draws each shank's kept signal in its own color, named in the
-legend. Removed samples stay red. The probe's `chanMap` values are `.bin`
+column. **Color by shank** (on by default) draws each shank's kept signal in
+its own color. **Shanks** has a button per shank of the probe, in that color,
+and stands for a legend: filled while the shank is shown, its color in its text
+while it is hidden. Click one to hide or show its shank's channels (the last
+one shown stays on); **Channels** still picks the ones the artifact is largest
+on among them. With **Color by shank** unticked, the lanes and the buttons are
+black. Removed samples stay red. Without a probe the row says *no probe*. The probe's `chanMap` values are `.bin`
 rows, as for sorting: recording channel `c` sits at the site whose `chanMap`
 value is `c − 1`
 ([`EphysDataset.channelLayout`](EphysDataset.md#probe-layout)). The detectors
 treat every channel alike, so the order only changes the display. Changing the
 active dataset, assigning it a probe, or, for a dataset without one, changing
 the default probe (an edit, or an opened config) resets the checkbox to its
-default.
+default and shows every shank again.
 
-**Scaling and stepping.** The plot's x axis is recording time (s). Keep the pointer over the plot:
+**Scaling and stepping.** The plot's x axis is recording time (s). Keep the pointer over the plot (**?** lists these too):
 
 | Input | Does |
 | --- | --- |
@@ -1998,7 +2004,7 @@ components: <dataset name>*.
   *ICA removed* (the ticked components taken out) or *ICA removed + original*
   (the original under it in light blue). With **Follow component** ticked,
   the lanes are the channels that carry most of the selected component
-  (**Channels**: how many; on the chosen shank); unticked, they stay the
+  (**Channels**: how many; on the shanks shown); unticked, they stay the
   ones the artifact is largest on. The plot is filtered as the preview
   detected, after the components are taken out and the reference subtracted,
   as every step reads it; under the weighted CAR (WCAR), which a window

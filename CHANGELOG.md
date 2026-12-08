@@ -100,6 +100,15 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp, Artifacts plot: the plot has no legend and no help text under it, so it takes their height.
+  The help is on a **?** button right of **Reset view** (the `help` icon), which also says what each color means.
+  The **Shank** box is now **Shanks**, a button per shank of the probe in the color its lanes are drawn in (black
+  with **Color by shank** unticked), filled while shown: click one to hide or show that shank's channels, several
+  at once (the last one shown stays on); the subtitle says *on shanks 1, 3*. It stands for the legend. A bad
+  channel's lane reads *(bad, left out)* while **Leave out bad channels** is ticked, *(bad)* otherwise, as the
+  legend said. `ArtViewShankDropDown` is replaced by `ArtViewShankButtons` (in `ArtViewShankGrid`), and
+  `ArtViewHelpButton` is new.
+
 - EphysPipelineApp, ICA components window: the window now always stays in front of the app (`WindowStyle`
   `"alwaysontop"`) without blocking it, so the Artifacts plot can be zoomed, panned and paged while the window stays
   visible; before, a click on the plot brought the app in front and hid the window. The **Modal** box is gone

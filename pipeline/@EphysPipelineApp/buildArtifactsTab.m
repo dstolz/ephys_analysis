@@ -66,8 +66,12 @@ function buildArtifactsTab(obj)
 %   Three columns: the settings' tabs with the manual
 %   periods below them, the viewer (the plot takes the full height), and the preview's
 %   summary with its per-channel table. With a probe assigned to the
-%   dataset the viewer and the table can follow the probe layout, show one
-%   shank and color the channels by shank (syncArtProbeControls). The
+%   dataset the viewer and the table can follow the probe layout, and the
+%   viewer colors the channels by shank and draws the shanks toggled on
+%   in Shanks: a button per shank, in its color, which stands for the
+%   plot's legend (ArtViewShankButtons; syncArtProbeControls). The
+%   plot has no legend and no text under it, so it takes the height: "?"
+%   (ArtViewHelpButton) tells the mouse, the keys and the colors. The
 %   wheel and keys scale the plot's voltage and time, S or Shade artifacts
 %   turns the shading off and on, and Ctrl+drag moves the chosen artifact's
 %   onset or offset, kept for the dataset (Restore bounds puts them back;
@@ -163,11 +167,11 @@ obj.ArtManualClearButton.Layout.Row = 3; obj.ArtManualClearButton.Layout.Column 
 % the recording (showArtifactView reads, drawArtifactView draws); the
 % detected and the manual periods are shaded on it, and marked on it. Under
 % it, the whole recording (drawArtifactOverview): a click goes there.
-mid = uigridlayout(g, [7 1]);
+mid = uigridlayout(g, [6 1]);
 mid.Layout.Column = 2;
 mid.Padding = [0 0 0 0];
 mid.RowSpacing = 4;
-mid.RowHeight = {'fit', 'fit', 'fit', 'fit', '1x', 64, 'fit'};
+mid.RowHeight = {'fit', 'fit', 'fit', 'fit', '1x', 64};
 
 nav = uigridlayout(mid, [1 11]);
 nav.Padding = [0 0 0 0]; nav.ColumnSpacing = 6;
@@ -202,17 +206,17 @@ obj.ArtViewContextField = uieditfield(nav, "numeric", "Value", 0, "Limits", [0 6
 
 chans = uigridlayout(mid, [1 9]);
 chans.Padding = [0 0 0 0]; chans.ColumnSpacing = 6;
-chans.ColumnWidth = {'fit', 50, 'fit', 110, 'fit', '1x', 'fit', 170, 'fit'};
+chans.ColumnWidth = {'fit', 50, 'fit', 60, 'fit', '1x', 'fit', 170, 'fit'};   % 4: the shanks' (setShankButtons)
 uilabel(chans, "Text", "Channels:");
 obj.ArtViewChannelsField = uieditfield(chans, "numeric", "Value", 8, "Limits", [1 Inf], ...
     "RoundFractionalValues", "on", "Tooltip", ...
     "How many channels to draw: the ones the artifact is largest on (on the chosen shank).", ...
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
-uilabel(chans, "Text", "Shank:", "HorizontalAlignment", "right");
-obj.ArtViewShankDropDown = uidropdown(chans, "Items", {'All shanks'}, "ItemsData", {'all'}, ...
-    "Value", 'all', "Enable", "off", "Tooltip", ...
-    "Draw the channels of one shank only (needs a probe assigned to the dataset).", ...
-    "ValueChangedFcn", @(~,~) obj.drawArtifactView());
+uilabel(chans, "Text", "Shanks:", "HorizontalAlignment", "right");
+% A toggle per shank of the probe, in its color (syncArtProbeControls
+% builds them, drawArtifactView colors them): the plot's legend.
+obj.ArtViewShankGrid = uigridlayout(chans, [1 1], "Padding", [0 0 0 0], "ColumnSpacing", 3);
+setShankButtons(obj, []);   % no probe yet
 obj.ArtViewShankColorCheckBox = uicheckbox(chans, "Text", "Color by shank", "Value", true, ...
     "Enable", "off", "Tooltip", ...
     "Draw each shank's kept signal in its own color (needs a probe assigned to the dataset).", ...
@@ -233,9 +237,9 @@ obj.ArtViewICAFollowCheckBox = uicheckbox(chans, "Text", "Follow component", "Va
     "there (the largest mixing weights; Channels: how many), instead of those the artifact is largest on.", ...
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
 
-sc = uigridlayout(mid, [1 8]);
+sc = uigridlayout(mid, [1 9]);
 sc.Padding = [0 0 0 0]; sc.ColumnSpacing = 6;
-sc.ColumnWidth = {'fit', 150, 'fit', 70, '1x', 'fit', 'fit', 'fit'};
+sc.ColumnWidth = {'fit', 150, 'fit', 70, '1x', 'fit', 'fit', 'fit', 30};
 uilabel(sc, "Text", "Scale:");
 obj.ArtViewScaleDropDown = uidropdown(sc, "Items", {'Fit the artifact', 'Fit the kept signal', 'Manual'}, ...
     "ItemsData", {'artifact', 'kept', 'manual'}, "Value", 'artifact', ...
@@ -261,6 +265,9 @@ obj.ArtViewShadeButton = uibutton(sc, "state", "Text", "Shade artifacts", "Value
 obj.ArtViewResetButton = uibutton(sc, "Text", "Reset view", ...
     "Tooltip", "Show the whole window at the Scale fit (R over the plot)", ...
     "ButtonPushedFcn", @(~,~) obj.onArtViewInput("reset", []));
+obj.ArtViewHelpButton = uibutton(sc, "Text", "", "Icon", buttonIcon("help"), ...
+    "Tooltip", "Help: the plot's mouse and keys, and what its colors mean.", ...
+    "ButtonPushedFcn", @(~,~) uialert(obj.Fig, plotHelp(), "The artifact plot", "Icon", "info"));
 
 obj.ArtViewNoteLabel = uilabel(mid, "Text", "", "WordWrap", "on");
 
@@ -281,21 +288,6 @@ obj.ArtOverview = EphysTraceOverview(obj.ArtOverviewAxes, Caption="whole recordi
 obj.ArtOverviewAxes.ButtonDownFcn = @(~, evt) overviewClick(obj, evt.IntersectionPoint(1));
 addlistener(obj.ArtOverviewAxes, 'ObjectBeingDestroyed', @(~, ~) dropEnvelope(obj));   % its build stops with the app
 obj.drawArtifactView();   % the empty state
-
-uilabel(mid, "WordWrap", "on", "FontColor", [0.45 0.45 0.45], "Text", ...
-    "Click the strip under the plot to go there: the detected artifact clicked (orange), " + ...
-    "else the recording around that time. " + ...
-    "Pointer over the plot: wheel zooms time, drag or " + char(8592) + "/" + char(8594) + ...
-    " pans, Shift+" + char(8592) + "/" + char(8594) + " zooms time, Ctrl+wheel, " + ...
-    char(8593) + "/" + char(8595) + " or +/" + char(8722) + " scale the voltage, S shades, R resets. " + ...
-    "PgDn / N and PgUp / P step to the next and previous artifact (Shift: ten), End and Home to the last and first; " + ...
-    "on a stretch shown with Go to (s) they page through the recording. " + ...
-    "Hold Ctrl and drag to move the artifact's nearer bound (dashed); it is saved for the dataset. " + ...
-    "Orange: detected (automatic) artifacts; purple: manual periods. With Mark artifacts on, drag to mark a " + ...
-    "manual period and click a purple one to remove it; Esc stops marking. With Measure on (M), drag to " + ...
-    "select a stretch (blue) and score it with every method (Selection tab, right); a click clears it. " + ...
-    "Gray lanes are bad or excluded channels; right-click a lane to mark its channel bad or not. " + ...
-    "With ICA components... open, the plot follows its ticks and the component picked there (ICA, Follow component).");
 
 % =========== right: the preview's summary and per-channel table, and the selection's ===========
 obj.ArtResultTabs = uitabgroup(g);
@@ -339,6 +331,35 @@ obj.ArtSelectionTable = uitable(sel, "RowName", {}, "ColumnSortable", true, ...
 obj.measureArtifactSelection();   % the empty state
 
 obj.routeFigureInput();         % the wheel, keys and buttons on the plot
+end
+
+
+function s = plotHelp()
+% What "?" beside Reset view says: the plot's colors (it has no legend:
+% the Shanks buttons are the shanks'), then its mouse and keys.
+la = char(8592); ra = char(8594); ua = char(8593); da = char(8595);
+s = join([
+    "COLORS"
+    "- Black, or the shank's color (the Shanks buttons): the signal a run keeps. Red: the samples a run removes (replaced)."
+    "- Shading: orange, the detected (automatic) artifacts; purple, the manual periods; blue, the stretch measured."
+    "- Dashed lines: the shown artifact's bounds. Dotted gray: where the detector put bounds moved by hand."
+    "- Gray lanes: bad or excluded channels; their names end in (bad), (bad, left out) or (excluded)."
+    "- Light blue: the recording before ICA (ICA: ICA removed + original)."
+    ""
+    "MOUSE AND KEYS (pointer over the plot)"
+    "- Wheel zooms time; drag or " + la + " / " + ra + " pans; Shift+" + la + " / " + ra + " zooms time."
+    "- Ctrl+wheel, " + ua + " / " + da + " or + / " + char(8722) + " scale the voltage. S shades, R resets."
+    "- PgDn / N and PgUp / P: the next and previous artifact (Shift: ten); End and Home: the last and first. " + ...
+        "On a stretch shown with Go to (s) they page through the recording."
+    "- Ctrl+drag moves the artifact's nearer bound (dashed); it is saved for the dataset."
+    "- Mark artifacts on: drag to mark a manual period, click a purple one to remove it; Esc stops marking."
+    "- Measure on (M): drag to select a stretch and score it with every method (Selection tab, right); a click clears it."
+    "- Right-click a lane to mark its channel bad or not."
+    ""
+    "The strip under the plot is the whole recording: click it to go there (the detected artifact clicked, " + ...
+        "else the recording around that time). With ICA components... open, the plot follows its ticks and " + ...
+        "the component picked there (ICA, Follow component)."
+    ], newline);
 end
 
 

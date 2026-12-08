@@ -5,9 +5,9 @@ function syncArtProbeControls(obj)
 %   the last call (ArtView.layoutKey) this reads the dataset's channelLayout
 %   into ArtView.layout, ticks "Order channels by probe layout" when there
 %   is a probe (unticked and disabled without one: that is its default, so
-%   a change of dataset or probe resets it) and offers the probe's shanks in
-%   the viewer's Shank box, back at All shanks. "Color by shank" keeps its
-%   value. The per-channel table and the plot are then redrawn. Called when
+%   a change of dataset or probe resets it) and gives the viewer's Shanks
+%   row a toggle per shank of the probe, all on (setShankButtons). "Color
+%   by shank" keeps its value. The per-channel table and the plot are then redrawn. Called when
 %   the active dataset changes (selectDataset), after a probe is assigned
 %   (onAssignProbe) and when the default probe changes (onConfigChanged,
 %   applyConfig).
@@ -33,16 +33,9 @@ has = ~isempty(L) && L.hasProbe;
 
 obj.ArtProbeOrderCheckBox.Value = has;
 obj.ArtProbeOrderCheckBox.Enable = matlab.lang.OnOffSwitchState(has);
-items = "All shanks";
-data = "all";
-if has
-    items = [items, "Shank " + string(L.shanks)];
-    data = [data, string(L.shanks)];
-end
-dd = obj.ArtViewShankDropDown;
-dd.Items = cellstr(items);
-dd.ItemsData = cellstr(data);
-dd.Value = 'all';
+shanks = [];
+if has; shanks = L.shanks; end
+setShankButtons(obj, shanks);
 
 obj.refreshArtChannelTable();
 obj.drawArtifactView();

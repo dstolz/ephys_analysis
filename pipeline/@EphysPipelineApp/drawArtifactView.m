@@ -23,11 +23,15 @@ function drawArtifactView(obj)
 %   label gives the lane spacing in microvolts.
 %
 %   With a probe assigned to the dataset (ArtView.layout, from
-%   syncArtProbeControls) the channels can come from one shank only (Shank),
-%   the lanes follow the probe layout ("Order channels by probe layout":
-%   by shank, top of the shank first, dotted lines between shanks) and the
-%   kept signal is colored by shank ("Color by shank"). Otherwise the
-%   lanes are in recording order.
+%   syncArtProbeControls) the channels come from the shanks toggled on in
+%   Shanks (ArtViewShankButtons; all on: every channel, those off the
+%   probe too), the lanes follow the probe layout ("Order channels by probe
+%   layout": by shank, top of the shank first, dotted lines between shanks)
+%   and the kept signal is colored by shank ("Color by shank"). Each Shanks
+%   button takes its shank's color as the lanes draw it, filled while on,
+%   so the row is the plot's legend: the plot has none, and its other
+%   colors are told by the "?" beside Reset view and the line above it.
+%   Otherwise the lanes are in recording order.
 %
 %   ICA view (a window read with one, showArtifactView: win.ica): ICA
 %   (ArtViewICADropDown) draws the window without ICA ("original"), with
@@ -43,9 +47,9 @@ function drawArtifactView(obj)
 %   window is drawn without ICA, as a run would read it.
 %
 %   The dataset's bad channels and the Probe tab's exclusions are drawn
-%   light gray, "(bad)" / "(excluded)" after their names, the legend saying
-%   whether the bad ones are left out (Leave out bad channels). A
-%   right-click on a lane marks its channel bad or not (buildArtifactsTab).
+%   light gray, "(bad)" / "(excluded)" after their names, "(bad, left out)"
+%   while Leave out bad channels is ticked. A right-click on a lane marks
+%   its channel bad or not (buildArtifactsTab).
 %
 %   A redraw of the same window keeps the time zoom (the axes' XLim); a new
 %   window starts on its whole span. Long windows are drawn as a min / max
@@ -77,7 +81,6 @@ syncControls(obj, n, hasProbe, moved);
 
 prevX = ax.XLim;
 cla(ax);
-legend(ax, 'off');
 title(ax, "");
 subtitle(ax, "");
 xlabel(ax, "");
@@ -149,9 +152,18 @@ if ~any(focus); focus = true(m, 1); end
 
 useProbe = hasProbe && numel(L.shank) == nCh;
 pool = 1:nCh;
-shankSel = string(obj.ArtViewShankDropDown.Value);
-if useProbe && shankSel ~= "all"
-    pool = find(L.shank == str2double(shankSel));
+onShanks = [];                               % the shanks toggled on, [] = all of them
+if useProbe
+    b = obj.ArtViewShankButtons(isvalid(obj.ArtViewShankButtons));
+    on = logical([b.Value]);
+    if any(on) && ~all(on)
+        onShanks = [b(on).UserData];
+        pool = find(ismember(L.shank, onShanks));
+    end
+end
+if isempty(pool)                             % none of their channels recorded
+    pool = 1:nCh;
+    onShanks = [];
 end
 [~, ord] = sort(max(abs(Xc(focus, pool)), [], 1) ./ sd(pool), 'descend');
 nShow = min(numel(pool), max(1, round(obj.ArtViewChannelsField.Value)));
@@ -248,8 +260,6 @@ yKept = Y + offsets;    yKept(removed, :) = NaN;
 yRem  = Y + offsets;    yRem(~wide, :) = NaN;
 
 hold(ax, 'on');
-hDet = gobjects(0, 1);
-hMan = gobjects(0, 1);
 col = artifactColors();
 if logical(obj.ArtViewShadeButton.Value)
     for i = find(shown).'
@@ -258,16 +268,14 @@ if logical(obj.ArtViewShadeButton.Value)
         if i == w.k
             r.Tag = 'artChosen';             % follows a Ctrl+drag of its bounds
         end
-        hDet(end+1, 1) = r; %#ok<AGROW>
     end
     for i = 1:size(manual, 1)
-        hMan(end+1, 1) = xregion(ax, manual(i, 1), manual(i, 2), ...
-            'FaceColor', col.manual, 'FaceAlpha', 0.2, 'DisplayName', "Manual period"); %#ok<AGROW>
+        xregion(ax, manual(i, 1), manual(i, 2), ...
+            'FaceColor', col.manual, 'FaceAlpha', 0.2, 'DisplayName', "Manual period");
     end
 end
-hSel = gobjects(0, 1);               % the stretch measured (Measure), shading or not
-if ~isempty(sel)
-    hSel = xregion(ax, sel.span(1), sel.span(2), 'FaceColor', col.selection, 'FaceAlpha', 0.22, ...
+if ~isempty(sel)                     % the stretch measured (Measure), shading or not
+    xregion(ax, sel.span(1), sel.span(2), 'FaceColor', col.selection, 'FaceAlpha', 0.22, ...
         'DisplayName', "Measured", 'Tag', 'artSelection');
 end
 % The chosen artifact's bounds, the lines a Ctrl+drag moves; where the
@@ -292,30 +300,18 @@ if byShank
     keptName(isnan(L.shank(ch))) = "Not on the probe";
 end
 keptName(isOut) = outName(isOut);
-hOrig = gobjects(0, 1);
+% No legend: the Shanks buttons name the shanks' colors (syncControls) and
+% "?" the rest, so the plot keeps its height. The names stay on the lines.
 if ~isempty(Yo)                              % under the rest, a little wider, so it shows around it
-    hOrig = drawLanes(ax, t, Yo + offsets, repmat(origColor(), nShow, 1), ...
+    drawLanes(ax, t, Yo + offsets, repmat(origColor(), nShow, 1), ...
         repmat("Original (before ICA)", 1, nShow), 1.6);
 end
-hRem  = drawLanes(ax, t, yRem, repmat(red, nShow, 1), repmat("Removed (replaced)", 1, nShow));
-hKept = drawLanes(ax, t, yKept, laneColor, keptName);
-
-% Legend: the kept signal (one entry per shank when colored), removed, the shadings.
-[~, first] = unique(keptName, 'stable');
-hLeg = gobjects(0, 1);
-for j = first(:).'
-    hLeg(end+1, 1) = legendLine(ax, hKept(keptName == keptName(j)), laneColor(j, :), keptName(j)); %#ok<AGROW>
-end
-hLeg = [hLeg; legendLine(ax, hRem, red, "Removed (replaced)"); hDet(1:min(1, end)); hMan(1:min(1, end)); hSel];
-if ~isempty(Yo)
-    hLeg = [hLeg; legendLine(ax, hOrig, origColor(), "Original (before ICA)")];
-end
+drawLanes(ax, t, yRem, repmat(red, nShow, 1), repmat("Removed (replaced)", 1, nShow));
+drawLanes(ax, t, yKept, laneColor, keptName);
 hold(ax, 'off');
 % Right-click on a lane offers to mark its channel bad (buildArtifactsTab's
 % menu); the lines and shadings carry the axes' menu, as theirs is their own.
 set(findobj(ax.Children, 'flat', '-property', 'ContextMenu'), 'ContextMenu', ax.ContextMenu);
-legend(ax, hLeg, 'Location', 'southoutside', 'NumColumns', min(numel(hLeg), 4), ...
-    'Box', 'off', 'AutoUpdate', 'off');
 
 set(ax, 'XLim', xl, 'YLim', [-0.5, nShow - 0.5] * spacing, 'TickLabelInterpreter', 'none', ...
     'YTick', (0:nShow - 1) * spacing, 'YTickLabel', w.names(ch(end:-1:1)) + outLabel(end:-1:1));
@@ -330,8 +326,10 @@ else
     title(ax, sprintf('Artifact %d of %d at %.4f s, %s long', w.k, w.n, chosen(1), durationText(diff(chosen))));
 end
 where = "";
-if numel(pool) < nCh
-    where = " on shank " + shankSel;
+if isscalar(onShanks)
+    where = " on shank " + onShanks;
+elseif ~isempty(onShanks)
+    where = " on shanks " + strjoin(string(onShanks), ", ");
 end
 if followed
     chText = sprintf("the %d channel(s)%s carrying most of ICA component %d", nShow, where, comp.k);
@@ -359,7 +357,7 @@ end
 
 
 function [name, label] = leftOutLanes(obj, d, ch)
-% The legend entry (NAME) and the tick-label suffix (LABEL) of each channel
+% The line's name (NAME) and the tick-label suffix (LABEL) of each channel
 % of CH a run leaves out or the dataset lists as bad, "" for the others:
 % the Probe tab's exclusions, and the bad channels (left out while Leave
 % out bad channels is ticked, listed but kept otherwise).
@@ -368,12 +366,14 @@ label = strings(1, numel(ch));
 if isempty(d); return; end
 if logical(obj.ArtBadCheckBox.Value)
     badName = "Bad channel (left out)";
+    badLabel = " (bad, left out)";
 else
     badName = "Bad channel (kept: Leave out unticked)";
+    badLabel = " (bad)";
 end
 isBad = ismember(ch, d.BadChannels);
 name(isBad) = badName;
-label(isBad) = " (bad)";
+label(isBad) = badLabel;
 isExcl = ismember(ch, d.ExcludeChannels);
 name(isExcl) = "Excluded (Probe tab)";
 label(isExcl) = " (excluded)";
@@ -466,17 +466,6 @@ end
 end
 
 
-function h = legendLine(ax, h, color, name)
-% The first line of H for the legend; a lone NaN point in COLOR named NAME
-% when H has none (every one of its lanes was left out).
-h = h(isgraphics(h));
-if isempty(h)
-    h = plot(ax, NaN, NaN, 'Color', color, 'LineWidth', 0.8, 'DisplayName', name);
-end
-h = h(1);
-end
-
-
 function tf = sameShank(a, b)
 % A == B elementwise, NaN (not on the probe) matching NaN.
 tf = a == b | (isnan(a) & isnan(b));
@@ -544,7 +533,7 @@ obj.ArtViewContextField.Enable = onOff(has && ~free);
 obj.ArtViewChannelsField.Enable = onOff(drawn);
 obj.ArtViewScaleDropDown.Enable = onOff(drawn);
 obj.ArtViewLanesField.Enable = onOff(drawn);
-obj.ArtViewShankDropDown.Enable = onOff(drawn && hasProbe);
+styleShankButtons(obj, drawn && hasProbe);
 obj.ArtViewShankColorCheckBox.Enable = onOff(drawn && hasProbe);
 obj.ArtViewResetButton.Enable = onOff(drawn);
 icaOn = drawn && isfield(w, 'ica') && ~isempty(w.ica) && logical(obj.ICAEnableCheckBox.Value);
@@ -558,6 +547,31 @@ end
 if ~drawn && obj.ArtView.mark.on
     obj.onArtViewInput("stop", []);
 end
+end
+
+
+function styleShankButtons(obj, enable)
+% The Shanks buttons (setShankButtons), on while ENABLE: each in the color
+% its shank's lanes are drawn in (shankPalette by its place among the
+% probe's shanks, as the lanes; the kept signal's black with Color by shank
+% unticked), filled with white bold text while its shank is shown, its
+% color in its text on the ordinary face (styleButton) while hidden.
+b = obj.ArtViewShankButtons(isvalid(obj.ArtViewShankButtons));
+if isempty(b); return; end
+pal = shankPalette();
+byShank = logical(obj.ArtViewShankColorCheckBox.Value);
+for k = 1:numel(b)
+    c = [0.1 0.1 0.1];
+    if byShank
+        c = pal(mod(k - 1, size(pal, 1)) + 1, :);
+    end
+    if b(k).Value
+        set(b(k), 'BackgroundColor', c, 'FontColor', [1 1 1], 'FontWeight', 'bold');
+    else
+        set(b(k), 'BackgroundColor', [0.89 0.92 0.96], 'FontColor', c, 'FontWeight', 'normal');
+    end
+end
+set(b, 'Enable', matlab.lang.OnOffSwitchState(enable));
 end
 
 

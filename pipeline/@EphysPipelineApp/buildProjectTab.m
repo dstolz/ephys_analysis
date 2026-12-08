@@ -122,7 +122,7 @@ lbl.Layout.Row = 1; lbl.Layout.Column = 1;
 obj.SelectAllButton = uibutton(tb, "Text", "All", "Tooltip", "Tick every shown dataset", ...
     "ButtonPushedFcn", @(~,~) obj.onSelectDatasets("all"));
 obj.SelectAllButton.Layout.Row = 1; obj.SelectAllButton.Layout.Column = 2;
-obj.SelectNoneButton = uibutton(tb, "Text", "Clear ticks (= all)", "Tooltip", ["Untick every dataset, shown or filtered out." 
+obj.SelectNoneButton = uibutton(tb, "Text", "Clear all ticks", "Tooltip", ["Untick every dataset, shown or filtered out." 
     "With no row ticked, a run, a plan and every step take ALL the datasets."], ...
     "ButtonPushedFcn", @(~,~) obj.onSelectDatasets("none"));
 obj.SelectNoneButton.Layout.Row = 1; obj.SelectNoneButton.Layout.Column = 3;

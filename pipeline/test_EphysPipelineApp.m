@@ -638,8 +638,8 @@ if S.sec("1b2", "messages, run confirmation, tab signs, banner, empty state")
     check(~isempty(app.ConfirmRunMenu) && app.ConfirmRunMenu.Text == "Ask before running", 'Run > Ask before running turns the question back on');
 
     check(app.RunPlanButton.Text == "Show plan" && app.RunDryButton.Text == "Rehearse (no files)" ...
-        && app.SelectNoneButton.Text == "Clear ticks (= all)" && contains(strjoin(string(app.RunDryButton.Tooltip), " "), "Not a plan"), ...
-        'Show plan, Rehearse (no files) and Clear ticks (= all) are named for what they do');
+        && app.SelectNoneButton.Text == "Clear all ticks" && contains(strjoin(string(app.RunDryButton.Tooltip), " "), "Not a plan"), ...
+        'Show plan, Rehearse (no files) and Clear all ticks are named for what they do');
 
     dryWas = app.DryRunCheckBox.Value;
     app.DryRunCheckBox.Value = true;

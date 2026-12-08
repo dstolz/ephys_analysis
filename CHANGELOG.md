@@ -100,6 +100,9 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp, Project tab: **Clear ticks (= all)** is now **Clear all ticks**. It does the same thing, and its
+  tooltip still says that with no row ticked a run takes all the datasets.
+
 - EphysPipelineApp, ICA components: the Artifacts tab's plot now shows what the components take out, in place of the
   window's own *Before / after* plot (gone, with its **Time (s)**, **Window (s)** and **Channels** fields). Every tick,
   **Suggest**, **Clear** and **Fit again** redraws the plot at once (saved or not, the zoom kept); when the window

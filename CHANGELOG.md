@@ -106,6 +106,14 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp, Artifacts tab: the right column (the **Preview** and **Selection** tabs) is hidden when the
+  app opens, so the plot takes its width. A **Preview / Selection** button at the right end of the plot's top row
+  shows and hides it. A **Measure** drag shows it, since the stretch's scores are on the **Selection** tab;
+  **Detect / Preview** leaves it as it is. New: `showArtResults`, `ArtResultsButton`.
+
+- EphysPipelineApp, Artifacts plot: an **All** button after the **Shanks** buttons shows every shank again. It is
+  there with a probe of two shanks or more, and on while a shank is hidden. New: `ArtViewShankAllButton`.
+
 - EphysPipelineApp, Artifacts tab: the manual periods have a window of their own. The tab's Manual periods panel
   (the periods table, **Mark artifacts**, **Clear all**) is replaced by one button, **Manual periods (N)...**,
   which counts the active dataset's periods and opens the window, so the settings' tabs get the panel's height.

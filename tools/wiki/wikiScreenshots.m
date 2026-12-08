@@ -255,7 +255,9 @@ end
 if want("app-artifacts-tab.png")
     app.selectTab(app.TabArtifacts);
     app.onDetectArtifacts();
+    app.showArtResults(true);   % the preview's summary, hidden at first
     shot("app-artifacts-tab.png", 1.5);
+    app.showArtResults(false);
 end
 
 app.selectTab(app.TabSorting);

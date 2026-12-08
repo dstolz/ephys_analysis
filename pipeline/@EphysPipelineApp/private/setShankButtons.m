@@ -6,7 +6,9 @@ function setShankButtons(obj, shanks)
 %   drawArtifactView draws the shanks on and colors each button as the
 %   plot draws its shank (filled while on, its color in its text while
 %   off), so the row stands for the plot's legend. The last shank shown
-%   stays on. Without SHANKS (no probe) the row says so. The row's column
+%   stays on. With two shanks or more, an All button after them
+%   (ArtViewShankAllButton, on while a shank is hidden) shows every shank
+%   again. Without SHANKS (no probe) the row says so. The row's column
 %   in the grid around it is sized to the buttons.
 %
 %   Called by buildArtifactsTab (none yet) and syncArtProbeControls (the
@@ -17,6 +19,7 @@ function setShankButtons(obj, shanks)
 g = obj.ArtViewShankGrid;
 delete(g.Children);
 obj.ArtViewShankButtons(:) = [];
+obj.ArtViewShankAllButton(:) = [];
 shanks = reshape(shanks, 1, []);
 n = numel(shanks);
 if n == 0
@@ -34,6 +37,13 @@ else
             "ValueChangedFcn", @(src, ~) shankToggled(obj, src));
     end
     width = n * 30 + (n - 1) * g.ColumnSpacing;
+    if n > 1
+        g.ColumnWidth{n + 1} = 36;
+        obj.ArtViewShankAllButton = uibutton(g, "Text", "All", "Tooltip", "Show every shank.", ...
+            "ButtonPushedFcn", @(~, ~) allShanks(obj));
+        styleButton(obj.ArtViewShankAllButton);   % built after buildUI's styling
+        width = width + 36 + g.ColumnSpacing;
+    end
 end
 row = g.Parent;
 row.ColumnWidth{g.Layout.Column} = width;
@@ -46,5 +56,12 @@ if ~any([obj.ArtViewShankButtons.Value])
     b.Value = true;
     return
 end
+obj.drawArtifactView();
+end
+
+
+function allShanks(obj)
+% All: every shank shown again, and the plot redrawn.
+set(obj.ArtViewShankButtons, 'Value', true);
 obj.drawArtifactView();
 end

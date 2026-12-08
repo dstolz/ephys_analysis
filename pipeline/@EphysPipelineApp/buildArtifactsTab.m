@@ -69,7 +69,10 @@ function buildArtifactsTab(obj)
 %
 %   Three columns: the settings' tabs with Detect / Preview and Manual
 %   periods... below them, the viewer (the plot takes the full height), and the preview's
-%   summary with its per-channel table. With a probe assigned to the
+%   summary with its per-channel table. The third column is hidden when the
+%   app opens, so the plot takes its width: the Preview / Selection button
+%   at the right end of the viewer's top row (ArtResultsButton) shows and
+%   hides it (showArtResults). With a probe assigned to the
 %   dataset the viewer and the table can follow the probe layout, and the
 %   viewer colors the channels by shank and draws the shanks toggled on
 %   in Shanks: a button per shank, in its color, which stands for the
@@ -91,15 +94,16 @@ function buildArtifactsTab(obj)
 %   selection instead: the stretch dragged over is scored by every
 %   detection method at once (running RMS, MAD, absolute, common mode;
 %   measureArtifactSelection) and shown on the right column's Selection
-%   tab, per method and per channel, to see what each would make of it and
-%   how far it is from its threshold. A click clears the selection.
+%   tab (shown if it was hidden), per method and per channel, to see what
+%   each would make of it and how far it is from its threshold. A click
+%   clears the selection.
 %
 %   See also EphysDataset.detectArtifacts, EphysDataset.analyzeArtifacts,
 %   EphysDataset.artifactIntervals, EphysDataset.channelLayout,
 %   onDetectArtifacts, showArtifactView, drawArtifactView, onArtViewInput.
 
 g = uigridlayout(obj.TabArtifacts, [1 3]);
-g.ColumnWidth = {400, '1x', 350};
+g.ColumnWidth = {400, '1x', 350};   % the third hidden below (showArtResults)
 g.Padding     = [10 10 10 10];
 changed = @(~,~) obj.onArtifactControlsChanged();
 
@@ -160,9 +164,9 @@ mid.Padding = [0 0 0 0];
 mid.RowSpacing = 4;
 mid.RowHeight = {'fit', 'fit', 'fit', 'fit', '1x', 64};
 
-nav = uigridlayout(mid, [1 11]);
+nav = uigridlayout(mid, [1 12]);
 nav.Padding = [0 0 0 0]; nav.ColumnSpacing = 6;
-nav.ColumnWidth = {'fit', 34, 64, 'fit', 34, 'fit', '1x', 'fit', 70, 'fit', 60};
+nav.ColumnWidth = {'fit', 34, 64, 'fit', 34, 'fit', '1x', 'fit', 70, 'fit', 60, 'fit'};
 uilabel(nav, "Text", "Detected artifacts", "FontWeight", "bold");
 obj.ArtViewPrevButton = uibutton(nav, "Text", char(9664), "Tooltip", "Previous artifact", ...
     "ButtonPushedFcn", @(~,~) stepArtifact(obj, -1));
@@ -190,6 +194,12 @@ obj.ArtViewContextField = uieditfield(nav, "numeric", "Value", 0, "Limits", [0 6
     "Tooltip", "Signal shown before and after the artifact. 0 = auto (twice its length, 25 ms to 5 s). " + ...
     "Not used for a stretch shown with Go to (s).", ...
     "ValueChangedFcn", @(~,~) obj.showArtifactView());
+% the right column, beside it: hidden until asked for (showArtResults)
+obj.ArtResultsButton = uibutton(nav, "state", "Text", "Preview / Selection", "Value", false, ...
+    "Tooltip", "Show or hide the column on the right: the Preview tab (Detect / Preview's summary " + ...
+    "and per-channel table) and the Selection tab (a stretch scored with Measure, which shows it). " + ...
+    "Hidden, the plot takes its width.", ...
+    "ValueChangedFcn", @(src, ~) obj.showArtResults(src.Value));
 
 chans = uigridlayout(mid, [1 9]);
 chans.Padding = [0 0 0 0]; chans.ColumnSpacing = 6;
@@ -201,7 +211,7 @@ obj.ArtViewChannelsField = uieditfield(chans, "numeric", "Value", 8, "Limits", [
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
 uilabel(chans, "Text", "Shanks:", "HorizontalAlignment", "right");
 % A toggle per shank of the probe, in its color (syncArtProbeControls
-% builds them, drawArtifactView colors them): the plot's legend.
+% builds them and the All button, drawArtifactView colors them): the plot's legend.
 obj.ArtViewShankGrid = uigridlayout(chans, [1 1], "Padding", [0 0 0 0], "ColumnSpacing", 3);
 setShankButtons(obj, []);   % no probe yet
 obj.ArtViewShankColorCheckBox = uicheckbox(chans, "Text", "Color by shank", "Value", true, ...
@@ -277,6 +287,7 @@ addlistener(obj.ArtOverviewAxes, 'ObjectBeingDestroyed', @(~, ~) dropEnvelope(ob
 obj.drawArtifactView();   % the empty state
 
 % =========== right: the preview's summary and per-channel table, and the selection's ===========
+% Hidden at the start (the button Preview / Selection, above the plot, shows it).
 obj.ArtResultTabs = uitabgroup(g);
 obj.ArtResultTabs.Layout.Column = 3;
 previewTab = uitab(obj.ArtResultTabs, "Title", "Preview");
@@ -316,6 +327,7 @@ obj.ArtSelectionTable = uitable(sel, "RowName", {}, "ColumnSortable", true, ...
     "DisplayDataChangedFcn", @(~, evt) obj.onTableSorted("ArtSelection", evt), ...
     "ContextMenu", uicontextmenu(obj.Fig, "ContextMenuOpeningFcn", @(m, ~) obj.onTableSortMenu(m, "ArtSelection")));
 obj.measureArtifactSelection();   % the empty state
+obj.showArtResults(false);
 
 obj.routeFigureInput();         % the wheel, keys and buttons on the plot
 end

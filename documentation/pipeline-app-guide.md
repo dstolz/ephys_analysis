@@ -130,13 +130,15 @@ Three ideas make the rest easy:
 5. **Artifacts** (optional). The settings are on three small tabs on the
    left: **Bad channels**, **Reference** and **Detection**. Choose a common
    reference on **Reference** if you want one, and press **Detect / Preview** to
-   see what the detector finds. To mark extra noisy periods by hand, press
+   see what the detector finds. Its summary and a table per channel are in a
+   column on the right, hidden at first to give the plot room: press
+   **Preview / Selection** above the plot to show or hide it. To mark extra noisy periods by hand, press
    **Manual periods...**, turn on **Mark artifacts** in the window that
    opens, and drag over the plot. The strip under the plot shows the whole recording, with the
    artifacts found in orange and your periods in purple. Click it to look at
    that part. Press **?** above the plot to see what its colors mean and
    which keys move it. With a probe, the colored **Shanks** buttons show or
-   hide each shank's channels, in the shank's color. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
+   hide each shank's channels, in the shank's color; **All** shows them all again. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
    channels for you. To mark the same bad channels on several recordings,
    tick them on the Project tab, type the channels in **Bad** and press
    **Apply to ticked datasets**. To reference each shank to one of its own

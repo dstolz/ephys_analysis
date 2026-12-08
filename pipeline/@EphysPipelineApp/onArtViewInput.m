@@ -706,11 +706,13 @@ end
 
 function finishMeasure(obj, dragged, span)
 % Measure: a drag selects SPAN on the window drawn and scores it (the
-% Selection tab comes to the front); a click clears the selection.
+% Selection tab comes to the front, its column shown if it was hidden); a
+% click clears the selection.
 w = obj.ArtView.win;
 if isempty(w) || isfield(w, 'error'); return; end
 if dragged && span(2) > span(1)
     obj.ArtView.sel = struct('span', span, 'key', [w.k, w.s0, size(w.X, 1)], 'cmX', []);
+    obj.showArtResults(true);
     obj.ArtResultTabs.SelectedTab = obj.ArtSelectionTab;
 elseif isempty(obj.ArtView.sel)
     return

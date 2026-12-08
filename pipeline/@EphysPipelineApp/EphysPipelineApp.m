@@ -472,7 +472,8 @@ classdef EphysPipelineApp < handle
         ArtManualLabel      matlab.ui.control.Label              % in the window: whose periods, how many
         ArtMarkButton       matlab.ui.control.StateButton        % in the window: Mark artifacts: drag over the plot to mark a manual period
         ArtMeasureButton    matlab.ui.control.StateButton        % Measure: drag over the plot to score a stretch (measureArtifactSelection)
-        ArtResultTabs       matlab.ui.container.TabGroup         % right column: Preview | Selection
+        ArtResultTabs       matlab.ui.container.TabGroup         % right column: Preview | Selection (hidden at the start: showArtResults)
+        ArtResultsButton    matlab.ui.control.StateButton        % Preview / Selection: shows / hides the right column
         ArtSelectionTab     matlab.ui.container.Tab
         ArtSelectionLabel   matlab.ui.control.Label              % the selection scored by every method
         ArtSelectionMethodTable matlab.ui.control.Table          % ... per method
@@ -491,6 +492,7 @@ classdef EphysPipelineApp < handle
         ArtViewLanesField   matlab.ui.control.NumericEditField   % uV between lanes (Scale: Manual)
         ArtViewShankGrid    matlab.ui.container.GridLayout       % holds the Shanks toggles (setShankButtons)
         ArtViewShankButtons matlab.ui.control.StateButton        % one per shank, in its color: the shanks drawn (the plot's legend)
+        ArtViewShankAllButton matlab.ui.control.Button           % All, after them (two shanks or more): every shank shown
         ArtViewShankColorCheckBox matlab.ui.control.CheckBox
         ArtViewICADropDown  matlab.ui.control.DropDown           % ICA view: original / after / overlay (drawArtifactView)
         ArtViewICAFollowCheckBox matlab.ui.control.CheckBox      % lanes follow the ICA component picked in ICA components...
@@ -1373,6 +1375,7 @@ classdef EphysPipelineApp < handle
         syncArtProbeControls(obj)
         refreshArtChannelTable(obj)
         measureArtifactSelection(obj)
+        showArtResults(obj, on)
         routeFigureInput(obj)
 
         % --- Visualize tab ---

@@ -1500,6 +1500,16 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     check(app.ArtViewHelpButton.Text == "" && endsWith(string(app.ArtViewHelpButton.Icon), "help.svg") ...
         && isempty(findall(app.TabArtifacts, 'Type', 'uilabel', '-regexp', 'Text', '^Click the strip')), ...
         'the plot''s help is on "?", not in a text under it');
+    artGrid = app.ArtResultTabs.Parent;
+    check(~app.ArtResultsButton.Value && ~app.ArtResultTabs.Visible && isequal(artGrid.ColumnWidth{3}, 0), ...
+        'the Preview / Selection column is hidden at the start: the plot takes its width');
+    app.ArtResultsButton.Value = true;
+    app.ArtResultsButton.ValueChangedFcn(app.ArtResultsButton, []);
+    shown = app.ArtResultTabs.Visible && isequal(artGrid.ColumnWidth{3}, 350);
+    app.ArtResultsButton.Value = false;
+    app.ArtResultsButton.ValueChangedFcn(app.ArtResultsButton, []);
+    check(shown && ~app.ArtResultTabs.Visible && isequal(artGrid.ColumnWidth{3}, 0), ...
+        'Preview / Selection shows the column, and hides it again');
     dA = app.Project.Datasets(1);
     dA.ProbeFile = probe2;   % two shanks, the channels crossing between them (the setup)
     L = dA.channelLayout();
@@ -1536,6 +1546,13 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     shb(2).Value = false;
     shb(2).ValueChangedFcn(shb(2), []);
     check(shb(2).Value && numel(ax.YTick) == 2, 'the last shank shown stays on');
+    allB = app.ArtViewShankAllButton;
+    wasOn = strcmp(allB.Enable, 'on');
+    allB.ButtonPushedFcn(allB, []);
+    check(wasOn && all([shb.Value]) && numel(ax.YTick) == 4 && isequal(shb(1).BackgroundColor, c1) ...
+        && strcmp(allB.Enable, 'off'), 'All shows every shank again, and is off while all are shown');
+    shb(1).Value = false;
+    shb(1).ValueChangedFcn(shb(1), []);
     app.ArtViewShankColorCheckBox.Value = false;
     app.drawArtifactView();
     check(~isempty(findobj(ax, 'Type', 'line', 'DisplayName', 'Kept')) && isequal(shb(2).BackgroundColor, [0.1 0.1 0.1]), ...
@@ -1740,9 +1757,10 @@ if S.sec("3a0c", "Artifacts tab: marking manual periods on the plot")
     check(inFlight && isstruct(sel) && max(abs(sel.span - [0.005 0.009])) < 1e-9 && size(dA.ManualArtifacts, 1) == nMan0 ...
         && isscalar(findobj(ax, 'Tag', 'artSelection')) && nOf(colSel) == 1 ...
         && app.ArtResultTabs.SelectedTab == app.ArtSelectionTab ...
+        && app.ArtResultTabs.Visible && app.ArtResultsButton.Value ...
         && height(mt) == 4 && all(startsWith(string(mt.Method), ["Running RMS", "MAD", "Absolute", "Common mode"])) ...
         && height(app.ArtSelectionTable.Data) == numAmp && startsWith(app.ArtSelectionLabel.Text, "0.0050 to 0.0090 s"), ...
-        'a Measure drag selects the stretch (blue), marks nothing, and scores it per method and per channel');
+        'a Measure drag selects the stretch (blue), marks nothing, and scores it per method and per channel (its column shown)');
     wM = app.ArtView.win;
     rowsM = ((wM.s0 + (0:size(wM.X, 1) - 1)') / wM.Fs) >= 0.005 & ((wM.s0 + (0:size(wM.X, 1) - 1)') / wM.Fs) < 0.009;
     Mref = dA.measureArtifacts(wM.X, rowsM, Fs=wM.Fs);
@@ -1776,6 +1794,7 @@ if S.sec("3a0c", "Artifacts tab: marking manual periods on the plot")
     check(~app.ArtView.mark.on && ~app.ArtMeasureButton.Value && isequal(ax.Interactions, pan0), ...
         'Escape turns Measure off: the pan comes back');
     app.ArtResultTabs.SelectedTab = app.ArtResultTabs.Children(1);
+    app.showArtResults(false);
 
     % With a preview: the detected artifacts orange beside the manual periods
     % purple, marking on an artifact's window, and back from a stretch to them.

@@ -574,6 +574,8 @@ for k = 1:numel(b)
     end
 end
 set(b, 'Enable', matlab.lang.OnOffSwitchState(enable));
+% All (two shanks or more): something to do only while one is hidden
+set(obj.ArtViewShankAllButton, 'Enable', matlab.lang.OnOffSwitchState(enable && ~all([b.Value])));
 end
 
 

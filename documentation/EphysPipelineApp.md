@@ -1555,7 +1555,10 @@ settings, on tabs, with **Detect / Preview** and **Manual periods...** below
 them, the artifact viewer at full height (one plot, where the detected
 artifacts are reviewed and the manual periods marked), and two tabs on the right:
 **Preview** (the preview's summary with its per-channel table) and
-**Selection** (a stretch measured with **Measure**, below).
+**Selection** (a stretch measured with **Measure**, below). The right column is
+hidden when the app opens, so the plot takes its width: press
+**Preview / Selection**, at the right end of the row above the plot, to show
+it, and again to hide it. A **Measure** drag shows it.
 
 The left column, from the top:
 
@@ -1675,9 +1678,10 @@ outside the tabs.
 | Order channels by probe layout | display only, not saved: the viewer's lanes and the per-channel table in probe order (below). Needs a probe (the dataset's, else the config's default probe), and is ticked by default when there is one |
 | Dataset (above the tabs) | the active dataset, the same choice as the Dataset menu and the other tabs' Dataset boxes |
 | **Detect / Preview** | `analyzeArtifacts` over the active dataset (streamed, read-only; on the process pool when the Run tab's **Parallel** box is ticked): summary + per-channel table, and the detected artifacts in the viewer. With ICA on, the model is worked out first; if that replaces the model an open **ICA components...** window shows (an ICA setting changed), the window is closed, its unsaved ticks dropped, and the status bar says so |
-| Detected artifacts: ◀ / number / ▶, Go to (s), Context (ms), Channels, **Shanks**, Color by shank, Scale, **Shade artifacts**, **Reset view**, **?** | the artifact viewer (display only, below) |
+| Detected artifacts: ◀ / number / ▶, Go to (s), Context (ms), Channels, **Shanks** (with **All**), Color by shank, Scale, **Shade artifacts**, **Reset view**, **?** | the artifact viewer (display only, below) |
 | The strip under the plot | display only: the whole recording; a click shows that time in the plot (*The whole recording*, below) |
 | **Measure**, the **Selection** tab | display only: a stretch dragged over the plot, scored by every detection method (*Measuring a stretch*, below) |
+| **Preview / Selection** | display only, not saved: shows or hides the right column, the **Preview** and **Selection** tabs (hidden when the app opens) |
 | Ctrl+drag on the viewer, **Restore bounds** | the active dataset's `ArtifactAdjustments`: detected artifacts with their onset or offset moved by hand (written to its manifest; *Moving a detected artifact's bounds*, below) |
 | **Manual periods...**: the window's periods table, **Mark artifacts**, **Clear all** | the active dataset's `ManualArtifacts` (written to its manifest); **Mark artifacts** marks them on the viewer's plot (*Marking manual periods*, below), **Clear all** removes them all, after asking (it cannot be undone). **Keep on top of the app** is display only |
 
@@ -1713,7 +1717,8 @@ above 1500 µV, since the LFP is derived without the reference by default and
 the reference cancels a broad artifact. See
 [Artifact detection and blanking](EphysDataset.md#artifact-detection-and-blanking).
 
-**The preview.** **Detect / Preview** fills the **Preview** tab on the right.
+**The preview.** **Detect / Preview** fills the **Preview** tab on the right
+(press **Preview / Selection** to show it).
 Its summary gives the settings (method and threshold, RMS window, stitch gap
 and pad, min channels), what was read (duration, channels, samples, rate),
 the samples flagged and their share of the recording, the number of
@@ -1832,7 +1837,8 @@ its own color. **Shanks** has a button per shank of the probe, in that color,
 and stands for a legend: filled while the shank is shown, its color in its text
 while it is hidden. Click one to hide or show its shank's channels (the last
 one shown stays on); **Channels** still picks the ones the artifact is largest
-on among them. With **Color by shank** unticked, the lanes and the buttons are
+on among them. With two shanks or more, **All**, after the buttons, shows every
+shank again (it is on while one is hidden). With **Color by shank** unticked, the lanes and the buttons are
 black. Removed samples stay red. Without a probe the row says *no probe*. The probe's `chanMap` values are `.bin`
 rows, as for sorting: recording channel `c` sits at the site whose `chanMap`
 value is `c − 1`
@@ -1929,7 +1935,8 @@ periods window with **Mark artifacts** on.
 the plot; amber while on) turns the same drag into a selection: the stretch
 dragged over is shaded **blue** and scored by every detection method at once
 ([`EphysDataset.measureArtifacts`](EphysDataset.md#artifact-detection-and-blanking)).
-The **Selection** tab on the right comes to the front. It shows:
+The **Selection** tab on the right comes to the front, its column shown if it
+was hidden. It shows:
 
 - a summary: the stretch's span, length and samples, the window it was
   measured against, and which methods would flag it;
@@ -4562,7 +4569,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
 | `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab |
 | `syncArtSettingsTabs.m`, `private/stateGlyph.m` | Artifacts tab: the signs on its settings tabs (Bad channels, ICA, Reference, Detection), from the config's issues about each tab's fields and the tab's red lines; the sign after a tab's name, shared with the tab strip (`stateGlyph`) |
-| `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `onManualArtifacts.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/closeManualArtifactsDialog.m`, `private/artifactColors.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`) from the Manual periods window (`onManualArtifacts`: built when first opened, its controls the app's `ArtManual*` and `ArtMarkButton`; closed by `closeManualArtifactsDialog`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`) |
+| `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `onManualArtifacts.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/closeManualArtifactsDialog.m`, `private/artifactColors.m`, `showArtResults.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`) from the Manual periods window (`onManualArtifacts`: built when first opened, its controls the app's `ArtManual*` and `ArtMarkButton`; closed by `closeManualArtifactsDialog`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`); the right column shown or hidden (`showArtResults`) |
 | `onLocalReference.m`, `saveLocalReference.m`, `refreshReferencePanel.m`; `pipeline/LocalReferenceDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [local reference](#local-reference) (the window on the active dataset's probe, saving the map on it or on the ticked datasets, the Reference tab's line); the window draws the probe with the analysis app's `ProbePicker` (its `OnClick` hook and `paintGroups` colors) |
 | `onICAComponents.m`, `onICAFitTicked.m`, `refreshICAPanel.m`, `refreshArtifactICA.m`, `private/icaReviewProblems.m`, `private/prepareICAInDialog.m`, `private/vizWithoutICA.m`, `private/icaDialogOn.m`, `private/closeICADialog.m`, `private/artICAModel.m`, `private/artICASignal.m`, `private/artICAKey.m`; `pipeline/ICAComponentsDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [ICA denoising](#artifacts) tab and the [ICA components window](#ica-components) on the active dataset (the model fitted under a progress dialog, the choice saved on the dataset and its manifest, the tab's line, what a preview or a run would stop on); the window draws the weights with `ProbePicker`; the Artifacts plot's ICA view follows its ticks and the component it shows (`refreshArtifactICA`, from the window read as stored: `artICASignal`), and goes back to the saved choice when the app closes the window (`closeICADialog`); a model the plot must fit is fitted under a progress dialog with Cancel (`artICAModel`) |
 | `routeFigureInput.m` | shares the figure's wheel, key and button callbacks between the Artifacts tab's plot and the Visualize viewer |

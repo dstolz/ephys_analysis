@@ -35,7 +35,9 @@ classdef EphysPipelineConfig
     %                it without a map of its own: on Scan, as a run starts)
     %     ICA        Enabled, Method ("picard" | "rica"), NumComponents,
     %                FitHighpassHz / FitSegmentSec / FitSamples (the sample
-    %                the model is fitted on), Selection ("manual" | "auto"),
+    %                the model is fitted on), Tolerance (the fit's
+    %                convergence threshold; NaN = the method's own),
+    %                Selection ("manual" | "auto"),
     %                LineHz and the Suggest_* thresholds of the automatic
     %                suggestion: independent-component denoising of the
     %                amplifier data. The components to remove are chosen per

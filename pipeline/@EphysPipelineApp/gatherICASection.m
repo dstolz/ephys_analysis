@@ -2,7 +2,8 @@ function I = gatherICASection(obj)
 %gatherICASection  ICA section from the Artifacts tab's ICA settings tab.
 %   Starts from the working config's section, so the fields without a
 %   control (FitSegmentSec, FitSamples, LineHz, the Suggest_* rules) keep
-%   their values. Automatic (components) is NumComponents NaN.
+%   their values. Automatic (components) is NumComponents NaN; Method's
+%   default (convergence tolerance) is Tolerance NaN.
 %
 %   See also applyICASection, refreshICAPanel, buildArtifactsTab.
 I = obj.Config.ICA;
@@ -16,5 +17,9 @@ I.Selection = string(obj.ICASelectionDropDown.Value);
 I.NumComponents = NaN;   % automatic: the rank of the fit sample
 if ~obj.ICAComponentsAutoCheckBox.Value
     I.NumComponents = obj.ICAComponentsField.Value;
+end
+I.Tolerance = NaN;       % the method's own
+if ~obj.ICAToleranceDefaultCheckBox.Value
+    I.Tolerance = obj.ICAToleranceField.Value;
 end
 end

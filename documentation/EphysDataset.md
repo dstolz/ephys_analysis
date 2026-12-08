@@ -1329,6 +1329,11 @@ with the dataset (`ICAState`) and never fits it again.
   or kept in the file does not.
 - **Start.** Nothing is random: `icaFit` starts from the identity, so the same
   sample gives the same model.
+- **Convergence.** `ICA.Tolerance` is the fit's convergence threshold, `icaFit`'s
+  `Tolerance` (`NaN`, the default: the method's own, 1e-7 for Picard and 1e-6
+  for RICA). A fit that does not get below it is the error
+  `icaFit:NotConverged` ([below](#the-two-methods)); a larger value stops the
+  fit sooner.
 
 Options: `Refresh` (fit again), `Cache` (`true`: read and write `<Name>_ica.mat`),
 `ProgressFcn(done, total, message)` before each segment, before the fit, during
@@ -1395,8 +1400,10 @@ stopping quantity (the largest entry of the projected relative gradient) from th
 returned solution and compares it with the tolerance; `model.convergence` holds
 the value. For `rica` a convergence warning, the iteration limit, singular weights
 or signs that did not settle are not converged. The iteration limit and tolerance
-are options of `icaFit` (`MaxIterations`, `Tolerance`); the pipeline does not pass
-them.
+are options of `icaFit` (`MaxIterations`, `Tolerance`). The pipeline passes
+`ICA.Tolerance` (`NaN`: the method's own), not the iteration limit, so a fit that
+does not converge is fixed there by a larger tolerance (ten times at a time:
+Picard 1e-6, then 1e-5) or a larger fit sample.
 
 **Rank.** The numerical rank is the number of principal directions of the
 centered sample whose RMS is above `RankTolerance` = `30 * nChan * eps` times the
@@ -1514,9 +1521,10 @@ holds the model. It is not a disposable cache: it is the record of what the
 component numbers in the manifest mean, so keep it with the manifest. It is
 reused while its fingerprint matches: the reader, the recording files (names,
 modified times), sample count, rate and channel count, the channels fitted, and
-`ICA.Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec` and `FitSamples`.
-Changing the manual artifact periods, `Selection`, `LineHz` or the `Suggest_*`
-rules keeps the model.
+`ICA.Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples`
+and `Tolerance` (only when it is not `NaN`, so a model fitted before the option
+existed is reused and keeps its key). Changing the manual artifact periods,
+`Selection`, `LineHz` or the `Suggest_*` rules keeps the model.
 
 The fingerprint alone decides whether the file is reused without a fit. The
 model's **key** names the model itself: a hash of the fingerprint, how the model
@@ -1865,7 +1873,7 @@ the rule:
 | `ReferenceBadLow`, `ReferenceBadHigh` | `0.3`, `2` | noise-floor band, as a multiple of the median across channels, outside which `suggestReferenceExclude` leaves a channel out of the reference, and `prepareBadChannels` marks it bad |
 | `LocalReference` | `false` | subtract the dataset's `LocalReferenceMap` before `Reference` ([local reference](#local-reference-a-channel-per-shank-or-probe)) |
 | `ExcludeBadChannels` | `false` | leave the [bad channels](#bad-channels) out of every step (`excludedChannels`) |
-| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
+| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
 | `Enabled` | `false` | `toBin` blanks, and `artifactIntervals` includes auto detections, only when true |
 | `Method` | `"rms"` | detector method |
 | `Threshold` | `9` | robust SDs (µV for microvolts/commonmode) |

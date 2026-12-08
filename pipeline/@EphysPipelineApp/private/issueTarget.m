@@ -77,6 +77,7 @@ switch step
             case "ICA.Method";        target = "ICAMethodDropDown";
             case "ICA.NumComponents"; target = "ICAComponentsField";
             case "ICA.FitHighpassHz"; target = "ICAHighpassField";
+            case "ICA.Tolerance";     target = "ICAToleranceField";
             case "ICA.Selection";     target = "ICASelectionDropDown";
             otherwise
                 if startsWith(field, "ICA.")   % a field without a control (FitSegmentSec, LineHz, Suggest_*): the panel's Enable

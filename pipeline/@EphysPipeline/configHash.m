@@ -32,7 +32,9 @@ function h = configHash(c, step, d)
 %   and no output made then turns stale. The ticks are hashed only while
 %   a derived signal takes the projection. Only what decides the
 %   projection is hashed: the fit options (Method, NumComponents,
-%   FitHighpassHz, FitSegmentSec, FitSamples), D's ICAModelKey and its
+%   FitHighpassHz, FitSegmentSec, FitSamples, and Tolerance while it is
+%   not NaN, so that the outputs made before it existed stay current),
+%   D's ICAModelKey and its
 %   ICARemove - not Selection, LineHz or the Suggest_* rules, which only
 %   decide which components a dataset never reviewed gets: changing a rule
 %   while the same components are removed leaves the outputs current.
@@ -176,15 +178,19 @@ end
 function p = icaPart(c, d)
 %icaPart  The ICA denoising the step's reads take on D: the fit options of
 %   the ICA section (Method, NumComponents, FitHighpassHz, FitSegmentSec,
-%   FitSamples), with D's chosen components (ICARemove) and the key of the
-%   model they were chosen on (ICAModelKey). Not Selection, LineHz or the
-%   Suggest_* rules: they decide only what a dataset never reviewed is
-%   suggested, and ICARemove holds what came of it. Only while ICA.Enabled
-%   is on.
+%   FitSamples, and Tolerance while it is not NaN: a hash without it is
+%   the one made before the option existed), with D's chosen components
+%   (ICARemove) and the key of the model they were chosen on
+%   (ICAModelKey). Not Selection, LineHz or the Suggest_* rules: they
+%   decide only what a dataset never reviewed is suggested, and ICARemove
+%   holds what came of it. Only while ICA.Enabled is on.
 fit = ["Method" "NumComponents" "FitHighpassHz" "FitSegmentSec" "FitSamples"];
 p = struct();
 for f = fit(isfield(c.ICA, cellstr(fit)))
     p.(f) = c.ICA.(f);
+end
+if isfield(c.ICA, 'Tolerance') && ~isnan(c.ICA.Tolerance)
+    p.Tolerance = c.ICA.Tolerance;
 end
 p.Remove = d.ICARemove;
 p.ModelKey = d.ICAModelKey;

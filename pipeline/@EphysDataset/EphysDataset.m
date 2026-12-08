@@ -1956,7 +1956,9 @@ classdef EphysDataset < handle
             %   rank. The fit sample (prepareICA): segments of FitSegmentSec
             %   seconds spread evenly over the recording, high-passed at
             %   FitHighpassHz (0 = none), max(FitSamples, 30 x channels^2)
-            %   rows. Selection "manual" (a run stops on a dataset whose
+            %   rows. Tolerance: the fit's convergence threshold (icaFit's
+            %   Tolerance; NaN = the method's own, 1e-7 for picard, 1e-6 for
+            %   rica). Selection "manual" (a run stops on a dataset whose
             %   components were not chosen, icaProblems) | "auto" (icaSuggest
             %   chooses for a dataset never reviewed). LineHz and the
             %   Suggest_* thresholds are icaFit's line ratio and icaSuggest's
@@ -1969,6 +1971,7 @@ classdef EphysDataset < handle
                 'FitHighpassHz', 1, ...          % Hz; high-pass of the fit sample (0 = none)
                 'FitSegmentSec', 2, ...          % s; length of each segment of the fit sample
                 'FitSamples',    2^20, ...       % rows of the fit sample (at least 30 x channels^2)
+                'Tolerance',     NaN, ...        % convergence threshold of the fit; NaN = the method's own
                 'Selection',     "manual", ...   % "manual" | "auto"
                 'LineHz',        60, ...         % line frequency of the lineRatio measure
                 'Suggest_Breadth',       0.8, ...
@@ -2115,7 +2118,8 @@ classdef EphysDataset < handle
             %   true or false, Method "picard" or "rica", NumComponents NaN
             %   or a whole number of 1 or more, FitHighpassHz 0 or more,
             %   FitSegmentSec more than 0, FitSamples a whole number of 1 or
-            %   more, Selection "manual" or "auto", LineHz more than 0, each
+            %   more, Tolerance NaN (the method's own) or more than 0,
+            %   Selection "manual" or "auto", LineHz more than 0, each
             %   Suggest_* a number (NaN = rule off).
             c = EphysDataset.normalizeICA(c);
             bad = @(what) error('EphysDataset:ICA:Bad', 'ArtifactConfig.ICA.%s', what);
@@ -2140,6 +2144,9 @@ classdef EphysDataset < handle
             end
             if ~(num(c.FitSamples) && isfinite(c.FitSamples) && c.FitSamples >= 1 && c.FitSamples == round(c.FitSamples))
                 bad("FitSamples must be a whole number of 1 or more.");
+            end
+            if ~(num(c.Tolerance) && (isnan(c.Tolerance) || (isfinite(c.Tolerance) && c.Tolerance > 0)))
+                bad("Tolerance must be NaN (the method's default) or a positive number.");
             end
             if ~(num(c.LineHz) && isfinite(c.LineHz) && c.LineHz > 0)
                 bad("LineHz must be a positive frequency.");

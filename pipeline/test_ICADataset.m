@@ -331,6 +331,17 @@ nFits = 0;
 stC = dsF2.prepareICA(ProgressFcn=@countProgress);
 check(nFits == 0 && stC.created == st1.created && stC.key == st1.key && isequal(stC.U, st1.U), ...
     'a new object: the model read from <Name>_ica.mat, no fit');
+check(isnan(dsF.ArtifactConfig.ICA.Tolerance) && st1.options.Tolerance == 1e-6 && ~contains(st1.inputs, "Tolerance"), ...
+    'Tolerance NaN (the default): rica''s own 1e-6 is run, and the fingerprint has no Tolerance (as before the option)');
+dsT = EphysDataset(fitDir);
+dsT.OutputDir = fullfile(root, 'outTolerance');
+setICA(dsT, icaF);
+setICA(dsT, struct('Tolerance', 1e-4));
+nFits = 0;
+stT = dsT.prepareICA(ProgressFcn=@countProgress);
+check(nFits > 0 && stT.options.Tolerance == 1e-4 && stT.options.Solver.GradientTolerance == 1e-4 ...
+    && contains(stT.inputs, """Tolerance""") && stT.key ~= st1.key, ...
+    'ICA.Tolerance set: it reaches the fit (icaFit''s Tolerance, rica''s GradientTolerance) and the fingerprint, so another model');
 dsF.ManualArtifacts = zeros(0, 2);
 setICA(dsF, struct('LineHz', 50, 'Selection', "manual", 'Suggest_Breadth', 0.5));
 nFits = 0;

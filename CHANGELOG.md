@@ -225,6 +225,14 @@ says how to cut a release.
 
 ### Added
 
+- ICA denoising: the fit's convergence threshold is a setting, `ICA.Tolerance` (`NaN`, the default: the method's
+  own, 1e-7 for Picard, 1e-6 for RICA), passed to `icaFit`'s `Tolerance`. A larger value stops the fit sooner,
+  for a fit that ends with *did not converge*; that message now names the setting. On the Artifacts tab's ICA
+  settings: **Convergence tolerance** with **Method's default** (ticked, the field shows the method's own). The
+  model's fingerprint and the outputs' `options_hash` hold it only while it is set, so the models fitted before
+  keep their keys (and the components picked on them) and no output turns stale. `EphysDataset.validateICA` and
+  the config's `validate` refuse a value that is not `NaN` or above 0.
+
 - Precompute for curation: after a copy, the slow work curation waits for is done ahead of time. New class
   `SessionPrecompute` runs four steps on copied session folders with a pipeline config: **trial pairing** (the
   digital lines kept in `<Name>_events.mat`; with `Behavior.AutoApprove` a matching pairing approved),

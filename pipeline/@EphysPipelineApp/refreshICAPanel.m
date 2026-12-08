@@ -2,8 +2,10 @@ function refreshICAPanel(obj)
 %refreshICAPanel  The Artifacts tab's ICA settings tab for the active dataset.
 %   Every control but Enable ICA denoising is live only while it is ticked,
 %   and the settings are shown only then (they take no room while ICA is
-%   off); the Components number only while Automatic is unticked; ICA
-%   components... only with a dataset, Fit ticked only with a scanned
+%   off); the Components number only while Automatic is unticked, the
+%   Convergence tolerance only while Method's default is unticked (ticked,
+%   it shows the method's own, icaFit's: 1e-7 for Picard, 1e-6 for RICA);
+%   ICA components... only with a dataset, Fit ticked only with a scanned
 %   project. The line below says the active
 %   dataset's state, from its properties and files only, never fitting
 %   (the fit can take minutes): whether a model was fitted (ICAState, or
@@ -23,9 +25,17 @@ if isempty(obj.ICAEnableCheckBox) || ~isvalid(obj.ICAEnableCheckBox); return; en
 signTab = onCleanup(@() obj.syncArtSettingsTabs());   %#ok<NASGU> the status line in red signs the ICA tab
 onOff = @(tf) matlab.lang.OnOffSwitchState(logical(tf));
 on = logical(obj.ICAEnableCheckBox.Value);
-set([obj.ICAMethodDropDown, obj.ICAComponentsAutoCheckBox, obj.ICAHighpassField, obj.ICASelectionDropDown], ...
-    'Enable', onOff(on));
+set([obj.ICAMethodDropDown, obj.ICAComponentsAutoCheckBox, obj.ICAHighpassField, ...
+    obj.ICAToleranceDefaultCheckBox, obj.ICASelectionDropDown], 'Enable', onOff(on));
 obj.ICAComponentsField.Enable = onOff(on && ~obj.ICAComponentsAutoCheckBox.Value);
+obj.ICAToleranceField.Enable = onOff(on && ~obj.ICAToleranceDefaultCheckBox.Value);
+if obj.ICAToleranceDefaultCheckBox.Value   % the method's own, as icaFit runs it (its solverLimits)
+    tol = 1e-7;                            % picard (python-picard's tol)
+    if string(obj.ICAMethodDropDown.Value) == "rica"
+        tol = 1e-6;                        % rica's GradientTolerance
+    end
+    obj.ICAToleranceField.Value = tol;
+end
 sg = obj.ICAMethodDropDown.Parent;   % the settings' grid takes no room while ICA is off
 sg.Visible = onOff(on);
 sg.Parent.RowHeight{sg.Layout.Row} = 0;

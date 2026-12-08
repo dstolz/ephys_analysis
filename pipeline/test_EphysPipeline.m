@@ -236,12 +236,18 @@ cRule.ICA.Suggest_CarCorr = NaN; cRule.ICA.Suggest_LineRatio = 3; cRule.ICA.Sugg
 check(isequal(hashes(cRule), hKey), ...
     'Selection, LineHz and the Suggest_* rules alone change no hash (the same components of the same model are removed)');
 fitOk = true;
-fitChange = {'Method', "picard"; 'NumComponents', 3; 'FitHighpassHz', 2; 'FitSegmentSec', 4; 'FitSamples', 5000};
+fitChange = {'Method', "picard"; 'NumComponents', 3; 'FitHighpassHz', 2; 'FitSegmentSec', 4; 'FitSamples', 5000; ...
+    'Tolerance', 1e-5};
 for k = 1:size(fitChange, 1)
     cF = cfgOn; cF.ICA.(fitChange{k, 1}) = fitChange{k, 2};
     fitOk = fitOk && all(hashes(cF) ~= hKey);
 end
-check(fitOk, 'each fit option (Method, NumComponents, FitHighpassHz, FitSegmentSec, FitSamples) changes every hash');
+check(fitOk, 'each fit option (Method, NumComponents, FitHighpassHz, FitSegmentSec, FitSamples, Tolerance) changes every hash');
+noTol = struct('Probe', cfgOn.Probe, 'Reference', cfgOn.Reference, 'ICA', rmfield(cfgOn.ICA, 'Tolerance'), ...
+    'Artifacts', cfgOn.Artifacts, 'Signals', cfgOn.Signals, 'Spikes', cfgOn.Spikes, 'Sorting', cfgOn.Sorting, ...
+    'Export', cfgOn.Export);
+check(isnan(cfgOn.ICA.Tolerance) && isequal(hashes(noTol), hKey), ...
+    'Tolerance NaN (the method''s own): the hashes of an ICA section without the field (outputs made before it stay current)');
 ticksOk = true;
 for t = ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]
     cT = cfgOn; cT.Signals.(t) = false;

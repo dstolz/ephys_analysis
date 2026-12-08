@@ -440,6 +440,8 @@ classdef EphysPipelineApp < handle
         ICAComponentsAutoCheckBox  matlab.ui.control.CheckBox     % ICA.NumComponents NaN = automatic (the rank)
         ICAComponentsField         matlab.ui.control.NumericEditField   % ICA.NumComponents when not automatic
         ICAHighpassField           matlab.ui.control.NumericEditField   % ICA.FitHighpassHz
+        ICAToleranceDefaultCheckBox matlab.ui.control.CheckBox    % ICA.Tolerance NaN = the method's own
+        ICAToleranceField          matlab.ui.control.NumericEditField   % ICA.Tolerance when not the method's own
         ICASelectionDropDown       matlab.ui.control.DropDown     % ICA.Selection: manual / auto
         ICAStatusLabel             matlab.ui.control.Label        % the active dataset's components, or what a run would stop on
         ICAComponentsButton        matlab.ui.control.Button       % ICA components...: the active dataset's components (onICAComponents)

@@ -191,6 +191,9 @@ end
 if ~(isfinite(I.FitSamples) && I.FitSamples >= 1 && I.FitSamples == round(I.FitSamples))
     add("reference", "ICA.FitSamples", "error", "ICA.FitSamples must be a positive whole number.");
 end
+if ~(isnan(I.Tolerance) || (isfinite(I.Tolerance) && I.Tolerance > 0))
+    add("reference", "ICA.Tolerance", "error", "ICA.Tolerance must be NaN (the method's default) or a positive number.");
+end
 if ~ismember(I.Selection, ["manual" "auto"])
     add("reference", "ICA.Selection", "error", "ICA.Selection must be ""manual"" or ""auto"".");
 end

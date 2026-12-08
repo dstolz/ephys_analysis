@@ -714,6 +714,8 @@ function buildICAPanel(obj, parent, changed)
 % Enable is ticked: refreshICAPanel), then the active dataset's state, on
 % the tab PARENT. FitSegmentSec, FitSamples, LineHz and the Suggest_*
 % rules have no control (gatherICASection keeps the config's values).
+% Convergence tolerance (ICA.Tolerance) shows the method's own while
+% Method's default is ticked (refreshICAPanel).
 ig = uigridlayout(parent, [3 3]);
 ig.RowHeight   = {'fit', 0, 'fit'};   % the settings' row: no room while ICA is off (refreshICAPanel)
 ig.ColumnWidth = {'1x', 'fit', 'fit'};
@@ -744,11 +746,11 @@ obj.ICAFitTickedButton = uibutton(ig, "Text", "Fit ticked", "Enable", "off", ...
 place(obj.ICAFitTickedButton, 1, 3);
 
 % the settings: two label / field pairs a row, as the weighted CAR's
-sg = uigridlayout(ig, [3 5]);
+sg = uigridlayout(ig, [4 5]);
 sg.Layout.Row = 2; sg.Layout.Column = [1 3];
 sg.Visible = "off";
 sg.Padding = [0 0 0 0]; sg.RowSpacing = 4; sg.ColumnSpacing = 6;
-sg.RowHeight = {22, 22, 22};
+sg.RowHeight = {22, 22, 22, 22};
 sg.ColumnWidth = {'fit', 40, 'fit', 'fit', '1x'};
 place(uilabel(sg, "Text", "Method:"), 1, 1);
 obj.ICAMethodDropDown = uidropdown(sg, ...
@@ -782,8 +784,26 @@ obj.ICAHighpassField = uieditfield(sg, "numeric", "Value", 1, "Limits", [0 Inf],
     "ValueChangedFcn", changed);
 place(obj.ICAHighpassField, 2, 5);
 
+tg = uigridlayout(sg, [1 4]);   % its own label column, as the row below
+tg.Layout.Row = 3; tg.Layout.Column = [1 5];
+tg.Padding = [0 0 0 0]; tg.ColumnSpacing = 6;
+tg.ColumnWidth = {'fit', 70, 'fit', '1x'};
+uilabel(tg, "Text", "Convergence tolerance:");
+obj.ICAToleranceField = uieditfield(tg, "numeric", "Value", 1e-7, "Limits", [0 Inf], ...
+    "LowerLimitInclusive", "off", "ValueDisplayFormat", "%.3g", "Enable", "off", ...
+    "Tooltip", "The fit stops once its convergence measure is below this: for Picard the largest entry of its " + ...
+        "projected gradient (default 1e-7), for RICA its gradient tolerance (default 1e-6). When a fit ends with " + ...
+        """did not converge"", raise it ten times at a time (Picard: 1e-6, then 1e-5); a smaller value fits more " + ...
+        "closely and takes longer. Another value fits another model, and its components are picked again." + ...
+        newline + "Script name: ICA.Tolerance", ...
+    "ValueChangedFcn", changed);
+obj.ICAToleranceDefaultCheckBox = uicheckbox(tg, "Text", "Method's default", "Value", true, "Enable", "off", ...
+    "Tooltip", "Tolerance = NaN (default): the method's own, 1e-7 for Picard, 1e-6 for RICA (shown in the " + ...
+        "field). Untick to give a value." + newline + "Script name: ICA.Tolerance", ...
+    "ValueChangedFcn", changed);
+
 pg = uigridlayout(sg, [1 2]);   % its own label column: the long label would widen the rows above
-pg.Layout.Row = 3; pg.Layout.Column = [1 5];
+pg.Layout.Row = 4; pg.Layout.Column = [1 5];
 pg.Padding = [0 0 0 0]; pg.ColumnSpacing = 6;
 pg.ColumnWidth = {'fit', '1x'};
 uilabel(pg, "Text", "Components picked:");

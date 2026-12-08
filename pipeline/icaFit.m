@@ -106,7 +106,8 @@ function model = icaFit(X, opts)
 %                     python-picard), 1000 for rica (its IterationLimit).
 %     Tolerance       NaN (default) = 1e-7 for picard (the gradient test
 %                     above, as python-picard), 1e-6 for rica (its
-%                     GradientTolerance).
+%                     GradientTolerance). A larger value stops the fit
+%                     sooner. The pipeline passes ICA.Tolerance.
 %     ProgressFcn     [] (default) or ProgressFcn(FRACTION, MESSAGE), called
 %                     while the components are rotated and before they are
 %                     measured; it may throw to stop the fit (a canceled
@@ -421,8 +422,8 @@ conv = struct('criterion', "max |projected relative gradient| of Picard-O (tanh 
 iters = NaN;
 if ~(g < tol)
     error('icaFit:NotConverged', ['Picard did not converge in %d iterations: the largest projected ' ...
-        'gradient is %.3g, above Tolerance %.3g. Raise MaxIterations, or fit on more samples.'], ...
-        maxIter, g, tol);
+        'gradient is %.3g, above Tolerance %.3g. Raise Tolerance%s or MaxIterations, or fit on more ' ...
+        'samples.'], maxIter, g, tol, toleranceWhere());
 end
 
     function iteration(n, gn)
@@ -485,7 +486,8 @@ while ~settled && rounds < 5
     perFit = max(perFit, n);
     if hitLimit || contains(lower(string(wmsg) + " " + string(wid)), ["converge" "iteration"])
         error('icaFit:NotConverged', ['rica did not converge in %d iterations (fit %d)%s. Raise ' ...
-            'MaxIterations, or fit on more samples.'], maxIter, rounds, warnText(wmsg));
+            'Tolerance%s (now %.3g) or MaxIterations, or fit on more samples.'], maxIter, rounds, ...
+            warnText(wmsg), toleranceWhere(), tol);
     end
     Wt = ricaWeights(mdl, Z, k);
     newSigma = ones(k, 1);
@@ -573,6 +575,12 @@ t = '';
 if ~isempty(msg)
     t = [': ' char(msg)];
 end
+end
+
+
+function t = toleranceWhere()
+%toleranceWhere  Where the pipeline sets Tolerance, for the NotConverged messages.
+t = ' (in the pipeline: ICA.Tolerance, Convergence tolerance on the app''s ICA tab)';
 end
 
 

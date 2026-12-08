@@ -24,7 +24,9 @@ function st = prepareICA(obj, opts)
 %   memory of an edge has fallen to 1e-6) and trimmed back to the segment.
 %   The rows inside the manual artifact periods (ManualArtifacts) are left
 %   out of the fit (icaFit's Exclude) and used for its artifactRatio
-%   measure. The sample must fit in memory: on Windows, its rows x
+%   measure. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
+%   threshold (NaN = the method's own); a fit that does not reach it is
+%   the error icaFit:NotConverged. The sample must fit in memory: on Windows, its rows x
 %   channels in double, with icaFit's working copies, are compared with
 %   80% of the largest array MATLAB can make, and a sample that does not
 %   fit is an error (EphysDataset:prepareICA:Memory) that names
@@ -36,8 +38,9 @@ function st = prepareICA(obj, opts)
 %   reused while its fingerprint matches: the reader, the recording files
 %   (names, modified times), the sample count, rate and channel count, the
 %   channels fitted, and ICA.Method, NumComponents, FitHighpassHz,
-%   FitSegmentSec and FitSamples. Not the manual periods, Selection, LineHz
-%   or the Suggest_* rules: changing those keeps the model (the measures
+%   FitSegmentSec, FitSamples and Tolerance (only when not NaN, so the
+%   models fitted before it existed keep their keys). Not the manual
+%   periods, Selection, LineHz or the Suggest_* rules: changing those keeps the model (the measures
 %   icaSuggest reads were taken at the LineHz of the fit). ST.key names the
 %   model itself: optionsHash of the fingerprint, how it was made ("fit" or
 %   "given"), the channels fitted and U (a chain of optionsHash over U's
@@ -255,7 +258,7 @@ else
         fitProgress = @(f, msg) report(nSeg + 3 * nSeg * f, total, msg, "fit", f);
     end
     model = icaFit(X, Fs=Fs, Method=c.Method, NumComponents=c.NumComponents, Exclude=exclude, ...
-        SegmentSamples=segLen, LineHz=c.LineHz, ProgressFcn=fitProgress);
+        SegmentSamples=segLen, LineHz=c.LineHz, Tolerance=c.Tolerance, ProgressFcn=fitProgress);
     X = []; %#ok<NASGU> frees the sample
 end
 

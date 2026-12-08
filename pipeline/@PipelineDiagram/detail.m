@@ -254,7 +254,8 @@ if ~I.Enabled
 end
 G = cfg.Signals;
 target = "ICAEnableCheckBox,ICAMethodDropDown,ICAComponentsAutoCheckBox,ICAComponentsField," + ...
-    "ICAHighpassField,ICASelectionDropDown,ICAComponentsButton,ICAFitTickedButton";
+    "ICAHighpassField,ICAToleranceDefaultCheckBox,ICAToleranceField,ICASelectionDropDown," + ...
+    "ICAComponentsButton,ICAFitTickedButton";
 if isnan(I.NumComponents)
     comps = "components: automatic";
 else
@@ -268,6 +269,9 @@ end
 lines = [sprintf("%s, %s", I.Method, comps), ...
     hp + sprintf(", %g s segments", I.FitSegmentSec), ...
     sprintf("fit sample about %.0f rows", I.FitSamples)];
+if ~isnan(I.Tolerance)   % the method's own otherwise: not said, as before the option
+    lines(end+1) = sprintf("convergence tolerance %.3g", I.Tolerance);
+end
 if I.Selection == "manual"
     lines(end+1) = "components picked by hand";
 else

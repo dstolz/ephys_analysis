@@ -6,7 +6,10 @@ function [inputs, ch, fp] = icaFingerprint(obj, c, ~)
 %   stand) and INPUTS, as JSON text, what the model depends on but the
 %   files' modified times: the reader, the recording files, the sample
 %   count, rate and channel count, CH, and the options Method,
-%   NumComponents, FitHighpassHz, FitSegmentSec and FitSamples. Not the
+%   NumComponents, FitHighpassHz, FitSegmentSec, FitSamples and Tolerance.
+%   Tolerance only when it is not NaN (the method's own): a fingerprint
+%   without it is the one made before the option existed, so the models
+%   fitted then are reused and keep their keys. Not the
 %   manual artifact periods (left out of the fit), Selection, LineHz or
 %   the Suggest_* rules: changing those keeps the model. A held state
 %   (ICAState.inputs) is used while INPUTS match, as WCARState is; the
@@ -30,6 +33,9 @@ s = struct('schema', "ica-state/1", 'reader', string(obj.Reader.Kind), ...
     'files', {cellstr(obj.Files(:).')}, 'nSamples', N, 'fs', obj.Fs, 'nChannels', nCh, ...
     'channels', ch, 'Method', string(c.Method), 'NumComponents', c.NumComponents, ...
     'FitHighpassHz', c.FitHighpassHz, 'FitSegmentSec', c.FitSegmentSec, 'FitSamples', c.FitSamples);
+if ~isnan(c.Tolerance)   % only when set, so the fingerprints made before the option stay as they were
+    s.Tolerance = c.Tolerance;
+end
 inputs = string(jsonencode(s));
 fp = "";
 if nargout < 3

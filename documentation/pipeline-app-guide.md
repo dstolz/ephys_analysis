@@ -475,6 +475,11 @@ See [Lab database](database.md) for the details.
   ([Installation](../pipeline/INSTALL.md) says more). Or set **Method** to
   *RICA (MATLAB)*, which needs the Statistics and Machine Learning Toolbox and
   nothing else.
+- **The ICA fit says it "did not converge".** The fit stopped before it
+  settled. On the Artifacts tab (**ICA**), untick **Method's default** next
+  to **Convergence tolerance** and type a larger number: ten times the one
+  shown (1e-6 in place of Picard's 1e-7), then ten times again if it still
+  fails. Then press **ICA components...** (or **Fit ticked**) again.
 - **A channel was switched off in RHX during a recording.** The recording is
   read as if that channel had been off from the start: its channels are the
   ones every file of the recording holds. **Dataset → View manifest...**

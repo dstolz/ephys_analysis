@@ -13,11 +13,27 @@ function [Y, W] = picardoProgress(X, m, maxiter, tol, lambda_min, ls_tries, iter
 %   picard(X, 'mode', 'ortho', 'whiten', false, 'w_init', eye(N)) did:
 %   with Picard's defaults M 7, LAMBDA_MIN 0.01, LS_TRIES 10.
 %
+%   X may be a gpuArray (icaFit's Device "gpu"): the work over the samples
+%   (the score, its derivative, the gradient, the rotations of Y and the
+%   loss) then runs on the GPU, and Y is a gpuArray. The small results (the
+%   [N x N] gradient, the [N x 1] score derivative, the loss) are brought
+%   back to the host as they are made (gather), so the rest of the
+%   iteration (the signs, the L-BFGS memory, the line search's tests, expm,
+%   W) is the CPU's, as it is for an X on the host.
+%
 %   Copied from picardo.m of Picard's MATLAB code
 %   (https://github.com/pierreablin/picard, matlab_octave; the copy in
 %   toolboxes/picard_matlab), which has no hook for progress. Changed: the
 %   VERBOSE argument is ITERFCN, called where picardo printed, and earlier
-%   in the iteration. Nothing else.
+%   in the iteration; the small results are brought to the host (above);
+%   and the loss is summed over the whole of Y at once, in one working
+%   array, instead of a row at a time: a row of Y is strided in memory, so
+%   this is about 1.7 times faster on the CPU (the loss is most of an
+%   iteration's time there: the line search evaluates it at every try). It
+%   is the same loss up to rounding, and the loss only decides whether the
+%   line search takes a step, so the result is picardo's; a step taken or
+%   not on a difference at rounding level can make it differ in the last
+%   digits. Nothing else.
 %
 %   Picard-O: Pierre Ablin, Jean-Francois Cardoso, Alexandre Gramfort,
 %   "Faster ICA under orthogonal constraint", ICASSP 2018,
@@ -142,13 +158,20 @@ function [score] = score(Y)
 end
 
 function [dscore] = score_der(psiY)
-    dscore = -mean(psiY.^2, 2) + 1.;
+    dscore = host(-mean(psiY.^2, 2) + 1.);
 end
 
 function [grad] = gradient(Y, psiY)
     % Compute the gradient for the current signals
     T = size(Y, 2);
-    grad = (psiY * Y') / T;
+    grad = host((psiY * Y') / T);
+end
+
+function x = host(x)
+    % The array on the host: a gpuArray gathered, anything else as it is.
+    if isa(x, 'gpuArray')
+        x = gather(x);
+    end
 end
 
 function [hess] = proj_hessian_approx(Y, psidY_mean, G)
@@ -171,14 +194,20 @@ function [direction] = solve_hessian(G, h)
 end
 
 function [output] = loss(Y, signs)
-    % Returns the loss function, evaluated for the current signals
-    output = 0.;
-    [N, T] = size(Y);
-    for ii=1:N
-        y = Y(ii, :);
-        s = signs(ii, :);
-        output = output + s * (sum(abs(y) + log1p(exp(-2. * abs(y))))) / T;
-    end
+    % Returns the loss function, evaluated for the current signals:
+    % sum over the rows i of signs(i) * mean(abs(y) + log1p(exp(-2 * abs(y))))
+    % (log cosh(y) + log 2, without overflow), as picardo.m's loop over the
+    % rows, but over the whole of Y at once (its rows are strided in
+    % memory). One working array, A, each step in place: it costs one copy
+    % of Y, not one per operation.
+    T = size(Y, 2);
+    A = abs(Y);
+    s = sum(A, 2);
+    A = A .* -2.;
+    A = exp(A);
+    A = log1p(A);
+    s = s + sum(A, 2);
+    output = host(signs.' * s) / T;
 end
 
 function [direction] = l_bfgs_direction(G, h, s_list, y_list, r_list)

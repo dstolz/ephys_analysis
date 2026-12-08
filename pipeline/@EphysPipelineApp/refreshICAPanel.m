@@ -4,7 +4,8 @@ function refreshICAPanel(obj)
 %   and the settings are shown only then (they take no room while ICA is
 %   off); the Components number only while Automatic is unticked, the
 %   Convergence tolerance only while Method's default is unticked (ticked,
-%   it shows the method's own, icaFit's: 1e-7 for Picard, 1e-6 for RICA);
+%   it shows the method's own, icaFit's: 1e-7 for Picard, 1e-6 for RICA),
+%   Fit on only for Picard (RICA always fits on the CPU; the value is kept);
 %   ICA components... only with a dataset, Fit ticked only with a scanned
 %   project. The line below says the active
 %   dataset's state, from its properties and files only, never fitting
@@ -29,6 +30,7 @@ set([obj.ICAMethodDropDown, obj.ICAComponentsAutoCheckBox, obj.ICAHighpassField,
     obj.ICAToleranceDefaultCheckBox, obj.ICASelectionDropDown], 'Enable', onOff(on));
 obj.ICAComponentsField.Enable = onOff(on && ~obj.ICAComponentsAutoCheckBox.Value);
 obj.ICAToleranceField.Enable = onOff(on && ~obj.ICAToleranceDefaultCheckBox.Value);
+obj.ICADeviceDropDown.Enable = onOff(on && string(obj.ICAMethodDropDown.Value) == "picard");
 if obj.ICAToleranceDefaultCheckBox.Value   % the method's own, as icaFit runs it (its solverLimits)
     tol = 1e-7;                            % picard (python-picard's tol)
     if string(obj.ICAMethodDropDown.Value) == "rica"

@@ -1,7 +1,12 @@
 function report = refresh(obj, opts)
 %refresh  Parse headers and restore/refresh each dataset's manifest.
 %   P.refresh() runs, for every dataset in the project (or Datasets=):
-%     1. refreshMetadata()  - header-only metadata (Fs, channels, duration)
+%     1. refreshMetadata()  - header-only metadata (Fs, channels, duration).
+%                             A reader may keep what it read from each
+%                             file on this machine (RecordingFileIndex:
+%                             IntanReader's *.rhd headers), so only the
+%                             files new or changed since the last scan
+%                             are opened; refresh saves that index
 %     2. applyManifest()    - restore probe, exclusions, tags, manual artifacts,
 %                             sorting and behavior associations from disk
 %                             (as recorded, also while their files are not
@@ -27,7 +32,9 @@ function report = refresh(obj, opts)
 %     Datasets       indices into Datasets to refresh (default: all)
 %     ApplyManifest  logical (default true)
 %     WriteManifest  logical (default true)
-%     Force          logical (default false)  re-parse headers even if cached
+%     Force          logical (default false)  re-parse headers even if cached:
+%                    those a dataset already holds, and those the
+%                    RecordingFileIndex holds of an unchanged file
 %     ProgressFcn    ProgressFcn(i, n, name) called before each dataset
 %     CancelFcn      returns true to stop early (remaining datasets untouched)
 %     NewTags        tags given to each dataset whose first manifest this
@@ -70,6 +77,9 @@ okMan  = false(n, 1);
 isNew  = false(n, 1);
 msg    = strings(n, 1);
 newTags = newDatasetTags(opts.NewTags);
+if opts.Force   % every recording file is opened again, also one the RecordingFileIndex knows
+    fresh = RecordingFileIndex.bypass(); %#ok<NASGU> until refresh returns
+end
 
 for i = 1:n
     d = obj.Datasets(idx(i));
@@ -141,6 +151,7 @@ for i = 1:n
             'Manifest update failed for %s: %s', d.Name, ME.message);
     end
 end
+RecordingFileIndex.save();   % what was read from the recordings' files, for the next scan
 
 report = table(names, keys, okMeta, okMan, isNew, msg, ...
     'VariableNames', {'Dataset', 'Key', 'Metadata', 'Manifest', 'New', 'Message'});

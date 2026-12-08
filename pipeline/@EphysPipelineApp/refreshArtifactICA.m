@@ -18,20 +18,29 @@ function refreshArtifactICA(obj)
 %
 %   A window read without the ICA view (no model then: read before the
 %   ICA components window opened, or with ICA off) is read again
-%   (showArtifactView), as stored. Nothing drawn: nothing to do.
+%   (showArtifactView), as stored. Nothing drawn: only the strip under the
+%   plot follows (drawArtifactOverview: its ICA lines, the ticks and the
+%   component shown), as it does on every redraw.
 %
-%   See also onICAComponents, showArtifactView, drawArtifactView, artICAModel.
+%   See also onICAComponents, showArtifactView, drawArtifactView, artICAModel,
+%   drawArtifactOverview.
 
 w = obj.ArtView.win;
 if isempty(w) || ~isstruct(w) || isfield(w, 'error')
+    obj.drawArtifactOverview();   % the strip's ICA lines follow the window all the same
     return
 end
 d = obj.currentDataset();
-if isempty(d); return; end
+if isempty(d)
+    obj.drawArtifactOverview();
+    return
+end
 m = artICAModel(obj, d, false);
 if ~isfield(w, 'ica') || isempty(w.ica)
     if ~isempty(m.state)
         obj.showArtifactView();   % read again, as stored
+    else
+        obj.drawArtifactOverview();
     end
     return
 end

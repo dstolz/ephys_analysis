@@ -44,7 +44,9 @@ function results = run_all_tests(names, opts)
 %
 %   Every app reads and writes its preferences in a temporary file for the
 %   whole run (AppPrefs.useTemporary), so the run never touches your own
-%   and two MATLABs can run tests at once. Each failed check of a
+%   and two MATLABs can run tests at once. What the readers keep of the
+%   recording files they read goes to a temporary index too
+%   (RecordingFileIndex.useTemporary), not this machine's. Each failed check of a
 %   function-style suite is a failure of its own in the report
 %   (LegacySuiteTest.checkFailed). The run raises an error at the end when
 %   any test failed, so it can drive `matlab -batch` and CI:
@@ -89,6 +91,7 @@ if opts.Coverage ~= "" && opts.CoverageXML ~= ""
 end
 
 restorePrefs = AppPrefs.useTemporary(); %#ok<NASGU> no suite reads or writes your preferences
+restoreRecordings = RecordingFileIndex.useTemporary(); %#ok<NASGU> nor this machine's index of recording files
 
 functionSuites = findTestSuites(Kind="function");
 classSuites = findTestSuites(Kind="class");

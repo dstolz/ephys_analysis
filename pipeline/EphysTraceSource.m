@@ -26,31 +26,45 @@ classdef EphysTraceSource < handle
     %     "signal"     Y.<TYPE> of an extract file (EphysDataset.toMat). A
     %                  -v7.3 file is HDF5 and its rows are read with h5read;
     %                  a -v7 file is loaded once and kept.
+    %     "components" the activity of each component of an ICA model
+    %                  (EphysDataset.prepareICA's state), one column per
+    %                  component: the recording as stored (readWindowUV,
+    %                  Reference=false: no ICA, no reference), its fitted
+    %                  channels less the model's mean, times U.' .* g with
+    %                  g = sqrt(mean(A.^2, 1)). Column k is then component
+    %                  k's contribution to the fitted channels in
+    %                  microvolts, as its RMS across them, signed. A long
+    %                  read is taken in pieces of at most ReadValues
+    %                  samples x recording channels. The strip under the
+    %                  app's Artifacts plot draws where they are active from
+    %                  its envelope; the Visualize tab does not list it
+    %                  (forDataset leaves it out).
     %
     %   Row k (1-based) of every kind is at (k-1)/Fs seconds on the
     %   recording's clock, as sorted spike times and the artifact periods.
     %   RecordingChannels gives the recording channel (1-based) each column
     %   holds, so probe layouts and the peak channels of sorted units apply
-    %   to any kind (NaN for AUX inputs).
+    %   to any kind (NaN for AUX inputs and ICA components).
     %
     %   Sources are built with the static constructors:
     %
-    %     S   = EphysTraceSource.forDataset(ds)    every kind the dataset has
+    %     S   = EphysTraceSource.forDataset(ds)    every kind the dataset has (not the components)
     %     src = EphysTraceSource.recording(ds)
     %     src = EphysTraceSource.binFile(ds)       or binFile(file) for any .bin
     %     src = EphysTraceSource.signal(file, "LFP")
+    %     src = EphysTraceSource.components(ds)    or components(ds, st) for the model ST
     %
     %   Nothing is ever written, and no file is held open between reads.
     %   stamp() says what read() depends on (the files with their sizes and
-    %   times, the reference), so a cache of it - the min / max envelope of
-    %   EphysTraceEnvelope - knows when it is out of date.
+    %   times, the reference, the ICA model), so a cache of it - the min /
+    %   max envelope of EphysTraceEnvelope - knows when it is out of date.
     %
     %   See also EphysTraceViewer, EphysTraceEnvelope, EphysDataset.readWindowUV,
     %   EphysDataset.toBin, EphysDataset.toMat, DatasetOutputs.
 
     properties (SetAccess = private)
-        Kind (1,1) string = ""                 % "recording" | "bin" | "signal"
-        Name (1,1) string = ""                 % "Recording", "Sorting .bin", "LFP", ...
+        Kind (1,1) string = ""                 % "recording" | "bin" | "signal" | "components"
+        Name (1,1) string = ""                 % "Recording", "Sorting .bin", "LFP", "ICA components", ...
         Note (1,1) string = ""                 % what the signal is, in words
         File (1,1) string = ""                 % the file read ("" for the recording)
         Fs (1,1) double = NaN                  % sample rate (Hz)
@@ -69,6 +83,10 @@ classdef EphysTraceSource < handle
         Reference (1,1) string {mustBeMember(Reference, ["pipeline" "none"])} = "pipeline"
         % Recording chunks kept in memory for readers without random access (bytes).
         ChunkCacheBytes (1,1) double = 1.5e9
+        % Components only: the most recording samples x channels one read of
+        % the recording takes; a longer read() is made of such pieces, so the
+        % memory it uses stays bounded whatever few components it returns.
+        ReadValues (1,1) double {mustBePositive} = 2^23
     end
 
     properties (Dependent)
@@ -83,6 +101,7 @@ classdef EphysTraceSource < handle
         Plan = []                              % streamPlan (readers without random access)
         PlanStarts = []                        % first row of each chunk
         Chunks = struct('index', {}, 'key', {}, 'X', {})   % most recent last
+        Model = []                             % components: key, nFitted, channels, mean and W (single)
     end
 
     methods
@@ -107,6 +126,8 @@ classdef EphysTraceSource < handle
                     X = readBin(obj, r0, n);
                 case "signal"
                     X = readSignal(obj, r0, n);
+                case "components"
+                    X = readComponents(obj, r0, n);
                 otherwise
                     error('EphysTraceSource:Empty', 'The source holds no signal.');
             end
@@ -166,6 +187,10 @@ classdef EphysTraceSource < handle
                 if ~isempty(local)
                     k = k + "|local:" + string(jsonencode(EphysDataset.localReferenceRecord(local)));
                 end
+            elseif obj.Kind == "components" && ~isempty(obj.Model)
+                % the model read with: another fit (another key, or U of another size) is another signal
+                k = k + "|" + obj.Dataset.Folder + "|model:" + obj.Model.key + "|" ...
+                    + obj.NumChannels + "x" + obj.Model.nFitted;
             end
         end
 
@@ -250,7 +275,8 @@ classdef EphysTraceSource < handle
             %   seconds), the rate, rows and columns, and the reference
             %   subtracted (appliedReference, the local one included) and the
             %   ICA components removed (appliedICA) or the .bin's type, scale and
-            %   offset. A file written again changes it.
+            %   offset, or for the components the recording's files and the
+            %   model's key. A file written again changes it.
             S = struct('kind', obj.Kind, 'signal', obj.SignalType, 'fs', obj.Fs, ...
                 'nSamples', obj.NumSamples, 'nChannels', obj.NumChannels);
             switch obj.Kind
@@ -271,6 +297,10 @@ classdef EphysTraceSource < handle
                 case "bin"
                     S.files = fileStamps(obj.File);
                     S.bin = obj.Bin;
+                case "components"
+                    d = obj.Dataset;
+                    S.files = fileStamps(fullfile(d.Folder, d.Files));
+                    S.model = obj.Model.key;
                 otherwise
                     S.files = fileStamps(obj.File);
                     S.hdf5 = obj.H5Path ~= "";
@@ -287,8 +317,12 @@ classdef EphysTraceSource < handle
             %   "pipeline" while its ICA model and choice are not settled
             %   (appliedICA not "" and ICAState not the model of ICAModelKey):
             %   a thread works on a copy of the dataset, so each would fit
-            %   the model again and settle the choice on its copy only.
-            tf = obj.Kind == "bin" || (obj.Kind == "recording" && isempty(obj.Plan));
+            %   the model again and settle the choice on its copy only. The
+            %   components are (they read the recording as the recording
+            %   read "none" does, through a reader with random access: no
+            %   ICA is applied and nothing is fitted; the model is the
+            %   source's own).
+            tf = obj.Kind == "bin" || (obj.Kind == "recording" && isempty(obj.Plan)) || obj.Kind == "components";
             if tf && obj.Kind == "recording" && obj.appliedICA() ~= ""
                 st = obj.Dataset.ICAState;
                 tf = isstruct(st) && isscalar(st) && isfield(st, 'key') ...
@@ -327,8 +361,9 @@ classdef EphysTraceSource < handle
             %   S = EphysTraceSource.forDataset(DS) returns a 1 x k array, the
             %   recording first when its files can be read, then the .bin
             %   (DS.BinFile) when it exists, then the extract's LFP, MUA,
-            %   SPIKE and AUX (DatasetOutputs.signalFile). A source that
-            %   cannot be opened is left out: SKIPPED says why, one string
+            %   SPIKE and AUX (DatasetOutputs.signalFile). Not the ICA
+            %   components (components): they are not a signal to view. A
+            %   source that cannot be opened is left out: SKIPPED says why, one string
             %   each, or without that output a warning does
             %   (EphysTraceSource:Skipped). Outputs=OUT reuses a
             %   DatasetOutputs of DS instead of scanning again.
@@ -534,6 +569,65 @@ classdef EphysTraceSource < handle
                 src.RecordingChannels = recordingChannels(info, nCols);
             end
         end
+
+        function src = components(ds, st)
+            %components  The activity of each component of the ICA model ST of dataset DS, one column each.
+            %   SRC = EphysTraceSource.components(DS) takes DS.ICAState;
+            %   components(DS, ST) the model ST (EphysDataset.prepareICA's
+            %   state: U [nComp x nFitted], A [nFitted x nComp], mean [1 x
+            %   nFitted], channels, the recording channels of U's columns,
+            %   and key), e.g. the one the ICA components window shows.
+            %   Column k ("IC<k>", microvolts) is component k's contribution
+            %   to the fitted channels as its RMS across them, signed: the
+            %   recording as stored less the mean, times U.' .* g, g =
+            %   sqrt(mean(A.^2, 1)). Nothing is fitted or read here. Error
+            %   EphysTraceSource:NoRandomAccess when DS's reader cannot read
+            %   a window of the recording, EphysTraceSource:NoModel when ST
+            %   is not such a model of DS's channels.
+            arguments
+                ds (1,1) EphysDataset
+                st = ds.ICAState
+            end
+            if isnan(ds.Fs) || isempty(ds.PerFile)
+                ds.refreshMetadata();
+            end
+            if ~ds.supportsRandomAccess()
+                error('EphysTraceSource:NoRandomAccess', ...
+                    'The ICA components of %s cannot be read: its reader cannot read a window of the recording.', ds.Name);
+            end
+            if ~(isstruct(st) && isscalar(st) && all(isfield(st, {'U', 'A', 'channels', 'key'})) && ~isempty(st.key))
+                error('EphysTraceSource:NoModel', '%s has no ICA model (EphysDataset.prepareICA''s state) to read the components of.', ds.Name);
+            end
+            U = double(st.U);
+            A = double(st.A);
+            ch = reshape(double(st.channels), 1, []);
+            [nComp, nFit] = size(U);
+            if nComp < 1 || nFit < 1 || ~isequal(size(A), [nFit nComp]) || numel(ch) ~= nFit ...
+                    || any(ch < 1 | ch > ds.NumChannels | ch ~= round(ch))
+                error('EphysTraceSource:NoModel', ['The ICA model given for %s is not one of its channels: U %s, A %s, ' ...
+                    '%d channel(s) fitted of %d.'], ds.Name, mat2str(size(U)), mat2str(size(A)), numel(ch), ds.NumChannels);
+            end
+            mu = zeros(1, nFit);
+            if isfield(st, 'mean') && numel(st.mean) == nFit
+                mu = reshape(double(st.mean), 1, []);
+            end
+            g = sqrt(mean(A .^ 2, 1));                % each component's RMS weight across the fitted channels
+            key = string(st.key);
+            src = EphysTraceSource();
+            src.Kind = "components";
+            src.Name = "ICA components";
+            src.Dataset = ds;
+            src.Fs = ds.Fs;
+            src.NumSamples = ds.NumSamples;
+            src.NumChannels = nComp;
+            src.ChannelNames = compose("IC%d", 1:nComp);
+            src.RecordingChannels = NaN(1, nComp);
+            src.Units = "uV";
+            src.Reference = "none";                   % read as stored
+            src.Note = "each ICA component's contribution, its RMS over the channels fitted, from the recording as stored";
+            src.Model = struct('key', key(1), 'nFitted', nFit, 'channels', ch, 'mean', single(mu), ...
+                'W', single(U.' .* g));
+        end
     end
 
     methods (Access = private)
@@ -575,6 +669,26 @@ classdef EphysTraceSource < handle
             % so a window across a chunk boundary is not read twice).
             while numel(obj.Chunks) > 2 && sum(arrayfun(@(c) numel(c.X) * 4, obj.Chunks)) > obj.ChunkCacheBytes
                 obj.Chunks(1) = [];
+            end
+        end
+
+        function X = readComponents(obj, r0, n)
+            % The components' activity over rows r0 .. r0+n-1: the recording
+            % as stored (no ICA, no reference) in pieces of at most
+            % ReadValues samples x recording channels, each reduced to the
+            % components at once.
+            d = obj.Dataset;
+            M = obj.Model;
+            X = zeros(n, obj.NumChannels, 'single');
+            rows = max(1, floor(obj.ReadValues / max(1, d.NumChannels)));
+            for a = 0:rows:n - 1
+                k = min(rows, n - a);
+                R = d.readWindowUV(r0 + a, k, Reference=false);   % Denoise follows Reference: off
+                if size(R, 1) ~= k
+                    error('EphysTraceSource:Short', 'Only %d of %d rows could be read from %s.', ...
+                        size(R, 1), k, d.Name);
+                end
+                X(a + (1:k), :) = (single(R(:, M.channels)) - M.mean) * M.W;
             end
         end
 

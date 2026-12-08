@@ -37,14 +37,36 @@ function drawArtifactView(obj)
 %   (ArtViewICADropDown) draws the window without ICA ("original"), with
 %   the components taken out ("after": the ICA components window's ticks
 %   while it is open, saved or not, else the dataset's choice;
-%   refreshArtifactICA), or that with the original under it in light blue
-%   ("overlay"). While the window is open and Follow component
-%   (ArtViewICAFollowCheckBox) is ticked, the lanes are the channels that
-%   carry most of the component it shows (the largest |mixing weight|, on
-%   the chosen shank; Channels: how many). The subtitle says which
-%   components are out, or why none is (not reviewed, the ICA fit
-%   canceled). With ICA unticked on its tab since the read, the
-%   window is drawn without ICA, as a run would read it.
+%   refreshArtifactICA), that with the original under it in light blue
+%   ("overlay"), or what the components take out: the window without ICA
+%   less the one with them out ("removed"). I over the plot switches to
+%   the original and back (onArtViewInput). While the window is open and
+%   Follow component (ArtViewICAFollowCheckBox) is ticked, the lanes are
+%   the channels that carry most of the component it shows (the largest
+%   |mixing weight|, on the chosen shank; Channels: how many). The
+%   subtitle says which components are out, or why none is (not reviewed,
+%   the ICA fit canceled). With ICA unticked on its tab since the read,
+%   the window is drawn without ICA, as a run would read it.
+%
+%   Heatmap (ArtViewHeatDropDown) draws a colored picture of the lanes'
+%   channels against time under them: blue negative, white zero, red
+%   positive (blueWhiteRed), full color at half the lane spacing, which the
+%   y label gives, so the voltage scale and Scale act on it as on the
+%   lanes. It shows what the component picked in the ICA components window
+%   brings to each channel ("component": the window without ICA less the
+%   window with that component alone taken out, kept with the window in
+%   win.ica.heat so a redraw does not work it out again), what the ticked
+%   components together take out ("removed"), both on a window with an
+%   ICA view and ICA on, or the signal the lanes draw ("signal"); each is
+%   centered as the lanes are, and a long window's bins are colored by
+%   their sample farthest from zero (EphysTraceViewer.signedExtreme). With
+%   Traces on top (ArtViewHeatTracesCheckBox) unticked it is drawn alone,
+%   a row for every channel on the shanks shown (Channels and Follow
+%   component do not apply, and are off), the scale fitted to it; past 40
+%   rows about 32 are labeled. The shading is drawn over it. The subtitle
+%   says which heatmap is drawn, or why none is (ICA off, no component
+%   picked); ArtView.drawn.heat says which for the marking band
+%   (onArtViewInput).
 %
 %   The dataset's bad channels and the Probe tab's exclusions are drawn
 %   light gray, "(bad)" / "(excluded)" after their names, "(bad, left out)"
@@ -61,7 +83,7 @@ function drawArtifactView(obj)
 %   recording under the plot follows (drawArtifactOverview).
 %
 %   See also showArtifactView, onArtViewInput, onDetectArtifacts, refreshVizShading,
-%   drawArtifactOverview.
+%   drawArtifactOverview, refreshArtifactICA, EphysTraceViewer.signedExtreme.
 
 ax = obj.ArtViewAxes;
 if isempty(ax) || ~isvalid(ax); return; end
@@ -97,6 +119,7 @@ if ~isempty(sel) && (isempty(w) || isfield(w, 'error') || ~isequal(sel.key, [w.k
 end
 if isempty(w) || isfield(w, 'error')
     obj.ArtView.drawn.key = [];
+    obj.ArtView.drawn.heat = "off";
     if isstruct(w) && isfield(w, 'error')
         msg = "Could not read the artifact: " + w.error;
     elseif ~V.previewed
@@ -116,6 +139,9 @@ end
 
 % --- the ICA view: the window without ICA, with the components out, or both -----
 [Xmain, Xorig, icaNote, comp] = icaView(obj, d, w);
+% --- the heatmap: which one, and whether the lanes are drawn over it ---------------
+[heat, heatNote, hk] = heatChoice(obj, d, w);
+heatOnly = heat ~= "off" && ~logical(obj.ArtViewHeatTracesCheckBox.Value);
 
 % --- what a run removes -------------------------------------------------------
 [m, nCh] = size(Xmain);
@@ -167,9 +193,12 @@ if isempty(pool)                             % none of their channels recorded
 end
 [~, ord] = sort(max(abs(Xc(focus, pool)), [], 1) ./ sd(pool), 'descend');
 nShow = min(numel(pool), max(1, round(obj.ArtViewChannelsField.Value)));
+if heatOnly
+    nShow = numel(pool);                     % the heatmap alone: every channel on the shanks shown
+end
 ch = pool(ord(1:nShow));
 followed = false;                            % the lanes follow the ICA component shown
-if ~isempty(comp.k)
+if ~isempty(comp.k) && ~heatOnly
     fch = reshape(double(comp.state.channels), 1, []);
     wt = reshape(abs(double(comp.state.A(:, comp.k))), 1, []);
     on = ismember(fch, pool);
@@ -195,6 +224,7 @@ Yo = [];                                     % the original under it (overlay)
 if ~isempty(Xorig)
     Yo = Xorig(:, ch) - median(Xorig(kept, ch), 1);
 end
+E = heatRows(obj, d, w, heat, hk, ch, kept, Y);   % the heatmap, a column per lane ([] = none)
 
 laneColor = repmat([0.1 0.1 0.1], nShow, 1);
 byShank = useProbe && logical(obj.ArtViewShankColorCheckBox.Value);
@@ -209,6 +239,8 @@ isOut = outName ~= "";
 laneColor(isOut, :) = repmat(leftOutColor(), nnz(isOut), 1);
 
 % --- lanes ---------------------------------------------------------------------
+fitTo = Y;                                   % what the scale is fitted to: the lanes,
+if heatOnly; fitTo = E; end                  % or the heatmap drawn alone
 scale = string(obj.ArtViewScaleDropDown.Value);
 fixed = scale == "manual" && obj.ArtViewLanesField.Value > 0;
 if fixed
@@ -218,18 +250,18 @@ elseif scale == "kept"
     % artifact's edges (or artifacts a run keeps) are clipped, not fitted.
     bg = ~(maskManual | maskDetected);
     if ~any(bg); bg = kept; end
-    half = min(6 * max(1.4826 * median(abs(Y(bg, :)), 1)), max(abs(Y), [], 'all'));
+    half = min(6 * max(1.4826 * median(abs(fitTo(bg, :)), 1)), max(abs(fitTo), [], 'all'));
 else
-    half = max(abs(Y), [], 'all');
+    half = max(abs(fitTo), [], 'all');
 end
 if ~fixed
     if ~(half > 0); half = 1; end
     half = half / V.gain;
 end
-clipped = any(abs(Y) > half, 'all');
+clipped = any(abs(fitTo) > half, 'all');
 Y = min(max(Y, -half), half);
 if ~isempty(Yo)
-    clipped = clipped || any(abs(Yo) > half, 'all');
+    clipped = clipped || (~heatOnly && any(abs(Yo) > half, 'all'));
     Yo = min(max(Yo, -half), half);
 end
 spacing = 2.1 * half;
@@ -250,9 +282,17 @@ maxBins = 10000 * detail;
 if ~isempty(Yo)
     [~, Yo] = envelope(t, Yo, removed, maxBins);   % binned as Y is: the same times
 end
+tHeat = t;
+if ~isempty(E)                               % binned as Y is, a bin colored by its extreme
+    [tHeat, E] = envelope(t, E, removed, maxBins);
+    if m > 2 * maxBins                       % each bin's min and max, interleaved
+        E = EphysTraceViewer.signedExtreme(E(1:2:end, :), E(2:2:end, :));
+        tHeat = (tHeat(1:2:end) + tHeat(2:2:end)) / 2;   % the bin's middle
+    end
+end
 [t, Y, removed] = envelope(t, Y, removed, maxBins);
 obj.ArtView.drawn = struct('key', key, 'span', span, 'factor', detail, ...
-    'decimated', m > 2 * maxBins, 'ch', ch, 'spacing', spacing);
+    'decimated', m > 2 * maxBins, 'ch', ch, 'spacing', spacing, 'heat', heat);
 
 % Removed samples are drawn one sample wider each side, so the red joins the black.
 wide = removed | [removed(2:end); false] | [false; removed(1:end-1)];
@@ -260,6 +300,12 @@ yKept = Y + offsets;    yKept(removed, :) = NaN;
 yRem  = Y + offsets;    yRem(~wide, :) = NaN;
 
 hold(ax, 'on');
+if ~isempty(E)                               % the heatmap, under everything else
+    drawHeat(ax, tHeat, E, offsets, spacing, span);
+    colormap(ax, blueWhiteRed(256));
+    set(ax, 'CLim', [-1 1] * half, 'YDir', 'normal');
+end
+overHeat = heat ~= "off";                    % the shading drawn over the heatmap
 col = artifactColors();
 if logical(obj.ArtViewShadeButton.Value)
     for i = find(shown).'
@@ -268,15 +314,16 @@ if logical(obj.ArtViewShadeButton.Value)
         if i == w.k
             r.Tag = 'artChosen';             % follows a Ctrl+drag of its bounds
         end
+        onTop(r, overHeat);
     end
     for i = 1:size(manual, 1)
-        xregion(ax, manual(i, 1), manual(i, 2), ...
-            'FaceColor', col.manual, 'FaceAlpha', 0.2, 'DisplayName', "Manual period");
+        onTop(xregion(ax, manual(i, 1), manual(i, 2), ...
+            'FaceColor', col.manual, 'FaceAlpha', 0.2, 'DisplayName', "Manual period"), overHeat);
     end
 end
 if ~isempty(sel)                     % the stretch measured (Measure), shading or not
-    xregion(ax, sel.span(1), sel.span(2), 'FaceColor', col.selection, 'FaceAlpha', 0.22, ...
-        'DisplayName', "Measured", 'Tag', 'artSelection');
+    onTop(xregion(ax, sel.span(1), sel.span(2), 'FaceColor', col.selection, 'FaceAlpha', 0.22, ...
+        'DisplayName', "Measured", 'Tag', 'artSelection'), overHeat);
 end
 % The chosen artifact's bounds, the lines a Ctrl+drag moves; where the
 % detector put them when they have been moved.
@@ -302,19 +349,28 @@ end
 keptName(isOut) = outName(isOut);
 % No legend: the Shanks buttons name the shanks' colors (syncControls) and
 % "?" the rest, so the plot keeps its height. The names stay on the lines.
-if ~isempty(Yo)                              % under the rest, a little wider, so it shows around it
-    drawLanes(ax, t, Yo + offsets, repmat(origColor(), nShow, 1), ...
-        repmat("Original (before ICA)", 1, nShow), 1.6);
+if ~heatOnly                                 % the lanes, unless the heatmap is drawn alone
+    if ~isempty(Yo)                          % under the rest, a little wider, so it shows around it
+        drawLanes(ax, t, Yo + offsets, repmat(origColor(), nShow, 1), ...
+            repmat("Original (before ICA)", 1, nShow), 1.6);
+    end
+    drawLanes(ax, t, yRem, repmat(red, nShow, 1), repmat("Removed (replaced)", 1, nShow));
+    drawLanes(ax, t, yKept, laneColor, keptName);
 end
-drawLanes(ax, t, yRem, repmat(red, nShow, 1), repmat("Removed (replaced)", 1, nShow));
-drawLanes(ax, t, yKept, laneColor, keptName);
 hold(ax, 'off');
 % Right-click on a lane offers to mark its channel bad (buildArtifactsTab's
 % menu); the lines and shadings carry the axes' menu, as theirs is their own.
 set(findobj(ax.Children, 'flat', '-property', 'ContextMenu'), 'ContextMenu', ax.ContextMenu);
 
+yTick = (0:nShow - 1) * spacing;             % bottom lane first
+yTickLabel = w.names(ch(end:-1:1)) + outLabel(end:-1:1);
+if nShow > 40                                % about 32 labels, evenly spaced, so they stay legible
+    labeled = unique(round(linspace(1, nShow, 32)));
+    yTick = yTick(labeled);
+    yTickLabel = yTickLabel(labeled);
+end
 set(ax, 'XLim', xl, 'YLim', [-0.5, nShow - 0.5] * spacing, 'TickLabelInterpreter', 'none', ...
-    'YTick', (0:nShow - 1) * spacing, 'YTickLabel', w.names(ch(end:-1:1)) + outLabel(end:-1:1));
+    'YTick', yTick, 'YTickLabel', yTickLabel);
 xlabel(ax, "Recording time (s)");
 ax.XAxis.Exponent = 0;                       % whole seconds, not an offset or a power of ten
 if w.k == 0
@@ -340,7 +396,7 @@ elseif w.k == 0
 else
     chText = sprintf("the %d of %d channels%s it is largest on", nShow, numel(pool), where);
 end
-view = w.view + icaNote;
+view = w.view + icaNote + heatNote;
 sub = chText + " | " + view;
 if strlength(sub) > 60
     sub = chText + newline + view;           % two lines fit a narrow plot
@@ -352,7 +408,121 @@ else
     scaleText = sprintf('Lanes %.3g uV apart', spacing);
 end
 if clipped; scaleText = scaleText + ", larger values clipped"; end
+if heat ~= "off"                             % the microvolts at full color (CLim)
+    scaleText = scaleText + sprintf(", color %s%.3g uV", char(177), half);
+end
 ylabel(ax, scaleText, 'Interpreter', 'none');
+end
+
+
+function [what, note, k] = heatChoice(obj, d, w)
+% The heatmap drawn under the lanes (WHAT: "off" | "component" | "removed" |
+% "signal"), the subtitle's words on it (NOTE, "" when none was asked for)
+% and the component it shows (K, "component" only): Heatmap
+% (ArtViewHeatDropDown) as the window W allows. "signal" works on any
+% window drawn; "removed" and "component" need its ICA view with ICA on,
+% and "component" the ICA components window open on D with a component
+% picked (Selected). Cheap, it works nothing out: syncControls calls it too.
+what = "off";
+note = "";
+k = [];
+if isempty(w) || ~isstruct(w) || isfield(w, 'error'); return; end
+want = string(obj.ArtViewHeatDropDown.Value);
+switch want
+    case "signal"
+        what = want;
+        note = ", heatmap: the signal";
+    case {"removed", "component"}
+        if ~(isfield(w, 'ica') && ~isempty(w.ica) && logical(obj.ICAEnableCheckBox.Value))
+            note = ", no heatmap (it needs ICA denoising on and a fitted model)";
+        elseif want == "removed"
+            what = want;
+            note = ", heatmap: what ICA removes";
+        else
+            dlg = icaDialogOn(obj, d);
+            if isempty(dlg) || isempty(dlg.Selected)
+                note = ", no heatmap (pick a component in ICA components...)";
+            else
+                what = want;
+                k = dlg.Selected;
+                note = sprintf(", heatmap: ICA component %d", k);
+            end
+        end
+end
+end
+
+
+function E = heatRows(obj, d, w, heat, k, ch, kept, Y)
+% The heatmap HEAT ([m x numel(CH)] microvolts, a column per lane; [] for
+% "off"): the lanes' signal Y ("signal"), as drawn; what the ticked
+% components take out ("removed": the window without ICA less the one with
+% them out, w.X); what component K brings ("component": componentHeat).
+% The last two are differences of signals as stored, which carry their DC,
+% so they are centered on the KEPT samples as the lanes are.
+switch heat
+    case "signal"
+        E = Y;
+        return
+    case "removed"
+        E = double(w.ica.before(:, ch)) - w.X(:, ch);
+    case "component"
+        H = componentHeat(obj, d, w, k);
+        E = double(H(:, ch));
+    otherwise
+        E = [];
+        return
+end
+E = E - median(E(kept, :), 1);
+end
+
+
+function H = componentHeat(obj, d, w, k)
+% What ICA component K of the open ICA components window's model brings to
+% every channel of the window W ([m x nChan] microvolts, single): the window
+% without ICA less the window with K alone taken out (artICASignal: through
+% the reference and the filter, so it stays right under a median
+% reference, where A(:, k) * s_k would not). Kept with the window
+% (ArtView.win.ica.heat, under artICAKey of the model and K), since every
+% redraw (the voltage scale, the shading, a zoom) would work it out again.
+dlg = icaDialogOn(obj, d);   % open: heatChoice picked "component"
+st = dlg.State;
+key = artICAKey(struct('state', st, 'remove', k));
+if isfield(w.ica, 'heat') && isstruct(w.ica.heat) && w.ica.heat.key == key
+    H = w.ica.heat.H;
+    return
+end
+H = single(double(w.ica.before) - artICASignal(d, w.ica, st, k));
+obj.ArtView.win.ica.heat = struct('key', key, 'H', H);
+end
+
+
+function drawHeat(ax, t, E, offsets, spacing, span)
+% The heatmap E ([bins x lanes], a column per lane, top first) as an image
+% under the lanes: a row per lane at its offset (OFFSETS), a column per bin
+% at its time T, colored through the axes' CLim. One lane is drawn a lane
+% (SPACING) tall rather than a microvolt, one bin across SPAN. It takes no
+% clicks, so a right-click reaches the axes' menu (the lane's channel).
+yd = [offsets(1), offsets(end)];
+if size(E, 2) == 1
+    E = [E, E];
+    yd = [spacing, -spacing] / 4;
+end
+xd = [t(1), t(end)];
+if size(E, 1) == 1
+    E = [E; E];
+    xd = span;
+end
+image(ax, 'CData', E.', 'XData', xd, 'YData', yd, 'CDataMapping', 'scaled', ...
+    'HitTest', 'off', 'PickableParts', 'none', 'Tag', 'artHeat');
+end
+
+
+function onTop(r, tf)
+% The shading R drawn over the heatmap while TF (xregion draws it under the
+% image otherwise); a release without the Layer property leaves it.
+if tf && isprop(r, 'Layer')
+    r.Layer = 'top';
+end
 end
 
 
@@ -410,7 +580,8 @@ end
 
 
 function [X, Xo, note, comp] = icaView(obj, d, w)
-% What the lanes draw (X), the original drawn under them (Xo, [] = none),
+% What the lanes draw (X: the window without ICA, with the components out,
+% or what they take out), the original drawn under them (Xo, [] = none),
 % the subtitle's words on ICA (NOTE, "" without an ICA view) and the
 % component whose channels the lanes follow (COMP.k [] = none, with its
 % model COMP.state): from the window's ICA view (win.ica), ICA
@@ -449,6 +620,14 @@ switch string(obj.ArtViewICADropDown.Value)
     case "overlay"
         Xo = double(ica.before);
         note = ", " + after + ", original in light blue";
+    case "removed"                           % what the components take out
+        X = double(ica.before) - w.X;
+        if ~isempty(r)
+            note = ", what ICA component(s) " + strjoin(string(r), ", ") + " take out";
+            if ica.live; note = note + " (ticked, not saved)"; end
+        else
+            note = ", what ICA removes: nothing (" + after + ")";
+        end
     otherwise
         note = ", " + after;
 end
@@ -503,11 +682,14 @@ function syncControls(obj, n, hasProbe, moved)
 % enable state of the viewer's controls. MOVED flags the moved ones. The
 % display controls apply while a window is drawn (an artifact or a
 % stretch), Go to while a dataset is active, Mark artifacts while a
-% window is drawn; marking stops when none is.
+% window is drawn; marking stops when none is. Channels and Follow
+% component do not apply while the heatmap is drawn alone (heatChoice, as
+% the draw that follows decides it), Traces on top while Heatmap is Off.
 has = n > 0;
 w = obj.ArtView.win;
 drawn = isstruct(w) && ~isfield(w, 'error');
 free = drawn && w.k == 0;
+heatOnly = heatChoice(obj, obj.currentDataset(), w) ~= "off" && ~logical(obj.ArtViewHeatTracesCheckBox.Value);
 onOff = @(tf) matlab.lang.OnOffSwitchState(tf);
 sp = obj.ArtViewSpinner;
 sp.Limits = [1 max(n, 1)];     % clamps Value
@@ -530,7 +712,7 @@ else
     obj.ArtViewGotoField.Value = [];   % no stretch shown: any time typed is a change, 0 included
 end
 obj.ArtViewContextField.Enable = onOff(has && ~free);
-obj.ArtViewChannelsField.Enable = onOff(drawn);
+obj.ArtViewChannelsField.Enable = onOff(drawn && ~heatOnly);
 obj.ArtViewScaleDropDown.Enable = onOff(drawn);
 obj.ArtViewLanesField.Enable = onOff(drawn);
 styleShankButtons(obj, drawn && hasProbe);
@@ -538,7 +720,9 @@ obj.ArtViewShankColorCheckBox.Enable = onOff(drawn && hasProbe);
 obj.ArtViewResetButton.Enable = onOff(drawn);
 icaOn = drawn && isfield(w, 'ica') && ~isempty(w.ica) && logical(obj.ICAEnableCheckBox.Value);
 obj.ArtViewICADropDown.Enable = onOff(icaOn);
-obj.ArtViewICAFollowCheckBox.Enable = onOff(icaOn && ~isempty(icaDialogOn(obj, obj.currentDataset())));
+obj.ArtViewICAFollowCheckBox.Enable = onOff(icaOn && ~isempty(icaDialogOn(obj, obj.currentDataset())) && ~heatOnly);
+obj.ArtViewHeatDropDown.Enable = onOff(drawn);
+obj.ArtViewHeatTracesCheckBox.Enable = onOff(drawn && string(obj.ArtViewHeatDropDown.Value) ~= "off");
 obj.ArtViewGotoField.Enable = onOff(~isempty(obj.currentDataset()));
 if ~isempty(obj.ArtMarkButton) && isvalid(obj.ArtMarkButton)   % in the Manual periods window, while it is open
     obj.ArtMarkButton.Enable = onOff(drawn);

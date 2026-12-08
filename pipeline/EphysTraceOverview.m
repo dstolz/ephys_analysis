@@ -22,7 +22,11 @@ classdef EphysTraceOverview < handle
     %                     excursion (an artifact) reaches its edge. Gray,
     %                     tagged 'OverviewSignal'; hidden while the envelope
     %                     is not built
-    %     a density line  (setRate) x (s), y (0 .. 1): the viewer's spikes
+    %     lines           (setRate) x (s), y (0 .. 1), each in its color and
+    %                     named (DisplayName): the viewer's spike density
+    %                     (one dark gray line), the app's ICA components'
+    %                     activity (two lines). Tagged 'OverviewRate'; the
+    %                     ones not given are hidden
     %     the view        (setView) a blue box, at least 0.4% of the strip
     %                     wide so a short view stays visible
     %     the caption     (Caption) small gray words at the top left
@@ -33,7 +37,9 @@ classdef EphysTraceOverview < handle
     %
     %   Every object drawn lets a click through to the axes, so the owner sets
     %   AX.ButtonDownFcn and reads the time clicked from the event's
-    %   IntersectionPoint(1). The strip goes when its axes do.
+    %   IntersectionPoint(1). The strip goes when its axes do. columns()
+    %   is its width in pixel columns, the bins setSignal draws (and an
+    %   owner bins its lines to).
     %
     %   See also EphysTraceViewer, EphysTraceEnvelope.
 
@@ -47,9 +53,13 @@ classdef EphysTraceOverview < handle
         Caption                                % the words at the strip's top left
     end
 
+    properties (Constant)
+        RateColor = [0.35 0.35 0.35]           % setRate's color when a line has none (dark gray)
+    end
+
     properties (Access = private)
         SignalLine = gobjects(0)
-        RateLine = gobjects(0)
+        RateLines = gobjects(0, 1)             % setRate's lines, the first made with the strip; more as needed
         ViewBox = gobjects(0)
         CaptionText = gobjects(0)
         ShadePatches = gobjects(0, 1)          % one per set of periods
@@ -68,7 +78,8 @@ classdef EphysTraceOverview < handle
             set(ax, 'YLim', [0 1], 'YTick', [], 'XLim', [0 1], 'Box', 'on');
             obj.SignalLine = line(ax, NaN, NaN, 'Color', [0.68 0.68 0.68], 'LineWidth', 0.5, 'Visible', 'off', ...
                 'Tag', 'OverviewSignal', 'HitTest', 'off', 'PickableParts', 'none');
-            obj.RateLine = line(ax, NaN, NaN, 'Color', [0.35 0.35 0.35], 'HitTest', 'off', 'PickableParts', 'none');
+            obj.RateLines = line(ax, NaN, NaN, 'Color', EphysTraceOverview.RateColor, 'Tag', 'OverviewRate', ...
+                'HitTest', 'off', 'PickableParts', 'none');
             obj.ViewBox = patch(ax, 'XData', [0 1 1 0], 'YData', [0 0 1 1], 'FaceColor', [0 0.45 0.74], ...
                 'FaceAlpha', 0.25, 'EdgeColor', [0 0.45 0.74], 'Tag', 'OverviewView', ...
                 'HitTest', 'off', 'PickableParts', 'none');
@@ -114,8 +125,7 @@ classdef EphysTraceOverview < handle
                 obj.Band = [];
                 return
             end
-            pp = plotPixels(obj.Axes);
-            px = max(100, round(pp(3)));
+            px = obj.columns();
             chans = unique(channels);
             key = E.File + "|" + E.Fingerprint + "|" + strjoin(string(chans), ",") + "|" + px;
             if isempty(obj.Band) || obj.Band.key ~= key
@@ -130,10 +140,34 @@ classdef EphysTraceOverview < handle
             set(h, 'XData', obj.Band.x, 'YData', obj.Band.y, 'Visible', 'on');
         end
 
+        function px = columns(obj)
+            %columns  The strip's width in pixel columns (at least 100): the bins setSignal draws.
+            pp = plotPixels(obj.Axes);
+            px = max(100, round(pp(3)));
+        end
+
         function setRate(obj, R)
-            %setRate  A line across the strip: R.x (s), R.y (0 .. 1); [] = none.
-            if isempty(R); R = struct('x', NaN, 'y', NaN); end
-            set(obj.RateLine, 'XData', R.x, 'YData', R.y);
+            %setRate  Lines across the strip: R(i).x (s), R(i).y (0 .. 1); [] = none.
+            %   R is a struct array, one line each, with the optional fields
+            %   color (default RateColor, dark gray) and name (the line's
+            %   DisplayName, default ""). The lines are kept from one call
+            %   to the next (tagged 'OverviewRate', a click goes through
+            %   them), those not given hidden; the ones added later are
+            %   stacked with the first, under the view box and the shading.
+            if isempty(R); R = struct('x', {}, 'y', {}); end
+            for i = 1:numel(R)
+                h = obj.rateLine(i);
+                c = EphysTraceOverview.RateColor;
+                if isfield(R, 'color') && ~isempty(R(i).color); c = R(i).color; end
+                name = "";
+                if isfield(R, 'name') && ~isempty(R(i).name); name = string(R(i).name); end
+                set(h, 'XData', R(i).x, 'YData', R(i).y, 'Color', c, 'DisplayName', name, 'Visible', 'on');
+            end
+            for i = numel(R) + 1:numel(obj.RateLines)
+                if isgraphics(obj.RateLines(i))
+                    set(obj.RateLines(i), 'XData', NaN, 'YData', NaN, 'Visible', 'off');
+                end
+            end
         end
 
         function setShading(obj, S)
@@ -172,6 +206,30 @@ classdef EphysTraceOverview < handle
             w = max(width, obj.Duration / 250);
             a = t0 + width / 2 - w / 2;
             set(obj.ViewBox, 'XData', [a, a + w, a + w, a], 'Visible', 'on');
+        end
+    end
+
+    methods (Access = private)
+        function h = rateLine(obj, i)
+            % setRate's line I, made when there is none yet: stacked just above
+            % the first (so under the view box, the caption and the shading).
+            if i <= numel(obj.RateLines) && isgraphics(obj.RateLines(i))
+                h = obj.RateLines(i);
+                return
+            end
+            ax = obj.Axes;
+            h = line(ax, NaN, NaN, 'Color', EphysTraceOverview.RateColor, 'Tag', 'OverviewRate', ...
+                'HitTest', 'off', 'PickableParts', 'none');
+            obj.RateLines(i, 1) = h;
+            ch = ax.Children;                          % the top of the stack first
+            first = obj.RateLines(1);
+            if isgraphics(first) && first ~= h
+                ch(ch == h) = [];
+                at = find(ch == first, 1);
+                if ~isempty(at)
+                    ax.Children = [ch(1:at - 1); h; ch(at:end)];
+                end
+            end
         end
     end
 end

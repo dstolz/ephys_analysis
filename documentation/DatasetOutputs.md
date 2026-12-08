@@ -124,7 +124,11 @@ share costs a few tenths of a second a file. Two things keep that down:
   `%LOCALAPPDATA%\ephys_analysis\output_index.mat`, or the file the
   environment variable `EPHYS_OUTPUT_INDEX_FILE` names. It keeps the 20000
   files stored last. Deleting it costs only the next scan's time. A file
-  that could not be read is not stored, so its warning comes again.
+  that could not be read is not stored, so its warning comes again. The
+  index is a [`FileFactIndex`](../pipeline/FileFactIndex.m), as is the
+  index of the recordings' own files
+  ([`RecordingFileIndex`](../pipeline/RecordingFileIndex.m), which keeps
+  each Intan `*.rhd` header for the project scan).
 
 The other two paths are resolved when they are read:
 

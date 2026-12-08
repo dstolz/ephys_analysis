@@ -26,15 +26,19 @@ classdef EphysTraceEnvelope < handle
     %   level 1 would hold more than 2^24 blocks x channels (128 MB), finer
     %   when it would have fewer than 2048 blocks (a short source). A view
     %   is drawn from the coarsest level whose blocks are no longer than the
-    %   samples of one pixel column (levelFor).
+    %   samples of one pixel column (levelFor). The ICA components' activity
+    %   (EphysTraceSource.components), drawn only on the overview strip, has
+    %   one level of about StripBlocks (16384) blocks instead (blocksFor).
     %
     %   The cache file
     %   --------------
     %   One per source (fileFor), next to the dataset's other outputs:
     %   <outputFolder>/<Name>_envelope_<what>.dat, <what> "recording" (as
     %   stored), "recording_car" / "recording_cmr" (with the dataset's
-    %   common reference, as every step reads it), "bin" (the Sorting .bin)
-    %   or the signal's type (LFP, MUA, SPIKE, AUX). Its JSON header holds the
+    %   common reference, as every step reads it), "bin" (the Sorting .bin),
+    %   the signal's type (LFP, MUA, SPIKE, AUX) or "components" (the ICA
+    %   components' activity, EphysTraceSource.components; its fingerprint
+    %   holds the model's key, so another model writes over it). Its JSON header holds the
     %   Fingerprint: the source's stamp (its files with their sizes and
     %   modified times, rows, channels, rate, the reference subtracted and
     %   its channels, the .bin's scale) and the block sizes. A file whose
@@ -60,7 +64,9 @@ classdef EphysTraceEnvelope < handle
     %   blocking. isReady() looks at the cache file and the .bin or extract
     %   file again (at most once a second): the cache file removed (Clean
     %   up's "envelope" kind) or the source written again since, the
-    %   envelope is "stale" and the viewer makes a new one.
+    %   envelope is "stale" and the viewer makes a new one. The recording's
+    %   files and the ICA model are not looked at again (a new model is a
+    %   new source, with another key).
     %
     %   See also EphysTraceViewer, EphysTraceSource.stamp, backgroundPool.
 
@@ -93,6 +99,7 @@ classdef EphysTraceEnvelope < handle
         MaxBaseValues = 2^24                   % level 1 holds at most these blocks x channels
         FullReadValues = 2^27                  % the widest full-rate read (EphysTraceViewer.MaxReadSamples)
         PlotPixels = 4096                      % columns of the widest plot level 1 serves
+        StripBlocks = 16384                    % blocks of the one level of the ICA components' envelope (blocksFor)
     end
 
     properties (Access = private)
@@ -114,7 +121,7 @@ classdef EphysTraceEnvelope < handle
             %EphysTraceEnvelope  The envelope of SRC: State "ready" when its cache file holds it.
             %   Options: File (default fileFor(SRC)); Blocks, the samples
             %   per block of each level, B * Factor.^(0:L-1) for a whole B
-            %   (default blockSizes); UseThreads (default true: the
+            %   (default blocksFor(SRC)); UseThreads (default true: the
             %   recording and the .bin are built on backgroundPool; false:
             %   on a timer, as a signal is).
             arguments
@@ -126,7 +133,7 @@ classdef EphysTraceEnvelope < handle
             f = EphysTraceEnvelope.Factor;
             blocks = opts.Blocks;
             if isempty(blocks)
-                blocks = EphysTraceEnvelope.blockSizes(src.NumSamples, src.NumChannels);
+                blocks = EphysTraceEnvelope.blocksFor(src);
             elseif ~(blocks(1) >= 1 && blocks(1) == round(blocks(1)) ...
                     && isequal(blocks, blocks(1) * f .^ (0:numel(blocks) - 1)))
                 error('EphysTraceEnvelope:Blocks', 'Blocks must be B * %d.^(0:L-1) for a whole B.', f);
@@ -153,7 +160,9 @@ classdef EphysTraceEnvelope < handle
             %   Looked at again at most once a second: the cache file removed
             %   (by Clean up, say), or the .bin or extract file read written
             %   again since the envelope was made, it is out of date (State
-            %   "stale").
+            %   "stale"). The recording's files are not looked at (the
+            %   recording and the ICA components: a recording is not written
+            %   again, and it may be many files).
             tf = obj.State == "ready";
             if ~tf || (~isempty(obj.Checked) && toc(obj.Checked) < 1)
                 return
@@ -163,7 +172,7 @@ classdef EphysTraceEnvelope < handle
                 obj.State = "stale";
                 obj.Message = "the envelope of " + obj.Source.Name + " was removed";
                 tf = false;
-            elseif obj.Source.Kind ~= "recording" && obj.fingerprintOf(obj.Source) ~= obj.Fingerprint
+            elseif ~any(obj.Source.Kind == ["recording" "components"]) && obj.fingerprintOf(obj.Source) ~= obj.Fingerprint
                 obj.State = "stale";
                 obj.Message = obj.Source.Name + " was written again since its envelope was built";
                 tf = false;
@@ -288,6 +297,23 @@ classdef EphysTraceEnvelope < handle
             blocks = b0 * f .^ (0:nLevels - 1);
         end
 
+        function blocks = blocksFor(src)
+            %blocksFor  The samples per block of SRC's envelope when none are given: the constructor's default.
+            %   blockSizes for every kind but "components" (the ICA
+            %   components' activity, EphysTraceSource.components), which
+            %   only the overview strip draws and Go to peak searches: one
+            %   level of floor(NumSamples / StripBlocks) samples a block
+            %   (about 16384 blocks, a sample a block for a recording
+            %   shorter than that), never fewer blocks than the coarsest
+            %   level of blockSizes has, so its file stays a few MB. The
+            %   app and the precompute (SessionPrecompute) both take it, so
+            %   either one's file serves the other.
+            blocks = EphysTraceEnvelope.blockSizes(src.NumSamples, src.NumChannels);
+            if src.Kind == "components"
+                blocks = max(1, min(floor(src.NumSamples / EphysTraceEnvelope.StripBlocks), blocks(end)));
+            end
+        end
+
         function file = fileFor(src)
             %fileFor  The cache file of SRC's envelope.
             %   <outputFolder>/<Name>_envelope_<what>.dat for a source of a
@@ -301,6 +327,8 @@ classdef EphysTraceEnvelope < handle
                     if mode ~= "none"; what = what + "_" + mode; end
                 case "bin"
                     what = "bin";
+                case "components"
+                    what = "components";  % not "_ica": "recording_ica" is the recording read with ICA
                 otherwise
                     what = src.Name;      % LFP, MUA, SPIKE, AUX
             end
@@ -516,12 +544,14 @@ classdef EphysTraceEnvelope < handle
 
         function planSpans(obj, from)
             % Spans of whole coarsest blocks from row FROM: about 2^25 samples
-            % x channels on a thread, 2^22 on the timer (a short tick).
+            % x channels on a thread, 2^22 on the timer (a short tick). The
+            % channels a row costs to read: the ICA components read every
+            % channel of the recording for each row (readColumns).
             src = obj.Source;
             bc = obj.Blocks(end);
             values = 2^22;
             if obj.OnThreads; values = 2^25; end
-            rows = max(bc, floor(values / src.NumChannels / bc) * bc);
+            rows = max(bc, floor(values / readColumns(src) / bc) * bc);
             a = (from:rows:src.NumSamples - 1).';
             obj.Spans = [a, min(a + rows, src.NumSamples)];
             obj.Next = 0;
@@ -680,6 +710,17 @@ end
 function envelopeTick(obj)
 if isvalid(obj)
     obj.tick();
+end
+end
+
+
+function n = readColumns(src)
+% The channels one row of SRC costs to read: its own, but the recording's
+% for the ICA components (each of their rows is read from every channel of
+% the recording as stored).
+n = src.NumChannels;
+if src.Kind == "components" && ~isempty(src.Dataset)
+    n = max(n, src.Dataset.NumChannels);
 end
 end
 

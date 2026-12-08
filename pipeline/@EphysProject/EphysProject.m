@@ -116,7 +116,9 @@ classdef EphysProject < handle
         function discover(obj)
             %discover  Find every recording folder under Root (any reader).
             %   One EphysDataset is created per folder with AutoMetadata=false
-            %   (cheap); shared config is pushed into each. Folder discovery is
+            %   (its reader inventories the folder, which for Intan *.rhd
+            %   files reads each header not yet in the RecordingFileIndex);
+            %   shared config is pushed into each. Folder discovery is
             %   delegated to the EphysReader registry (as in DatasetTracker) so
             %   the project and the tracker agree on what counts as a recording.
             %   With Recursive false only Root and the folders directly in it
@@ -164,6 +166,7 @@ classdef EphysProject < handle
                 ds(end+1) = d; %#ok<AGROW>
             end
             obj.Datasets = ds;
+            RecordingFileIndex.save();   % what the readers read from the files they found, for the next scan
 
             fprintf('Discovered %d dataset folder(s) under %s\n', numel(ds), obj.Root);
         end

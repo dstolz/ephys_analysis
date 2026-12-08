@@ -26,7 +26,10 @@ function st = prepareICA(obj, opts)
 %   out of the fit (icaFit's Exclude) and used for its artifactRatio
 %   measure. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
 %   threshold (NaN = the method's own); a fit that does not reach it is
-%   the error icaFit:NotConverged. The sample must fit in memory: on Windows, its rows x
+%   the error icaFit:NotConverged. ICA.Device is icaFit's Device: "gpu"
+%   runs picard's fit on the GPU when MATLAB has one it can use (else on
+%   the CPU, with a warning); the model records where it ran
+%   (options.Device). The sample must fit in memory: on Windows, its rows x
 %   channels in double, with icaFit's working copies, are compared with
 %   80% of the largest array MATLAB can make, and a sample that does not
 %   fit is an error (EphysDataset:prepareICA:Memory) that names
@@ -40,8 +43,10 @@ function st = prepareICA(obj, opts)
 %   channels fitted, and ICA.Method, NumComponents, FitHighpassHz,
 %   FitSegmentSec, FitSamples and Tolerance (only when not NaN, so the
 %   models fitted before it existed keep their keys). Not the manual
-%   periods, Selection, LineHz or the Suggest_* rules: changing those keeps the model (the measures
-%   icaSuggest reads were taken at the LineHz of the fit). ST.key names the
+%   periods, Device, Selection, LineHz or the Suggest_* rules: changing
+%   those keeps the model (the measures icaSuggest reads were taken at the
+%   LineHz of the fit; the CPU and the GPU fit the same model up to
+%   rounding). ST.key names the
 %   model itself: optionsHash of the fingerprint, how it was made ("fit" or
 %   "given"), the channels fitted and U (a chain of optionsHash over U's
 %   rows, so to jsonencode's digits). A model fitted again (a deleted
@@ -212,8 +217,9 @@ else
     checkFitMemory(obj, nRows, nGood, c, want);
     pad = highpassPad(c.FitHighpassHz, Fs, 1e-6);
     total = 4 * nSeg;   % the sample's nSeg segments, then the fit as 3 * nSeg (see ProgressFcn)
-    fprintf(['ICA of %s: fitting (%s) on %d channel(s), %d segment(s) of %.4g s (%d rows), ' ...
-        'high-pass %.4g Hz.\n'], obj.Name, c.Method, nGood, nSeg, segLen / Fs, nRows, c.FitHighpassHz);
+    fprintf(['ICA of %s: fitting (%s%s) on %d channel(s), %d segment(s) of %.4g s (%d rows), ' ...
+        'high-pass %.4g Hz.\n'], obj.Name, c.Method, onGPU(c.Method == "picard" && c.Device == "gpu"), ...
+        nGood, nSeg, segLen / Fs, nRows, c.FitHighpassHz);
 
     % The fit sample, as stored (no ICA, no reference), high-passed.
     manualRows = EphysDataset.artifactSamples(obj.ManualArtifacts, Fs, N);   % [first last], 1-based
@@ -258,7 +264,8 @@ else
         fitProgress = @(f, msg) report(nSeg + 3 * nSeg * f, total, msg, "fit", f);
     end
     model = icaFit(X, Fs=Fs, Method=c.Method, NumComponents=c.NumComponents, Exclude=exclude, ...
-        SegmentSamples=segLen, LineHz=c.LineHz, Tolerance=c.Tolerance, ProgressFcn=fitProgress);
+        SegmentSamples=segLen, LineHz=c.LineHz, Tolerance=c.Tolerance, Device=c.Device, ...
+        ProgressFcn=fitProgress);
     X = []; %#ok<NASGU> frees the sample
 end
 
@@ -272,8 +279,9 @@ st.fit = fit;
 st.seconds = toc(t0);
 st.created = string(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));
 obj.ICAState = st;
-fprintf('ICA of %s: %d component(s) over %d channel(s), in %.1f s (model %s).\n', obj.Name, ...
-    size(st.U, 1), nGood, st.seconds, key);
+fprintf('ICA of %s: %d component(s) over %d channel(s), in %.1f s%s (model %s).\n', obj.Name, ...
+    size(st.U, 1), nGood, st.seconds, onGPU(isfield(st, 'options') && isfield(st.options, 'Device') ...
+    && st.options.Device == "gpu"), key);
 if opts.Cache
     icaState = st; %#ok<NASGU> saved by name
     fingerprint = st.fingerprint; %#ok<NASGU> and, small, what icaProblems reads without the model
@@ -298,6 +306,13 @@ st = settleChoice(obj, st, c);
             opts.ProgressFcn(done, total, string(msg));
         end
     end
+end
+
+
+function t = onGPU(tf)
+%onGPU  " on the GPU" for the messages when TF, else "".
+t = '';
+if tf; t = ' on the GPU'; end
 end
 
 

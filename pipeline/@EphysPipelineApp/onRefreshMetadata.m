@@ -1,5 +1,8 @@
 function onRefreshMetadata(obj)
 %onRefreshMetadata  Force re-parse of headers for all datasets, then refresh.
+%   Every recording file is opened again, also one the RecordingFileIndex
+%   holds as unchanged since a scan read it (a scan opens only the files
+%   that are new or changed); what is read replaces the index's entries.
 
 if obj.refuseWhileRunning("Refresh metadata"); return; end
 if isempty(obj.Project) || obj.Project.NumDatasets == 0
@@ -7,6 +10,7 @@ if isempty(obj.Project) || obj.Project.NumDatasets == 0
     return
 end
 
+fresh = RecordingFileIndex.bypass();
 n = obj.Project.NumDatasets;
 dlg = uiprogressdlg(obj.Fig, "Title", "Refreshing metadata", "Value", 0);
 clock = ProgressClock();
@@ -22,6 +26,8 @@ for i = 1:n
     end
 end
 close(dlg);
+clear fresh
+RecordingFileIndex.save();
 
 obj.refreshDatasetsTable();
 obj.populateDatasetPickers();

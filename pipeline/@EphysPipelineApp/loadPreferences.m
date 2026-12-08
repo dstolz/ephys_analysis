@@ -134,6 +134,8 @@ if AppPrefs.ispref(g, 'ArtifactViewOptions')
         applyIf(v, 'shade',      @(x) set(obj.ArtViewShadeButton, 'Value', logical(x)));
         applyIf(v, 'icaView',    @(x) set(obj.ArtViewICADropDown, 'Value', char(x)));
         applyIf(v, 'icaFollow',  @(x) set(obj.ArtViewICAFollowCheckBox, 'Value', logical(x)));
+        applyIf(v, 'heatmap',    @(x) set(obj.ArtViewHeatDropDown, 'Value', char(x)));   % a value not in the list is skipped
+        applyIf(v, 'heatTraces', @(x) set(obj.ArtViewHeatTracesCheckBox, 'Value', logical(x)));
         if obj.ArtViewScaleDropDown.Value == "manual" && obj.ArtViewLanesField.Value <= 0
             obj.ArtViewScaleDropDown.Value = 'artifact';
         end

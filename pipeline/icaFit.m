@@ -28,7 +28,8 @@ function model = icaFit(X, opts)
 %           'maxiter', MaxIterations, 'tol', Tolerance) runs it (Picard's
 %           defaults: L-BFGS memory 7, lambda_min 0.01, 10 line-search
 %           tries), through picardoProgress, a copy of Picard's picardo.m
-%           that reports every iteration (ProgressFcn). Mode 'ortho' is
+%           that reports every iteration (ProgressFcn), on the CPU or the
+%           GPU (Device, below). Mode 'ortho' is
 %           picard's default and the one meant for data whitened
 %           beforehand: the rotation W stays orthogonal. Its score
 %           function is psi(y) = tanh(y) (the log-cosh density), and each
@@ -108,6 +109,27 @@ function model = icaFit(X, opts)
 %                     above, as python-picard), 1e-6 for rica (its
 %                     GradientTolerance). A larger value stops the fit
 %                     sooner. The pipeline passes ICA.Tolerance.
+%     Device          "cpu" (default) | "gpu": where picard's iterations run.
+%                     "gpu" moves the whitened sample to the GPU (gpuArray,
+%                     Parallel Computing Toolbox) and runs the work over
+%                     the samples there, in double precision; on an RTX
+%                     4090 the fit of a 64-channel recording (2^20 rows)
+%                     took 9 s against 85 s on 8 CPU threads. The whitening
+%                     and the measures stay on the CPU. The model is the
+%                     CPU's up to rounding (1.5e-14 in U there), not bit for
+%                     bit, so a model fitted again on the other device has
+%                     another key (EphysDataset.prepareICA); on one device
+%                     the same X gives the same model, bit for bit. When
+%                     MATLAB finds no GPU it can use (canUseGPU: no
+%                     Parallel Computing Toolbox, or no supported NVIDIA
+%                     GPU), the fit runs on the CPU with the warning
+%                     icaFit:NoGPU; when the GPU fails during the fit (a
+%                     parallel:gpu error, such as its memory running out),
+%                     it is run again on the CPU with the warning
+%                     icaFit:GPUFailed. rica runs on the CPU whatever
+%                     Device says (rica takes no gpuArray). The pipeline
+%                     passes ICA.Device. MODEL.options.Device is where the
+%                     fit ran.
 %     ProgressFcn     [] (default) or ProgressFcn(FRACTION, MESSAGE), called
 %                     while the components are rotated and before they are
 %                     measured; it may throw to stop the fit (a canceled
@@ -125,7 +147,8 @@ function model = icaFit(X, opts)
 %   MODEL fields
 %     schema (1), method, options (the options as run: Method,
 %     NumComponents, SegmentSamples, LineHz, MaxIterations, Tolerance,
-%     RankTolerance, nExcluded, Solver = the solver's settings), Fs,
+%     Device = "cpu" or "gpu", where the rotation ran, RankTolerance,
+%     nExcluded, Solver = the solver's settings), Fs,
 %     nSamples (fit rows used), nChannels, nComponents, rank, mean
 %     [1 x nChan], U [nComp x nChan], A [nChan x nComp], converged (true),
 %     iterations (picard: NaN, not reported; rica: from FitInfo when it
@@ -162,24 +185,35 @@ function model = icaFit(X, opts)
 %                      component that is the same in and out of the
 %                      excluded periods, large for one that lives in
 %                      them. NaN without Exclude rows.
-%     channelShare   [nChan x nComp]: the share of each channel's variance
+%       spikeBand      the share of the component's power (the same pwelch
+%                      spectrum as lineRatio, DC bin left out) between 300 Hz
+%                      and min(6000, Fs/2) Hz, 0 to 1 (bandpower). A component
+%                      with most of its power there, on few channels (small
+%                      breadth), may be a neuron rather than noise: see
+%                      icaSpikeLike. NaN when Fs/2 is not above 300 Hz or the
+%                      spectrum cannot be estimated (fewer than 8 samples per
+%                      spectrum). A model fitted before this measure lacks it.
+%     channelShare  [nChan x nComp]: the share of each channel's variance
 %                    on the fit rows each component carries,
 %                    A(i,k)^2 * var(S(:,k)) / var(X(:,i)) (rows sum to at
 %                    most 1; NaN for a channel without variance).
 %
 %   Errors: icaFit:Fs, :Method, :NumComponents, :Exclude, :SegmentSamples,
-%   :LineHz, :MaxIterations, :Tolerance, :NonFinite, :TooFewSamples, :Rank
-%   (no variance), :NoPicard, :NoRica, :NotConverged, :Rica (rica's
-%   weights not Z * TransformWeights, as its transform checks them).
+%   :LineHz, :MaxIterations, :Tolerance, :Device, :NonFinite,
+%   :TooFewSamples, :Rank (no variance), :NoPicard, :NoRica,
+%   :NotConverged, :Rica (rica's weights not Z * TransformWeights, as its
+%   transform checks them). Warnings: icaFit:NoGPU, :GPUFailed (Device).
 %
 %   Requires the Statistics and Machine Learning Toolbox (pca, kurtosis,
 %   corr; rica for Method "rica") and the Signal Processing Toolbox
-%   (pwelch, hann). Method "picard" needs Picard's MATLAB code
+%   (pwelch, hann, bandpower). Method "picard" needs Picard's MATLAB code
 %   (github.com/pierreablin/picard, BSD 3-clause), bundled in
-%   toolboxes/picard_matlab; usePicard puts it on the path.
+%   toolboxes/picard_matlab; usePicard puts it on the path. Device "gpu"
+%   uses the Parallel Computing Toolbox (gpuArray) and a supported NVIDIA
+%   GPU when there is one.
 %
 %   See also icaProjection, icaSuggest, usePicard, EphysDataset.prepareICA,
-%   EphysDataset.applyICA, pca, rica, pwelch.
+%   EphysDataset.applyICA, pca, rica, pwelch, canUseGPU, gpuArray.
 
 arguments
     X {mustBeFloat, mustBeReal}
@@ -191,6 +225,7 @@ arguments
     opts.LineHz (1,1) double = 60
     opts.MaxIterations (1,1) double = NaN
     opts.Tolerance (1,1) double = NaN
+    opts.Device (1,1) string = "cpu"
     opts.ProgressFcn = []
 end
 
@@ -206,6 +241,7 @@ excl = excludedRows(opts.Exclude, nS);
 segLen = segmentLength(opts.SegmentSamples, nS);
 [maxIter, tol] = solverLimits(opts);
 requireMethod(opts.Method);
+device = fitDevice(opts.Device, opts.Method);
 
 fitRows = ~excl;
 nFit = nnz(fitRows);
@@ -256,7 +292,7 @@ Wh = (C ./ sd).';                     % [k x nCh]: Z = Xf * Wh'
 % 3. Rotate.
 switch opts.Method
     case "picard"
-        [W, conv, iters, solver] = rotatePicard(Z, maxIter, tol, opts.ProgressFcn);
+        [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, opts.ProgressFcn, device);
     case "rica"
         [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, opts.ProgressFcn);
 end
@@ -297,12 +333,12 @@ else
     m.carCorr = NaN(k, 1);            % no common average to correlate with
 end
 clear Xf
-[m.lineRatio, m.artifactRatio] = segmentMeasures(X, mu, U, excl, segLen, opts.Fs, opts.LineHz);
+[m.lineRatio, m.artifactRatio, m.spikeBand] = segmentMeasures(X, mu, U, excl, segLen, opts.Fs, opts.LineHz);
 channelShare = A.^2 .* varS ./ varCh.';
 
 options = struct('Method', opts.Method, 'NumComponents', opts.NumComponents, ...
     'SegmentSamples', opts.SegmentSamples, 'LineHz', opts.LineHz, 'MaxIterations', maxIter, ...
-    'Tolerance', tol, 'RankTolerance', rankTol, 'nExcluded', nnz(excl), 'Solver', solver);
+    'Tolerance', tol, 'Device', device, 'RankTolerance', rankTol, 'nExcluded', nnz(excl), 'Solver', solver);
 model = struct('schema', 1, 'method', opts.Method, 'options', options, 'Fs', opts.Fs, ...
     'nSamples', nFit, 'nChannels', nCh, 'nComponents', k, 'rank', r, 'mean', mu, ...
     'U', U, 'A', A, 'converged', true, 'iterations', iters, 'convergence', conv, ...
@@ -336,6 +372,9 @@ if ~(isnan(it) || (it >= 1 && it == round(it) && isfinite(it)))
 end
 if ~(isnan(opts.Tolerance) || (opts.Tolerance > 0 && isfinite(opts.Tolerance)))
     bad('Tolerance', 'Tolerance must be NaN (the method''s default) or finite and positive.');
+end
+if ~ismember(opts.Device, ["cpu" "gpu"])
+    bad('Device', 'Device must be "cpu" or "gpu", not "%s".', opts.Device);
 end
 end
 
@@ -399,24 +438,61 @@ end
 end
 
 
-function [W, conv, iters, solver] = rotatePicard(Z, maxIter, tol, progressFcn)
+function device = fitDevice(device, method)
+%fitDevice  Where the rotation runs: DEVICE, but the CPU for rica (it takes
+%   no gpuArray), and the CPU, with the warning icaFit:NoGPU, when MATLAB
+%   finds no GPU it can use (canUseGPU: the Parallel Computing Toolbox, its
+%   license and a supported GPU).
+if device == "cpu" || method == "rica"
+    device = "cpu";
+    return
+end
+if ~canUseGPU()
+    warning('icaFit:NoGPU', ['Device "gpu": MATLAB finds no GPU it can use here (it needs the Parallel ' ...
+        'Computing Toolbox and a supported NVIDIA GPU), so the ICA fit runs on the CPU%s.'], deviceWhere());
+    device = "cpu";
+end
+end
+
+
+function [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, progressFcn, device)
 %rotatePicard  Picard-O on the whitened sample Z [nFit x k]; W [k x k], S = Z * W'.
 %   What picard(Z', 'mode', 'ortho', 'whiten', false, 'w_init', eye(k),
 %   'maxiter', maxIter, 'tol', tol) does, step for step: no centering
 %   (picard's default), eye(k) * Z' (= Z'), picardo with picard's defaults
 %   m 7, lambda_min 0.01, ls_tries 10, and W = W_algo * eye * eye. It runs
 %   picardoProgress, picardo with a call at each iteration, so as to call
-%   PROGRESSFCN(FRACTION, MESSAGE) (see icaFit's help).
+%   PROGRESSFCN(FRACTION, MESSAGE) (see icaFit's help). DEVICE "gpu" gives
+%   picardoProgress Z' as a gpuArray; a parallel:gpu error during that fit
+%   (the GPU's memory running out, the device lost) is the warning
+%   icaFit:GPUFailed and the fit is run again on the CPU, from the start.
+%   Any other error, a ProgressFcn's stop among them, is thrown. DEVICE out
+%   is where the fit ran.
 solver = struct('function', "picard", 'mode', "ortho", 'whiten', false, 'w_init', "eye", ...
     'maxiter', maxIter, 'tol', tol);
 first = NaN;    % the first iteration's gradient
-best = Inf;     % the smallest so far
+best = Inf;     % the smallest so far (kept over a fall-back: the fraction never goes back)
 iterFcn = [];
 if ~isempty(progressFcn)
     iterFcn = @iteration;
 end
-[Y, W] = picardoProgress(Z.', 7, maxIter, tol, 0.01, 10, iterFcn);
+Y = [];
+if device == "gpu"
+    try
+        [Y, W] = picardoProgress(gpuArray(Z.'), 7, maxIter, tol, 0.01, 10, iterFcn);
+    catch ME
+        if ~startsWith(string(ME.identifier), "parallel:gpu")
+            rethrow(ME);
+        end
+        warning('icaFit:GPUFailed', 'The ICA fit on the GPU failed (%s); it runs again on the CPU.', ME.message);
+        device = "cpu";
+    end
+end
+if device == "cpu"
+    [Y, W] = picardoProgress(Z.', 7, maxIter, tol, 0.01, 10, iterFcn);
+end
 g = picardGradient(Y);
+Y = []; %#ok<NASGU> frees the sources (on the GPU too)
 conv = struct('criterion', "max |projected relative gradient| of Picard-O (tanh score)", ...
     'value', g, 'threshold', tol);
 iters = NaN;
@@ -434,14 +510,16 @@ end
         if first > tol && best > tol
             f = min(max(log(first / best) / log(first / tol), 0), 1);
         end
-        progressFcn(f, sprintf("ICA: fitting (picard), iteration %d (at most %d), gradient %.2g (done below %.2g)", ...
-            n, maxIter, gn, tol));
+        on = "";
+        if device == "gpu"; on = " on the GPU"; end
+        progressFcn(f, sprintf("ICA: fitting (picard%s), iteration %d (at most %d), gradient %.2g (done below %.2g)", ...
+            on, n, maxIter, gn, tol));
     end
 end
 
 
 function gmax = picardGradient(Y)
-%picardGradient  max |G| of picardo.m's stopping test, from its sources Y [k x T].
+%picardGradient  max |G| of picardo.m's stopping test, from its sources Y [k x T] (on the host or a gpuArray).
 T = size(Y, 2);
 psiY = tanh(Y);
 psidY_mean = -mean(psiY.^2, 2) + 1;
@@ -451,6 +529,9 @@ signs = sign(K);
 g = diag(signs) * g;
 G = (g - g') / 2;
 gmax = max(max(abs(G)));
+if isa(gmax, 'gpuArray')
+    gmax = gather(gmax);
+end
 end
 
 
@@ -584,14 +665,25 @@ t = ' (in the pipeline: ICA.Tolerance, Convergence tolerance on the app''s ICA t
 end
 
 
-function [lineRatio, artifactRatio] = segmentMeasures(X, mu, U, excl, segLen, Fs, lineHz)
-%segmentMeasures  lineRatio (spectra within segments, averaged) and
-%   artifactRatio (energy in the Exclude rows), from every row of X, one
-%   segment at a time.
+function t = deviceWhere()
+%deviceWhere  Where the pipeline sets Device, for the warnings.
+t = ' (in the pipeline: ICA.Device, "Fit on" on the app''s ICA tab)';
+end
+
+
+function [lineRatio, artifactRatio, spikeBand] = segmentMeasures(X, mu, U, excl, segLen, Fs, lineHz)
+%segmentMeasures  lineRatio (spectra within segments, averaged),
+%   artifactRatio (energy in the Exclude rows) and spikeBand (the share of
+%   the spectrum's power between 300 Hz and min(6000, Fs/2) Hz, DC bin left
+%   out, by bandpower: a component with most of its power there, on few
+%   channels, may be a neuron rather than noise; NaN when Fs/2 is not above
+%   300 Hz or there is no spectrum), from every row of X, one segment at a
+%   time. One pwelch per segment serves lineRatio and spikeBand.
 [nS, ~] = size(X);
 k = size(U, 1);
 doLine = isfinite(lineHz) && lineHz > 0;
 L = min(round(Fs), segLen);
+doSpec = L >= 8 && (doLine || Fs / 2 > 300);
 nSeg = nS / segLen;
 Pxx = 0;
 eIn = zeros(1, k);
@@ -604,7 +696,7 @@ for g = 1:nSeg
     if any(ex)
         eIn = eIn + sum(Sg(ex, :).^2, 1);
     end
-    if doLine && L >= 8
+    if doSpec
         [p, f] = pwelch(Sg, hann(L, 'periodic'), floor(L / 2), L, Fs);
         Pxx = Pxx + p;
     end
@@ -614,10 +706,15 @@ if any(excl)
     artifactRatio = ((eIn ./ eAll) / (nnz(excl) / nS)).';
 end
 lineRatio = NaN(k, 1);
-if ~(doLine && L >= 8)
+spikeBand = NaN(k, 1);
+if ~doSpec
     return
 end
 Pxx = Pxx / nSeg;
+spikeBand = bandShare(Pxx, f, 300, min(6000, Fs / 2));
+if ~doLine
+    return
+end
 df = f(2) - f(1);
 nb = min(10, floor(lineHz / (2 * df)));
 if nb < 4
@@ -638,4 +735,24 @@ end
 if used > 0
     lineRatio = (num ./ den).';
 end
+end
+
+
+function share = bandShare(Pxx, f, lo, hi)
+%bandShare  The share of each column of the spectrum PXX [nf x k] (at the
+%   frequencies F) between LO and HI Hz, over all of it but the DC bin: 0 to
+%   1, NaN where there is no power. HI is cut to the last frequency of F
+%   (Fs/2 is not a bin when the spectrum's length is odd); NaN for all when
+%   the band then holds fewer than two bins.
+k = size(Pxx, 2);
+share = NaN(k, 1);
+hi = min(hi, f(end));
+if nnz(f >= lo & f <= hi) < 2
+    return
+end
+inBand = bandpower(Pxx, f, [lo hi], 'psd');
+total = bandpower(Pxx, f, [f(2) f(end)], 'psd');
+share = (inBand ./ total).';
+share(share > 1) = 1;                         % rounding of the two sums (NaN stays NaN)
+share(share < 0) = 0;
 end

@@ -29,7 +29,10 @@ function T = planLocalCleanup(datasets, opts)
 %                    As above, only phy's trace view needs it.
 %     "envelope"     the Visualize tab's min / max envelopes of the signals it
 %                    has shown (EphysTraceEnvelope): <Name>_envelope_<what>.dat
-%                    in the output folder, the only place they are written.
+%                    in the output folder, the only place they are written;
+%                    the Artifacts tab's strip writes the recording's too,
+%                    and <Name>_envelope_components.dat (where the ICA
+%                    components are active).
 %                    Display caches: the tab builds one again when it next
 %                    shows the signal. A build writes <file>.<token>.partial
 %                    first; one an hour old (a build MATLAB left, as the next
@@ -264,9 +267,17 @@ function r = envelopeRow(r, what, partial, remove)
 %envelopeRow  Row R as one of the Visualize tab's envelope files of signal WHAT
 %   (PARTIAL: a build's .partial file). A partial file written in the last
 %   hour may be one a build is writing (EphysTraceEnvelope deletes only those
-%   an hour old), so it is kept whatever is selected.
+%   an hour old), so it is kept whatever is selected. The ICA components'
+%   activity ("components") is the Artifacts tab's: the lines of the strip
+%   under its plot.
 r.Category = "envelope";
-r.What = "Visualize's min / max envelope of " + envelopeOf(what);
+owner = "Visualize's";
+again = "the Visualize tab builds it again when it next shows the signal.";
+if lower(what) == "components"
+    owner = "The Artifacts tab's";
+    again = "the Artifacts tab builds it again when it next shows where ICA is active on its strip.";
+end
+r.What = owner + " min / max envelope of " + envelopeOf(what);
 if partial
     s = dir(r.File);
     if isscalar(s) && now - s.datenum < 1 / 24 %#ok<TNOW1>
@@ -284,7 +295,7 @@ elseif partial
     r.Reason = "Not written for an hour: what a build left, never to be finished.";
 else
     r.Action = "remove";
-    r.Reason = "A display cache: the Visualize tab builds it again when it next shows the signal.";
+    r.Reason = "A display cache: " + again;
 end
 end
 
@@ -311,6 +322,7 @@ switch lower(what)
     case "recording_car"; s = "the recording (CAR)";
     case "recording_cmr"; s = "the recording (CMR)";
     case "bin";           s = "the sorting .bin";
+    case "components";    s = "the ICA components' activity";
     otherwise;            s = what;      % LFP, MUA, SPIKE, AUX
 end
 end

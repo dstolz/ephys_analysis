@@ -755,6 +755,64 @@ check(isequal(ry.NativeNames, ["A-000" "A-002"]) && isscalar(ry.DroppedChannels)
     && isequal(dY.amplifier, XX(1 : nX(1) + nX(2), :)), ...
     'a channel switched on after the first file is left out, listed with the file it starts in');
 
+%% ---- 16. the index of recording files: an unchanged file is not opened again --------------
+fprintf('\n== 16. RecordingFileIndex ==\n');
+restoreIndex = RecordingFileIndex.useTemporary(); %#ok<NASGU> an empty index of this section's own
+fi = fullfile(root, 'indexed');
+mkdir(fi);
+FsI = 2000; nbI = [4 3]; nI = nbI * 128;
+ampI = uint16(randi([0 65535], 2, sum(nI)));
+tI = datetime(2026, 1, 1, 10, 0, 1:3);
+    function writeIndexed(k, cols)
+        writeSyntheticRHD(fullfile(fi, sprintf('i_%d.rhd', k)), ampI(:, cols), zeros(1, numel(cols)), FsI, 128, ...
+            'FirstTimestamp', sum(nI(1:k-1)));
+        setFileModifiedTime(fullfile(fi, sprintf('i_%d.rhd', k)), tI(k));
+    end
+writeIndexed(1, 1:nI(1));
+writeIndexed(2, nI(1) + (1:nI(2)));
+r1 = IntanReader(fi);
+r1.refreshMetadata();
+M1 = r1.metadataStruct();
+f2 = fullfile(fi, 'i_2.rhd');
+d2 = dir(f2);
+h2 = RecordingFileIndex.lookup(f2, d2.bytes, d2.datenum, IntanReader.HeaderFacts);
+c2 = RecordingFileIndex.lookup(f2, d2.bytes, d2.datenum, IntanReader.ClockFacts);
+check(isstruct(h2) && h2.numDataBlocks == nbI(2) && h2.firstTimestamp == nI(1) && isstruct(c2) && c2.first == nI(1) ...
+    && isempty(RecordingFileIndex.lookup(f2, d2.bytes + 1, d2.datenum, IntanReader.HeaderFacts)) ...
+    && isempty(RecordingFileIndex.lookup(f2, d2.bytes, d2.datenum + 1, IntanReader.ClockFacts)), ...
+    'each file''s header and clock are kept under its size and modification time');
+RecordingFileIndex.save();
+FileFactIndex.close(RecordingFileIndex.file());     % as a new MATLAB: the index is read from its file
+check(isfile(RecordingFileIndex.file()) ...
+    && isequaln(RecordingFileIndex.lookup(f2, d2.bytes, d2.datenum, IntanReader.HeaderFacts), h2), ...
+    'save writes the index, and a new session reads the same header from it');
+fid = fopen(f2, 'r+'); fwrite(fid, zeros(1, 8, 'uint8')); fclose(fid);   % no RHD header any more, at the same size
+setFileModifiedTime(f2, tI(2));                                          % ... and the same time
+r2 = IntanReader(fi);
+r2.refreshMetadata();
+check(isequaln(r2.metadataStruct(), M1) && isequal(r2.Files, r1.Files), ...
+    'a file with the size and time it was read at is not opened again');
+fresh = RecordingFileIndex.bypass();
+r3 = IntanReader(fi);
+check(strcmp(errorId(@() r3.refreshMetadata()), 'IntanReader:parseIntanHeader:BadMagic'), ...
+    'bypass() has every file opened again');
+fresh = []; %#ok<NASGU> the bypass ends
+r3.refreshMetadata();
+check(isequaln(r3.metadataStruct(), M1), 'and the index is used again once bypass''s object is cleared');
+setFileModifiedTime(f2, tI(3));
+r4 = IntanReader(fi);
+check(strcmp(errorId(@() r4.refreshMetadata()), 'IntanReader:parseIntanHeader:BadMagic'), ...
+    'a file with another modification time is opened again');
+writeIndexed(2, nI(1) + (1:nI(2) - 128));           % written again one block shorter, at the time it had
+r5 = IntanReader(fi);
+r5.refreshMetadata();
+check(r5.PerFile(2).numDataBlocks == nbI(2) - 1 && r5.Duration == (sum(nI) - 128) / FsI, ...
+    'a file of another size is opened again');
+XI = 0.195 * (double(ampI(:, 1:sum(nI) - 128).') - 32768);
+check(isequal(r5.readWindowUV(nI(1) - 4, 8), XI(nI(1) - 3 : nI(1) + 4, :)), ...
+    'a reader whose headers come from the index reads the rows as stored');
+restoreIndex = []; %#ok<NASGU> the index in use before
+
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0
     error('test_IntanReader:Failed', '%d checks failed.', nFail);

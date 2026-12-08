@@ -1,5 +1,5 @@
 function test_ICADenoise()
-%test_ICADenoise  ICA denoising core: icaFit, icaProjection, icaSuggest, usePicard.
+%test_ICADenoise  ICA denoising core: icaFit, icaProjection, icaSuggest, icaSpikeLike, usePicard.
 %   Checks, for each method available ("rica" always; "picard" when
 %   usePicard finds it):
 %     1. recovery: 8 Laplacian sources (fixed RandStream) through a known,
@@ -8,10 +8,20 @@ function test_ICADenoise()
 %        over 20 draws for either method); a second fit of the same input
 %        is the same model bit for bit; the order (variance explained),
 %        the sign rule, U * A = I and the fields
-%     1b. progress: picardoProgress gives picard's own result bit for bit,
-%        with its per-iteration call or without; icaFit's ProgressFcn
-%        hears the fit (fractions 0 to 1, never back) without changing
-%        the model, and one that throws stops the fit
+%     1b. progress: picardoProgress gives picard's own result (W to 1e-10:
+%        its loss is summed over the whole of Y, not row by row, so a step
+%        taken on a difference at rounding level could change the last
+%        digits; whether it is bit for bit is printed), and the same with
+%        its per-iteration call as without, bit for bit; icaFit's
+%        ProgressFcn hears the fit (fractions 0 to 1, never back) without
+%        changing the model, and one that throws stops the fit
+%     1c. device: Device "cpu" is the default and is recorded; with a GPU
+%        MATLAB can use (canUseGPU), Device "gpu" fits on it (U within
+%        1e-6 of the CPU's, printed: rounding, unless the stopping test
+%        fell an iteration apart; the same model bit for bit a second time, the
+%        progress saying "on the GPU"); without one it warns icaFit:NoGPU
+%        and gives the CPU's model; rica ignores Device "gpu" (the CPU, no
+%        warning)
 %     2. projection: removing component k takes the matched source's
 %        mixing column out (|P m_j| / |m_j|) and leaves the others
 %        (|P m_i - m_i| / |m_i|), to 0.1 (the prototype: at most 0.042);
@@ -37,7 +47,15 @@ function test_ICADenoise()
 %        rules refused
 %     6. input checks (each error's identifier), NoPicard when Picard is
 %        missing, double output, single input
-%     7. an informational timing (32 channels, 2^17 samples)
+%     7. an informational timing (32 channels, 2^17 samples; on the GPU
+%        too when there is one)
+%     8. spikeBand and icaSpikeLike on a spike train (one channel, power near
+%        800 Hz) among slow Laplacian sources: its component alone has most of
+%        its power in the spike band and is the one icaSpikeLike returns, with
+%        its why; the thresholds as options; a model without the field (or
+%        NaN) flags nothing and icaSuggest, icaProjection treat it as before;
+%        spikeBand NaN when Nyquist is below 300 Hz, measured with LineHz 0
+%        and in segments
 %   Without Picard its checks are skipped and the suite ends Incomplete
 %   (after the rica checks ran), as test_NeuroGLMExport does without
 %   neuroGLM. Needs the Statistics and Machine Learning and the Signal
@@ -45,7 +63,7 @@ function test_ICADenoise()
 %
 %   Usage:  test_ICADenoise
 %
-%   See also icaFit, icaProjection, icaSuggest, usePicard.
+%   See also icaFit, icaProjection, icaSuggest, icaSpikeLike, usePicard.
 
 here = fileparts(mfilename('fullpath'));
 addpath(here);
@@ -167,10 +185,14 @@ if havePicard
     [Y1, W1] = picard(Zt, 'mode', 'ortho', 'whiten', false, 'w_init', eye(p), 'maxiter', 500, 'tol', 1e-7);
     [Y2, W2] = picardoProgress(Zt, 7, 500, 1e-7, 0.01, 10, []);
     [Y3, W3] = picardoProgress(Zt, 7, 500, 1e-7, 0.01, 10, @hearIter);
-    check(isequal(Y1, Y2) && isequal(W1, W2) && isequal(Y2, Y3) && isequal(W2, W3) ...
+    dW = max(abs(W1 - W2), [], 'all');
+    fprintf('    picardoProgress against picard: W bit for bit %d (max |difference| %.3g)\n', isequal(W1, W2), dW);
+    check(dW < 1e-10 && max(abs(Y1 - Y2), [], 'all') < 1e-8 * max(abs(Y1), [], 'all') ...
+        && isequal(Y2, Y3) && isequal(W2, W3) ...
         && numel(gs) >= 2 && gs(end) < 1e-7 && all(gs(1:end-1) >= 1e-7), ...
-        sprintf(['picardoProgress is picard(''mode'', ''ortho'', ''whiten'', false, ''w_init'', eye) bit for bit, ' ...
-        'with its call or without; the call hears each of the %d iterations'' gradient, the last below tol'], numel(gs)));
+        sprintf(['picardoProgress is picard(''mode'', ''ortho'', ''whiten'', false, ''w_init'', eye) to rounding, ' ...
+        'and bit for bit with its call or without; the call hears each of the %d iterations'' gradient, the last below tol'], ...
+        numel(gs)));
 end
 for meth = meths
     fr = [];
@@ -184,6 +206,43 @@ for meth = meths
     check(strcmp(errorId(@() icaFit(X, Fs=Fs, Method=meth, ProgressFcn=@stopAt)), 'test:Stop'), ...
         sprintf('%s: a ProgressFcn that throws stops the fit with its error', meth));
 end
+
+fprintf('\n== 1c. device ==\n');
+skipNote();
+haveGPU = canUseGPU();
+fprintf('    canUseGPU: %d\n', haveGPU);
+check(all(arrayfun(@(m) mods.(m).options.Device == "cpu", meths)), ...
+    'Device "cpu" is the default, recorded in options.Device');
+if havePicard
+    mC = mods.picard;
+    fr = [];
+    msgs = strings(0);
+    lastwarn('');
+    wState = warning('off', 'icaFit:NoGPU');
+    mG = icaFit(X, Fs=Fs, Method="picard", Device="gpu", ProgressFcn=@hearFit);
+    warning(wState);
+    [~, wid] = lastwarn;
+    if haveGPU
+        mG2 = icaFit(X, Fs=Fs, Method="picard", Device="gpu");
+        dU = max(abs(mG.U - mC.U), [], 'all') / max(abs(mC.U), [], 'all');
+        fprintf('    GPU against CPU: max |U difference| %.3g of the largest weight, bit for bit %d\n', dU, isequal(mG.U, mC.U));
+        check(mG.options.Device == "gpu" && isempty(wid) && dU < 1e-6 && isa(mG.U, 'double') && ~isa(mG.U, 'gpuArray') ...
+            && mG.convergence.value < 1e-7 && max(abs(mG.measures.kurtosis - mC.measures.kurtosis)) < 1e-6 ...
+            && isequal(mG.U, mG2.U) && isequal(mG.A, mG2.A) ...
+            && all(startsWith(msgs(1:end-1), "ICA: fitting (picard on the GPU)")), ...
+            ['picard, Device "gpu": fitted on the GPU (options.Device "gpu"), the CPU''s model to rounding, on the host; ' ...
+             'a second GPU fit is the same model bit for bit; the progress says "on the GPU"']);
+    else
+        check(mG.options.Device == "cpu" && strcmp(wid, 'icaFit:NoGPU') && isequal(mG.U, mC.U) && isequal(mG.A, mC.A) ...
+            && all(startsWith(msgs(1:end-1), "ICA: fitting (picard)")), ...
+            'picard, Device "gpu" without a GPU MATLAB can use: warning icaFit:NoGPU, fitted on the CPU (the CPU''s model)');
+    end
+end
+lastwarn('');
+mR = icaFit(X, Fs=Fs, Method="rica", Device="gpu");
+[~, wid] = lastwarn;
+check(mR.options.Device == "cpu" && isempty(wid) && isequal(mR.U, mods.rica.U), ...
+    'rica, Device "gpu": fitted on the CPU (rica takes no gpuArray), no warning, the CPU''s model');
 
 fprintf('\n== 2. projection ==\n');
 skipNote();
@@ -334,6 +393,8 @@ for meth = meths
         && all(sum(mm.channelShare, 2) <= 1 + 1e-9), ...
         sprintf('%s: varShare sums to %.12f (at most 1); channelShare = A.^2 .* var(S) ./ var(X), rows at most 1', ...
         meth, sum(ms.varShare)));
+    check(isequal(size(ms.spikeBand), [p 1]) && all(isfinite(ms.spikeBand)) && all(ms.spikeBand >= 0 & ms.spikeBand <= 1), ...
+        sprintf('%s: spikeBand (300 Hz to Nyquist at Fs 1000) is finite and in [0, 1] for every component', meth));
     mn = icaFit(Xm, Fs=Fs, Method=meth, SegmentSamples=seg);
     m0 = icaFit(Xm, Fs=Fs, Method=meth, LineHz=0);
     check(all(isnan(mn.measures.artifactRatio)) && all(isnan(m0.measures.lineRatio)) ...
@@ -386,6 +447,7 @@ bad = {
     'LineHz',         {z, 'Fs', 1000, r{:}, 'LineHz', -60}
     'MaxIterations',  {z, 'Fs', 1000, r{:}, 'MaxIterations', 0}
     'Tolerance',      {z, 'Fs', 1000, r{:}, 'Tolerance', 0}
+    'Device',         {z, 'Fs', 1000, r{:}, 'Device', "tpu"}
     'NonFinite',      {[z(1:end - 1, :); NaN(1, p)], 'Fs', 1000, r{:}}
     'TooFewSamples',  {z(1:p, :), 'Fs', 1000, r{:}}
     'TooFewSamples',  {z, 'Fs', 1000, r{:}, 'Exclude', (1:2000).' > 5}
@@ -432,6 +494,75 @@ for meth = meths
     icaFit(XT, Fs=30000, Method=meth);
     fprintf('    %s: %.1f s for %d channels x %d samples\n', meth, toc(t0), pT, nT);
 end
+if havePicard && haveGPU
+    t0 = tic;
+    icaFit(XT, Fs=30000, Method="picard", Device="gpu");
+    fprintf('    picard on the GPU: %.1f s for %d channels x %d samples\n', toc(t0), pT, nT);
+end
+
+fprintf('\n== 8. spikeBand and icaSpikeLike ==\n');
+skipNote();
+% One source is a sparse spike train (30 Hz, a derivative-of-Gaussian waveform of
+% sigma 0.2 ms: its power peaks near 800 Hz) on channel 3 alone; the other seven
+% are slow Laplacian sources (held for 100 samples = 5 ms: power below about
+% 200 Hz) through dense random weights.
+rs = RandStream('mt19937ar', 'Seed', 8);
+Fs8 = 20000; nS8 = 240000; p8 = 8; hold8 = 100;
+pos = unique(randi(rs, nS8 - 100, 1, 360)) + 50;
+imp = zeros(nS8, 1);
+imp(pos) = 1;
+xw = (-20:20).';
+sp = conv(imp, -xw .* exp(-xw.^2 / (2 * 4^2)), 'same');
+sp = sp / std(sp);
+src8 = [sp, repelem(laplacian(rs, nS8 / hold8, p8 - 1), hold8, 1)];
+M8 = [[0 0 1 0 0 0 0 0].', randn(rs, p8, p8 - 1)];            % the spike source on channel 3 only
+X8 = src8 * M8.';
+for meth = meths
+    m8 = icaFit(X8, Fs=Fs8, Method=meth);
+    sb = m8.measures.spikeBand;
+    [~, cs] = max(abs(corr((X8 - m8.mean) * m8.U.', src8(:, 1))));   % the spike source's component
+    oth = setdiff(1:p8, cs);
+    fprintf('    %s: spike component %d: spikeBand %.3f, breadth %.3f; the others: spikeBand at most %.3f\n', ...
+        meth, cs, sb(cs), m8.measures.breadth(cs), max(sb(oth)));
+    check(isa(sb, 'double') && ~isa(sb, 'gpuArray') && isequal(size(sb), [p8 1]) && all(isfinite(sb)) ...
+        && all(sb >= 0 & sb <= 1), sprintf('%s: measures.spikeBand is a double column, one finite value in [0, 1] per component', meth));
+    check(sb(cs) > 0.8 && max(sb(oth)) < 0.3, sprintf(['%s: the spike train''s component has most of its power in the ' ...
+        'spike band (%.3f), the slow sources'' components do not (at most %.3f)'], meth, sb(cs), max(sb(oth))));
+    [ks, whys] = icaSpikeLike(m8);
+    want = sprintf("local (breadth %.2f) and %.0f%% of its power in the spike band", m8.measures.breadth(cs), 100 * sb(cs));
+    check(isequal(ks, cs) && isa(ks, 'double') && isrow(ks) && isstring(whys) && isequal(size(whys), [1 1]) && whys == want, ...
+        sprintf('%s: icaSpikeLike returns the spike train''s component alone (%d), with the why "%s"', meth, cs, want));
+    [kb, wb] = icaSpikeLike(m8, Breadth=0.1);
+    [kq, ~] = icaSpikeLike(m8, SpikeBand=1.01);
+    [ka, wa] = icaSpikeLike(m8, Breadth=1, SpikeBand=0);
+    [kw, ~] = icaSpikeLike(m8, Breadth=1);
+    check(isequal(size(kb), [1 0]) && isequal(size(wb), [1 0]) && isempty(kq) && isequal(ka, 1:p8) && numel(wa) == p8 ...
+        && isequal(kw, cs), sprintf(['%s: the thresholds are options: Breadth 0.1 (below 1/%d) or SpikeBand 1.01 flag none, ' ...
+        'Breadth 1 with SpikeBand 0 flags all, Breadth 1 alone the same component'], meth, p8));
+    % A model fitted before spikeBand: no field, or NaN. Still a model everywhere.
+    mOld = m8;
+    mOld.measures = rmfield(m8.measures, 'spikeBand');
+    mNaN = m8;
+    mNaN.measures.spikeBand(:) = NaN;
+    [ko, wo] = icaSpikeLike(mOld);
+    check(isequal(size(ko), [1 0]) && isequal(size(wo), [1 0]) && isempty(icaSpikeLike(mNaN)) ...
+        && isequal(icaProjection(mOld, cs), icaProjection(m8, cs)) ...
+        && isequal(icaSuggest(mOld, rules), icaSuggest(m8, rules)) && isequal(icaSuggest(mOld, struct('Kurtosis', 3)), icaSuggest(m8, struct('Kurtosis', 3))), ...
+        sprintf('%s: a model without measures.spikeBand (or with NaN) flags nothing and works as before in icaProjection and icaSuggest', meth));
+    check(strcmp(errorId(@() icaSpikeLike(struct('U', 1))), 'icaSpikeLike:Model') ...
+        && strcmp(errorId(@() icaSpikeLike(struct('measures', struct('kurtosis', 1)))), 'icaSpikeLike:Model') ...
+        && strcmp(errorId(@() icaSpikeLike(m8, Breadth=NaN)), 'icaSpikeLike:Options') ...
+        && strcmp(errorId(@() icaSpikeLike(m8, SpikeBand=NaN)), 'icaSpikeLike:Options'), ...
+        sprintf('%s: icaSpikeLike refuses a model without measures and a NaN threshold with its own identifiers', meth));
+end
+meth = meths(1);
+m8s = icaFit(X8, Fs=Fs8, Method=meth, LineHz=0, SegmentSamples=nS8 / 12);
+m8lo = icaFit(X8, Fs=500, Method=meth);
+check(all(isnan(m8s.measures.lineRatio)) && all(isfinite(m8s.measures.spikeBand)) && max(m8s.measures.spikeBand) > 0.8, ...
+    sprintf('%s: LineHz 0 leaves lineRatio NaN but spikeBand is still measured (also with SegmentSamples: %.3f largest)', ...
+    meth, max(m8s.measures.spikeBand)));
+check(all(isnan(m8lo.measures.spikeBand)) && all(isfinite(m8lo.measures.lineRatio)) && isempty(icaSpikeLike(m8lo)), ...
+    sprintf('%s: Fs 500 (Nyquist 250 Hz, below the band): spikeBand NaN, the other measures as before, nothing flagged', meth));
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

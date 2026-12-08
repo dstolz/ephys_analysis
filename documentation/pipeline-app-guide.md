@@ -201,13 +201,46 @@ turn it on, and the components are chosen for each recording.
 4. Tick **Remove** on the components that are noise. The Artifacts plot
    takes them out as you tick. Set **ICA** above the plot to
    *ICA removed + original* to see the recording without ICA in light blue
-   under it. Some hints:
+   under it, or to *What ICA removes* to see only what the ticked components
+   take out. Press **I** over the plot to blink between the original and the
+   ICA view. Some hints:
    weights spread over the whole probe and a high **CAR corr.** suggest noise
    that every channel shares; a high **Line ratio** suggests mains hum;
    weights on a few neighboring sites are more likely neural, so keep them.
    These are guides, not rules. A removed component takes its share out of
    every channel, spikes included, so compare the two on the plot.
    **Suggest** ticks what the app's rules pick, as a start.
+
+   More ways to check what you are about to remove:
+   - **Heatmap** above the plot colors channels by time (blue negative, white
+     zero, red positive). *Selected component* shows where and when the
+     component picked in the window is active. *What ICA removes* shows what
+     all the ticked components take out together: pale and even means shared
+     noise; a few strong patches mean the removal sits on a few channels.
+     **Traces on top** keeps the traces over the colors; untick it to see
+     every channel on the shanks shown.
+   - In the window, the list above the probe picture can show *Variance
+     removed per channel (ticked)*: white is nothing removed, red is all of
+     that channel's variance. A few strongly red channels mean the ticks take
+     most of their signal, so check them before you save.
+   - The spectrum's title gives the share of the component's power at
+     300-6000 Hz. A component with much power there and weights on few
+     channels may be a neuron, not noise. The table's **Spike band (%)**
+     column gives the same share, and it turns amber, with a warning under
+     the table when you tick it, for a component that looks like a neuron.
+     The warning does not stop you from saving.
+   - The strip under the plot shows where ICA is active: a dark red line for
+     the ticked components and a teal one for the component picked in the
+     window, with the microvolts at full height in its caption. The app reads
+     the recording once to draw them, in the background, so they appear a
+     little after the strip. Click a bump in a line to go there, or press
+     **Go to peak** in the window to see where the picked component is
+     largest.
+   - Above the window's time course, choose *Average around artifact onsets*
+     to see the picked component averaged around the start of each artifact
+     period. A component that jumps at the onset carries the artifacts; a flat
+     one does not. It needs artifact periods: press **Detect / Preview**, or
+     mark manual periods.
 5. Press **Save**. The choice is kept in the recording's manifest. Do the same
    for each recording.
 
@@ -222,6 +255,13 @@ was open, **Fit ticked** (or **Detect / Preview**) fits that recording again
 and closes the window, since its components belong to the old fit; ticks you
 had not saved are dropped. Press **ICA components...** again to pick from the
 new fit.
+
+**Fits too slow?** If the computer has an NVIDIA graphics card, set **Fit on**
+to *GPU (NVIDIA graphics card)* on the ICA tab. A fit that takes minutes on
+the processor then takes seconds. The models already fitted are kept, and so
+are the components you picked on them. If MATLAB cannot use a graphics card
+on that computer, the fit runs on the processor as before, and a warning says
+so.
 
 **A progress bar while you step through the Artifacts plot?** With ICA on, the
 plot removes the chosen components from every stretch it shows. If the model
@@ -376,6 +416,8 @@ any processing.
 | use the same reference channels for every new recording on a probe | In the **Local reference...** window, pick the references and press **Save and use for new datasets**. This saves them on the recording and makes them the default for its probe. It also ticks **Give new datasets their probe's default** on the Artifacts tab (**Reference**). Save the config. From then on, each recording on that probe that has no references of its own gets the default when you press **Scan** and when a run starts. A recording that already has its own keeps them. [More](EphysPipelineApp.md#a-probes-default) |
 | mark a noisy stretch by hand, so no step uses it | Artifacts tab: press **Manual periods...**. In the window that opens, turn on **Mark artifacts**, then drag over the plot. Click a purple period to remove it. The window stays in front of the app while you work; untick **Keep on top of the app** if it is in your way. [More](EphysPipelineApp.md#artifacts) |
 | remove noise that many channels share (movement, the reference electrode) | Artifacts tab, **ICA**: tick **Enable ICA denoising**, press **ICA components...**, tick the noise components and **Save**. [The task](#remove-shared-noise-with-ica) |
+| see what ICA is taking out of the signal | Artifacts tab, with **ICA components...** open: set **Heatmap** to *What ICA removes*, or **ICA** to *What ICA removes*. [The task](#remove-shared-noise-with-ica) |
+| find where a component is active | Artifacts tab, with **ICA components...** open: pick the component. A teal line on the strip under the plot shows where it is active; press **Go to peak** in the window to see where it is largest. [The task](#remove-shared-noise-with-ica) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |
@@ -452,8 +494,13 @@ See [Lab database](database.md) for the details.
   Untick it.
 - **The Project tab is empty.** It offers **Choose project root...** (the
   folder that holds your recordings) and **Try with made-up data**.
-- **The app is slow to start.** A **Skip scan** button on the start-up window
-  leaves the project unscanned; press **Scan** on the Project tab later.
+- **The app is slow to start.** The first scan of a project on a computer
+  reads every recording file. Later scans read only the files that are new
+  or changed, so they are much quicker. A **Skip scan** button on the
+  start-up window leaves the project unscanned; press **Scan** on the
+  Project tab later.
+- **A recording's channels or length look out of date.** Press **Refresh
+  metadata** on the Project tab. It reads every recording file again.
 - **The plan says "error: local reference".** **Local reference first** is
   ticked and a dataset's references are not complete: a shank has no
   reference, a reference is an excluded or bad channel, or the references

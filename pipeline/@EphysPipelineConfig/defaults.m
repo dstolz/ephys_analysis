@@ -85,6 +85,7 @@ switch section
             'FitSegmentSec', i.FitSegmentSec, ... % length of each segment of the fit sample, seconds
             'FitSamples',    i.FitSamples, ...    % rows wanted in the fit sample (at least 30 x channels^2 are used)
             'Tolerance',     i.Tolerance, ...     % convergence threshold of the fit; NaN = the method's own (picard 1e-7, rica 1e-6)
+            'Device',        i.Device, ...        % "cpu" | "gpu": where picard's fit runs (gpu: Parallel Computing Toolbox, an NVIDIA GPU; rica always on the CPU)
             'Selection',     i.Selection, ...     % "manual" (pick the components in the app) | "auto" (take the suggestion)
             'LineHz',        i.LineHz, ...        % mains frequency the line-noise measure looks at (Hz)
             'Suggest_Breadth',       i.Suggest_Breadth, ...       % global rule: mixing weights spread over this share of the channels (0-1] ...

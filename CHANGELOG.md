@@ -106,6 +106,40 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp, Artifacts tab: the **ICA** list and **Follow component** moved from the Channels / Shanks row to
+  a new row of their own above the plot, with the new **Heatmap** list and **Traces on top** box.
+- EphysPipelineApp, Copy tab: the **Overview envelope** box of the precompute also builds the ICA components'
+  activity (`<Name>_envelope_components.dat`) when ICA is on and the dataset's ICA model is there. The Clean up tab's
+  *Visualize's envelopes* kind includes that file.
+- The Picard ICA fit is faster on the CPU: Picard's loss, which its line search evaluates at every try and which
+  is most of an iteration's time, is summed over the whole sample at once in one working array instead of one
+  component (a strided row) at a time. The loss is about 1.7 times faster for 64 channels x 2^20 rows, and the
+  fit of a 64-channel recording went from 107 s to 85 s. It is the same loss to rounding, and it only decides
+  whether a step is taken, so the model is the same: that recording's model fitted again was the one kept, bit
+  for bit (same key). A model fitted again could differ in the last digits (and so have another key) only when a
+  step fell on that rounding. `picardoProgress` (private) is no longer Picard's `picardo` bit for bit in every
+  case.
+- Project scans are faster: an Intan `*.rhd` file that has not changed is no longer opened. A scan (the pipeline
+  app's startup scan and **Scan**, `EphysProject`, and so the analysis app and the dataset browser) parsed every
+  `*.rhd` header three times, in the `EphysDataset` constructor, in `refreshMetadata` and again inside
+  `IntanReader.refreshMetadata`, and kept nothing for the next scan. What is read from each file (its header and
+  the check of its clock) is now kept on this machine under the file's path, size and modification time, in the new
+  `RecordingFileIndex` (`%LOCALAPPDATA%\ephys_analysis\recording_index.mat`, or the file `EPHYS_RECORDING_INDEX_FILE`
+  names), so a scan opens only the files that are new or changed. On a project of 106 recordings (1,407 `*.rhd`
+  files, a local disk), finding the recordings and reading their header metadata took about 26 s (timed on 12
+  recordings and scaled); it takes 12 s on the first scan, which reads each file once, and 3 s from then on, in
+  any MATLAB session. The rest of a scan (manifests, the Datasets table) is unchanged.
+  - **Refresh metadata** and `EphysProject.refresh(Force=true)` open every file again
+    (`RecordingFileIndex.bypass`): a file rewritten in place with the same size, within the second of its
+    modification time, is not seen as changed otherwise. Deleting the index file costs only the next scan's time.
+  - `OutputFileIndex`'s engine is now the new `FileFactIndex`, which both indexes use; `OutputFileIndex` keeps its
+    functions, its file and the file's layout.
+  - `IntanReader.parseIntanHeader` also returns `firstTimestamp` (which orders a recording's files, so
+    `discoverFiles` no longer opens each file a second time) and `bytes`. New: `IntanReader.HeaderFacts`,
+    `ClockFacts`. Split Intan recordings, Open Ephys, TDT and binary recordings are read at every scan as before.
+  - `run_all_tests` points the index at a temporary file (`RecordingFileIndex.useTemporary`), so tests never read
+    or write this machine's.
+
 - EphysPipelineApp, Artifacts tab: the right column (the **Preview** and **Selection** tabs) is hidden when the
   app opens, so the plot takes its width. A **Preview / Selection** button at the right end of the plot's top row
   shows and hides it. A **Measure** drag shows it, since the stretch's scores are on the **Selection** tab;
@@ -225,6 +259,86 @@ says how to cut a release.
 
 ### Added
 
+- EphysPipelineApp, Artifacts tab: a **Heatmap** list above the plot (*Off*, the default, *Selected component*,
+  *What ICA removes*, *Signal*) draws the channels by time as colors under the traces: blue negative, white zero,
+  red positive. *Selected component* is what the component picked in the ICA components window contributes to each
+  channel, in microvolts, as the pipeline would see it (after the reference and the preview's filter); it needs
+  that window open with a component picked, else no heatmap is drawn and the subtitle says to pick one. *What ICA
+  removes* is what the ticked components together take out of each channel (the saved choice with the window
+  closed): the view that shows whether the removal is broad or concentrated on a few channels. *Signal* is the
+  signal the traces draw. *Selected component* and *What ICA removes* need ICA denoising on and a fitted model,
+  else no heatmap is drawn and the subtitle says so. **Traces on top** (ticked by default) draws the traces over
+  the heatmap on the usual channels; unticked, the heatmap alone shows every channel on the shanks shown, top of
+  the probe first while **Order channels by probe layout** is ticked, and **Channels** and **Follow component** are grayed. Full color is the lane's half height with the traces on
+  top; alone, the **Scale** list fits it to the heatmap's own values. The voltage keys and *Manual* change it, and
+  the y label gives it (*color ±12 uV*). The two settings are kept between sessions. New public static function
+  `EphysTraceViewer.signedExtreme` (of each bin's minimum and maximum, the one farther from zero), used by the
+  Visualize tab's heatmap and by this one. With more than about 40 rows only some lanes are labeled on the y axis.
+- EphysPipelineApp, Artifacts tab: the **ICA** list has a fourth choice, *What ICA removes*: the traces draw what
+  the ticked components take out (the original minus the ICA removed). Spike-shaped events in them are a sign that
+  a ticked component carries neural signal. The new key **I** over the plot flips between *Original (no ICA)* and
+  the ICA view shown before it, to blink between before and after.
+- EphysPipelineApp, ICA components: a list above the probe picture, *Weights of the selected component* (as before)
+  or *Variance removed per channel (ticked)*: each channel colored by the share of its variance (on the fit sample)
+  that the ticked components remove together, white 0% to red 100%, updated as you tick; a stem plot by channel
+  without a probe. The title names the largest share and its channel. A model fitted before this version may not
+  hold the shares: the window then says to press **Fit again**. The power spectrum's title now gives the share of
+  the component's power in the spike band (*Component 3: power spectrum (38% of its power at 300-6000 Hz)*,
+  `bandpower`). `ICAComponentsDialog` has the read-only properties `WeightsMode` (`"weights"` or `"removed"`) and
+  `SpikeBandShare`, and the method `showWeights(mode)`.
+- EphysPipelineApp, Artifacts tab: the strip of the whole recording under the plot draws where ICA components are
+  active, so you know where to look before removing them. Two lines on one scale: dark red, the components being
+  removed (the ticked ones while **ICA components...** is open, else the dataset's saved choice; an upper estimate,
+  the components' peaks combined, exact for one component) and teal, the component picked in that window. Each is the
+  component's peak size per stretch of the recording, in microvolts (its contribution as its RMS over the fitted
+  channels, from the recording as stored); the strip's caption gives the microvolts at full height (*; lines: ICA
+  removed (red), component 3 (teal), full height 85 uV*) or how far the reading is (*; reading ICA activity: 40%*).
+  It takes one pass over the recording per ICA model, read in the background while the tab is showing, after the
+  strip's own signal, and kept in the new `<Name>_envelope_components.dat` beside the other envelopes (a display
+  cache of a few MB, built again when the model changes; the Clean up tab lists it with the other envelopes). The
+  plot's **?** help says so. The Copy tab's **Overview envelope** box (`SessionPrecompute`) now also builds it when ICA
+  is on and the dataset's ICA model is there; it never fits a model, and without one says the components' activity
+  waits for the ICA model. New `EphysTraceSource.components(ds, st)` (`st` defaults to `ds.ICAState`): a source whose
+  columns are the components' contributions (`IC1` to `ICn`, microvolts), built into an envelope by
+  `EphysTraceEnvelope(src)` and not listed by `EphysTraceSource.forDataset`. `EphysTraceOverview.setRate` takes a
+  struct array (`x`, `y`, optional `color` and `name`) to draw several lines.
+- EphysPipelineApp, ICA components: a **Go to peak** button, beside **Fit again**, on while a component is picked: the
+  Artifacts plot shows the stretch of the recording where that component is largest (as wide as the stretch shown,
+  or 2 s). It uses the activity read for the strip; until that is read the window says so (*Go to peak: the
+  components' activity over the recording is still being read (40%): try again when the strip under the Artifacts
+  plot shows its lines*). `ICAComponentsDialog` takes `OnGoTo` and has the method `goToPeak()`.
+- EphysPipelineApp, ICA components: a list above the time course, *Time course over the stretch shown* (as before)
+  or *Average around artifact onsets*: the picked component's average from 50 ms before to 100 ms after the start of
+  each artifact period (the detected artifacts of the last **Detect / Preview** and the manual periods; up to 50,
+  spread through the list), with its standard error as a band and a dashed line at the onset. A component that jumps
+  at the onset carries the artifacts; a flat one does not. With no periods the panel says *No artifact periods yet:
+  press Detect / Preview on the Artifacts tab, or mark manual periods there.* `ICAComponentsDialog` takes
+  `ArtifactsFcn` and has the read-only properties `TimeMode` and `ArtifactAverage` and the method `showTime(mode)`.
+- ICA denoising: a spike-band measure and a warning for components that look like neurons. The model's `measures`
+  hold `spikeBand`, the share of each component's power between 300 Hz and 6 kHz (or half the sample rate if lower;
+  NaN when that is too low), 0 to 1. A model fitted before this version lacks it until it is fitted again (**Fit
+  again**, `prepareICA(Refresh=true)`); nothing is fitted again by itself and saved choices stay valid. The ICA
+  components table has a **Spike band (%)** column before **Suggested**. New function `[k, why] =
+  icaSpikeLike(model, Breadth=0.25, SpikeBand=0.5)` returns the components that are local (breadth at most 0.25) and
+  have at least half their power in the spike band, with a sentence for each (*local (breadth 0.13) and 96% of its
+  power in the spike band*); `icaSuggest` and its rules are unchanged. In the window those components' Spike band
+  cells are amber, and ticking one shows an amber warning under the summary (*Component(s) 2, 5 look like a neuron
+  rather than noise ... removing them removes spikes. Check What ICA removes on the Artifacts plot before saving.*);
+  it is a warning only, and **Save** stays on. `ICAComponentsDialog` has the read-only properties `SpikeLike` and
+  `Warnings`.
+- ICA denoising: the Picard fit can run on the GPU, `ICA.Device` (`"cpu"`, the default, or `"gpu"`), passed to
+  `icaFit`'s new `Device`. On the GPU (Parallel Computing Toolbox, `gpuArray`, a supported NVIDIA GPU; in double
+  precision) the work over the samples runs there and the rest on the CPU: on an RTX 4090 the fit of a 64-channel
+  recording (2^20 rows) took 9 s, against 85 s on 8 CPU threads. The model is the CPU's to rounding (1.5e-14 in
+  `U` there; bit for bit from one GPU fit to the next), and records where it ran (`options.Device`); the pipeline's
+  log says *on the GPU*. Without a GPU MATLAB can use (`canUseGPU`) the fit runs on the CPU with the warning
+  `icaFit:NoGPU`; a GPU that fails during the fit (a `parallel:gpu` error) is the warning `icaFit:GPUFailed` and
+  the fit runs again on the CPU. RICA always fits on the CPU. `Device` is in neither the model's fingerprint nor
+  the outputs' `options_hash`: changing it keeps the models already fitted (and the components picked on them),
+  and no output turns stale. On the Artifacts tab's ICA settings: **Fit on**, *CPU* / *GPU (NVIDIA graphics
+  card)*, off for RICA. `EphysDataset.validateICA` and the config's `validate` refuse a value other than `"cpu"`
+  or `"gpu"`; `validate` warns about `"gpu"` with RICA, or with no GPU MATLAB can use. The pipeline diagram
+  says *fitted on the GPU*.
 - ICA denoising: the fit's convergence threshold is a setting, `ICA.Tolerance` (`NaN`, the default: the method's
   own, 1e-7 for Picard, 1e-6 for RICA), passed to `icaFit`'s `Tolerance`. A larger value stops the fit sooner,
   for a fit that ends with *did not converge*; that message now names the setting. On the Artifacts tab's ICA

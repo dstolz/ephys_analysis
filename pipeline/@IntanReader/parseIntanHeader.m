@@ -39,6 +39,11 @@ function hdr = parseIntanHeader(ffn)
 %     headerBytes             byte offset where data blocks begin
 %     dataPresent             true if any data blocks follow the header
 %     partialBlock            true if a fractional trailing block was truncated
+%     firstTimestamp          the first data block's first timestamp, as a
+%                             signed 32-bit count (NaN when no data follows
+%                             the header)
+%     bytes / datenum         the file's size and modification time (dir),
+%                             which the header is kept under (IntanReader.rhdHeader)
 %
 %   See also READ_INTAN_RHD2000_FILE_MODIFIED, EphysDataset.refreshMetadata.
 
@@ -218,6 +223,14 @@ partial_block   = data_present && (num_data_blocks ~= raw_blocks);
 num_amplifier_samples = num_samples_per_data_block * num_data_blocks;
 record_time           = num_amplifier_samples / sample_rate;
 
+% The first data block's first timestamp, read while the file is open: it
+% orders a recording's files (IntanReader.discoverFiles).
+first_timestamp = NaN;
+if data_present
+    v = fread(fid, 1, 'int32', 0, 'ieee-le');
+    if isscalar(v); first_timestamp = v; end
+end
+
 hdr = struct( ...
     'name',                     string(s.name), ...
     'sampleRate',               sample_rate, ...
@@ -247,6 +260,8 @@ hdr = struct( ...
     'headerBytes',              header_bytes, ...
     'dataPresent',              data_present, ...
     'partialBlock',             partial_block, ...
+    'firstTimestamp',           first_timestamp, ...
+    'bytes',                    filesize, ...
     'datenum',                  s.datenum);
 end
 

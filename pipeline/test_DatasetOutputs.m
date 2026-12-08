@@ -462,6 +462,12 @@ check(isstruct(e) && isequal(sort(split(e.vars, ",")).', sort(["Y" "conversion" 
     'the index holds what was read: the variables and the provenance''s dataset');
 check(isempty(OutputFileIndex.lookup(lfp, d.bytes + 1, d.datenum)), 'a file of another size is not known');
 check(isfile(OutputFileIndex.file()), 'the index is written to its file');
+L = load(OutputFileIndex.file(), 'index');
+FileFactIndex.close(OutputFileIndex.file());   % as a new MATLAB: the index is read from its file
+e2 = OutputFileIndex.lookup(lfp, d.bytes, d.datenum);
+check(isstring(L.index.key) && isstring(L.index.facts.vars) && isequal(size(L.index.bytes), size(L.index.key)) ...
+    && isstruct(e2) && isequal(e2, e), ...
+    'the index file keeps its layout (key, bytes, modified, stored, one string column per fact), and a new session reads it');
 % Facts planted for the unchanged file are what the next scan uses: the file is not opened.
 OutputFileIndex.store(lfp, d.bytes, d.datenum, struct('vars', "detected,conversion", 'prov', "conversion", ...
     'tool', "", 'dataset', "rec9", 'sourceFolder', ""));

@@ -4,7 +4,9 @@ classdef test_SessionPrecompute < matlab.unittest.TestCase
     %   trials, the Epsych2 session in the folder) as copySessions leaves
     %   them, <root>/<subject>/<session>, and precomputes them with a config
     %   that fits ICA with rica (the Statistics and Machine Learning Toolbox):
-    %   every step computed, then ready on a second call; artifact detection
+    %   every step computed, then ready on a second call; the envelope of the
+    %   ICA components' activity built once the model is there, waiting
+    %   without one and not made with ICA off; artifact detection
     %   waiting for ICA components chosen by hand; the time limit and a stop
     %   leaving the rest "not reached"; a folder without a recording and bad
     %   input; the table's text. hiddenJobRunsAndStops (Slow) starts a hidden
@@ -44,7 +46,7 @@ classdef test_SessionPrecompute < matlab.unittest.TestCase
             tc.verifyEqual([R.Session R.Dataset], [folder T.name]);
             tc.verifyEqual([R.Pairing R.ICA R.Artifacts R.Envelope], repmat("computed", 1, 4), R.Message);
             tc.verifySubstring(R.Message, "trial pairing: approved automatically");
-            for pattern = ["_events.mat" "_ica.mat" "_artifacts.json" "_envelope_recording.dat"]
+            for pattern = ["_events.mat" "_ica.mat" "_artifacts.json" "_envelope_recording.dat" "_envelope_components.dat"]
                 tc.verifyNotEmpty(dir(fullfile(tc.Root, "**", T.name + pattern)), "not kept: " + pattern);
             end
             a = dir(fullfile(tc.Root, "**", T.name + "_artifacts.json"));
@@ -60,6 +62,41 @@ classdef test_SessionPrecompute < matlab.unittest.TestCase
             tc.verifyEqual([R2.Pairing R2.ICA R2.Artifacts R2.Envelope], repmat("ready", 1, 4), R2.Message);
             tc.verifyEqual(R2.Message, "");
             tc.verifyEqual(SessionPrecompute.resultLines(R2), strings(0, 1), "nothing to say of what is ready");
+        end
+
+        function componentsEnvelopeFollowsTheICAModel(tc)
+            % The envelope step builds the ICA components' envelope (the
+            % lines of the Artifacts strip) once the dataset's model is
+            % there, as the app would build it (the same file and blocks);
+            % without a model it waits, and with ICA off it is not made.
+            [folder, T] = tc.addSession("260916_110907");
+            comp = @() dir(fullfile(tc.Root, "**", T.name + "_envelope_components.dat"));
+            cfg = tc.config();
+            cfg.ICA.Enabled = false;
+            R = SessionPrecompute.run(folder, Config=cfg, Steps=["ica" "envelope"], LogFcn=@(~) []);
+            tc.verifyEqual([R.ICA R.Envelope], ["skipped" "computed"], R.Message);
+            tc.verifyEmpty(comp(), "ICA off: no components' envelope");
+            tc.verifyFalse(contains(R.Message, "components'"), "ICA off: nothing to say of it");
+
+            cfg = tc.config();
+            R = SessionPrecompute.run(folder, Config=cfg, Steps="envelope", LogFcn=@(~) []);
+            tc.verifyEqual(R.Envelope, "ready", R.Message);
+            tc.verifyEmpty(comp(), "no model yet: nothing to build it from (the envelope step never fits)");
+            tc.verifySubstring(R.Message, "waits for the ICA model");
+            tc.verifyEmpty(dir(fullfile(tc.Root, "**", T.name + "_ica.mat")), "no model was fitted");
+
+            R = SessionPrecompute.run(folder, Config=cfg, Steps=["ica" "envelope"], LogFcn=@(~) []);
+            tc.verifyEqual([R.ICA R.Envelope], ["computed" "computed"], R.Message);
+            f = comp();
+            tc.verifyNumElements(f, 1, "the model fitted: its components' envelope built, beside the recording's");
+            if ~isempty(f)
+                tc.verifyTrue(isfile(fullfile(f(1).folder, T.name + "_envelope_recording.dat")));
+            end
+
+            % a later precompute (a new MATLAB): the model kept is read back, not fitted, and the envelope found current
+            R = SessionPrecompute.run(folder, Config=cfg, Steps="envelope", LogFcn=@(~) []);
+            tc.verifyEqual(R.Envelope, "ready", R.Message);
+            tc.verifyEqual(R.Message, "", "nothing waits: the model is there and its envelope is current");
         end
 
         function manualICAMakesDetectionWait(tc)

@@ -187,7 +187,8 @@ tips = [
         "(<Name>_artifacts.json): the Artifacts tab shows them at once while its settings are the same. With ICA on and " + ...
         "the components chosen by hand, it waits until they are chosen; a later precompute then detects."
     "Build the strip of the whole recording under the Artifacts tab's plot and the Visualize tab's overview " + ...
-        "(<Name>_envelope_recording.dat)."];
+        "(<Name>_envelope_recording.dat); with ICA on and the dataset's ICA model there (ICA fit), also the " + ...
+        "lines of that strip that show where ICA is active (<Name>_envelope_components.dat)."];
 labels = ["Trial pairing", "ICA fit", "Artifact detection", "Overview envelope"];
 boxes = matlab.ui.control.CheckBox.empty(1, 0);
 for k = 1:numel(labels)

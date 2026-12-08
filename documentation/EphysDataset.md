@@ -626,8 +626,52 @@ describing the split recording. Fields: `format`, `folder`, `headerFile`, `Fs`,
 RHD2000 reader. It returns sample rate, channel counts by type, amplifier and
 digital-input names and `native_order`, bytes per data block, samples per block
 (60 for file version 1, 128 otherwise), whole-block count, `partialBlock`,
-`dataPresent`, board mode and file version. It errors on a wrong magic number or
-an unknown channel type.
+`dataPresent`, board mode and file version, the first data block's first
+timestamp (`firstTimestamp`, which orders a recording's files) and the
+file's `bytes` and `datenum`, which the header is kept under
+([the index of recording files](#the-index-of-recording-files)). It errors
+on a wrong magic number or an unknown channel type.
+
+#### The index of recording files
+
+A project scan needs every recording's metadata, and for traditional Intan
+recordings that means opening every `*.rhd` file: over a thousand files for
+a hundred recordings, most of the scan's time. A finished recording's files
+do not change, so `IntanReader` keeps what it reads from each file (the
+parsed header, and the result of the clock check) on this machine, in
+[`RecordingFileIndex`](../pipeline/RecordingFileIndex.m), under the file's
+path, size and modification time. A file that has neither grown nor been
+written since is not opened again, by any reader in any MATLAB session on
+the machine. A new, longer or rewritten file is read; warnings (clock gaps,
+dropped channels) are worked out from the kept values and come at every
+scan as before.
+
+```matlab
+value = RecordingFileIndex.lookup(file, bytes, modified, kind)   % [] = not known, or changed since
+RecordingFileIndex.store(file, bytes, modified, kind, value)
+RecordingFileIndex.save()                 % EphysProject does this after discover and refresh
+fresh = RecordingFileIndex.bypass();      % until fresh is cleared: every file is opened again
+```
+
+- `bytes` and `modified` are the file's `dir` `bytes` and `datenum`. `kind`
+  names what the value is and carries a version (`IntanReader.HeaderFacts`,
+  `"rhd-header/1"`; `IntanReader.ClockFacts`, `"rhd-clock/1"`), so a change
+  to what a reader stores leaves the old entries unread.
+- The index file is `%LOCALAPPDATA%\ephys_analysis\recording_index.mat`, or
+  the file the environment variable `EPHYS_RECORDING_INDEX_FILE` names. It
+  keeps the 50000 values stored last. Deleting it costs only the next
+  scan's time. `RecordingFileIndex.useTemporary()` points it at a new, empty
+  file until the object it returns is cleared (the tests do).
+- A file whose content changes while its size and modification time (to the
+  second) stay the same is not seen as changed. Acquisition software does
+  not write such files; a script that rewrites a recording in place can.
+  `EphysProject.refresh(Force=true)` and the pipeline app's **Refresh
+  metadata** read every file again (`bypass`).
+- Split Intan recordings, Open Ephys, TDT and binary recordings are read at
+  every scan as before.
+
+It is a [`FileFactIndex`](../pipeline/FileFactIndex.m), the engine
+[`OutputFileIndex`](DatasetOutputs.md) uses for the output files.
 
 ### Reading data
 
@@ -1334,6 +1378,10 @@ with the dataset (`ICAState`) and never fits it again.
   for RICA). A fit that does not get below it is the error
   `icaFit:NotConverged` ([below](#the-two-methods)); a larger value stops the
   fit sooner.
+- **CPU or GPU.** `ICA.Device` (`"cpu"`, the default, or `"gpu"`) is where
+  Picard's fit runs, `icaFit`'s `Device` ([below](#on-the-gpu)). RICA always
+  runs on the CPU. The model records where it ran (`options.Device`), and the
+  pipeline's log says *on the GPU* for a model fitted there.
 
 Options: `Refresh` (fit again), `Cache` (`true`: read and write `<Name>_ica.mat`),
 `ProgressFcn(done, total, message)` before each segment, before the fit, during
@@ -1416,6 +1464,43 @@ them as they are. `NumComponents` (`NaN`: the rank) can ask for fewer, never
 more (`icaFit:NumComponents`). A sample with no variance is `icaFit:Rank`, and
 `rica` weights that do not match its own transform are `icaFit:Rica`.
 
+**Picard's loop.** `icaFit` runs Picard-O through a copy of Picard's own loop
+(`picardoProgress`, private to `pipeline/`). It differs from Picard's in three
+ways: it reports every iteration (`ProgressFcn`), it runs on the CPU or the GPU
+(below), and it sums the loss over the whole sample at once rather than one
+component at a time. The loss is most of an iteration's time on the CPU (the line
+search evaluates it at every try), and the whole-sample sum is about 1.7 times
+faster (a 64-channel fit: 85 s instead of 107 s). It is the same loss up to
+rounding, so the model is Picard's.
+
+#### On the GPU
+
+`ICA.Device = "gpu"` (`icaFit`'s `Device`) runs Picard's iterations on an NVIDIA
+GPU through the Parallel Computing Toolbox (`gpuArray`), in double precision. The
+whitening and the measures stay on the CPU. It is much faster: on an RTX 4090,
+the fit of a 64-channel recording (2^20 rows) took 9 s, against 85 s on the CPU
+(8 threads).
+
+- **The same model, to rounding.** The GPU's `U` differs from the CPU's in the
+  last digits (1.5e-14 of the largest weight for that recording); it is not the
+  same bit for bit. On one device, a sample gives the same
+  model every time. The key is a hash of `U`, so a model fitted again on the
+  other device has another key and voids the choice made on the old one
+  ([the model file](#the-model-file)), as a fit on another machine does.
+  `Device` is not in the fingerprint: changing it keeps the models already
+  fitted, and no output turns stale.
+- **No GPU.** Where MATLAB finds no GPU it can use (`canUseGPU`: no Parallel
+  Computing Toolbox, or no supported NVIDIA GPU), the fit runs on the CPU with
+  the warning `icaFit:NoGPU`, and the config's `validate` warns as well. When the
+  GPU fails during the fit (a `parallel:gpu` error, such as its memory running
+  out), the warning is `icaFit:GPUFailed` and the fit runs again on the CPU. On
+  Windows the NVIDIA driver may instead spill into the computer's memory when the
+  card's is full: the fit slows down, with no error.
+- **RICA** runs on the CPU whatever `Device` says (`rica` takes no `gpuArray`).
+- **Memory.** About five copies of the whitened sample on the card (64 channels
+  x 2^20 rows: about 3 GB). A Kilosort4 sort running at the same time shares the
+  card.
+
 #### The measures and the suggestion
 
 `model.measures` has one value per component for:
@@ -1428,6 +1513,7 @@ more (`icaFit:NumComponents`). A sample with no variance is `icaFit:Rank`, and
 | `lineRatio` | its power at `LineHz` and each harmonic below Nyquist, over the mean power of the neighboring bins (3 to 10 bins away): about 1 to 2 for a source without line noise. Taken from `pwelch` spectra within each segment. `NaN` without a usable `LineHz` |
 | `carCorr` | the correlation of its time course with the sample's mean across channels. `NaN` when that mean is zero to rounding (an average-referenced recording) |
 | `artifactRatio` | the share of its energy inside the manual artifact periods, over the share of rows they make up: about 1 for a component that is the same in and out of them, large for one that lives in them. `NaN` without manual periods in the sample |
+| `spikeBand` | the share of its power (from the same `pwelch` spectrum as `lineRatio`, the DC bin left out) between 300 Hz and 6 kHz, or half the sample rate when that is lower: 0 to 1. `NaN` when the sample rate is too low. A model fitted before this measure was added lacks it until it is fitted again (`prepareICA(Refresh=true)`); nothing is fitted again by itself, and the choices saved on that model stay valid |
 
 `model.channelShare` (`[nChan x nComp]`) is the share of each channel's variance
 that each component carries. The measures are those of the fit sample. Changing
@@ -1451,6 +1537,22 @@ only, so tune them on your recordings, and look at what they suggest before you
 trust it. Every rule off suggests nothing; an average-referenced recording has
 no `carCorr` (`NaN` when the mean's RMS is not above the rank's rounding level),
 so the `global` rule never passes on it.
+
+**`[k, why] = icaSpikeLike(model, Breadth=0.25, SpikeBand=0.5)`** returns the
+components that look like a neuron rather than shared noise: local (`breadth`
+at most `Breadth`, so on about a quarter of the channels or fewer) and with at
+least `SpikeBand` of their power in the spike band. `k` is a sorted row vector
+of their numbers (empty when there are none), and `why` has a sentence for each,
+for example *local (breadth 0.13) and 96% of its power in the spike band*.
+Removing such a component takes a unit's spikes out with it, so this is a list
+to keep out of the removal, or to look at; it is not one of the rules above, and
+`icaSuggest` is unchanged. A model without `spikeBand` flags nothing. The ICA
+components window uses it for its amber warning.
+
+```matlab
+[k, why] = icaSpikeLike(st);                     % which look like neurons
+drop = setdiff(icaSuggest(st, rules), k);        % keep them out of the removal
+```
 
 #### The choice of components, per dataset
 
@@ -1524,7 +1626,7 @@ modified times), sample count, rate and channel count, the channels fitted, and
 `ICA.Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples`
 and `Tolerance` (only when it is not `NaN`, so a model fitted before the option
 existed is reused and keeps its key). Changing the manual artifact periods,
-`Selection`, `LineHz` or the `Suggest_*` rules keeps the model.
+`Device`, `Selection`, `LineHz` or the `Suggest_*` rules keeps the model.
 
 The fingerprint alone decides whether the file is reused without a fit. The
 model's **key** names the model itself: a hash of the fingerprint, how the model
@@ -1873,7 +1975,7 @@ the rule:
 | `ReferenceBadLow`, `ReferenceBadHigh` | `0.3`, `2` | noise-floor band, as a multiple of the median across channels, outside which `suggestReferenceExclude` leaves a channel out of the reference, and `prepareBadChannels` marks it bad |
 | `LocalReference` | `false` | subtract the dataset's `LocalReferenceMap` before `Reference` ([local reference](#local-reference-a-channel-per-shank-or-probe)) |
 | `ExcludeBadChannels` | `false` | leave the [bad channels](#bad-channels) out of every step (`excludedChannels`) |
-| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
+| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `Device` (`"cpu"`; `"gpu"`: Picard's fit [on the GPU](#on-the-gpu)), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
 | `Enabled` | `false` | `toBin` blanks, and `artifactIntervals` includes auto detections, only when true |
 | `Method` | `"rms"` | detector method |
 | `Threshold` | `9` | robust SDs (µV for microvolts/commonmode) |
@@ -3629,7 +3731,11 @@ removed, at least twice as fast), the final state carried into a second
 file against the loop restarted there, the lead-in, and the chunks, windows,
 `readData` (`Files`, `KeepChannels`) and `toBin` of a recording longer than
 the lead-in against the loop run over the whole recording, a notch that
-changes between files included.
+changes between files included. Its last section covers the
+`RecordingFileIndex`: a file with the size and time it was read at is not
+opened again (its header overwritten, it still reads as before), one with
+another size or time is, `bypass()` opens every file, and a new session
+reads the index from its file.
 
 [`test_BinaryReader.m`](../pipeline/test_BinaryReader.m) covers
 `readDigitalEvents` from `dig_in_file` alone (named and unnamed lines, a line

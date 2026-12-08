@@ -194,6 +194,9 @@ end
 if ~(isnan(I.Tolerance) || (isfinite(I.Tolerance) && I.Tolerance > 0))
     add("reference", "ICA.Tolerance", "error", "ICA.Tolerance must be NaN (the method's default) or a positive number.");
 end
+if ~ismember(I.Device, ["cpu" "gpu"])
+    add("reference", "ICA.Device", "error", "ICA.Device must be ""cpu"" or ""gpu"".");
+end
 if ~ismember(I.Selection, ["manual" "auto"])
     add("reference", "ICA.Selection", "error", "ICA.Selection must be ""manual"" or ""auto"".");
 end
@@ -223,6 +226,14 @@ if I.Enabled
     elseif I.Method == "rica" && isempty(which('rica'))
         add("reference", "ICA.Method", "error", ...
             "ICA.Method ""rica"" needs the Statistics and Machine Learning Toolbox (rica is not on the path). Install it, or use ""picard"".");
+    end
+    if I.Device == "gpu" && I.Method == "rica"
+        add("reference", "ICA.Device", "warning", ...
+            "ICA.Device ""gpu"" applies to Picard only: RICA fits on the CPU.");
+    elseif I.Device == "gpu" && ~canUseGPU()
+        add("reference", "ICA.Device", "warning", ...
+            "ICA.Device is ""gpu"" but MATLAB finds no GPU it can use here (it needs the Parallel Computing " + ...
+            "Toolbox and a supported NVIDIA GPU); the ICA fit runs on the CPU.");
     end
     if I.Selection == "auto" && (isnan(I.Suggest_Breadth) || isnan(I.Suggest_CarCorr)) ...
             && isnan(I.Suggest_LineRatio) && isnan(I.Suggest_Kurtosis) && isnan(I.Suggest_ArtifactRatio)

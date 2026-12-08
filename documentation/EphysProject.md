@@ -77,7 +77,10 @@ recording, its folders of pipeline outputs are the datasets instead (see
 **`report = refresh(Name=Value)`** runs, for every dataset (or the
 `Datasets=` indices):
 
-1. `refreshMetadata()`: header-only metadata (Fs, channels, duration);
+1. `refreshMetadata()`: header-only metadata (Fs, channels, duration). What
+   `IntanReader` reads from each `*.rhd` file is kept on this machine
+   ([`RecordingFileIndex`](EphysDataset.md#the-index-of-recording-files)),
+   so only the files new or changed since the last scan are opened;
 2. `applyManifest()`: restore the probe, channel exclusions, tags, manual artifact
    periods, sorting and behavior associations from
    `<Folder>/<Name>_manifest.json`, as recorded, also while their files are
@@ -96,7 +99,8 @@ This is what the GUI's Scan does and what `EphysPipeline` and generated scripts
 call, so headless runs and the app agree on the state of each dataset. Options:
 `Datasets` (indices, default all), `ApplyManifest`, `WriteManifest` (default
 true), `Force` (re-parse cached
-headers), `ProgressFcn(i, n, name)`, `CancelFcn()`, `NewTags` (tags given
+headers: those a dataset already holds, and those the `RecordingFileIndex`
+holds of an unchanged file), `ProgressFcn(i, n, name)`, `CancelFcn()`, `NewTags` (tags given
 to each dataset whose first manifest the refresh writes: one no refresh has
 seen before; default none). `NewTags` is read like a manifest's tags: an
 entry that is no valid tag, and those past 12, are left out with the warning

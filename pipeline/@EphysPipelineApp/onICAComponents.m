@@ -35,8 +35,21 @@ function onICAComponents(obj)
 %   closed (preference ICADialogPosition; centered on the app the first
 %   time).
 %
+%   The strip under the Artifacts plot draws where the components are
+%   active (drawArtifactOverview), from the envelope of their activity
+%   over the whole recording (ArtICAEnvelope). The window's Go to peak
+%   (OnGoTo, goToICAPeak) shows the plot there, around the block where the
+%   component shown is largest, as wide as the stretch shown (2 s without
+%   one); while that envelope is not built yet it starts the build if it
+%   can and says to try again (error EphysPipelineApp:ICAPeak:NotReady,
+%   shown in the window). Its average around the artifact onsets takes the
+%   periods of the plot (ArtifactsFcn, artifactPeriods): the detected
+%   artifacts of the last Detect / Preview, with the bounds moved by hand,
+%   and the manual periods.
+%
 %   See also ICAComponentsDialog, prepareICAInDialog, refreshICAPanel,
-%   refreshArtifactICA, EphysDataset.prepareICA, icaSuggest.
+%   refreshArtifactICA, EphysDataset.prepareICA, icaSuggest,
+%   drawArtifactOverview, icaActivity.
 
 d = obj.currentDataset();
 if isempty(d)
@@ -133,6 +146,7 @@ obj.ICADialog = ICAComponentsDialog(st, Remove=d.ICARemove, Source=d.ICARemoveSo
     Rules=rules, FitFcn=@(pd) refitICA(obj, d, pd), OnSave=@(remove) saveICAChoice(obj, d, remove), ...
     OnChange=@() obj.refreshArtifactICA(), Time=tSec, Window=wSec, ...
     Position=pos, OnClose=@(p) AppPrefs.setpref(g, 'ICADialogPosition', p), ...
+    OnGoTo=@(k) goToICAPeak(obj, d, k), ArtifactsFcn=@() artifactPeriods(obj, d), ...
     Message=voided, Parent=obj.Fig);
 try
     w = obj.ArtView.win;
@@ -164,6 +178,76 @@ if isstruct(w) && isfield(w, 'ica') && ~isempty(w.ica) && isequal(obj.currentDat
     end
 end
 X = d.readWindowUV(off, n, Reference=false);
+end
+
+
+function goToICAPeak(obj, d, k)
+%goToICAPeak  Go to peak: show the Artifacts plot where ICA component K of dataset D is largest.
+%   The window's OnGoTo. From the envelope of the components' activity
+%   (ArtICAEnvelope: the window's model, drawArtifactOverview) at its full
+%   resolution (icaActivity, one block a column): the block where
+%   component K goes farthest from its middle. The plot shows the recording
+%   around the block's middle, as wide as the stretch shown (2 s without
+%   one), kept inside the recording (showArtifactView), as a click on the
+%   strip does. While the envelope is not built, it is started when it can
+%   be (the Artifacts tab showing, the recording's own envelope not being
+%   built) and the error EphysPipelineApp:ICAPeak:NotReady says to try
+%   again; the window shows its message as it is.
+cur = obj.currentDataset();
+if isempty(cur) || cur ~= d
+    error('EphysPipelineApp:ICAPeak:Dataset', '%s is no longer the active dataset; open ICA components... on it again.', d.Name);
+end
+obj.drawArtifactOverview();   % the envelope of the window's model, its build started if it can be
+E = obj.ArtICAEnvelope;
+if isempty(E) || ~isvalid(E)
+    error('EphysPipelineApp:ICAPeak:NoEnvelope', ['the components'' activity over the recording cannot be read ' ...
+        '(its length is not known, or its reader cannot read a window of it)']);
+end
+switch E.State
+    case "building"
+        error('EphysPipelineApp:ICAPeak:NotReady', ['the components'' activity over the recording is still ' ...
+            'being read (%.0f%%): try again when the strip under the Artifacts plot shows its lines'], 100 * E.Progress);
+    case "failed"
+        error('EphysPipelineApp:ICAPeak:Failed', 'the components'' activity over the recording could not be read: %s', ...
+            E.Message);
+end
+if ~E.isReady()
+    error('EphysPipelineApp:ICAPeak:NotReady', ['the components'' activity over the recording is not read yet ' ...
+        '(it is read while the Artifacts tab shows, after the strip''s own signal): try again when the strip ' ...
+        'under the Artifacts plot shows its lines']);
+end
+A = icaActivity(E, Inf);
+nComp = size(A.amp, 2);
+if ~(isscalar(k) && k >= 1 && k <= nComp && k == round(k))
+    error('EphysPipelineApp:ICAPeak:Component', 'there is no component %s: the model has %d.', mat2str(k), nComp);
+end
+[~, i] = max(A.amp(:, k));
+t = A.t(i) + A.block / E.Source.Fs / 2;   % the middle of its block
+wid = 2;
+if ~isempty(obj.ArtView.free)
+    wid = diff(obj.ArtView.free);
+end
+obj.showArtifactView(t + [-0.5 0.5] * wid);
+end
+
+
+function iv = artifactPeriods(obj, d)
+%artifactPeriods  The artifact periods of dataset D, [n x 2] s by onset: for the window's average around their onsets.
+%   The window's ArtifactsFcn: the detected artifacts of the last Detect /
+%   Preview with their bounds as moved by hand (EphysDataset.adjustArtifacts),
+%   while that preview is D's (D the active dataset, as the plot and its
+%   strip shade them), and D's manual periods. [0 x 2] when there are none.
+iv = zeros(0, 2);
+if isempty(d) || ~isvalid(d); return; end
+cur = obj.currentDataset();
+if ~isempty(cur) && cur == d && ~isempty(obj.ArtView.intervals)
+    iv = double(reshape(d.adjustArtifacts(obj.ArtView.intervals), [], 2));
+end
+man = d.ManualArtifacts;
+if ~isempty(man)
+    iv = [iv; double(reshape(man, [], 2))];
+end
+iv = sortrows(iv, 1);
 end
 
 

@@ -25,7 +25,7 @@ classdef EphysDataset < handle
     %   Construction
     %   ------------
     %     ds = EphysDataset(folder)                       % auto-refresh metadata
-    %     ds = EphysDataset(folder, AutoMetadata=false)   % cheap; defer parsing
+    %     ds = EphysDataset(folder, AutoMetadata=false)   % inventory the folder only; metadata later
     %     ds = EphysDataset(folder, ProbeFile=..., PythonExe=..., OutputDir=...)
     %
     %   Typical workflow
@@ -1958,9 +1958,11 @@ classdef EphysDataset < handle
             %   FitHighpassHz (0 = none), max(FitSamples, 30 x channels^2)
             %   rows. Tolerance: the fit's convergence threshold (icaFit's
             %   Tolerance; NaN = the method's own, 1e-7 for picard, 1e-6 for
-            %   rica). Selection "manual" (a run stops on a dataset whose
-            %   components were not chosen, icaProblems) | "auto" (icaSuggest
-            %   chooses for a dataset never reviewed). LineHz and the
+            %   rica). Device "cpu" | "gpu": where picard's fit runs
+            %   (icaFit's Device; rica always on the CPU). Selection
+            %   "manual" (a run stops on a dataset whose components were
+            %   not chosen, icaProblems) | "auto" (icaSuggest chooses for a
+            %   dataset never reviewed). LineHz and the
             %   Suggest_* thresholds are icaFit's line ratio and icaSuggest's
             %   rules (Breadth, CarCorr, LineRatio, Kurtosis, ArtifactRatio;
             %   NaN = rule off).
@@ -1972,6 +1974,7 @@ classdef EphysDataset < handle
                 'FitSegmentSec', 2, ...          % s; length of each segment of the fit sample
                 'FitSamples',    2^20, ...       % rows of the fit sample (at least 30 x channels^2)
                 'Tolerance',     NaN, ...        % convergence threshold of the fit; NaN = the method's own
+                'Device',        "cpu", ...      % "cpu" | "gpu": where picard's fit runs
                 'Selection',     "manual", ...   % "manual" | "auto"
                 'LineHz',        60, ...         % line frequency of the lineRatio measure
                 'Suggest_Breadth',       0.8, ...
@@ -2088,8 +2091,8 @@ classdef EphysDataset < handle
             %normalizeICA  The ICA options (ArtifactConfig.ICA) filled from defaultICA.
             %   C = EphysDataset.normalizeICA(C): field by field, so a
             %   partial struct keeps the defaults (unknown fields are
-            %   dropped); Enabled as logical and Method and Selection as
-            %   strings when they convert. Nothing is refused here, as for
+            %   dropped); Enabled as logical and Method, Device and
+            %   Selection as strings when they convert. Nothing is refused here, as for
             %   the other ArtifactConfig settings (an invalid value is
             %   refused where it is used): validateICA checks the values,
             %   and prepareICA and icaProblems call it.
@@ -2103,7 +2106,7 @@ classdef EphysDataset < handle
             if isscalar(c.Enabled) && (islogical(c.Enabled) || isnumeric(c.Enabled)) && ismember(double(c.Enabled), [0 1])
                 c.Enabled = logical(c.Enabled);
             end
-            for f = ["Method" "Selection"]
+            for f = ["Method" "Device" "Selection"]
                 try
                     c.(f) = string(c.(f));
                 catch
@@ -2119,8 +2122,8 @@ classdef EphysDataset < handle
             %   or a whole number of 1 or more, FitHighpassHz 0 or more,
             %   FitSegmentSec more than 0, FitSamples a whole number of 1 or
             %   more, Tolerance NaN (the method's own) or more than 0,
-            %   Selection "manual" or "auto", LineHz more than 0, each
-            %   Suggest_* a number (NaN = rule off).
+            %   Device "cpu" or "gpu", Selection "manual" or "auto", LineHz
+            %   more than 0, each Suggest_* a number (NaN = rule off).
             c = EphysDataset.normalizeICA(c);
             bad = @(what) error('EphysDataset:ICA:Bad', 'ArtifactConfig.ICA.%s', what);
             if ~(isscalar(c.Enabled) && islogical(c.Enabled))
@@ -2128,6 +2131,9 @@ classdef EphysDataset < handle
             end
             if ~(isstring(c.Method) && isscalar(c.Method) && ismember(c.Method, ["picard" "rica"]))
                 bad("Method must be ""picard"" or ""rica"".");
+            end
+            if ~(isstring(c.Device) && isscalar(c.Device) && ismember(c.Device, ["cpu" "gpu"]))
+                bad("Device must be ""cpu"" or ""gpu"".");
             end
             if ~(isstring(c.Selection) && isscalar(c.Selection) && ismember(c.Selection, ["manual" "auto"]))
                 bad("Selection must be ""manual"" or ""auto"".");

@@ -102,9 +102,7 @@ for i = 1:obj.NumFiles
     end
 
     % The acquisition clock: where the file starts, and every jump in it.
-    ts = IntanReader.scanTimestamps(fullfile(obj.Folder, hdr.name), hdr.headerBytes, ...
-        hdr.bytesPerBlock, hdr.numDataBlocks, hdr.numSamplesPerDataBlock, ...
-        hdr.mainVersion == 1 && hdr.secondaryVersion < 2);
+    ts = obj.rhdClock(hdr);
     gapBefore = NaN;
     if hdr.numDataBlocks > 0
         if ~isnan(prevEnd)

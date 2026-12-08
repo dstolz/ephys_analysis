@@ -366,7 +366,9 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   `options.filter`: `selectChannels`' `Filter`, `DatasetOutputs.prepared`),
   their responses drawn by `FilterDialog`); `pwelch` and `hann` for ICA
   denoising: the line ratio of each component's spectrum (`icaFit`) and the
-  spectrum its window draws (`ICAComponentsDialog`), with `butter` and
+  spectrum its window draws (`ICAComponentsDialog`), and `bandpower` for the
+  share of a component's power in the spike band, in that spectrum's title and
+  as the fit's `spikeBand` measure (`icaFit`, `icaSpikeLike`), with `butter` and
   `filtfilt` (through `EphysDataset.filterContinuous`) for the zero-phase
   high-pass of the fit sample (`EphysDataset.prepareICA`); `dpss`, the Slepian tapers of a
   phase coherence (ITPC) panel, `phaseCoherence` (which needs no Chronux).
@@ -434,7 +436,10 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   Without it a run draws every page in MATLAB itself, and the datasets are
   computed one after the other. The Visualize tab's envelope builds
   (`EphysTraceEnvelope`) need no toolbox: `parfeval` on `backgroundPool`
-  is part of MATLAB.
+  is part of MATLAB. Also `gpuArray`, with a supported NVIDIA GPU, for
+  the ICA fit on the GPU (`ICA.Device = "gpu"`, `icaFit`'s `Device`: Picard's
+  iterations run there; `canUseGPU` decides, and without a GPU it can use the
+  fit runs on the CPU with a warning).
 - Database Toolbox (optional; the lab database, through the
   [CarasLabDB](https://github.com/dstolz/CarasLabDB) class on the path, which
   connects with the toolbox's native `postgresql` interface:
@@ -693,9 +698,9 @@ suite's temporary preferences, so close it before the run ends.
 | `test_LocalReferenceDialog` | the **Local reference** window, hidden: the probe colored by reference, a site click per shank, shanks picked first, one reference for the whole probe, the table (a reference off the probe, clearing), a map that does not follow the shanks kept, Save, Save to ticked refused with a reason, Cancel, no probe; `ProbePicker`'s click hook and group colors with its selection unchanged |
 | `test_OpenEphysReader` | Open Ephys sessions (Binary, Open Ephys format, NWB): metadata, samples across recordings and gaps, TTL lines, AUX / ADC, discovery, record node / stream, the recording modes, line names, the pipeline on a synthetic Open Ephys project, TTL lines on another stream (`EventStream`), recordings whose layouts differ |
 | `test_TDTReader` | TDT Synapse blocks (TSQ / TEV / Tbk / SEV): discovery, metadata, exact samples from TEV chunks and SEV files, stream choice and gain, epocs as TDT's readers return them and their rows on the stream grid (late stream start, gaps), disabled stores, line names, `Acquisition.TDT`; trials from the epocs of a block without an Epsych2 session (paired, written, the behavior step); synthetic TDT recordings and projects through the pipeline |
-| `test_EphysProject` (in `test_EphysDataset` §7 / §15) | discovery (recursive or not), keys, `refresh`, the one Epsych2 file in a recording folder associated |
+| `test_EphysProject` (in `test_EphysDataset` §7 / §15) | discovery (recursive or not), keys, `refresh`, the one Epsych2 file in a recording folder associated, the `RecordingFileIndex` (a second scan opens no unchanged file; `Force=true` opens every file) |
 | `test_DatasetTracker` | the filesystem inventory |
-| `test_DatasetOutputs` | `DatasetOutputs`: files classified by their variables (an `.nwb` by its notes), decoys rejected, newest wins, merged and per-signal extracts, units, behavior, pinning and `SearchDirs`, caching, dataset mode, two recordings with one name sharing an output folder, a hand-picked sort that is not there, a changed extract |
+| `test_DatasetOutputs` | `DatasetOutputs`: files classified by their variables (an `.nwb` by its notes), decoys rejected, newest wins, merged and per-signal extracts, units, behavior, pinning and `SearchDirs`, caching, dataset mode, two recordings with one name sharing an output folder, a hand-picked sort that is not there, a changed extract, the `OutputFileIndex` (its file's layout, read by a new session) |
 | `test_ChronuxDataset` | the Chronux connector: `makeParams` / `tapersFor`, continuous and trial data from a matrix, a `toMat` file or struct (onset rules, `EventFs`, trial policies), point-process spikes, `spikeTrials` (and its `EventFs`), `eventOnsets` (pulse durations as inclusive rows), `binnedSpikes`, the Kilosort4 / phy source, `extract_trials` |
 | `test_FieldTripExport` | the FieldTrip structures `FieldTripExport` builds: `continuous`, `event` (on the recording's clock) and `artifact` (the matrix on a raw structure), the general builders `epochs`, `trl`, `spikeTimes` and `spikeTrials`; `event` built at once (a tie in the order of the lines; thousands of pulses), `ft_datatype_*` validation when FieldTrip is on the path |
 | `test_MTRFExport` | the mTRF-Toolbox packaging: `resample` (the rate reached), `envelope` (an AM tone's modulator), `pulses` / `lines`, `trials` (the samples `FieldTripExport.epochs` gives), `segments` (artifact-free stretches, merged periods, split), `package`, `lagSamples`, `resample` keeping a constant constant to its ends, `splitTrials` (blocked folds contiguous, overlapping trials never straddling two folds, train/test fraction, the errors), `overlaps` and `folds`; with the toolbox on the path, `mTRFtrain` recovering a known kernel, `mTRFcrossval` and `mTRFpredict` on a package, `mTRFcrossval` over folds |

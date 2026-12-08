@@ -15,15 +15,30 @@ classdef ICAComponentsDialog < handle
     %   channel without a probe; its time course over a stretch of the
     %   recording as stored, WindowSec long around TimeSec (setStretch: the
     %   app gives the stretch its Artifacts plot shows); its power spectrum
-    %   over that stretch. What the ticked components take out of the
-    %   channels is drawn by the caller (the app's Artifacts plot), told of
-    %   every change through OnChange.
+    %   over that stretch (its title gives the share of the component's
+    %   power between 300 Hz and 6 kHz, the spike band: a component with
+    %   much of its power there, on few channels, may be a neuron rather
+    %   than noise). The list above the weights switches that panel to the
+    %   share of each channel's variance that the ticked components together
+    %   remove (white none, red all of it; showWeights). The list above the
+    %   time course switches that panel to the component's average around
+    %   the onsets of the artifact periods the caller has (ArtifactsFcn: the
+    %   detected and the manual ones): 50 ms before to 100 ms after each
+    %   onset, the baseline before the onset taken off, as a mean with a band
+    %   of its standard error, up to 50 onsets spread over the list (showTime);
+    %   the spectrum stays that of the stretch. A component that is large
+    %   there is one that carries the artifacts. Go to peak (OnGoTo) asks
+    %   the caller to show the recording where the shown component is
+    %   largest. What the ticked
+    %   components take out of the channels is drawn by the caller (the
+    %   app's Artifacts plot), told of every change through OnChange.
     %
     %     dlg = ICAComponentsDialog(st, Remove=ds.ICARemove, Source=ds.ICARemoveSource, ...
     %         Dataset=ds.Name, Probe=probe, NumChannels=ds.NumChannels, NumSamples=ds.NumSamples, ...
     %         ReadFcn=@(off, n) ds.readWindowUV(off, n, Reference=false), Rules=rules, ...
     %         FitFcn=@() ds.prepareICA(Refresh=true), OnSave=@(remove) keep(remove), ...
-    %         OnChange=@() redraw(), Position=lastPos, OnClose=@(pos) keepPos(pos), Parent=fig);
+    %         OnChange=@() redraw(), Position=lastPos, OnClose=@(pos) keepPos(pos), Parent=fig, ...
+    %         OnGoTo=@(k) showPeak(k), ArtifactsFcn=@() periods());
     %
     %   ST is the state of EphysDataset.prepareICA (the icaFit model's
     %   fields: U, A, mean, Fs, rank, measures, ...; plus key and channels,
@@ -75,6 +90,16 @@ classdef ICAComponentsDialog < handle
     %                  however (Save, Cancel, its close box, or deleted),
     %                  with its last Position, to open the next one there
     %                  ([] = none). An error it raises is ignored
+    %     OnGoTo       OnGoTo(K): the Go to peak button calls it with the shown
+    %                  component's number; the caller shows the recording
+    %                  where that component is largest ([] = no button). An
+    %                  error it raises (e.g. while the recording is still
+    %                  being read) is shown beside the buttons, never thrown
+    %     ArtifactsFcn IV = ArtifactsFcn(): the artifact periods the caller
+    %                  has now, detected and manual, [n x 2] onset and
+    %                  offset in recording seconds, possibly empty ([] = the
+    %                  average around artifact onsets has nothing to draw).
+    %                  Asked again whenever the time panel is drawn
     %     Parent       the uifigure to center on ([] = none)
     %     Visible      false builds the window hidden (tests)
     %     Message      a note shown in red beside the buttons at open (""
@@ -94,8 +119,9 @@ classdef ICAComponentsDialog < handle
     %   if the window is then canceled.
     %
     %   Properties (read-only): Fig, Ctl (the controls: Intro, Table,
-    %   Summary, Problems, WeightsTitle, WeightAxes, TimeAxes, SpectrumAxes,
-    %   Message, Suggest, Clear, FitAgain, Cancel, Save), Picker (the
+    %   Summary, Warnings, Problems, WeightsMode, WeightsTitle, WeightAxes,
+    %   TimeMode, TimeAxes, SpectrumAxes, Message, Suggest, Clear, FitAgain,
+    %   GoToPeak, Cancel, Save), Picker (the
     %   ProbePicker, [] without a probe), Plots (the lines drawn: Weights
     %   (the stem, without a probe), TimeLine, SpectrumLine), State,
     %   Selected (the component shown, [] = none), Missing (numbers ticked
@@ -103,10 +129,29 @@ classdef ICAComponentsDialog < handle
     %   Problems, Suggestion (remove, why: what the rules give), ReadMessage
     %   (why the stretch is not shown, "" when it is), TimeSec, WindowSec,
     %   RemovedShare (the share of the fit sample's variance the ticked
-    %   components carry).
+    %   components carry), WeightsMode ("weights" | "removed": what the
+    %   weights panel shows), SpikeBandShare (the share of the shown
+    %   component's power at 300 Hz to min(6 kHz, Fs/2) over the stretch,
+    %   0 to 1; NaN when no spectrum is drawn), TimeMode ("stretch" |
+    %   "artifacts": what the time panel shows), ArtifactAverage (the shown
+    %   component's average around the artifact onsets, as drawn: a struct
+    %   of t (s from the onset), mean and sem (columns), n (the onsets
+    %   averaged) and total (the periods given); [] when not drawn),
+    %   SpikeLike (the component numbers icaSpikeLike finds to look like a
+    %   neuron rather than noise: on few channels, most of their power in the
+    %   spike band; empty for a model without the spike band measure),
+    %   Warnings (the sentence beside the table when a ticked component is in
+    %   SpikeLike; a warning never turns Save off, only Problems does).
+    %   The table's Spike band (%) column is the model's measures.spikeBand
+    %   (the share of a component's power at 300 Hz to min(6 kHz, Fs / 2) on
+    %   the fit sample; NaN for a model fitted before that measure, which Fit
+    %   again fills); the cells of the components in SpikeLike are amber.
+    %   Settable: OnSave, FitFcn, ReadFcn, Rules, OnChange, OnClose, OnGoTo,
+    %   ArtifactsFcn.
     %   Methods, the paths the controls take: tick(K, TF), select(K),
-    %   suggest, clear, remove (the ticked numbers), setStretch(TIME,
-    %   WINDOW), fitAgain, save, cancel, isOpen.
+    %   showWeights(MODE), showTime(MODE), goToPeak, suggest, clear, remove
+    %   (the ticked numbers), setStretch(TIME, WINDOW), fitAgain, save,
+    %   cancel, isOpen.
     %
     %   See also EphysDataset.prepareICA, icaProjection, icaSuggest, ProbePicker,
     %   LocalReferenceDialog, EphysPipelineApp.
@@ -125,6 +170,12 @@ classdef ICAComponentsDialog < handle
         ReadMessage (1,1) string = ""              % why the stretch is not shown ("" = it is)
         TimeSec (1,1) double = 0                   % the middle of the stretch shown (s)
         WindowSec (1,1) double = 2                 % the stretch's length (s)
+        WeightsMode (1,1) string = "weights"       % the weights panel: "weights" (the shown component's) | "removed" (variance the ticked ones remove per channel)
+        SpikeBandShare (1,1) double = NaN          % the shown component's share of power at 300 Hz to min(6 kHz, Fs/2) (NaN: no spectrum drawn)
+        TimeMode (1,1) string = "stretch"          % the time panel: "stretch" (the time course over the stretch) | "artifacts" (the average around artifact onsets)
+        ArtifactAverage = []                       % the shown component's average around the onsets, as drawn: t, mean, sem, n, total ([] = not drawn)
+        SpikeLike (1,:) double = zeros(1, 0)       % components that look like a neuron rather than noise (icaSpikeLike)
+        Warnings (1,:) string = string.empty(1, 0) % what to check before saving (does not turn Save off)
     end
 
     properties (Dependent)
@@ -138,9 +189,12 @@ classdef ICAComponentsDialog < handle
         Rules = []                                 % icaSuggest's rules
         OnChange = []                              % OnChange(): the ticks, the component shown or the model changed, or the window closed
         OnClose = []                               % OnClose(POSITION): the window went, from POSITION
+        OnGoTo = []                                % OnGoTo(K): show the recording where component K is largest
+        ArtifactsFcn = []                          % IV = ArtifactsFcn(): the artifact periods now, [n x 2] seconds
     end
 
     properties (Access = private)
+        ArtCache = []                              % the average around the onsets of every component: key, size, intervals, result
         Ticked (:,1) logical = false(0, 1)         % one per component: Remove ticked
         Stretch = []                               % the stretch read last: offset, n, X
         Sort = struct('column', "", 'direction', "")   % the table's sort (TableSort)
@@ -153,10 +207,17 @@ classdef ICAComponentsDialog < handle
         CloseReported (1,1) logical = false        % OnClose was called (once)
     end
 
+    properties (Constant)
+        ArtifactPre = 0.05                         % the average around an artifact onset starts this long before it (s)
+        ArtifactPost = 0.10                        % and ends this long after it (s)
+        MaxArtifacts = 50                          % at most this many onsets are averaged (evenly spread over the list)
+    end
+
     properties (Constant, Access = private)
         Gray = [0.38 0.38 0.38]
         Red = [0.75 0.1 0.1]
         TraceColor = [0.15 0.45 0.80]
+        Amber = [0.65 0.38 0.0]                    % the Suggested cells, the spike-band cells and the warning
     end
 
     methods
@@ -178,6 +239,8 @@ classdef ICAComponentsDialog < handle
                 opts.Window (1,1) double = 2
                 opts.Position = []
                 opts.OnClose = []
+                opts.OnGoTo = []
+                opts.ArtifactsFcn = []
                 opts.Parent = []
                 opts.Visible (1,1) logical = true
                 opts.Message (1,1) string = ""
@@ -192,6 +255,8 @@ classdef ICAComponentsDialog < handle
             obj.OnSave = opts.OnSave;
             obj.OnChange = opts.OnChange;
             obj.OnClose = opts.OnClose;
+            obj.OnGoTo = opts.OnGoTo;
+            obj.ArtifactsFcn = opts.ArtifactsFcn;
             obj.State = st;
             obj.loadRemove(opts.Remove);
             switch lower(opts.Source)
@@ -200,6 +265,7 @@ classdef ICAComponentsDialog < handle
                 otherwise;        obj.How = "none";
             end
             obj.computeSuggestion();
+            obj.computeSpikeLike();
             Fs = obj.fs();
             if isfinite(opts.Window) && opts.Window > 0; obj.WindowSec = opts.Window; end
             if isfinite(opts.Time) && opts.Time >= 0
@@ -218,6 +284,11 @@ classdef ICAComponentsDialog < handle
         function delete(obj)
             obj.reportClose();
             if ~isempty(obj.Fig) && isvalid(obj.Fig); delete(obj.Fig); end
+        end
+
+        function set.OnGoTo(obj, f)
+            obj.OnGoTo = f;
+            obj.updateGoTo();   % the button follows (nothing yet while the window is being built)
         end
 
         function v = get.RemovedShare(obj)
@@ -254,7 +325,7 @@ classdef ICAComponentsDialog < handle
         end
 
         function select(obj, k)
-            %select  Show component K: its weights, its time course and spectrum, and Before / after.
+            %select  Show component K: its weights, its time course and its spectrum.
             if obj.Done; return; end
             n = obj.numComponents();
             if ~(isscalar(k) && isnumeric(k) && k >= 1 && k <= n && k == round(k))
@@ -266,6 +337,47 @@ classdef ICAComponentsDialog < handle
             obj.styleTable();
             obj.drawSelected();
             obj.notifyChange();
+        end
+
+        function showWeights(obj, mode)
+            %showWeights  Switch the weights panel: "weights" (the shown component's) or "removed" (variance the ticked components remove per channel).
+            if obj.Done; return; end
+            mode = string(mode);
+            if ~(isscalar(mode) && any(mode == ["weights", "removed"]))
+                obj.showMessage("The weights panel shows ""weights"" or ""removed"".");
+                return
+            end
+            obj.WeightsMode = mode;
+            obj.Ctl.WeightsMode.Value = char(mode);
+            obj.drawWeightsPanel();
+        end
+
+        function showTime(obj, mode)
+            %showTime  Switch the time panel: "stretch" (the time course over the stretch) or "artifacts" (the average around artifact onsets).
+            if obj.Done; return; end
+            mode = string(mode);
+            if ~(isscalar(mode) && any(mode == ["stretch", "artifacts"]))
+                obj.showMessage("The time panel shows ""stretch"" or ""artifacts"".");
+                return
+            end
+            obj.TimeMode = mode;
+            obj.Ctl.TimeMode.Value = char(mode);
+            obj.drawSelected();
+        end
+
+        function goToPeak(obj)
+            %goToPeak  OnGoTo(Selected): the caller shows the recording where the shown component is largest; its error is shown.
+            if obj.Done || isempty(obj.OnGoTo); return; end
+            if isempty(obj.Selected)
+                obj.showMessage("Click a component in the table first.");
+                return
+            end
+            try
+                obj.OnGoTo(obj.Selected);
+                obj.showMessage("");
+            catch ME
+                obj.showMessage("Go to peak: " + string(ME.message));
+            end
         end
 
         function suggest(obj)
@@ -358,7 +470,9 @@ classdef ICAComponentsDialog < handle
             kept = obj.remove();
             obj.State = st;
             obj.Stretch = [];   % read again: the channels fitted may differ
+            obj.ArtCache = [];
             obj.computeSuggestion();
+            obj.computeSpikeLike();
             obj.Ticked = false(obj.numComponents(), 1);
             if same
                 obj.Ticked(kept) = true;
@@ -433,58 +547,80 @@ classdef ICAComponentsDialog < handle
 
             % --- the table (left) and the selected component (right)
             m = uigridlayout(g, [1 2], "ColumnWidth", {'1x', '1x'}, "Padding", [0 0 0 0], "ColumnSpacing", 10);
-            left = uigridlayout(m, [3 1], "RowHeight", {'1x', 'fit', 'fit'}, "Padding", [0 0 0 0], "RowSpacing", 4);
+            left = uigridlayout(m, [4 1], "RowHeight", {'1x', 'fit', 'fit', 'fit'}, "Padding", [0 0 0 0], "RowSpacing", 4);
             left.Layout.Column = 1;
             c.Table = uitable(left, "RowName", {}, ...
                 "ColumnName", {'Remove', '#', 'Variance (%)', 'Breadth', 'Kurtosis', 'Line ratio', 'CAR corr.', ...
-                'Artifact ratio', 'Suggested'}, ...
-                "ColumnWidth", {60, 36, 84, 66, 66, 70, 70, 86, 'auto'}, ...
-                "ColumnEditable", [true false false false false false false false false], ...
+                'Artifact ratio', 'Spike band (%)', 'Suggested'}, ...
+                "ColumnWidth", {60, 36, 84, 66, 66, 70, 70, 86, 94, 'auto'}, ...
+                "ColumnEditable", [true false false false false false false false false false], ...
                 "ColumnSortable", true, ...
                 "Tooltip", "One row per component. Tick Remove to take it out of every step's signal " + ...
                 "(Script name: ds.ICARemove). Click a row to see it. Variance: its share of the fit sample's " + ...
                 "variance. Breadth: how evenly it spreads over the channels (1: every channel alike). Kurtosis: " + ...
                 "how spiky it is (3: like noise). Line ratio: its power at the line frequency over the frequencies " + ...
                 "beside it. CAR corr.: its correlation with the average of the channels. Artifact ratio: its " + ...
-                "energy in the marked artifact periods over their share of the recording. Suggested: the rules it " + ...
-                "meets. Click a header to sort.", ...
+                "energy in the marked artifact periods over their share of the recording. Spike band: its share of " + ...
+                "power at 300 Hz to 6 kHz on the fit sample (NaN for a model fitted before this measure: Fit again " + ...
+                "fills it). Suggested: the rules it meets. Click a header to sort.", ...
                 "CellEditCallback", @(~, e) obj.onTableEdit(e), ...
                 "CellSelectionCallback", @(~, e) obj.onTableSelect(e), ...
                 "DisplayDataChangedFcn", @(src, e) obj.onTableSorted(src, e));
             c.Table.Layout.Row = 1;
             c.Summary = uilabel(left, "Text", "", "WordWrap", "on", "FontColor", gray);
             c.Summary.Layout.Row = 2;
+            c.Warnings = uilabel(left, "Text", "", "WordWrap", "on", "FontColor", ICAComponentsDialog.Amber);
+            c.Warnings.Layout.Row = 3;
             c.Problems = uilabel(left, "Text", "", "WordWrap", "on", "FontColor", red);
-            c.Problems.Layout.Row = 3;
+            c.Problems.Layout.Row = 4;
 
             right = uigridlayout(m, [2 2], "ColumnWidth", {'1x', '1x'}, "RowHeight", {'1x', '1x'}, ...
                 "Padding", [0 0 0 0], "ColumnSpacing", 8, "RowSpacing", 8);
             right.Layout.Column = 2;
-            wg = uigridlayout(right, [2 1], "RowHeight", {'fit', '1x'}, "Padding", [0 0 0 0], "RowSpacing", 2);
+            wg = uigridlayout(right, [3 1], "RowHeight", {'fit', 'fit', '1x'}, "Padding", [0 0 0 0], "RowSpacing", 2);
             wg.Layout.Row = [1 2];
             wg.Layout.Column = 1;
+            c.WeightsMode = uidropdown(wg, "Items", {'Weights of the selected component', ...
+                'Variance removed per channel (ticked)'}, "ItemsData", {'weights', 'removed'}, "Value", 'weights', ...
+                "ValueChangedFcn", @(src, ~) obj.showWeights(src.Value), ...
+                "Tooltip", "What this panel shows. Weights: how much of the component picked in the table each " + ...
+                "channel carries. Variance removed: for each channel, how much of its variance on the fit sample " + ...
+                "the ticked components take out together, from white (none) to red (all of it). A few red " + ...
+                "channels mean the ticked set removes most of those channels' signal.");
+            c.WeightsMode.Layout.Row = 1;
             c.WeightsTitle = uilabel(wg, "Text", "", "WordWrap", "on", "FontWeight", "bold");
-            c.WeightsTitle.Layout.Row = 1;
+            c.WeightsTitle.Layout.Row = 2;
             S = ProbePicker.sitesOf(opts.Probe);
             if height(S) > 0 && any(ismember(S.channel, obj.State.channels))
                 P = ProbePicker(wg);
-                P.Axes.Layout.Row = 2;
+                P.Axes.Layout.Row = 3;
                 P.Enable = "off";   % the probe only shows the weights
                 obj.Picker = P;
                 c.WeightAxes = P.Axes;
             else
                 c.WeightAxes = uiaxes(wg);
-                c.WeightAxes.Layout.Row = 2;
+                c.WeightAxes.Layout.Row = 3;
             end
-            c.TimeAxes = uiaxes(right);
-            c.TimeAxes.Layout.Row = 1;
-            c.TimeAxes.Layout.Column = 2;
+            tg = uigridlayout(right, [2 1], "RowHeight", {'fit', '1x'}, "Padding", [0 0 0 0], "RowSpacing", 2);
+            tg.Layout.Row = 1;
+            tg.Layout.Column = 2;
+            c.TimeMode = uidropdown(tg, "Items", {'Time course over the stretch shown', ...
+                'Average around artifact onsets'}, "ItemsData", {'stretch', 'artifacts'}, "Value", 'stretch', ...
+                "ValueChangedFcn", @(src, ~) obj.showTime(src.Value), ...
+                "Tooltip", "What this panel shows. Time course: the component picked in the table over the stretch " + ...
+                "of the recording the Artifacts plot shows. Average around artifact onsets: the component's " + ...
+                "average from 50 ms before to 100 ms after the start of each artifact period (up to 50 of them, " + ...
+                "detected and manual), with its spread as a band. A component that jumps at the onset carries " + ...
+                "the artifacts.");
+            c.TimeMode.Layout.Row = 1;
+            c.TimeAxes = uiaxes(tg);
+            c.TimeAxes.Layout.Row = 2;
             c.SpectrumAxes = uiaxes(right);
             c.SpectrumAxes.Layout.Row = 2;
             c.SpectrumAxes.Layout.Column = 2;
 
             % --- the buttons
-            fg = uigridlayout(g, [1 6], "ColumnWidth", {90, 90, 110, '1x', 90, 90}, "RowHeight", {30}, ...
+            fg = uigridlayout(g, [1 7], "ColumnWidth", {90, 90, 110, 100, '1x', 90, 90}, "RowHeight", {30}, ...
                 "Padding", [0 0 0 0]);
             c.Suggest = uibutton(fg, "Text", "Suggest", "ButtonPushedFcn", @(~, ~) obj.suggest(), ...
                 "Tooltip", "Tick the components the rules suggest (the Suggested column), in place of the ticks " + ...
@@ -502,17 +638,22 @@ classdef ICAComponentsDialog < handle
                 "which replaces this one at once (even if you then cancel), and the ticks are cleared: component " + ...
                 "numbers do not carry over to a new model." + newline + "Script name: ds.prepareICA(Refresh=true)");
             c.FitAgain.Layout.Column = 3;
+            c.GoToPeak = uibutton(fg, "Text", "Go to peak", "ButtonPushedFcn", @(~, ~) obj.goToPeak(), ...
+                "Visible", matlab.lang.OnOffSwitchState(~isempty(obj.OnGoTo)), "Enable", "off", ...
+                "Tooltip", "Show, in the Artifacts plot, the stretch of the recording where the selected " + ...
+                "component is largest.");
+            c.GoToPeak.Layout.Column = 4;
             c.Message = uilabel(fg, "Text", "", "WordWrap", "on", "FontColor", red);
-            c.Message.Layout.Column = 4;
+            c.Message.Layout.Column = 5;
             c.Cancel = uibutton(fg, "Text", "Cancel", "ButtonPushedFcn", @(~, ~) obj.cancel(), ...
                 "Tooltip", "Close, saving nothing.");
-            c.Cancel.Layout.Column = 5;
+            c.Cancel.Layout.Column = 6;
             c.Save = uibutton(fg, "Text", "Save", "ButtonPushedFcn", @(~, ~) obj.save(), ...
                 "Tooltip", "Keep the ticked components as this dataset's choice, in its manifest, and close. " + ...
                 "Every step then removes them." + newline + ...
                 "Script name: ds.ICARemove (ds.ICARemoveSource = ""manual"")");
-            c.Save.Layout.Column = 6;
-            styleButton([c.Suggest, c.Clear, c.FitAgain, c.Cancel]);
+            c.Save.Layout.Column = 7;
+            styleButton([c.Suggest, c.Clear, c.FitAgain, c.GoToPeak, c.Cancel]);
             styleButton(c.Save, "confirm");
             obj.Ctl = c;
 
@@ -552,6 +693,27 @@ classdef ICAComponentsDialog < handle
             end
         end
 
+        function computeSpikeLike(obj)
+            %computeSpikeLike  The components that look like a neuron rather than noise for the model shown (icaSpikeLike); none when it cannot say.
+            obj.SpikeLike = zeros(1, 0);
+            n = obj.numComponents();
+            if n == 0; return; end
+            try
+                k = reshape(double(icaSpikeLike(obj.State)), 1, []);
+                obj.SpikeLike = unique(k(k >= 1 & k <= n & k == round(k)));
+            catch
+                obj.SpikeLike = zeros(1, 0);   % a state it cannot read: no warning, the table still shows the measure
+            end
+            obj.SpikeLike = reshape(obj.SpikeLike, 1, []);
+        end
+
+        function updateGoTo(obj)
+            %updateGoTo  Go to peak: shown when OnGoTo was given, enabled while a component is shown.
+            if ~isfield(obj.Ctl, 'GoToPeak') || ~isvalid(obj.Ctl.GoToPeak); return; end
+            obj.Ctl.GoToPeak.Visible = matlab.lang.OnOffSwitchState(~isempty(obj.OnGoTo));
+            obj.Ctl.GoToPeak.Enable = matlab.lang.OnOffSwitchState(~isempty(obj.Selected));
+        end
+
         function n = numComponents(obj)
             n = size(obj.State.U, 1);
         end
@@ -576,7 +738,7 @@ classdef ICAComponentsDialog < handle
             src = struct();
             if isfield(obj.State, 'measures') && isstruct(obj.State.measures); src = obj.State.measures; end
             m = struct();
-            for f = {'varShare', 'breadth', 'kurtosis', 'lineRatio', 'carCorr', 'artifactRatio'}
+            for f = {'varShare', 'breadth', 'kurtosis', 'lineRatio', 'carCorr', 'artifactRatio', 'spikeBand'}
                 v = NaN(n, 1);
                 if isfield(src, f{1}) && numel(src.(f{1})) == n
                     v = reshape(double(src.(f{1})), [], 1);
@@ -620,8 +782,8 @@ classdef ICAComponentsDialog < handle
             sug = strings(n, 1);
             sug(obj.Suggestion.remove) = obj.Suggestion.why;
             T = table(obj.Ticked, (1:n).', 100 * m.varShare, m.breadth, m.kurtosis, m.lineRatio, m.carCorr, ...
-                m.artifactRatio, sug, 'VariableNames', {'Remove', 'Component', 'Variance', 'Breadth', 'Kurtosis', ...
-                'LineRatio', 'CARCorr', 'ArtifactRatio', 'Suggested'});
+                m.artifactRatio, 100 * m.spikeBand, sug, 'VariableNames', {'Remove', 'Component', 'Variance', ...
+                'Breadth', 'Kurtosis', 'LineRatio', 'CARCorr', 'ArtifactRatio', 'SpikeBand', 'Suggested'});
             obj.Ctl.Table.Data = TableSort.apply(T, obj.Sort);
             obj.styleTable();
 
@@ -634,6 +796,16 @@ classdef ICAComponentsDialog < handle
                 p(end + 1) = sprintf("Component(s) %s are not in this model (it has %d): press Clear or Suggest.", ...
                     strjoin(string(obj.Missing), ", "), n);
             end
+            w = obj.SpikeLike(ismember(obj.SpikeLike, find(obj.Ticked)));   % ticked components that look like neurons
+            if isempty(w)
+                obj.Warnings = strings(1, 0);
+                obj.Ctl.Warnings.Text = "";
+            else
+                obj.Warnings = sprintf("Component(s) %s look like a neuron rather than noise (on few channels, " + ...
+                    "with most of their power in the spike band): removing them removes spikes. Check What ICA " + ...
+                    "removes on the Artifacts plot before saving.", strjoin(string(w), ", "));
+                obj.Ctl.Warnings.Text = obj.Warnings;
+            end
             obj.Problems = p;
             if isempty(p)
                 obj.Ctl.Problems.Text = "";
@@ -644,17 +816,25 @@ classdef ICAComponentsDialog < handle
             obj.Ctl.Save.Enable = matlab.lang.OnOffSwitchState(isempty(p));
             obj.Ctl.Suggest.Enable = matlab.lang.OnOffSwitchState(~isempty(obj.Rules) && n > 0 && obj.SuggestError == "");
             obj.Ctl.Clear.Enable = matlab.lang.OnOffSwitchState(n > 0 || ~isempty(obj.Missing));
+            if obj.WeightsMode == "removed"
+                obj.drawWeightsPanel();   % the panel follows the ticks
+            end
         end
 
         function styleTable(obj)
-            %styleTable  The shown component's row tinted, the Suggested cells in amber.
+            %styleTable  The shown component's row tinted, the Suggested cells and the spike band cells of neuron-like components in amber.
             t = obj.Ctl.Table;
             removeStyle(t);
             D = t.Data;
             if ~istable(D) || height(D) == 0; return; end
+            amber = uistyle("FontColor", ICAComponentsDialog.Amber);
             rows = find(D.Suggested ~= "");
             if ~isempty(rows)
-                addStyle(t, uistyle("FontColor", [0.65 0.38 0.0]), "cell", [rows, repmat(9, numel(rows), 1)]);
+                addStyle(t, amber, "cell", [rows, repmat(10, numel(rows), 1)]);
+            end
+            rows = find(ismember(D.Component, obj.SpikeLike));
+            if ~isempty(rows)
+                addStyle(t, amber, "cell", [rows, repmat(9, numel(rows), 1)]);
             end
             if ~isempty(obj.Selected)
                 r = find(D.Component == obj.Selected, 1);
@@ -708,28 +888,94 @@ classdef ICAComponentsDialog < handle
             c = obj.Ctl;
             k = obj.Selected;
             obj.Plots = struct('Weights', [], 'TimeLine', [], 'SpectrumLine', []);
+            obj.SpikeBandShare = NaN;
+            obj.ArtifactAverage = [];
+            obj.updateGoTo();
+            obj.drawWeightsPanel();
             if isempty(k)
                 hint = "Click a component in the table to see it here.";
-                c.WeightsTitle.Text = "Mixing weights: click a component in the table.";
-                if ~isempty(obj.Picker)
-                    if height(obj.Picker.Sites) > 0
-                        obj.Picker.paintGroups(NaN(height(obj.Picker.Sites), 3));
-                    end
-                else
-                    obj.noteIn(c.WeightAxes, hint);
-                end
                 obj.noteIn(c.TimeAxes, hint);
                 obj.noteIn(c.SpectrumAxes, hint);
                 return
             end
-            obj.drawWeights(k);
             X = obj.readStretch();
-            if isempty(X)
+            if obj.TimeMode == "artifacts"
+                obj.drawArtifacts(k);   % reads its own stretches: shown even when the stretch cannot be read
+            elseif isempty(X)
                 obj.noteIn(c.TimeAxes, obj.ReadMessage);
+            else
+                obj.drawTime(k, X);
+            end
+            if isempty(X)
                 obj.noteIn(c.SpectrumAxes, obj.ReadMessage);
+            else
+                obj.drawSpectrum(k, X);
+            end
+        end
+
+        function drawWeightsPanel(obj)
+            %drawWeightsPanel  The weights panel in its mode: the variance the ticked components remove, or the shown component's weights (a hint when none).
+            obj.Plots.Weights = [];
+            if obj.WeightsMode == "removed"
+                obj.drawRemovedShare();
                 return
             end
-            obj.drawTime(k, X);
+            k = obj.Selected;
+            if ~isempty(k)
+                obj.drawWeights(k);
+                return
+            end
+            obj.Ctl.WeightsTitle.Text = "Mixing weights: click a component in the table.";
+            obj.paintNone("Click a component in the table to see it here.");
+        end
+
+        function paintNone(obj, hint)
+            %paintNone  Nothing to show in the weights panel: the probe's sites painted NaN, or HINT in the axes without a probe.
+            if ~isempty(obj.Picker)
+                if height(obj.Picker.Sites) > 0
+                    obj.Picker.paintGroups(NaN(height(obj.Picker.Sites), 3));
+                end
+            else
+                obj.noteIn(obj.Ctl.WeightAxes, hint);
+            end
+        end
+
+        function drawRemovedShare(obj)
+            %drawRemovedShare  The share of each channel's variance the ticked components together remove (fit sample), white 0 to red 100%.
+            st = obj.State;
+            ch = reshape(double(st.channels), [], 1);
+            n = obj.numComponents();
+            if ~(isfield(st, 'channelShare') && isnumeric(st.channelShare) ...
+                    && isequal(size(st.channelShare), [numel(ch) n]))
+                msg = "This model does not hold each channel's share of variance: press Fit again.";
+                obj.Ctl.WeightsTitle.Text = msg;
+                obj.paintNone(msg);
+                return
+            end
+            v = min(max(sum(double(st.channelShare(:, obj.Ticked)), 2), 0), 1);   % a fixed scale, so tick sets compare
+            nTick = nnz(obj.Ticked);
+            if nTick == 0
+                obj.Ctl.WeightsTitle.Text = "No component ticked: nothing is removed from any channel.";
+            else
+                [mx, im] = max(v);
+                obj.Ctl.WeightsTitle.Text = sprintf("Variance the %d ticked component(s) remove from each channel " + ...
+                    "(white 0%%, red 100%%; largest %.0f%% on ch %d; fit sample)", nTick, 100 * mx, ch(im));
+            end
+            if ~isempty(obj.Picker)
+                S = obj.Picker.Sites;
+                C = ICAComponentsDialog.weightColors(v, 1);
+                siteColor = NaN(height(S), 3);
+                [on, j] = ismember(S.channel, ch);
+                siteColor(on, :) = C(j(on), :);   % channels not fitted stay unpainted
+                obj.Picker.paintGroups(siteColor);
+            else
+                ax = obj.Ctl.WeightAxes;
+                ICAComponentsDialog.resetAxes(ax);
+                obj.Plots.Weights = stem(ax, ch, 100 * v, "filled", "Color", ICAComponentsDialog.TraceColor);
+                xlabel(ax, "Channel");
+                ylabel(ax, "Variance removed (%)");
+                ylim(ax, [0 100]);
+            end
         end
 
         function drawWeights(obj, k)
@@ -758,7 +1004,7 @@ classdef ICAComponentsDialog < handle
         end
 
         function drawTime(obj, k, X)
-            %drawTime  Component K's time course over the stretch X, and its power spectrum.
+            %drawTime  Component K's time course over the stretch X.
             st = obj.State;
             Fs = obj.fs();
             s = (X(:, st.channels) - reshape(st.mean, 1, [])) * st.U(k, :).';
@@ -770,10 +1016,25 @@ classdef ICAComponentsDialog < handle
             xlabel(ax, "Time (s)");
             ylabel(ax, "Component (a.u.)");
             title(ax, sprintf("Component %d: time course", k));
+        end
 
+        function drawSpectrum(obj, k, X)
+            %drawSpectrum  Component K's power spectrum over the stretch X, and its spike band share.
+            st = obj.State;
+            Fs = obj.fs();
+            s = (X(:, st.channels) - reshape(st.mean, 1, [])) * st.U(k, :).';
             ax = obj.Ctl.SpectrumAxes;
+            obj.SpikeBandShare = NaN;
             try
                 [pxx, f] = pwelch(s, [], [], [], Fs);
+                lo = 300;
+                hi = min(6000, Fs / 2);
+                share = NaN;
+                if hi > lo && numel(f) > 2 && f(2) <= lo && f(end) >= hi
+                    % the DC bin is left out of the whole: the recording as stored can carry an offset
+                    share = bandpower(pxx, f, [lo hi], "psd") / bandpower(pxx, f, [f(2) f(end)], "psd");
+                    if ~isfinite(share); share = NaN; end
+                end
                 keep = f > 0 & pxx > 0;
                 ICAComponentsDialog.resetAxes(ax);
                 obj.Plots.SpectrumLine = plot(ax, f(keep), pxx(keep), "Color", ICAComponentsDialog.TraceColor, ...
@@ -782,10 +1043,144 @@ classdef ICAComponentsDialog < handle
                 ax.YScale = "log";
                 xlabel(ax, "Frequency (Hz)");
                 ylabel(ax, "Power (a.u.^2/Hz)");
-                title(ax, sprintf("Component %d: power spectrum", k));
+                if isnan(share)
+                    title(ax, sprintf("Component %d: power spectrum", k));
+                else
+                    title(ax, sprintf("Component %d: power spectrum (%.0f%% of its power at %g-%g Hz)", ...
+                        k, 100 * share, lo, hi));
+                end
+                obj.SpikeBandShare = share;
             catch ME
+                obj.SpikeBandShare = NaN;
                 obj.noteIn(ax, "The spectrum cannot be worked out: " + string(ME.message));
             end
+        end
+
+        function drawArtifacts(obj, k)
+            %drawArtifacts  Component K's average around the artifact onsets, a band of its standard error; a note when there is none to draw.
+            ax = obj.Ctl.TimeAxes;
+            try
+                [R, why] = obj.artifactAverage();
+            catch ME
+                R = [];
+                why = "The average around the artifact onsets cannot be worked out: " + string(ME.message);
+            end
+            if why ~= ""
+                obj.noteIn(ax, why);
+                return
+            end
+            m = R.mean(:, k);
+            e = R.sem(:, k);
+            tms = 1000 * R.t;
+            obj.ArtifactAverage = struct('t', R.t, 'mean', m, 'sem', e, 'n', R.n, 'total', R.total);
+            ICAComponentsDialog.resetAxes(ax);
+            hold(ax, 'on');
+            fill(ax, [tms; flipud(tms)], [m + e; flipud(m - e)], ICAComponentsDialog.TraceColor, ...
+                "FaceAlpha", 0.25, "EdgeColor", "none", "PickableParts", "none");
+            obj.Plots.TimeLine = plot(ax, tms, m, "Color", ICAComponentsDialog.TraceColor, "LineWidth", 1);
+            xline(ax, 0, '--');
+            hold(ax, 'off');
+            xlim(ax, [tms(1) tms(end)]);
+            xlabel(ax, "Time from artifact onset (ms)");
+            ylabel(ax, "Component (a.u.)");
+            if R.n < R.total
+                title(ax, sprintf("Component %d: average around %d of %d artifact onsets", k, R.n, R.total));
+            else
+                title(ax, sprintf("Component %d: average around %d artifact onset(s)", k, R.n));
+            end
+        end
+
+        function [R, why] = artifactAverage(obj)
+            %artifactAverage  Every component's average and standard error around the onsets of ArtifactsFcn's periods, kept until the model or the list changes; WHY when there is none.
+            %   The window ArtifactPre before to ArtifactPost after each onset
+            %   is read (ReadFcn; at most MaxArtifacts onsets, evenly spread
+            %   over the list; one at the recording's edge is skipped), each
+            %   component's signal taken as in drawTime, its mean before the
+            %   onset taken off (the recording as stored carries an offset),
+            %   and the mean and standard error taken over the onsets.
+            R = [];
+            why = "";
+            noPeriods = "No artifact periods yet: press Detect / Preview on the Artifacts tab, or mark manual periods there.";
+            if isempty(obj.ArtifactsFcn)
+                why = noPeriods;
+                return
+            end
+            try
+                iv = double(obj.ArtifactsFcn());
+            catch ME
+                why = "Could not get the artifact periods: " + string(ME.message);
+                return
+            end
+            if ~(ismatrix(iv) && size(iv, 2) >= 2)
+                iv = zeros(0, 2);
+            end
+            iv = iv(:, 1:2);
+            c = obj.ArtCache;
+            if ~isempty(c) && c.key == keyOf(obj.State) && isequal(c.usize, size(obj.State.U)) && isequaln(c.iv, iv)
+                R = c.result;
+                return
+            end
+            ok = all(isfinite(iv), 2) & iv(:, 1) <= iv(:, 2);
+            onsets = iv(ok, 1);
+            total = numel(onsets);
+            if total == 0
+                why = noPeriods;
+                return
+            end
+            Fs = obj.fs();
+            if ~(Fs > 0)
+                why = "The model does not give the sampling rate, so no stretch can be read.";
+                return
+            elseif isempty(obj.ReadFcn)
+                why = "No way to read the recording was given.";
+                return
+            end
+            if total > ICAComponentsDialog.MaxArtifacts
+                onsets = onsets(unique(round(linspace(1, total, ICAComponentsDialog.MaxArtifacts))));
+            end
+            st = obj.State;
+            nPre = round(ICAComponentsDialog.ArtifactPre * Fs);
+            n = round((ICAComponentsDialog.ArtifactPre + ICAComponentsDialog.ArtifactPost) * Fs);
+            nComp = obj.numComponents();
+            tot = zeros(n, nComp);
+            tot2 = zeros(n, nComp);
+            used = 0;
+            for onset = reshape(onsets, 1, [])
+                off = round((onset - ICAComponentsDialog.ArtifactPre) * Fs);
+                if off < 0 || (isfinite(obj.NumSamples) && off + n > obj.NumSamples)
+                    continue   % too close to the recording's edge
+                end
+                try
+                    X = obj.ReadFcn(off, n);
+                catch ME
+                    why = "Could not read the recording: " + string(ME.message);
+                    return
+                end
+                [X, msg] = obj.checkRead(X, n);
+                if msg ~= ""
+                    why = msg;
+                    return
+                end
+                S = (X(:, st.channels) - reshape(st.mean, 1, [])) * st.U.';
+                if nPre >= 1
+                    S = S - mean(S(1:nPre, :), 1);   % the baseline before the onset
+                end
+                tot = tot + S;
+                tot2 = tot2 + S .^ 2;
+                used = used + 1;
+            end
+            if used == 0
+                why = sprintf("No artifact onset has %g ms before it and %g ms after it inside the recording.", ...
+                    1000 * ICAComponentsDialog.ArtifactPre, 1000 * ICAComponentsDialog.ArtifactPost);
+                return
+            end
+            mu = tot / used;
+            sem = zeros(n, nComp);
+            if used > 1
+                sem = sqrt(max(tot2 - used * mu .^ 2, 0) / (used - 1)) / sqrt(used);   % std / sqrt(N)
+            end
+            R = struct('t', ((0:n - 1).' - nPre) / Fs, 'mean', mu, 'sem', sem, 'n', used, 'total', total);
+            obj.ArtCache = struct('key', keyOf(st), 'usize', size(st.U), 'iv', iv, 'result', R);
         end
 
         function notifyChange(obj)
@@ -862,19 +1257,29 @@ classdef ICAComponentsDialog < handle
                 obj.ReadMessage = "Could not read the recording: " + string(ME.message);
                 return
             end
+            [X, msg] = obj.checkRead(X, n);
+            if msg ~= ""
+                obj.ReadMessage = msg;
+                return
+            end
+            obj.Stretch = struct('offset', off, 'n', n, 'X', X);
+            obj.ReadMessage = "";
+        end
+
+        function [X, msg] = checkRead(obj, X, n)
+            %checkRead  A read X is N samples of at least the channels fitted (and NumChannels when given), as double; else [] and MSG says what came.
+            msg = "";
             want = obj.NumChannels;
             need = max([0, reshape(double(obj.State.channels), 1, [])]);
             if ~(isnumeric(X) && ismatrix(X) && size(X, 1) == n && size(X, 2) >= need ...
                     && (~isfinite(want) || size(X, 2) == want))
                 if ~isfinite(want); want = need; end
-                obj.ReadMessage = sprintf("The read gave %d x %d (samples x channels), not %d x %d.", ...
+                msg = sprintf("The read gave %d x %d (samples x channels), not %d x %d.", ...
                     size(X, 1), size(X, 2), n, want);
                 X = [];
                 return
             end
             X = double(X);
-            obj.Stretch = struct('offset', off, 'n', n, 'X', X);
-            obj.ReadMessage = "";
         end
 
         function noteIn(~, ax, msg)

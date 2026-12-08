@@ -43,7 +43,8 @@ the readers take both. Probe maps are the exception
 ├─ <Name>_ica.mat                       ICA model, a record of the components the manifest's ica block numbers
 │                                       (prepareICA; ICA.Enabled)
 ├─ <Name>_envelope_<what>.dat           min / max envelope of one signal for the Visualize tab (EphysTraceEnvelope):
-│                                       <what> recording[_ica][_local][_car / _cmr / _wcar], bin, LFP, MUA, SPIKE or AUX
+│                                       <what> recording[_ica][_local][_car / _cmr / _wcar], bin, LFP, MUA, SPIKE or AUX;
+│                                       components: the ICA components' activity, for the Artifacts tab's strip
 ├─ <Name>.nwb, <Name>_nwbinspector.json NWB export and its nwbinspector findings (exportNWB; the Export step)
 ├─ analysis/                            analysis figures (an analysis config's default Export.Folder)
 ├─ <Name>.bin + <Name>.json             EphysDataset.toBin (the Sorting step); <Name>_ks4.bin + <Name>_ks4.json
@@ -722,7 +723,7 @@ which holds `H64LP_4x16.json` as a starting point.
   "Parallel":  { "Enabled", "MaxWorkers" },
   "Probe":     { "DefaultProbeFile", "WriteDefaultToManifest", "AutoAssign", "RuleSubjects", "RuleProbes" },
   "Reference": { "Mode", "BadLow", "BadHigh", "WCAR_...", "Local", "LocalAutoAssign", "LocalDefaultProbes", "LocalDefaultMaps" },
-  "ICA":       { "Enabled", "Method", "NumComponents", "FitHighpassHz", "FitSegmentSec", "FitSamples", "Tolerance", "Selection",
+  "ICA":       { "Enabled", "Method", "NumComponents", "FitHighpassHz", "FitSegmentSec", "FitSamples", "Tolerance", "Device", "Selection",
                  "LineHz", "Suggest_Breadth", "Suggest_CarCorr", "Suggest_LineRatio", "Suggest_Kurtosis", "Suggest_ArtifactRatio" },
   "Behavior":  { "Enabled", "Search", "SearchDirs", "Match", "MaxStartOffsetMin", "Overwrite", "WriteFile",
                  "PairTrials", "AutoApprove", "TrialLine",
@@ -931,13 +932,13 @@ what `prepareICA` adds:
 | Field | Contents |
 | --- | --- |
 | `schema` | `1` |
-| `method`, `options` | `"picard"` or `"rica"`; the options as run: `Method`, `NumComponents`, `SegmentSamples`, `LineHz`, `MaxIterations`, `Tolerance`, `RankTolerance`, `nExcluded` (rows left out of the fit) and `Solver` (the solver's settings: for Picard `function`, `mode`, `whiten`, `w_init`, `maxiter`, `tol`) |
+| `method`, `options` | `"picard"` or `"rica"`; the options as run: `Method`, `NumComponents`, `SegmentSamples`, `LineHz`, `MaxIterations`, `Tolerance`, `Device` (`"cpu"` or `"gpu"`: where the fit ran; models fitted before the option have none, and ran on the CPU), `RankTolerance`, `nExcluded` (rows left out of the fit) and `Solver` (the solver's settings: for Picard `function`, `mode`, `whiten`, `w_init`, `maxiter`, `tol`) |
 | `Fs`, `nSamples`, `nChannels` | the sample rate, the rows the fit used (those not in a manual artifact period) and the channels fitted |
 | `nComponents`, `rank` | the components kept, and the numerical rank of the sample (the directions above it were fitted) |
 | `mean` | `[1 x nChannels]`, the fit rows' mean (subtracted by the fit, not by a read) |
 | `U`, `A` | the unmixing matrix `[nComponents x nChannels]` and the mixing matrix `[nChannels x nComponents]`, `A = pinv(U)`; components ordered by `measures.varShare`, largest first |
 | `converged`, `iterations`, `convergence` | `true` (a fit that did not converge is an error and is never saved); the iterations (`NaN` for Picard, which does not report them); `criterion`, `value` and `threshold` of the test applied |
-| `measures` | one `[nComponents x 1]` column each: `varShare`, `breadth`, `kurtosis`, `lineRatio`, `carCorr`, `artifactRatio` ([definitions](EphysDataset.md#the-measures-and-the-suggestion)) |
+| `measures` | one `[nComponents x 1]` column each: `varShare`, `breadth`, `kurtosis`, `lineRatio`, `carCorr`, `artifactRatio`, `spikeBand` (a model fitted before `spikeBand` was added lacks it until it is fitted again) ([definitions](EphysDataset.md#the-measures-and-the-suggestion)) |
 | `channelShare` | `[nChannels x nComponents]`: the share of each channel's variance each component carries |
 | `key` | a hash (16 hexadecimal digits) of the fingerprint, how the model was made (`"fit"` or `"given"`), the channels fitted and the unmixing matrix `U`: what names the model itself. The manifest's `ica.model` is this |
 | `fingerprint`, `inputs` | what the model depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the channels fitted, and `Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples` and `Tolerance` (only when it is not `NaN`); the fingerprint adds the files' modified times, and `inputs` is the part without them |
@@ -1004,6 +1005,21 @@ whose fingerprint differs, or that is not whole, is never read, and a new one
 is built in its place. A build writes `<file>.<token>.partial` and renames it
 when the last block is in; a partial file an hour old (a build MATLAB left) is
 deleted by the next build of that file.
+
+`<what>` is also `components`: `<Name>_envelope_components.dat`, the ICA
+components' activity, which the Artifacts tab draws as the lines of its strip
+that show where ICA is active. It has the same layout, with these differences.
+Its channels are the model's components, named `IC1` to `ICn` (in the model's
+order, as the `measures` rows). Its values are microvolts: component k's
+contribution to the fitted channels as its RMS across them, signed, from the
+recording as stored (`EphysTraceSource.components(ds, st)`; `EphysTraceEnvelope(src)`
+builds it). It has one level of about 16,384 blocks, instead of levels 4 times
+coarser than each other, since only the strip reads it. Its fingerprint holds
+the ICA model's key, so a model fitted again (**Fit again**, new ICA settings
+or channels) is not read from the old file; a new one is built in its place.
+`EphysTraceSource.forDataset` does not list it, as it is not a signal to view.
+It is a few MB, built in the background while the Artifacts tab shows (or by the
+app's precompute after a copy, when the model is there).
 
 The files are display caches, so Clean up removes them (`planLocalCleanup`
 kind `"envelope"`, ticked by default on the app's Clean up tab, Category

@@ -37,6 +37,7 @@ classdef EphysPipelineConfig
     %                FitHighpassHz / FitSegmentSec / FitSamples (the sample
     %                the model is fitted on), Tolerance (the fit's
     %                convergence threshold; NaN = the method's own),
+    %                Device ("cpu" | "gpu": where Picard's fit runs),
     %                Selection ("manual" | "auto"),
     %                LineHz and the Suggest_* thresholds of the automatic
     %                suggestion: independent-component denoising of the

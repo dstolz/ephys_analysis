@@ -10,8 +10,10 @@ function [inputs, ch, fp] = icaFingerprint(obj, c, ~)
 %   Tolerance only when it is not NaN (the method's own): a fingerprint
 %   without it is the one made before the option existed, so the models
 %   fitted then are reused and keep their keys. Not the
-%   manual artifact periods (left out of the fit), Selection, LineHz or
-%   the Suggest_* rules: changing those keeps the model. A held state
+%   manual artifact periods (left out of the fit), Device (the CPU and the
+%   GPU fit the same model up to rounding: a model fitted on either is
+%   kept when it changes), Selection, LineHz or the Suggest_* rules:
+%   changing those keeps the model. A held state
 %   (ICAState.inputs) is used while INPUTS match, as WCARState is; the
 %   files are not looked at on every read.
 %

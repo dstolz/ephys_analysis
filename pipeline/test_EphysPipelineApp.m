@@ -1534,6 +1534,24 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     c1 = k1(1).Color; c2 = k2(1).Color;   % the lines go with the next draw
     check(isempty(ax.Legend) && isequal(shb(1).BackgroundColor, c1) && isequal(shb(2).BackgroundColor, c2) ...
         && all(strcmp({shb.Enable}, 'on')), 'no legend: the Shanks buttons are filled with their shanks'' colors');
+    app.ArtViewHeatDropDown.Value = 'signal';
+    app.ArtViewHeatTracesCheckBox.Value = false;
+    app.drawArtifactView();
+    hmIm = findobj(ax, 'Tag', 'artHeat');
+    check(isscalar(hmIm) && size(hmIm.CData, 1) == 4 && isequal(app.ArtView.drawn.ch, [4 2 3 1]) ...
+        && isequal(lanes(), w.names([1 3 2 4])) && isempty(findobj(ax, 'Type', 'line')) ...
+        && contains(join(string(ax.Subtitle.String)), "heatmap: the signal"), ...
+        'Heatmap: Signal, Traces on top unticked: the signal alone, a row per channel in probe order');
+    shb(1).Value = false;
+    shb(1).ValueChangedFcn(shb(1), []);
+    hmIm = findobj(ax, 'Tag', 'artHeat');
+    check(isscalar(hmIm) && size(hmIm.CData, 1) == 2 && isequal(app.ArtView.drawn.ch, [3 1]), ...
+        'a shank toggled off: the heatmap shows the other shank''s channels alone, in probe order');
+    shb(1).Value = true;
+    shb(1).ValueChangedFcn(shb(1), []);
+    app.ArtViewHeatDropDown.Value = 'off';
+    app.ArtViewHeatTracesCheckBox.Value = true;
+    app.drawArtifactView();
     app.ArtProbeOrderCheckBox.Value = false;
     app.ArtProbeOrderCheckBox.ValueChangedFcn(app.ArtProbeOrderCheckBox, []);
     check(isequal(lanes(), w.names(4:-1:1)) && isempty(findall(ax, 'Type', 'constantline', 'InterceptAxis', 'y')) ...
@@ -2001,14 +2019,15 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
         && strcmp(app.ICAHighpassField.Enable, 'off') && strcmp(app.ICASelectionDropDown.Enable, 'off') ...
         && strcmp(app.ICAToleranceDefaultCheckBox.Enable, 'off') && strcmp(app.ICAToleranceField.Enable, 'off') ...
         && app.ICAToleranceDefaultCheckBox.Value && isnan(I0.Tolerance) && app.ICAToleranceField.Value == 1e-7 ...
+        && strcmp(app.ICADeviceDropDown.Enable, 'off') && string(app.ICADeviceDropDown.Value) == "cpu" && I0.Device == "cpu" ...
         && strcmp(app.ICAComponentsButton.Enable, 'off') && ~logical(app.ICAMethodDropDown.Parent.Visible) ...
         && contains(app.ICAStatusLabel.Text, "as stored") && strcmp(app.SigICALFPCheckBox.Enable, 'off'), ...
         ['off by default: every control but Enable off, the settings out of view, the line neutral, the Signals ICA ' ...
-         'ticks off; Method''s default ticked, the tolerance field showing Picard''s 1e-7']);
+         'ticks off; Method''s default ticked, the tolerance field showing Picard''s 1e-7; Fit on: CPU']);
 
     % gather / apply: the panel's fields; those without a control keep the config's values
     I2 = I0; I2.Enabled = true; I2.Method = "rica"; I2.NumComponents = 3; I2.FitHighpassHz = 2.5; I2.Selection = "auto";
-    I2.Tolerance = 1e-5;
+    I2.Tolerance = 1e-5; I2.Device = "gpu";
     I2.FitSegmentSec = 3; I2.LineHz = 50; I2.Suggest_Kurtosis = 8;
     c2 = c0; c2.ICA = I2;
     c2.Signals.LFP = true; c2.Signals.MUA = true; c2.Signals.LFP_ICA = false; c2.Signals.MUA_ICA = true;
@@ -2017,7 +2036,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     Ig = g2.ICA;
     check(Ig.Enabled && Ig.Method == "rica" && Ig.NumComponents == 3 && Ig.FitHighpassHz == 2.5 && Ig.Selection == "auto" ...
         && Ig.Tolerance == 1e-5 && ~app.ICAToleranceDefaultCheckBox.Value && strcmp(app.ICAToleranceField.Enable, 'on') ...
-        && Ig.FitSegmentSec == 3 && Ig.LineHz == 50 && Ig.Suggest_Kurtosis == 8 && isequaln(Ig, app.Config.ICA) ...
+        && Ig.Device == "gpu" && Ig.FitSegmentSec == 3 && Ig.LineHz == 50 && Ig.Suggest_Kurtosis == 8 && isequaln(Ig, app.Config.ICA) ...
         && isempty(app.ApplyRejected), ...
         'a config''s ICA section round-trips the panel (applyConfig / gatherConfig); the fields without a control keep their values');
     check(~app.ICAComponentsAutoCheckBox.Value && strcmp(app.ICAComponentsField.Enable, 'on') ...
@@ -2046,6 +2065,18 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     check(app.Config.ICA.Tolerance == 2e-6 && strcmp(app.ICAToleranceField.Enable, 'on'), ...
         'Method''s default unticked: the value typed is ICA.Tolerance');
     app.ICAToleranceDefaultCheckBox.Value = true;   % the method's own again, for the fits below
+    app.onArtifactControlsChanged();
+    check(app.Config.ICA.Device == "gpu" && string(app.ICADeviceDropDown.Value) == "gpu" ...
+        && strcmp(app.ICADeviceDropDown.Enable, 'off'), ...
+        'Fit on: off for RICA (it always fits on the CPU), ICA.Device kept as it was ("gpu")');
+    app.ICAMethodDropDown.Value = 'picard';
+    app.onArtifactControlsChanged();
+    devOn = strcmp(app.ICADeviceDropDown.Enable, 'on');
+    app.ICADeviceDropDown.Value = 'cpu';
+    app.onArtifactControlsChanged();
+    check(devOn && app.Config.ICA.Device == "cpu" && app.Config.ICA.Method == "picard", ...
+        'Fit on: live for Picard; the item chosen is ICA.Device');
+    app.ICAMethodDropDown.Value = 'rica';   % RICA again, for the checks and the fits below
     app.onArtifactControlsChanged();
     app.ICAEnableCheckBox.Value = false;
     app.onArtifactControlsChanged();
@@ -2229,7 +2260,111 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.drawArtifactView();
     check(isempty(findobj(ax.Children, 'flat', 'DisplayName', 'Original (before ICA)')) ...
         && contains(subOf(), "original (without ICA)"), 'Original (no ICA): the window without ICA alone');
-    app.ArtViewICADropDown.Value = 'after';
+
+    % Heatmap, under the lanes or alone: what the component picked brings, what ICA removes
+    hmOf = @() findobj(ax, 'Tag', 'artHeat');
+    check(string(app.ArtViewHeatDropDown.Value) == "off" && isempty(hmOf()) && app.ArtView.drawn.heat == "off" ...
+        && strcmp(app.ArtViewHeatDropDown.Enable, 'on') && strcmp(app.ArtViewHeatTracesCheckBox.Enable, 'off'), ...
+        'Heatmap Off (the default): no image; the list on with a window drawn, Traces on top off until a heatmap is picked');
+    hmW = app.ArtView.win;
+    hmM = size(hmW.X, 1);
+    hmKept = ~dA.manualArtifactMask(hmM, hmW.s0, hmW.Fs);   % detection off: a run removes the manual period alone
+    if ~any(hmKept); hmKept = true(hmM, 1); end
+    hmCentered = @(H) H - median(H(hmKept, :), 1);           % as the lanes are centered
+    hmY = double(hmW.ica.raw);                                % the window with component kk alone taken out, as above
+    hmY(:, st.channels) = hmY(:, st.channels) * icaProjection(st, kk).';
+    if hmW.ica.referenced; hmY = dA.applyReference(hmY); end
+    hmA = hmW.acfg;
+    if hmA.Filter && size(hmY, 1) > 6 * hmA.FilterOrder
+        hmY = dA.filterContinuous(hmY, Type=hmA.FilterType, Cutoff=hmA.FilterCutoff, Order=hmA.FilterOrder, Fs=hmW.Fs);
+    end
+    hmK = double(hmW.ica.before) - hmY(hmW.ica.keep, :);     % what component kk brings to each channel
+    app.ArtViewHeatDropDown.Value = 'component';
+    app.ArtViewHeatTracesCheckBox.Value = false;
+    app.drawArtifactView();
+    hmIm = hmOf();
+    hmCh = app.ArtView.drawn.ch;
+    check(isscalar(hmIm) && size(hmIm.CData, 1) == 4 && isequal(sort(hmCh), 1:4) ...
+        && near(double(hmIm.CData.'), hmCentered(hmK(:, hmCh))) && ax.CLim(2) > 0 && ax.CLim(1) == -ax.CLim(2) ...
+        && contains(string(ax.YLabel.String), "color") && isempty(findobj(ax, 'Type', 'line')) ...
+        && strcmp(app.ArtViewChannelsField.Enable, 'off') && strcmp(app.ArtViewICAFollowCheckBox.Enable, 'off') ...
+        && strcmp(app.ArtViewHeatTracesCheckBox.Enable, 'on') && app.ArtView.drawn.heat == "component" ...
+        && contains(subOf(), "heatmap: ICA component " + kk) && contains(subOf(), "all 4 channels") ...
+        && isfield(app.ArtView.win.ica, 'heat'), ...
+        ['Heatmap: Selected component, Traces on top unticked: what the component picked brings to each of the 4 ' ...
+         'channels (the window without ICA less the one with it alone out, centered), alone, in colors symmetric about ' ...
+         'zero; Channels and Follow component off; kept with the window']);
+    app.ArtViewHeatDropDown.Value = 'removed';
+    app.drawArtifactView();
+    hmIm = hmOf();
+    hmCh = app.ArtView.drawn.ch;
+    hmW = app.ArtView.win;
+    check(isscalar(hmIm) && near(double(hmIm.CData.'), hmCentered(double(hmW.ica.before(:, hmCh)) - hmW.X(:, hmCh))) ...
+        && app.ArtView.drawn.heat == "removed" && contains(subOf(), "heatmap: what ICA removes"), ...
+        'Heatmap: What ICA removes: the window without ICA less the one with the ticked components out, centered');
+    hmG = app.ArtView.gain;
+    hmC = ax.CLim(2);
+    app.ArtView.gain = 2 * hmG;
+    app.drawArtifactView();
+    check(abs(ax.CLim(2) - hmC / 2) <= 1e-9 * hmC, 'twice the voltage scale: half the microvolts at full color');
+    app.ArtView.gain = hmG;
+    hmReg = findobj(ax, 'Type', 'constantregion');
+    check(~isempty(hmReg) && (~isprop(hmReg(1), 'Layer') || all(string({hmReg.Layer}) == "top")), ...
+        'the shading over a heatmap (the manual period here) is drawn on top of it, so it shows');
+    app.ArtViewHeatTracesCheckBox.Value = true;
+    app.drawArtifactView();
+    hmIm = hmOf();
+    check(isscalar(hmIm) && size(hmIm.CData, 1) == 2 && numel(app.ArtView.drawn.ch) == 2 ...
+        && ~isempty(findobj(ax, 'Type', 'line')) && strcmp(app.ArtViewChannelsField.Enable, 'on') ...
+        && strcmp(app.ArtViewICAFollowCheckBox.Enable, 'on'), ...
+        'Traces on top: the heatmap under the 2 lanes Channels draws, the lanes over it; Channels and Follow component on');
+    if size(st.U, 1) > 1
+        app.ArtViewHeatDropDown.Value = 'component';
+        app.ArtViewHeatTracesCheckBox.Value = false;
+        app.drawArtifactView();
+        hmIm = hmOf();
+        hmC0 = double(hmIm.CData);
+        hmOther = 1 + (kk == 1);
+        dlg.select(hmOther);
+        hmIm = hmOf();
+        check(isscalar(hmIm) && contains(subOf(), "heatmap: ICA component " + hmOther) ...
+            && isequal(size(hmIm.CData), size(hmC0)) && ~near(double(hmIm.CData), hmC0), ...
+            'another component picked in ICA components...: the heatmap shows that one');
+        dlg.select(kk);
+    end
+    app.ArtViewHeatDropDown.Value = 'off';
+    app.ArtViewHeatTracesCheckBox.Value = true;
+    app.ArtViewICADropDown.Value = 'removed';
+    app.ArtView.gain = 1;                                     % the lanes fit the window: nothing clipped
+    app.drawArtifactView();
+    hmW = app.ArtView.win;
+    hmCh = app.ArtView.drawn.ch;
+    hmExp = hmCentered(double(hmW.ica.before(:, hmCh)) - hmW.X(:, hmCh));
+    hmLn = flipud(findobj(ax, 'Type', 'line', 'DisplayName', 'Kept'));   % the top lane first
+    hmSp = app.ArtView.drawn.spacing;
+    hmOk = numel(hmLn) == numel(hmCh);
+    for hmJ = 1:min(numel(hmLn), numel(hmCh))
+        hmL = hmLn(hmJ).YData(:) - (numel(hmCh) - hmJ) * hmSp;
+        hmIn = ~isnan(hmL) & abs(hmL) < hmSp / 2.1 * (1 - 1e-9);
+        hmOk = hmOk && any(hmIn) && near(hmL(hmIn), hmExp(hmIn, hmJ));
+    end
+    check(hmOk && isempty(hmOf()) && contains(subOf(), "what ICA component(s) 1 take out (ticked, not saved)"), ...
+        'ICA: What ICA removes: the lanes draw the window without ICA less the one with the ticked components out');
+    hmPP = getpixelposition(ax, true);
+    app.Fig.CurrentPoint = hmPP(1:2) + hmPP(3:4) / 2;       % the pointer over the plot
+    hmTook = app.onArtViewInput("key", kEvt('i', {}));
+    check(hmTook && string(app.ArtViewICADropDown.Value) == "original" && contains(subOf(), "original (without ICA)"), ...
+        'I over the plot: ICA to Original (no ICA)');
+    app.onArtViewInput("key", kEvt('i', {}));
+    check(string(app.ArtViewICADropDown.Value) == "removed" && contains(subOf(), "take out"), ...
+        'I again: back to the view shown before (What ICA removes)');
+    hmDD = app.ArtViewICADropDown;
+    hmDD.Value = 'original';
+    hmDD.ValueChangedFcn(hmDD, struct('Value', 'original', 'PreviousValue', 'overlay'));   % Original picked in the list
+    app.onArtViewInput("key", kEvt('i', {}));
+    check(string(hmDD.Value) == "overlay", 'after Original is picked in the list, I goes back to the view it replaced');
+    app.ArtView.gain = hmG;
+    app.ArtViewICADropDown.Value = 'after';   % heatmap Off and Traces on top as they were (above); Channels unchanged
     pMoved = fitToScreen([40 60 1000 560]);
     dlg.Fig.Position = pMoved;   % as if moved off the plot and resized
     dlg.cancel();
@@ -2237,6 +2372,12 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     check(~w3.ica.live && isempty(w3.ica.remove) && near(w3.X, double(w3.ica.before)) ...
         && strcmp(app.ArtViewICAFollowCheckBox.Enable, 'off') && contains(subOf(), "NOT ICA denoised"), ...
         'Cancel: the plot goes back to the dataset''s choice (none reviewed), Follow component off');
+    app.ArtViewHeatDropDown.Value = 'component';
+    app.drawArtifactView();
+    check(isempty(hmOf()) && app.ArtView.drawn.heat == "off" && contains(subOf(), "pick a component"), ...
+        'Heatmap: Selected component with ICA components... closed: no heatmap, the subtitle says to pick a component');
+    app.ArtViewHeatDropDown.Value = 'off';
+    app.drawArtifactView();
     check(isequal(AppPrefs.getpref(g, 'ICADialogPosition'), pMoved), ...
         'closing the window remembers where it was left (ICADialogPosition)');
     app.onICAComponents();
@@ -2346,6 +2487,114 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.drawArtifactView();
     check(contains(subOf(), "NOT ICA denoised (the ICA fit was canceled)"), ...
         'a canceled fit: the subtitle says why the plot is not ICA denoised');
+
+    % the strip under the plot: where the ICA components are active (drawArtifactOverview); the window's
+    % Go to peak and the artifact periods it averages around (onICAComponents)
+    sov = app.ArtOverviewAxes;
+    rateOn = @() findall(sov, 'Tag', 'OverviewRate', 'Visible', 'on');
+    rateNamed = @(nm) findall(sov, 'Tag', 'OverviewRate', 'Visible', 'on', 'DisplayName', char(nm));
+    near4 = @(X, Y) numel(X) == numel(Y) && max(abs(double(X(:)) - double(Y(:)))) <= 1e-4 * max([1; abs(double(Y(:)))]);
+    icaEnvFile = string(fullfile(dA.outputFolder(), dA.Name + "_envelope_components.dat"));
+    app.selectTab(app.TabProject);                            % off the Artifacts tab: no envelope is built
+    if ~isempty(app.ArtICAEnvelope) && isvalid(app.ArtICAEnvelope); delete(app.ArtICAEnvelope); end
+    if isfile(icaEnvFile); delete(icaEnvFile); end
+    app.showArtifactView([0 0.012]);
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    idPk = ''; msgPk = "";
+    try
+        dlg.OnGoTo(1);
+    catch ME
+        idPk = ME.identifier; msgPk = string(ME.message);
+    end
+    check(strcmp(idPk, 'EphysPipelineApp:ICAPeak:NotReady') && contains(msgPk, "try again") ...
+        && ~isempty(app.ArtICAEnvelope) && app.ArtICAEnvelope.State == "missing" && isempty(rateOn()), ...
+        ['Go to peak before the components'' activity over the recording is read: an error the window shows ' ...
+         '(try again); off the Artifacts tab nothing is built, and the strip has no ICA lines']);
+    dlg.tick(1);
+    app.selectTab(app.TabArtifacts);                          % shown: the recording's envelope, then the components'
+    waitUntil(@() ~isempty(rateNamed("ICA removed (at most about)")), 120);
+    Ei = app.ArtICAEnvelope;
+    built = ~isempty(Ei) && isvalid(Ei) && Ei.State == "ready";
+    stE = dlg.State;
+    Xs = double(dA.readWindowUV(0, nSamp, Reference=false));  % the recording as stored
+    Yc = (Xs(:, stE.channels) - reshape(double(stE.mean), 1, [])) * (double(stE.U).' .* sqrt(mean(double(stE.A) .^ 2, 1)));
+    ampB = abs(Yc - median(Yc, 1));                           % a sample a block (a short recording): its excursion
+    Aa = app.ArtICAActivity;
+    if ~built || isempty(Aa)                                  % not built: the checks below fail, without an error
+        Aa = struct('t', [0; 1], 'amp', zeros(2, 1, 'single'));
+    end
+    mCol = round(diff(Aa.t(1:2)) * Fs);                       % samples (blocks) a column of the strip
+    [~, ampC] = EphysTraceSource.binMinMax(ampB, mCol);       % a column's largest
+    rE = sqrt(sum(ampC(:, 1) .^ 2, 2));
+    hR = rateNamed("ICA removed (at most about)");
+    check(built && Ei.File == icaEnvFile && isfile(icaEnvFile) && isequal(Ei.Blocks, 1) ...
+        && isscalar(hR) && isscalar(rateOn()) && isequal(hR.Color, [0.7 0.1 0.1]) && near4(Aa.amp, ampC) ...
+        && near4(hR.XData, Aa.t) && near4(hR.YData, 0.9 * rE / max(rE)) ...
+        && contains(app.ArtOverview.Caption, "; line: ICA removed (red), full height ") && endsWith(app.ArtOverview.Caption, " uV"), ...
+        ['a tick in the window, the Artifacts tab shown: the components'' activity is read over the recording ' ...
+         '(<Name>_envelope_components.dat) and a dark red line shows where the ticked one is active (its largest ' ...
+         'excursion per column of the strip), named in the strip''s words']);
+    kk2 = min(2, size(stE.U, 1));
+    dlg.select(kk2);
+    hR = rateNamed("ICA removed (at most about)");
+    hC = rateNamed("ICA component " + kk2);
+    topRC = max([rE; ampC(:, kk2)]);
+    fullUV = str2double(regexp(app.ArtOverview.Caption, 'full height ([\d.e+-]+) uV', 'tokens', 'once'));
+    check(isscalar(hR) && isscalar(hC) && numel(rateOn()) == 2 && isequal(hC.Color, [0 0.55 0.5]) ...
+        && near4(hR.YData, 0.9 * rE / topRC) && near4(hC.YData, 0.9 * ampC(:, kk2) / topRC) ...
+        && contains(app.ArtOverview.Caption, "; lines: ICA removed (red), component " + kk2 + " (teal), full height ") ...
+        && abs(fullUV - topRC / 0.9) <= 0.06 * topRC / 0.9, ...
+        'a component picked in the window: its own teal line, both on one scale, the microvolts at full height in the strip''s words');
+    [~, iPk] = max(ampB(:, kk2));                             % the sample (block) where it goes farthest
+    errGo = "";
+    try
+        dlg.OnGoTo(kk2);
+    catch ME
+        errGo = string(ME.message);
+    end
+    wPk = app.ArtView.win;
+    check(errGo == "" && isstruct(wPk) && ~isfield(wPk, 'error') && wPk.k == 0 && wPk.s0 <= iPk - 1 ...
+        && iPk - 1 <= wPk.s0 + size(wPk.X, 1) - 1 && isscalar(rateNamed("ICA component " + kk2)), ...
+        'Go to peak: the plot shows the stretch of the recording where the picked component is largest');
+    iv0 = app.ArtView.intervals;
+    app.ArtView.intervals = zeros(0, 2);
+    P0 = dlg.ArtifactsFcn();
+    ivP = [0.009 0.0095; 0.004 0.0045];                       % as a Detect / Preview leaves its detections
+    app.ArtView.intervals = ivP;
+    P1 = dlg.ArtifactsFcn();
+    app.ArtView.intervals = iv0;
+    check(isequal(size(P0), [1 2]) && max(abs(P0 - [0.001 0.002])) < 1e-12 ...
+        && isequal(P1, sortrows([dA.adjustArtifacts(ivP); double(dA.ManualArtifacts)], 1)) && size(P1, 1) == 3, ...
+        ['the window''s artifact periods (ArtifactsFcn): the manual one of the fixture, and after a preview its ' ...
+         'detections too (bounds as moved by hand), by onset']);
+    dlg.clear();
+    check(isempty(rateNamed("ICA removed (at most about)")) && isscalar(rateNamed("ICA component " + kk2)) ...
+        && contains(app.ArtOverview.Caption, "; line: component " + kk2 + " (teal)"), ...
+        'the ticks cleared: the removed line goes, the picked component''s stays');
+    kOld = "";
+    if built; kOld = Ei.SourceKey; end
+    dlg.cancel();
+    check(built && isempty(rateOn()) && app.ArtOverview.Caption == "whole recording, as stored: click to show it above" ...
+        && ~isempty(app.ArtICAEnvelope) && app.ArtICAEnvelope == Ei && Ei.State == "ready", ...
+        'the window closed (nothing saved, none removed or picked): no lines; the envelope of the model is kept');
+    app.ICAComponentsAutoCheckBox.Value = true;               % another model: as many components as the fit finds
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    dA.prepareICA();
+    app.drawArtifactView();
+    waitUntil(@() ~isempty(app.ArtICAEnvelope) && isvalid(app.ArtICAEnvelope) && app.ArtICAEnvelope.State == "ready", 120);
+    Ej = app.ArtICAEnvelope;
+    check(built && ~isvalid(Ei) && ~isempty(Ej) && isvalid(Ej) && Ej.State == "ready" && Ej.SourceKey ~= kOld ...
+        && contains(Ej.SourceKey, string(dA.ICAState.key)) && isfile(icaEnvFile), ...
+        'a new model (fitted again with other settings): its envelope replaces the old one, built again');
+    app.selectTab(app.TabProject);                            % no build after this block
+    app.ICAComponentsAutoCheckBox.Value = false;              % the components as the section had them
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    if ~isempty(app.ArtICAEnvelope) && isvalid(app.ArtICAEnvelope); delete(app.ArtICAEnvelope); end
+    if isfile(icaEnvFile); delete(icaEnvFile); end
 
     dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
     app.saveManifests(dA);
@@ -4171,8 +4420,10 @@ end
 
 if S.sec("4d", "Clean up tab")
     % The Artifacts tab's strip builds the recording's envelope (3a0f and the
-    % other Artifacts sections); the counts below start without it.
+    % other Artifacts sections), and with ICA on its components' (3a0e); the
+    % counts below start without them.
     if ~isempty(app.ArtEnvelope); delete(app.ArtEnvelope); end
+    if ~isempty(app.ArtICAEnvelope); delete(app.ArtICAEnvelope); end
     oldEnv = dir(fullfile(app.Project.Datasets(1).outputFolder(), '*_envelope_*'));
     arrayfun(@(f) delete(fullfile(f.folder, f.name)), oldEnv);
     ksRoot = app.Project.Datasets(1).kilosortDir();   % under the OutputRoot

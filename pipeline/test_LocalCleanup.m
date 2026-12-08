@@ -135,6 +135,15 @@ classdef test_LocalCleanup < matlab.unittest.TestCase
             T = planLocalCleanup(d);
             r = T(T.File == mua, :);
             tc.verifyEqual([r.Category r.Action r.Root], ["envelope" "remove" string(out)]);
+
+            % the Artifacts tab's envelope of the ICA components' activity (the lines of its strip) is one too
+            comp = fullfile(out, tc.Name + "_envelope_components.dat");
+            tc.writeBytes(comp, 300);
+            T = planLocalCleanup(d);
+            r = T(T.File == comp, :);
+            tc.verifyEqual([r.Category r.Action r.What], ["envelope" "remove" ...
+                "The Artifacts tab's min / max envelope of the ICA components' activity"]);
+            tc.verifySubstring(r.Reason, "the Artifacts tab builds it again");
         end
 
         function binaryRecordingDataFileIsRawNotBin(tc)

@@ -16,6 +16,9 @@ function test_EphysTraceViewer()
 %       waveforms on their own lanes (on a scale of their own), spikes only
 %       (no trace), the read limit, the wheel, keys and drags, and event
 %       lines over the traces (onset on its own sample) and as TTL rows
+%     - EphysTraceOverview: shaded periods, the view box, the caption, and
+%       its lines (setRate): one gray line, or several in their colors and
+%       names under the box and the shading, hidden by setRate([])
 %     - EphysTraceEnvelope: block sizes, one cache file per source, every
 %       level's min / max equal to those of the full-rate samples, a
 %       stale fingerprint (the .bin written again) never used and built
@@ -182,6 +185,8 @@ v.render();
 im = findall(ax, 'Type', 'image');
 check(strcmp(im.Visible, 'on') && size(im.CData, 1) == 8 && all(strcmp(get(traceLines(ax), 'Visible'), 'off')), ...
     'heatmap mode: one image row per lane, the trace lines hidden');
+check(isequal(EphysTraceViewer.signedExtreme([-3 1; -2 -1], [1 2; 2 0.5]), [-3 2; 2 -1]), ...
+    'signedExtreme: of each bin''s min and max, the one farther from zero (the max on a tie)');
 v.Mode = "traces";
 v.Shading = struct('intervals', {[0.1 0.2; 1.0 1.1; 2.9 3.0], [0.5 0.6]}, ...
     'color', {[0.95 0.6 0.1], [0.85 0.2 0.2]}, 'alpha', {0.15, 0.18});
@@ -312,6 +317,30 @@ so.setView([]);
 so.Caption = "another";
 check(strcmp(sbox.Visible, 'off') && isempty(so.View) && string(scap.String) == "another", ...
     'setView([]) hides the box; the caption can change');
+rateOn = @() findall(sax, 'Tag', 'OverviewRate', 'Visible', 'on');
+so.setRate(struct('x', [0 5 10], 'y', [0.1 0.9 0.2]));
+r1 = rateOn();
+check(isscalar(r1) && isequal(r1.Color, [0.35 0.35 0.35]) && isequal(r1.YData, [0.1 0.9 0.2]) && string(r1.DisplayName) == "" ...
+    && strcmp(r1.HitTest, 'off') && strcmp(r1.PickableParts, 'none'), ...
+    'setRate with one line and no color: one dark gray line, as the spike density was drawn');
+so.setRate(struct('x', {[0 10], [0 5 10]}, 'y', {[0.2 0.4], [0.9 0.1 0.3]}, ...
+    'color', {[0.7 0.1 0.1], [0 0.55 0.5]}, 'name', {"removed", "component 2"}));
+r2 = rateOn();
+red2 = findall(sax, 'Tag', 'OverviewRate', 'DisplayName', 'removed');
+teal2 = findall(sax, 'Tag', 'OverviewRate', 'DisplayName', 'component 2');
+kids = sax.Children;
+below = @(h) find(kids == h) > find(kids == sbox) && all(find(kids == h) > arrayfun(@(p) find(kids == p), ...
+    reshape(findall(sax, 'Tag', 'OverviewShade'), 1, [])));
+check(numel(r2) == 2 && isscalar(red2) && isscalar(teal2) && isequal(red2.Color, [0.7 0.1 0.1]) ...
+    && isequal(teal2.Color, [0 0.55 0.5]) && isequal(teal2.YData, [0.9 0.1 0.3]) && below(red2) && below(teal2), ...
+    'setRate with two lines: each in its color and named, both under the view box and the shading');
+so.setRate([]);
+check(isempty(rateOn()) && numel(findall(sax, 'Tag', 'OverviewRate')) == 2, 'setRate([]) hides the lines (kept for the next call)');
+so.setRate(struct('x', [0 10], 'y', [0.5 0.5]));
+r3 = rateOn();
+check(isscalar(r3) && isequal(r3.Color, [0.35 0.35 0.35]) && string(r3.DisplayName) == "", ...
+    'one line again: gray, the other hidden');
+check(so.columns() == max(100, round(sax.InnerPosition(3))), 'columns: the strip''s width in pixel columns');
 delete(sax);
 check(~isvalid(so), 'the strip goes with its axes');
 

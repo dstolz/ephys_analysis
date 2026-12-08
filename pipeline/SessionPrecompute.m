@@ -56,7 +56,17 @@ classdef SessionPrecompute
     %     envelope   the envelope of the recording as stored
     %                (<Name>_envelope_recording.dat, EphysTraceEnvelope), the
     %                signal of the strip under the Artifacts tab's plot and of
-    %                the Visualize tab's overview.
+    %                the Visualize tab's overview; then, with ICA on and the
+    %                dataset's ICA model there (fitted by the ica step, or
+    %                kept in <Name>_ica.mat for these settings: it is never
+    %                fitted here), the envelope of its components' activity
+    %                (<Name>_envelope_components.dat,
+    %                EphysTraceSource.components), the lines of that strip
+    %                that show where ICA is active. Without a model that one
+    %                waits (Message says so) for a later precompute or the
+    %                app; with ICA off it is not made. The step's column is
+    %                "computed" when either was built, "ready" when both
+    %                were current.
     %   With Reference.LocalAutoAssign a dataset without a local reference
     %   first takes its probe's default, as on a scan or a run
     %   (EphysPipeline.assignLocalReferenceDefaults); with Project.AutoTag a
@@ -677,21 +687,73 @@ end
 
 
 function [st, note] = envelopeStep(d, rep)
-%envelopeStep  The envelope of the recording as stored, built when it is not there.
-note = "";
+%envelopeStep  The envelopes of the strip under the Artifacts tab's plot, each built when it is not there.
+%   The recording as stored, then (ICA on, its model held or kept) the
+%   ICA components' activity (EphysTraceSource.components): what the app
+%   builds for the strip, with the same blocks (EphysTraceEnvelope.blocksFor),
+%   so it finds them current. Progress: the recording's first half and the
+%   components' second when both are built.
 if ~(d.NumFiles > 0 && ~isempty(d.PerFile))
     st = "skipped";
     note = "the recording's length is not known";
     return
 end
+[model, note] = keptICAModel(d);
+parts = 1 + ~isempty(model);
 E = EphysTraceEnvelope(EphysTraceSource.recording(d, Reference="none"), UseThreads=false);
-if E.isReady()
-    st = "ready";
+built = buildEnvelope(E, @(f) rep(f / parts, "building"));
+if ~isempty(model)
+    C = EphysTraceEnvelope(EphysTraceSource.components(d, model), UseThreads=false);
+    built(2) = buildEnvelope(C, @(f) rep((1 + f) / parts, "building the ICA components' activity"));
+end
+st = ternary(any(built), "computed", "ready");
+end
+
+
+function built = buildEnvelope(E, progress)
+%buildEnvelope  Build envelope E here unless it is current (BUILT false); PROGRESS(fraction) after each span.
+built = ~E.isReady();
+if built
+    E.ProgressFcn = @(e) progress(e.Progress);
+    E.build();
+end
+end
+
+
+function [model, note] = keptICAModel(d)
+%keptICAModel  D's ICA model when it has one for its settings, held or kept in <Name>_ica.mat; never fitted here.
+%   [] with ICA off or no reader with random access (NOTE ""), or when no
+%   model is there for the settings in force (NOTE says the components'
+%   envelope waits for one). prepareICA reads a kept model back without
+%   reporting progress: it reports only once a fit starts, which the
+%   ProgressFcn given stops at once (the ica step fits).
+model = [];
+note = "";
+if ~d.icaOn() || ~d.supportsRandomAccess()
     return
 end
-E.ProgressFcn = @(e) rep(e.Progress, "building");
-E.build();
-st = "computed";
+st = d.ICAState;
+held = isstruct(st) && isscalar(st) && isfield(st, 'U');
+if held || isfile(fullfile(d.outputFolder(), d.Name + "_ica.mat"))
+    try
+        model = d.prepareICA(ProgressFcn=@noFit);
+    catch ME
+        model = [];
+        if ~strcmp(ME.identifier, 'SessionPrecompute:NoICAModel')
+            note = "no ICA components' activity: " + string(ME.message);
+            return
+        end
+    end
+end
+if isempty(model)
+    note = "the ICA components' activity waits for the ICA model (ICA fit)";
+end
+end
+
+
+function noFit(varargin)
+%noFit  prepareICA's ProgressFcn in keptICAModel: a fit is not this step's to run.
+error('SessionPrecompute:NoICAModel', 'No ICA model is kept for these settings.');
 end
 
 

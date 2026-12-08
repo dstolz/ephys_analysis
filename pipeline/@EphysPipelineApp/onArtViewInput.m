@@ -21,6 +21,10 @@ function tf = onArtViewInput(obj, kind, evt)
 %     s .......................... shading on / off (as Shade artifacts)
 %     r .......................... reset (as Reset view)
 %     m .......................... Measure on / off
+%     i .......................... ICA (ArtViewICADropDown) to Original and
+%                                  back to the view shown before it (its
+%                                  UserData; ICA removed at first), while
+%                                  the list is on
 %     escape ..................... Mark artifacts / Measure off (anywhere)
 %   Dragging pans too (the axes' own pan, along time only). The voltage
 %   scale is ArtView.gain, a factor on the Scale fit kept from one artifact
@@ -166,6 +170,8 @@ switch kind
             case "m"
                 M = obj.ArtView.mark;
                 setMarking(obj, ~(M.on && M.kind == "measure"), "measure");
+            case "i"
+                if ~flipICAView(obj); return; end
             otherwise
                 return
         end
@@ -173,6 +179,29 @@ switch kind
         return
 end
 tf = true;
+end
+
+
+function tf = flipICAView(obj)
+% I: ICA (ArtViewICADropDown) to Original, the view shown kept in its
+% UserData, or from Original back to that view (ICA removed when there is
+% none, or it is not one of the list's); then redrawn. False, and nothing
+% done, while the list is off (no ICA view on the window drawn).
+dd = obj.ArtViewICADropDown;
+tf = strcmp(dd.Enable, 'on');
+if ~tf; return; end
+if string(dd.Value) == "original"
+    v = dd.UserData;
+    if ~((ischar(v) || (isstring(v) && isscalar(v))) && ismember(string(v), string(dd.ItemsData)) ...
+            && string(v) ~= "original")
+        v = 'after';
+    end
+    dd.Value = char(v);
+else
+    dd.UserData = char(dd.Value);
+    dd.Value = 'original';
+end
+obj.drawArtifactView();
 end
 
 
@@ -619,7 +648,8 @@ end
 
 
 function markMotion(obj)
-% The band between where the mark started and the pointer, inside the window.
+% The band between where the mark started and the pointer, inside the
+% window; over a heatmap (ArtView.drawn.heat) on top of it, so it shows.
 x0 = obj.ArtView.mark.x0;
 if isnan(x0); return; end
 ax = obj.ArtViewAxes;
@@ -633,8 +663,12 @@ elseif isempty(h)
     if obj.ArtView.mark.kind == "measure"
         face = col.selection;
     end
-    xregion(ax, span(1), span(2), 'FaceColor', face, 'FaceAlpha', 0.35, ...
+    r = xregion(ax, span(1), span(2), 'FaceColor', face, 'FaceAlpha', 0.35, ...
         'Tag', 'artMarkBand');   % visible, so findobj finds it
+    D = obj.ArtView.drawn;
+    if isfield(D, 'heat') && D.heat ~= "off" && isprop(r, 'Layer')   % xregion draws under the image otherwise
+        r.Layer = 'top';
+    end
 else
     h(1).Value = span;
 end

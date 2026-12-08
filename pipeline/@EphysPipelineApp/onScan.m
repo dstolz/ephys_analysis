@@ -54,7 +54,8 @@ end
 
 active = obj.currentDataset();   % found again by folder in the new project
 try
-    % Discovery is cheap (AutoMetadata=false per folder inside discover()).
+    % Discovery inventories each folder (AutoMetadata=false inside discover());
+    % an Intan *.rhd header is read only when the RecordingFileIndex lacks it.
     obj.Config = obj.gatherConfig();
     P = EphysProject(root, Recursive=obj.Config.Project.Recursive, ...
         ReaderOptions=obj.Config.Acquisition);

@@ -284,6 +284,35 @@ ws = warning('off', 'EphysProject:NoData');
 Pnone = EphysProject(fullfile(root, 'proj'), Recursive=false);
 warning(ws);
 check(Pnone.NumDatasets == 0, 'Recursive=false does not reach recordings two levels down');
+% What a scan reads from the recording files is kept (RecordingFileIndex): the
+% next scan gives the same without opening a file that has not changed.
+restoreIndex = RecordingFileIndex.useTemporary(); %#ok<NASGU> an empty index for these checks
+fa = fullfile(root, 'proj', 'mouse1', 'sess1', 'a.rhd');
+tA = datetime(2026, 1, 1, 10, 0, 0);
+setFileModifiedTime(fa, tA);
+Pa = EphysProject(fullfile(root, 'proj'));
+Ra = Pa.refresh(WriteManifest=false);
+da = dir(fa);
+check(isfile(RecordingFileIndex.file()) ...
+    && isstruct(RecordingFileIndex.lookup(fa, da.bytes, da.datenum, IntanReader.HeaderFacts)) ...
+    && isstruct(RecordingFileIndex.lookup(fa, da.bytes, da.datenum, IntanReader.ClockFacts)), ...
+    'refresh keeps each file''s header and clock in the RecordingFileIndex and saves it');
+fid = fopen(fa, 'r'); bytesA = fread(fid, inf, '*uint8'); fclose(fid);
+fid = fopen(fa, 'r+'); fwrite(fid, zeros(1, 8, 'uint8')); fclose(fid);   % no RHD header any more, at the same size
+setFileModifiedTime(fa, tA);                                             % ... and the same time
+FileFactIndex.close(RecordingFileIndex.file());                          % as a new MATLAB: the index is read from its file
+Pb = EphysProject(fullfile(root, 'proj'));
+Rb = Pb.refresh(WriteManifest=false);
+check(isequaln(Ra, Rb) && all(Rb.Metadata) && isequaln(Pa.gatherMetadata(), Pb.gatherMetadata()), ...
+    'a second scan gives the same report and metadata from the index: an unchanged file is not opened');
+ws = warning('off', 'EphysProject:refresh:Metadata');
+Rf = Pb.refresh(WriteManifest=false, Force=true);
+warning(ws);
+check(nnz(~Rf.Metadata) == 1 && contains(Rf.Message(~Rf.Metadata), "metadata"), ...
+    'refresh(Force=true) opens every file again');
+fid = fopen(fa, 'w'); fwrite(fid, bytesA); fclose(fid);
+setFileModifiedTime(fa, tA);
+restoreIndex = []; %#ok<NASGU> the index in use before
 
 fprintf('\n== 8. runKilosort(DryRun=true) ==\n');
 % Minimal valid probe json

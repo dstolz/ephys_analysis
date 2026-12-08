@@ -254,7 +254,7 @@ if ~I.Enabled
 end
 G = cfg.Signals;
 target = "ICAEnableCheckBox,ICAMethodDropDown,ICAComponentsAutoCheckBox,ICAComponentsField," + ...
-    "ICAHighpassField,ICAToleranceDefaultCheckBox,ICAToleranceField,ICASelectionDropDown," + ...
+    "ICAHighpassField,ICAToleranceDefaultCheckBox,ICAToleranceField,ICADeviceDropDown,ICASelectionDropDown," + ...
     "ICAComponentsButton,ICAFitTickedButton";
 if isnan(I.NumComponents)
     comps = "components: automatic";
@@ -271,6 +271,9 @@ lines = [sprintf("%s, %s", I.Method, comps), ...
     sprintf("fit sample about %.0f rows", I.FitSamples)];
 if ~isnan(I.Tolerance)   % the method's own otherwise: not said, as before the option
     lines(end+1) = sprintf("convergence tolerance %.3g", I.Tolerance);
+end
+if I.Device == "gpu" && I.Method == "picard"   % the CPU otherwise: not said, as before the option
+    lines(end+1) = "fitted on the GPU";
 end
 if I.Selection == "manual"
     lines(end+1) = "components picked by hand";

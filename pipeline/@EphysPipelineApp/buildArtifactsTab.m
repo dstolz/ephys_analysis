@@ -82,13 +82,20 @@ function buildArtifactsTab(obj)
 %   wheel and keys scale the plot's voltage and time, S or Shade artifacts
 %   turns the shading off and on, and Ctrl+drag moves the chosen artifact's
 %   onset or offset, kept for the dataset (Restore bounds puts them back;
-%   onArtViewInput).
+%   onArtViewInput). On a row of their own, ICA's views (I over the plot
+%   switches to Original and back) and Heatmap: a colored picture of the
+%   channels under the lanes, or alone with Traces on top unticked
+%   (drawArtifactView).
 %
 %   Under the plot, a strip of the whole recording, as on the Visualize tab
 %   (ArtOverview, an EphysTraceOverview; drawArtifactOverview): its signal,
-%   the detected artifacts and the manual periods, and a blue box where the
-%   plot is. A click on it shows that time in the plot (overviewClick): the
-%   detected artifact clicked, else a stretch of the recording around it.
+%   the detected artifacts and the manual periods, a blue box where the
+%   plot is, and with an ICA model lines where its components are active
+%   (the ones removed, the one picked in the ICA components window). A
+%   click on it shows that time in the plot (overviewClick): the detected
+%   artifact clicked, else a stretch of the recording around it. Its
+%   envelope builds (the recording's and the ICA components') stop when the
+%   app closes (dropEnvelope).
 %
 %   Measure (beside Shade artifacts) turns a drag over the plot into a
 %   selection instead: the stretch dragged over is scored by every
@@ -158,11 +165,11 @@ obj.ArtManualButton.Layout.Row = 5;
 % the recording (showArtifactView reads, drawArtifactView draws); the
 % detected and the manual periods are shaded on it, and marked on it. Under
 % it, the whole recording (drawArtifactOverview): a click goes there.
-mid = uigridlayout(g, [6 1]);
+mid = uigridlayout(g, [7 1]);
 mid.Layout.Column = 2;
 mid.Padding = [0 0 0 0];
 mid.RowSpacing = 4;
-mid.RowHeight = {'fit', 'fit', 'fit', 'fit', '1x', 64};
+mid.RowHeight = {'fit', 'fit', 'fit', 'fit', 'fit', '1x', 64};
 
 nav = uigridlayout(mid, [1 12]);
 nav.Padding = [0 0 0 0]; nav.ColumnSpacing = 6;
@@ -201,9 +208,9 @@ obj.ArtResultsButton = uibutton(nav, "state", "Text", "Preview / Selection", "Va
     "Hidden, the plot takes its width.", ...
     "ValueChangedFcn", @(src, ~) obj.showArtResults(src.Value));
 
-chans = uigridlayout(mid, [1 9]);
+chans = uigridlayout(mid, [1 6]);
 chans.Padding = [0 0 0 0]; chans.ColumnSpacing = 6;
-chans.ColumnWidth = {'fit', 50, 'fit', 60, 'fit', '1x', 'fit', 170, 'fit'};   % 4: the shanks' (setShankButtons)
+chans.ColumnWidth = {'fit', 50, 'fit', 60, 'fit', '1x'};   % 4: the shanks' (setShankButtons)
 uilabel(chans, "Text", "Channels:");
 obj.ArtViewChannelsField = uieditfield(chans, "numeric", "Value", 8, "Limits", [1 Inf], ...
     "RoundFractionalValues", "on", "Tooltip", ...
@@ -219,19 +226,40 @@ obj.ArtViewShankColorCheckBox = uicheckbox(chans, "Text", "Color by shank", "Val
     "Draw each shank's kept signal in its own color (needs a probe assigned to the dataset).", ...
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
 uilabel(chans, "Text", "");
-uilabel(chans, "Text", "ICA:", "HorizontalAlignment", "right");
-obj.ArtViewICADropDown = uidropdown(chans, ...
-    "Items", {'Original (no ICA)', 'ICA removed', 'ICA removed + original'}, ...
-    "ItemsData", {'original', 'after', 'overlay'}, "Value", 'after', "Enable", "off", "Tooltip", ...
+
+% ICA's views and the heatmap under the lanes, a row of their own
+ir = uigridlayout(mid, [1 7]);
+ir.Padding = [0 0 0 0]; ir.ColumnSpacing = 6;
+ir.ColumnWidth = {'fit', 170, 'fit', 'fit', 170, 'fit', '1x'};
+uilabel(ir, "Text", "ICA:");
+obj.ArtViewICADropDown = uidropdown(ir, ...
+    "Items", {'Original (no ICA)', 'ICA removed', 'ICA removed + original', 'What ICA removes'}, ...
+    "ItemsData", {'original', 'after', 'overlay', 'removed'}, "Value", 'after', "Enable", "off", "Tooltip", ...
     "With ICA denoising on and a model fitted: draw the recording without ICA (Original), with the " + ...
-    "chosen components taken out (ICA removed), or that with the original under it in light blue. " + ...
+    "chosen components taken out (ICA removed), that with the original under it in light blue, or " + ...
+    "what the components take out (What ICA removes: the original less ICA removed). " + ...
     "While ICA components... is open, the components ticked there are taken out as you tick them " + ...
-    "(saved or not); once it closes, the dataset's saved choice.", ...
-    "ValueChangedFcn", @(~,~) obj.drawArtifactView());
-obj.ArtViewICAFollowCheckBox = uicheckbox(chans, "Text", "Follow component", "Value", true, ...
+    "(saved or not); once it closes, the dataset's saved choice. I over the plot switches to " + ...
+    "Original and back.", ...
+    "ValueChangedFcn", @(src, evt) icaViewChanged(obj, src, evt));
+obj.ArtViewICAFollowCheckBox = uicheckbox(ir, "Text", "Follow component", "Value", true, ...
     "Enable", "off", "Tooltip", ...
     "While ICA components... is open: draw the channels that carry most of the component picked " + ...
     "there (the largest mixing weights; Channels: how many), instead of those the artifact is largest on.", ...
+    "ValueChangedFcn", @(~,~) obj.drawArtifactView());
+uilabel(ir, "Text", "Heatmap:");
+obj.ArtViewHeatDropDown = uidropdown(ir, ...
+    "Items", {'Off', 'Selected component', 'What ICA removes', 'Signal'}, ...
+    "ItemsData", {'off', 'component', 'removed', 'signal'}, "Value", 'off', "Enable", "off", "Tooltip", ...
+    "A colored picture of the channels against time under the lanes: blue negative, white zero, red " + ...
+    "positive (the y label gives the microvolts at full color; the voltage keys scale it). Selected " + ...
+    "component: what the component picked in ICA components... contributes to each channel. What ICA " + ...
+    "removes: what the ticked components together take out. Both need ICA denoising on and a fitted " + ...
+    "model. Signal: the signal the lanes draw.", ...
+    "ValueChangedFcn", @(~,~) obj.drawArtifactView());
+obj.ArtViewHeatTracesCheckBox = uicheckbox(ir, "Text", "Traces on top", "Value", true, "Enable", "off", ...
+    "Tooltip", "Draw the lanes over the heatmap. Unticked, the heatmap alone, with every channel on the " + ...
+    "shanks shown (Channels and Follow component then do not apply).", ...
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
 
 sc = uigridlayout(mid, [1 9]);
@@ -344,10 +372,12 @@ s = join([
     "- Dashed lines: the shown artifact's bounds. Dotted gray: where the detector put bounds moved by hand."
     "- Gray lanes: bad or excluded channels; their names end in (bad), (bad, left out) or (excluded)."
     "- Light blue: the recording before ICA (ICA: ICA removed + original)."
+    "- The heatmap (Heatmap, beside ICA): blue negative, white zero, red positive; the y label gives the microvolts at full color."
     ""
     "MOUSE AND KEYS (pointer over the plot)"
     "- Wheel zooms time; drag or " + la + " / " + ra + " pans; Shift+" + la + " / " + ra + " zooms time."
-    "- Ctrl+wheel, " + ua + " / " + da + " or + / " + char(8722) + " scale the voltage. S shades, R resets."
+    "- Ctrl+wheel, " + ua + " / " + da + " or + / " + char(8722) + " scale the voltage (and the heatmap's colors). S shades, R resets."
+    "- I switches ICA to Original (no ICA) and back to the view shown before."
     "- PgDn / N and PgUp / P: the next and previous artifact (Shift: ten); End and Home: the last and first. " + ...
         "On a stretch shown with Go to (s) they page through the recording."
     "- Ctrl+drag moves the artifact's nearer bound (dashed); it is saved for the dataset."
@@ -357,7 +387,9 @@ s = join([
     ""
     "The strip under the plot is the whole recording: click it to go there (the detected artifact clicked, " + ...
         "else the recording around that time). With ICA components... open, the plot follows its ticks and " + ...
-        "the component picked there (ICA, Follow component)."
+        "the component picked there (ICA, Follow component). With an ICA model, lines on the strip show where " + ...
+        "ICA is active, the microvolts at full height in its words: dark red, the components removed; teal, the " + ...
+        "component picked in ICA components..., whose Go to peak shows where it is largest."
     ], newline);
 end
 
@@ -423,9 +455,13 @@ end
 
 
 function dropEnvelope(obj)
-% The strip's envelope build stops with the app (its axes go).
-if isvalid(obj) && ~isempty(obj.ArtEnvelope) && isvalid(obj.ArtEnvelope)
-    delete(obj.ArtEnvelope);
+% The strip's envelope builds stop with the app (its axes go): the
+% recording's and the ICA components'.
+if ~isvalid(obj); return; end
+for E = {obj.ArtEnvelope, obj.ArtICAEnvelope}
+    if ~isempty(E{1}) && isvalid(E{1})
+        delete(E{1});
+    end
 end
 end
 
@@ -499,6 +535,17 @@ end
 function probeOrderChanged(obj)
 % The table and the plot follow the probe order (or the recording order).
 obj.refreshArtChannelTable();
+obj.drawArtifactView();
+end
+
+
+function icaViewChanged(obj, dd, evt)
+% An ICA view picked: the plot redrawn. The view it replaces, unless
+% Original, is kept in the list's UserData, for I over the plot to go back
+% to from Original (onArtViewInput).
+if ~isempty(evt) && string(evt.PreviousValue) ~= "original"
+    dd.UserData = char(evt.PreviousValue);
+end
 obj.drawArtifactView();
 end
 
@@ -715,7 +762,8 @@ function buildICAPanel(obj, parent, changed)
 % the tab PARENT. FitSegmentSec, FitSamples, LineHz and the Suggest_*
 % rules have no control (gatherICASection keeps the config's values).
 % Convergence tolerance (ICA.Tolerance) shows the method's own while
-% Method's default is ticked (refreshICAPanel).
+% Method's default is ticked (refreshICAPanel); Fit on (ICA.Device) is live
+% only for Picard.
 ig = uigridlayout(parent, [3 3]);
 ig.RowHeight   = {'fit', 0, 'fit'};   % the settings' row: no room while ICA is off (refreshICAPanel)
 ig.ColumnWidth = {'1x', 'fit', 'fit'};
@@ -746,11 +794,11 @@ obj.ICAFitTickedButton = uibutton(ig, "Text", "Fit ticked", "Enable", "off", ...
 place(obj.ICAFitTickedButton, 1, 3);
 
 % the settings: two label / field pairs a row, as the weighted CAR's
-sg = uigridlayout(ig, [4 5]);
+sg = uigridlayout(ig, [5 5]);
 sg.Layout.Row = 2; sg.Layout.Column = [1 3];
 sg.Visible = "off";
 sg.Padding = [0 0 0 0]; sg.RowSpacing = 4; sg.ColumnSpacing = 6;
-sg.RowHeight = {22, 22, 22, 22};
+sg.RowHeight = {22, 22, 22, 22, 22};
 sg.ColumnWidth = {'fit', 40, 'fit', 'fit', '1x'};
 place(uilabel(sg, "Text", "Method:"), 1, 1);
 obj.ICAMethodDropDown = uidropdown(sg, ...
@@ -802,8 +850,23 @@ obj.ICAToleranceDefaultCheckBox = uicheckbox(tg, "Text", "Method's default", "Va
         "field). Untick to give a value." + newline + "Script name: ICA.Tolerance", ...
     "ValueChangedFcn", changed);
 
+dg = uigridlayout(sg, [1 3]);   % its own label column, as the rows around it
+dg.Layout.Row = 4; dg.Layout.Column = [1 5];
+dg.Padding = [0 0 0 0]; dg.ColumnSpacing = 6;
+dg.ColumnWidth = {'fit', 210, '1x'};
+uilabel(dg, "Text", "Fit on:");
+obj.ICADeviceDropDown = uidropdown(dg, ...
+    "Items", {'CPU', 'GPU (NVIDIA graphics card)'}, "ItemsData", {'cpu', 'gpu'}, "Value", 'cpu', ...
+    "Enable", "off", ...
+    "Tooltip", "Where the Picard fit runs. CPU (default): the computer's processor. GPU: its NVIDIA graphics " + ...
+        "card, through the Parallel Computing Toolbox, many times faster (a fit of minutes takes seconds). " + ...
+        "Where MATLAB finds no GPU it can use, the fit runs on the CPU and a warning says so. RICA always fits " + ...
+        "on the CPU, so this is off for it. Changing it keeps the models already fitted: the CPU and the GPU " + ...
+        "fit the same model, to rounding." + newline + "Script name: ICA.Device", ...
+    "ValueChangedFcn", changed);
+
 pg = uigridlayout(sg, [1 2]);   % its own label column: the long label would widen the rows above
-pg.Layout.Row = 4; pg.Layout.Column = [1 5];
+pg.Layout.Row = 5; pg.Layout.Column = [1 5];
 pg.Padding = [0 0 0 0]; pg.ColumnSpacing = 6;
 pg.ColumnWidth = {'fit', '1x'};
 uilabel(pg, "Text", "Components picked:");

@@ -31,6 +31,19 @@ function test_ICAComponentsDialog()
 %        error, the window left alone
 %     8. a Remove naming a component the model lacks, a model with no
 %        components: in red, Save off until fixed; a state that is not one
+%     9. the weights panel's second view, the variance the ticked components
+%        remove from each channel (channelShare): the title, the colors on
+%        the probe, the stems without one, following every tick; a model
+%        without channelShare says so; the spike band's share of the
+%        component's power (SpikeBandShare) and the spectrum's title
+%    10. Go to peak: the button with and without OnGoTo, on only while a
+%        component is picked; goToPeak calls OnGoTo, shows its error
+%    11. the time panel's second view, the average around artifact onsets
+%        (ArtifactsFcn): the mean against a recomputation, one read per
+%        usable onset, kept across components, dropped by Fit again, at most
+%        50 onsets, the notes when there is nothing to draw
+%    12. the Spike band (%) column before Suggested; a neuron-like component
+%        (icaSpikeLike) ticked: a warning, its cell amber, Save still on
 %   Every window is built hidden (Visible=false), never waiting on a person
 %   (no uiwait, no alert), and deleted when its section ends.
 %   Needs the Signal Processing Toolbox (pwelch) and icaSuggest /
@@ -412,6 +425,261 @@ end
 check(strcmp(id, 'ICAComponentsDialog:BadState'), 'a state that is not one: ICAComponentsDialog:BadState');
 windows = {};
 
+fprintf('\n== 9. the weights panel: variance removed per channel (ticked) ==\n');
+dlg = openDlg(st, Probe=probe, ReadFcn=@readX);
+check(dlg.WeightsMode == "weights" && string(dlg.Ctl.WeightsMode.Value) == "weights", ...
+    'opens on the weights of the selected component');
+dlg.showWeights("removed");
+check(dlg.WeightsMode == "removed" && string(dlg.Ctl.WeightsMode.Value) == "removed" ...
+    && contains(string(dlg.Ctl.WeightsTitle.Text), "does not hold"), ...
+    'a model without channelShare: the removed view says it does not hold the shares');
+dlg.showWeights("bogus");
+check(dlg.WeightsMode == "removed" && string(dlg.Ctl.WeightsMode.Value) == "removed" ...
+    && string(dlg.Ctl.Message.Text) ~= "", 'a mode that is not one: unchanged, a message');
+dlg.showWeights("weights");
+check(dlg.WeightsMode == "weights" && string(dlg.Ctl.WeightsMode.Value) == "weights" ...
+    && contains(string(dlg.Ctl.WeightsTitle.Text), "Mixing weights"), 'back to the weights title');
+windows = {};
+
+cs = rand(nG, nC);
+cs = cs ./ sum(cs, 2);                       % each channel's variance shared out over the components
+stS = st;
+stS.channelShare = cs;
+v = sum(cs(:, [1 3]), 2);
+[vmax, imax] = max(v);
+dlg = openDlg(stS, Probe=probe, ReadFcn=@readX);
+dlg.showWeights("removed");
+check(contains(string(dlg.Ctl.WeightsTitle.Text), "No component ticked"), 'nothing ticked: nothing is removed');
+dlg.tick([1 3]);
+t = string(dlg.Ctl.WeightsTitle.Text);
+check(contains(t, "Variance the 2 ticked") && contains(t, sprintf("largest %.0f%% on ch %d", 100 * vmax, ch(imax))), ...
+    'a tick updates the panel at once: the title gives the largest share and its channel');
+Sx = dlg.Picker.Sites;
+C = dlg.Picker.siteColors();
+cmap = blueWhiteRed(256);
+want = cmap(round((v + 1) / 2 * 255) + 1, :);   % white 0 to red 1
+[~, j] = ismember(ch, Sx.channel);
+check(max(abs(C(j, :) - want), [], 'all') <= 1e-12 && isequal(C(ismember(Sx.channel, [4 7]), :), ones(2, 3)), ...
+    'on the probe: the fitted channels colored by the removed share (white 0, red 1), the others white');
+dlg.select(2);
+check(dlg.WeightsMode == "removed" && contains(string(dlg.Ctl.WeightsTitle.Text), "Variance the 2 ticked") ...
+    && isempty(dlg.Plots.Weights), 'picking a component keeps the removed view');
+dlg.clear();
+check(contains(string(dlg.Ctl.WeightsTitle.Text), "No component ticked"), 'Clear: back to nothing removed');
+windows = {};
+
+dlg = openDlg(stS, ReadFcn=@readX);
+dlg.showWeights("removed");
+dlg.tick([1 3]);
+check(~isempty(dlg.Plots.Weights) && max(abs(dlg.Plots.Weights.YData(:) - 100 * v)) <= 1e-12 ...
+    && isequal(dlg.Plots.Weights.XData(:), ch(:)) && isequal(dlg.Ctl.WeightAxes.YLim, [0 100]), ...
+    'no probe: stems of the removed share (%) by fitted channel, 0 to 100');
+dlg.select(2);
+check(dlg.WeightsMode == "removed" && ~isempty(dlg.Plots.Weights) ...
+    && max(abs(dlg.Plots.Weights.YData(:) - 100 * v)) <= 1e-12, 'picking a component keeps the stems');
+dlg.clear();
+check(contains(string(dlg.Ctl.WeightsTitle.Text), "No component ticked") ...
+    && all(dlg.Plots.Weights.YData == 0), 'Clear: nothing removed, stems at 0');
+dlg.showWeights("weights");
+check(isequal(dlg.Plots.Weights.YData(:), A(:, 2)), 'back to the weights of the selected component');
+windows = {};
+
+fprintf('\n== 9b. the spike band''s share of the component''s power ==\n');
+dlg = openDlg(st, ReadFcn=@readX);
+check(isnan(dlg.SpikeBandShare), 'nothing selected: NaN');
+dlg.select(2);
+off = 9000; n = 2000;
+s = (Xall(off + (1:n), ch) - mu) * U(2, :)';
+[pxx, f] = pwelch(s, [], [], [], Fs);
+want = bandpower(pxx, f, [300 500], "psd") / bandpower(pxx, f, [f(2) f(end)], "psd");
+check(dlg.SpikeBandShare >= 0 && dlg.SpikeBandShare <= 1 && abs(dlg.SpikeBandShare - want) <= 1e-12, ...
+    'SpikeBandShare: bandpower over 300-500 Hz (Fs / 2) of pwelch, over the whole without the DC bin');
+check(contains(string(dlg.Ctl.SpectrumAxes.Title.String), "of its power at 300-500 Hz") ...
+    && contains(string(dlg.Ctl.SpectrumAxes.Title.String), sprintf("%.0f%%", 100 * want)), ...
+    'the spectrum''s title gives it');
+dlg.setStretch(19.5, 2);
+check(isnan(dlg.SpikeBandShare), 'a stretch that cannot be read: NaN again');
+windows = {};
+
+fprintf('\n== 10. Go to peak ==\n');
+wentTo = [];
+dlg = openDlg(st, ReadFcn=@readX);
+check(string(dlg.Ctl.GoToPeak.Visible) == "off" && string(dlg.Ctl.GoToPeak.Text) == "Go to peak", ...
+    'no OnGoTo: no Go to peak button');
+dlg.select(2);
+dlg.goToPeak();
+check(isempty(wentTo) && string(dlg.Ctl.Message.Text) == "", 'no OnGoTo: goToPeak does nothing');
+dlg = openDlg(st, ReadFcn=@readX, OnGoTo=@(k) noteGoTo(k));
+check(string(dlg.Ctl.GoToPeak.Visible) == "on" && string(dlg.Ctl.GoToPeak.Enable) == "off", ...
+    'an OnGoTo: the button shown, off until a component is picked');
+dlg.goToPeak();
+check(isempty(wentTo) && string(dlg.Ctl.Message.Text) == "Click a component in the table first.", ...
+    'nothing selected: OnGoTo not called, the message says to pick one');
+dlg.select(3);
+check(string(dlg.Ctl.GoToPeak.Enable) == "on", 'a component picked: the button on');
+dlg.goToPeak();
+check(isequal(wentTo, 3) && string(dlg.Ctl.Message.Text) == "", 'goToPeak calls OnGoTo with the selected number, the message cleared');
+dlg2 = openDlg(st, ReadFcn=@readX, FitFcn=@() st2, OnGoTo=@(k) noteGoTo(k));
+dlg2.select(1);
+dlg2.fitAgain();
+check(string(dlg2.Ctl.GoToPeak.Enable) == "off", 'Fit again (a new model) leaves nothing selected: the button off again');
+dlg = openDlg(st, ReadFcn=@readX, OnGoTo=@(k) error('test:Go', 'the recording is still being read'));
+dlg.select(2);
+threw = false;
+try
+    dlg.goToPeak();
+catch
+    threw = true;
+end
+check(~threw && string(dlg.Ctl.Message.Text) == "Go to peak: the recording is still being read", ...
+    'an OnGoTo that throws: its message after "Go to peak: ", nothing thrown');
+dlg = openDlg(st, ReadFcn=@readX);
+dlg.OnGoTo = @(k) noteGoTo(k);
+check(string(dlg.Ctl.GoToPeak.Visible) == "on", 'OnGoTo set after opening: the button appears');
+windows = {};
+
+fprintf('\n== 11. the average around artifact onsets ==\n');
+iv = [0.01 0.2; 3 3.5; 6.2 6.4; 9 9.1; 12.5 13; 16 17];   % the first is too close to the start: skipped
+dlg = openDlg(st, ReadFcn=@readX, ArtifactsFcn=@() iv);
+check(dlg.TimeMode == "stretch" && string(dlg.Ctl.TimeMode.Value) == "stretch" && isempty(dlg.ArtifactAverage), ...
+    'opens on the stretch''s time course');
+dlg.select(2);
+nReads = 0;
+dlg.showTime("artifacts");
+check(dlg.TimeMode == "artifacts" && string(dlg.Ctl.TimeMode.Value) == "artifacts", 'showTime: the mode and the list follow');
+check(nReads == 5, 'one read per usable artifact (the one at the start skipped)');
+want = avgAround(2, iv(2:end, 1));
+AA = dlg.ArtifactAverage;
+check(max(abs(AA.mean - want)) <= 1e-9 * max(abs(want)) && numel(AA.mean) == 150 ...
+    && AA.n == 5 && AA.total == 6, 'the mean is the baseline-subtracted average of the component around the onsets');
+check(abs(AA.t(1) + 0.05) < 1e-12 && AA.t(end) < 0.1 && AA.t(end) >= 0.099 - 1e-9 && all(AA.sem >= 0), ...
+    'from -50 ms to just under 100 ms; the standard error is not negative');
+check(contains(string(dlg.Ctl.TimeAxes.Title.String), "Component 2: average around 5 of 6 artifact onsets"), ...
+    'the title says 5 of 6 when one was skipped');
+L = dlg.Plots.TimeLine;
+check(~isempty(L) && abs(L.XData(1) + 50) < 1e-9 && L.XData(end) < 100 && L.XData(end) >= 99 - 1e-9 ...
+    && max(abs(L.YData(:) - AA.mean)) <= 1e-12 && string(dlg.Ctl.TimeAxes.XLabel.String) == "Time from artifact onset (ms)", ...
+    'the line: the mean against milliseconds from the onset');
+check(~isempty(dlg.Plots.SpectrumLine), 'the spectrum is still the stretch''s');
+dlg.select(3);
+want = avgAround(3, iv(2:end, 1));
+check(nReads == 5 && max(abs(dlg.ArtifactAverage.mean - want)) <= 1e-9 * max(abs(want)) ...
+    && contains(string(dlg.Ctl.TimeAxes.Title.String), "Component 3"), ...
+    'another component: nothing read again, its own average');
+before = nReads;
+dlg.setStretch(5, 1);
+check(nReads == before + 1 && dlg.TimeMode == "artifacts" && ~isempty(dlg.ArtifactAverage), ...
+    'a new stretch: the stretch is read (for the spectrum), the average kept');
+dlg.ArtifactsFcn = @() iv(2:3, :);
+before = nReads;
+dlg.setStretch(6, 1);
+check(nReads == before + 3 && dlg.ArtifactAverage.n == 2 && dlg.ArtifactAverage.total == 2 ...
+    && contains(string(dlg.Ctl.TimeAxes.Title.String), "average around 2 artifact onset(s)"), ...
+    'a changed list: the average is worked out again (2 onsets and the stretch read), the title drops the "of"');
+dlg.showTime("bogus");
+check(dlg.TimeMode == "artifacts" && string(dlg.Ctl.TimeMode.Value) == "artifacts" && string(dlg.Ctl.Message.Text) ~= "", ...
+    'a mode that is not one: unchanged, a message');
+dlg.showTime("stretch");
+check(dlg.TimeMode == "stretch" && string(dlg.Ctl.TimeMode.Value) == "stretch" && isempty(dlg.ArtifactAverage) ...
+    && contains(string(dlg.Ctl.TimeAxes.Title.String), "time course") && max(dlg.Plots.TimeLine.XData) < 7.1, ...
+    'back to the stretch''s time course');
+windows = {};
+
+dlg = openDlg(st, ReadFcn=@readX, FitFcn=@() st, ArtifactsFcn=@() iv);
+dlg.select(2);
+dlg.showTime("artifacts");
+nReads = 0;
+dlg.fitAgain();
+check(nReads == 6 && ~isempty(dlg.ArtifactAverage), 'Fit again drops what was kept: the stretch and the 5 onsets are read again');
+windows = {};
+
+dlg = openDlg(st, ReadFcn=@readX);
+dlg.select(2);
+dlg.showTime("artifacts");
+check(contains(axText(dlg.Ctl.TimeAxes), "No artifact periods yet") && isempty(dlg.ArtifactAverage), ...
+    'no ArtifactsFcn: the note');
+dlg.ArtifactsFcn = @() zeros(0, 2);
+dlg.setStretch(10, 2);
+check(contains(axText(dlg.Ctl.TimeAxes), "No artifact periods yet"), 'an empty list: the note');
+dlg.ArtifactsFcn = @() [0.01 0.02; 19.99 20];
+dlg.setStretch(10, 2);
+check(contains(axText(dlg.Ctl.TimeAxes), "No artifact onset has 50 ms before it and 100 ms after it inside the recording."), ...
+    'all at the recording''s edges: the note');
+dlg.ArtifactsFcn = @ivFails;   % not @() error(...): asked for an output, that is "Too many output arguments"
+dlg.setStretch(10, 2);
+check(contains(axText(dlg.Ctl.TimeAxes), "the periods are gone"), 'an ArtifactsFcn that throws: its message in the plot, no error');
+windows = {};
+
+dlgE = openDlg(st, ReadFcn=@readFails, ArtifactsFcn=@() iv);
+threw = false;
+try
+    dlgE.select(2);
+    dlgE.showTime("artifacts");
+catch
+    threw = true;
+end
+check(~threw && contains(axText(dlgE.Ctl.TimeAxes), "the disk is gone") && contains(axText(dlgE.Ctl.TimeAxes), "Could not read"), ...
+    'a ReadFcn that errors: the note says so, no error');
+dlgB = openDlg(st, ReadFcn=@(o, k) zeros(k, 3), ArtifactsFcn=@() iv);
+dlgB.select(2);
+dlgB.showTime("artifacts");
+check(contains(axText(dlgB.Ctl.TimeAxes), "The read gave 150 x 3"), 'a read of the wrong size: the note');
+windows = {};
+
+on80 = linspace(1, 18, 80).';
+dlg = openDlg(st, ReadFcn=@readX, ArtifactsFcn=@() [on80, on80 + 0.01]);
+dlg.select(1);
+nReads = 0;
+dlg.showTime("artifacts");
+check(nReads == 50 && dlg.ArtifactAverage.n == 50 && dlg.ArtifactAverage.total == 80 ...
+    && contains(string(dlg.Ctl.TimeAxes.Title.String), "average around 50 of 80 artifact onsets"), ...
+    'more than 50 onsets: 50 spread over the list used, the "of" title');
+windows = {};
+
+fprintf('\n== 12. the Spike band (%%) column and the neuron warning ==\n');
+dlg = openDlg(st, ReadFcn=@readX);
+names = string(dlg.Ctl.Table.ColumnName);
+vars = string(dlg.Ctl.Table.Data.Properties.VariableNames);
+check(names(9) == "Spike band (%)" && names(10) == "Suggested" && vars(9) == "SpikeBand" && vars(10) == "Suggested", ...
+    'the column sits just before Suggested');
+check(all(isnan(dlg.Ctl.Table.Data.SpikeBand)) && isempty(dlg.SpikeLike) && isempty(dlg.Warnings), ...
+    'a model without the measure: NaN, no neuron-like component, no warning');
+dlg.tick(2);
+check(isempty(dlg.Warnings) && string(dlg.Ctl.Warnings.Text) == "", 'ticking raises no warning then');
+windows = {};
+
+saved = {};
+stB = st;
+stB.measures.breadth = [0.9; 0.05; 0.9; 0.9];
+stB.measures.spikeBand = [0.05; 0.9; 0.05; 0.05];
+dlg = openDlg(stB, ReadFcn=@readX, OnSave=@onSave);
+D = sortrows(dlg.Ctl.Table.Data, 'Component');
+check(max(abs(D.SpikeBand - [5; 90; 5; 5])) <= 1e-12, 'the column is 100 x measures.spikeBand');
+check(isequal(dlg.SpikeLike, 2), 'SpikeLike: the component on few channels with most of its power in the spike band');
+check(isempty(dlg.Warnings) && string(dlg.Ctl.Warnings.Text) == "", 'not ticked: no warning');
+dlg.tick(1);
+check(isempty(dlg.Warnings), 'a component that is not neuron-like ticked: no warning');
+dlg.tick(2);
+check(numel(dlg.Warnings) == 1 && contains(dlg.Warnings, "Component(s) 2 look like a neuron") ...
+    && contains(string(dlg.Ctl.Warnings.Text), "Component(s) 2 look like a neuron rather than noise") ...
+    && contains(string(dlg.Ctl.Warnings.Text), "Check What ICA removes"), 'ticked: the warning names it, the label shows it');
+check(string(dlg.Ctl.Save.Enable) == "on" && isempty(dlg.Problems), 'a warning never turns Save off');
+Dt = dlg.Ctl.Table.Data;
+r = find(Dt.Component == 2);
+SC = dlg.Ctl.Table.StyleConfigurations;
+amber = false;
+for i = 1:height(SC)
+    if string(SC.Target(i)) == "cell" && any(ismember(SC.TargetIndex{i}, [r 9], 'rows'))
+        amber = true;
+    end
+end
+check(amber, 'its Spike band cell is amber');
+dlg.tick(2, false);
+check(isempty(dlg.Warnings) && string(dlg.Ctl.Warnings.Text) == "", 'unticked: the warning goes');
+dlg.save();
+check(numel(saved) == 1, 'Save works with a warning shown or not');
+windows = {};
+
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0
     error('test_ICAComponentsDialog:Failures', '%d checks failed.', nFail);
@@ -427,6 +695,34 @@ end
     function X = readX(o, k)
         nReads = nReads + 1;
         X = Xall(o + (1:k), :);
+    end
+
+    function noteGoTo(k)
+        wentTo = k;
+    end
+
+    function m = avgAround(k, onsets)
+        %avgAround  Component K's mean around ONSETS (s), recomputed from the recording: 50 ms before to 100 ms after, baseline off.
+        acc = 0;
+        for o = reshape(onsets, 1, [])
+            i0 = round((o - 0.05) * Fs);
+            Sg = (Xall(i0 + (1:150), ch) - mu) * U(k, :).';
+            acc = acc + (Sg - mean(Sg(1:50)));
+        end
+        m = acc / numel(onsets);
+    end
+
+    function t = axText(ax)
+        %axText  The note drawn in axes AX, on one line.
+        tx = findobj(ax.Children, 'Type', 'Text');
+        t = "";
+        if ~isempty(tx)
+            t = replace(strjoin(strtrim(string(tx(1).String)), " "), newline, " ");
+        end
+    end
+
+    function iv = ivFails() %#ok<STOUT>
+        error('test:Iv', 'the periods are gone');
     end
 
     function X = readFails(~, ~) %#ok<STOUT>

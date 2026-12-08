@@ -1059,6 +1059,16 @@ classdef EphysTraceViewer < handle
             steps = [1 2 5 10];
             s = steps(find(steps >= m - 1e-9, 1)) * e;
         end
+
+        function E = signedExtreme(mn, mx)
+            %signedExtreme  Of each bin's minimum MN and maximum MX, the one farther from zero.
+            %   What a heatmap of a min / max envelope colors a bin by, so a
+            %   peak of either sign keeps its size and its sign (the
+            %   viewer's heatmap, and the Artifacts plot's in the app).
+            E = mx;
+            useMin = abs(mn) > abs(mx);
+            E(useMin) = mn(useMin);
+        end
     end
 
     methods (Access = private)
@@ -1390,9 +1400,7 @@ classdef EphysTraceViewer < handle
             end
             % Heatmap: each bin's extreme per lane.
             if ~isempty(T) && ~isempty(T.lanes) && obj.Mode == "heatmap"
-                ext = T.mx;
-                useMin = abs(T.mn) > abs(T.mx);
-                ext(useMin) = T.mn(useMin);
+                ext = EphysTraceViewer.signedExtreme(T.mn, T.mx);
                 tb = T.x(1:(1 + (T.b > 1)):end);
                 set(obj.Image, 'CData', ext.', 'XData', [tb(1), tb(end)], ...
                     'YData', [-(T.lanes(1) - 1), -(T.lanes(end) - 1)], 'Visible', 'on');

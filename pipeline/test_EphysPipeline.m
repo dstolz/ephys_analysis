@@ -248,6 +248,13 @@ noTol = struct('Probe', cfgOn.Probe, 'Reference', cfgOn.Reference, 'ICA', rmfiel
     'Export', cfgOn.Export);
 check(isnan(cfgOn.ICA.Tolerance) && isequal(hashes(noTol), hKey), ...
     'Tolerance NaN (the method''s own): the hashes of an ICA section without the field (outputs made before it stay current)');
+cDev = cfgOn; cDev.ICA.Method = "picard";
+hPic = hashes(cDev);
+cDev.ICA.Device = "gpu";
+noDev = noTol; noDev.ICA = rmfield(cfgOn.ICA, 'Device');
+check(cfgOn.ICA.Device == "cpu" && isequal(hashes(cDev), hPic) && isequal(hashes(noDev), hKey), ...
+    ['Device changes no hash, and an ICA section without it hashes as before (where the model is fitted: ' ...
+     'its key names it)']);
 ticksOk = true;
 for t = ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]
     cT = cfgOn; cT.Signals.(t) = false;

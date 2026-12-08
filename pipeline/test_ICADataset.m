@@ -24,7 +24,10 @@ function test_ICADataset()
 %        choice is a problem (icaProblems) that toBin refuses while a read
 %        returns the recording without ICA; under "auto" a hand-made choice
 %        a refit voids is not replaced by a suggestion and stops toBin;
-%        icaHash is a pure query; Picard when it is on the path; the
+%        icaHash is a pure query; Picard when it is on the path, with
+%        ICA.Device: "cpu" by default, kept out of the fingerprint (a
+%        change keeps the model), "gpu" reaching the fit (on the GPU with
+%        canUseGPU, else the warning icaFit:NoGPU), a bad value refused; the
 %        progress: a ProgressFcn of four arguments hears the phases
 %        ("sample", "fit") and done/total never goes back, and one that
 %        throws during the fit stops it with nothing kept
@@ -429,8 +432,42 @@ if usePicard()
     dsPic.OutputDir = fullfile(root, 'outPicard');
     setICA(dsPic, struct('Enabled', true, 'Method', "picard", 'FitSamples', 4000, 'FitSegmentSec', 0.5));
     stPic = dsPic.prepareICA();
-    check(string(stPic.method) == "picard" && size(stPic.U, 2) == nF && stPic.key ~= st1.key, ...
-        'Method "picard": fitted with Picard, under a key of its own');
+    check(string(stPic.method) == "picard" && size(stPic.U, 2) == nF && stPic.key ~= st1.key ...
+        && stPic.options.Device == "cpu", ...
+        'Method "picard": fitted with Picard (on the CPU, ICA.Device''s default), under a key of its own');
+    setICA(dsPic, struct('Device', "gpu"));
+    nFits = 0;
+    stPicG = dsPic.prepareICA(ProgressFcn=@countProgress);
+    dsPicN = EphysDataset(fitDir);
+    dsPicN.OutputDir = dsPic.OutputDir;
+    setICA(dsPicN, struct('Enabled', true, 'Method', "picard", 'FitSamples', 4000, 'FitSegmentSec', 0.5, 'Device', "gpu"));
+    stPicN = dsPicN.prepareICA(ProgressFcn=@countProgress);
+    check(nFits == 0 && stPicG.key == stPic.key && stPicN.key == stPic.key && ~contains(stPic.inputs, "Device"), ...
+        'ICA.Device changed: the model held, and the one in <Name>_ica.mat, kept with its key (Device is not in the fingerprint)');
+    dsG = EphysDataset(fitDir);
+    dsG.OutputDir = fullfile(root, 'outGPU');
+    setICA(dsG, struct('Enabled', true, 'Method', "picard", 'FitSamples', 4000, 'FitSegmentSec', 0.5, 'Device', "gpu"));
+    lastwarn('');
+    wState = warning('off', 'icaFit:NoGPU');
+    stG = dsG.prepareICA();
+    warning(wState);
+    [~, wid] = lastwarn;
+    if canUseGPU()
+        dU = max(abs(stG.U - stPic.U), [], 'all') / max(abs(stPic.U), [], 'all');
+        check(stG.options.Device == "gpu" && isempty(wid) && dU < 1e-6, sprintf(['ICA.Device "gpu" reaches the ' ...
+            'fit: fitted on the GPU (options.Device "gpu"), the CPU''s model to rounding (max |U difference| %.2g)'], dU));
+    else
+        check(stG.options.Device == "cpu" && strcmp(wid, 'icaFit:NoGPU') && isequal(stG.U, stPic.U), ...
+            'ICA.Device "gpu" without a GPU MATLAB can use: warning icaFit:NoGPU, fitted on the CPU');
+    end
+    setICA(dsG, struct('Device', "npu"));
+    idD = '';
+    try
+        dsG.prepareICA(Refresh=true);
+    catch ME
+        idD = ME.identifier;
+    end
+    check(strcmp(idD, 'EphysDataset:ICA:Bad'), 'ICA.Device other than "cpu" or "gpu": EphysDataset:ICA:Bad');
 else
     fprintf('  (skipped: Picard is not on the path, usePicard)\n');
 end

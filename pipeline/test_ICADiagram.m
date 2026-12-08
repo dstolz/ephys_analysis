@@ -19,6 +19,11 @@ function test_ICADiagram()
 %        with ICARemove; the source read "none" is the recording as
 %        stored, so its key does not; the envelope's cache file and header
 %        say ICA first ("ICA (2 removed)")
+%     5. EphysTraceSource.components: each component's activity is the
+%        recording as stored less the mean times U.' .* g, the same read in
+%        pieces; its envelope <Name>_envelope_components.dat (one level) is
+%        the min / max of what it reads; another model changes its key and
+%        stamp; the recording's key is unchanged and forDataset leaves it out
 %   Needs the Signal Processing and the Statistics and Machine Learning
 %   Toolboxes (the "rica" fit of part 4); no Intan files or Python.
 %
@@ -185,6 +190,58 @@ env = EphysTraceEnvelope(srcP, Blocks=[16 64], File=fullfile(root, "ica_recordin
 env.build();
 check(env.State == "ready" && contains(string(fileread(env.File)), "ICA (2 removed) + car"), ...
     'the envelope header names ICA before the reference: "ICA (2 removed) + car"');
+
+fprintf('\n== 5. EphysTraceSource.components: where the ICA components are active ==\n');
+st = d.prepareICA();                 % the model the build above fitted, held
+srcC = EphysTraceSource.components(d);
+U = double(st.U); A = double(st.A); chF = double(st.channels);
+nComp = size(U, 1);
+g = sqrt(mean(A .^ 2, 1));
+W = U.' .* g;
+mu = reshape(double(st.mean), 1, []);
+check(srcC.Kind == "components" && srcC.NumChannels == nComp && isequal(srcC.ChannelNames, compose("IC%d", 1:nComp)) ...
+    && all(isnan(srcC.RecordingChannels)) && srcC.Units == "uV" && srcC.Fs == Fs && srcC.NumSamples == nS ...
+    && srcC.Name == "ICA components" && srcC.File == "" && srcC.Dataset == d, ...
+    'components(d): a column per component of the held model, IC1..ICn in microvolts, the recording''s rows and rate');
+Xs = double(d.readWindowUV(100, 300, Reference=false));
+E1 = (Xs(:, chF) - mu) * W;
+Y1 = double(srcC.read(100, 300));
+tol = @(Y, E) max(abs(Y - E), [], 'all') <= 1e-4 * max(abs(E), [], 'all');
+check(isequal(size(Y1), [300 nComp]) && tol(Y1, E1), ...
+    'read: the recording as stored, less the mean, times U.'' .* g (each component''s RMS weight)');
+srcC.ReadValues = 64 * d.NumChannels;   % pieces of 64 rows: a read of 300 spans five
+Y2 = double(srcC.read(100, 300));
+check(tol(Y2, E1), 'a read longer than its pieces of the recording is the same product, piece by piece');
+srcC.ReadValues = 2^23;
+check(endsWith(EphysTraceEnvelope.fileFor(srcC), d.Name + "_envelope_components.dat") ...
+    && isequal(EphysTraceEnvelope.blocksFor(srcC), max(1, floor(nS / EphysTraceEnvelope.StripBlocks))), ...
+    'its envelope: <Name>_envelope_components.dat, one level of about 16384 blocks');
+envC = EphysTraceEnvelope(srcC, File=fullfile(root, "components.dat"), UseThreads=false);
+envC.build();
+[cMn, cMx] = envC.read(1, 0, envC.NumBlocks(1), 1:nComp);
+[eMn, eMx] = EphysTraceSource.binMinMax(srcC.read(0, nS), envC.Blocks(1));
+check(envC.State == "ready" && isscalar(envC.Blocks) && tol(double(cMn), double(eMn)) && tol(double(cMx), double(eMx)), ...
+    'the envelope built is the min / max of what it reads, one level');
+st2 = st;
+st2.key = "another_model";
+srcC2 = EphysTraceSource.components(d, st2);
+sC = srcC.stamp();
+check(srcC2.key() ~= srcC.key() && contains(srcC.key(), string(st.key)) && ~isequal(srcC2.stamp(), sC) ...
+    && isfield(sC, 'model') && sC.model == string(st.key), ...
+    'another model (another key): another key and stamp, so its envelope is built again');
+[mode, ch] = srcN.appliedReference();
+old = srcN.Kind + "|" + srcN.File + "|" + "" + "|" + srcN.Reference + "|" + d.Folder + "|" + mode + "|" + strjoin(string(ch), ",");
+check(srcN.key() == old && srcC.appliedICA() == "" && srcC.appliedReference() == "none", ...
+    'the recording read as stored keeps its key as before; the components apply no ICA and no reference of their own');
+[Sv, ~] = EphysTraceSource.forDataset(d);
+check(~isempty(Sv) && ~any([Sv.Kind] == "components"), 'forDataset (the Visualize tab''s list) does not list the components');
+errNo = '';
+try
+    EphysTraceSource.components(d, struct('U', 1));
+catch ME
+    errNo = ME.identifier;
+end
+check(strcmp(errNo, 'EphysTraceSource:NoModel'), 'no usable model: EphysTraceSource:NoModel');
 
 fprintf('\n%d passed, %d failed\n', nPass, nFail);
 end

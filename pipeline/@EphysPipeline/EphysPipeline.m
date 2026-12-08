@@ -1143,8 +1143,12 @@ classdef EphysPipeline < handle
             made = ~isequaln(before, d.ICAState);   % isequaln: a model holds NaN (artifactRatio without manual periods, iterations)
             if made
                 worked = toc(t0) >= st.seconds;   % a model read from <Name>_ica.mat took longer once, when it was fitted
+                how = string(st.method);
+                if isfield(st, 'options') && isfield(st.options, 'Device') && st.options.Device == "gpu"
+                    how = how + " on the GPU";    % icaFit's Device as run (a model fitted before the option has none)
+                end
                 obj.log("[ica] %s: ICA model over %d channel(s), %d component(s) (%s; fitted in %.1f s, kept in %s_ica.mat)", ...
-                    d.Name, numel(st.channels), st.nComponents, st.method, st.seconds, d.Name);
+                    d.Name, numel(st.channels), st.nComponents, how, st.seconds, d.Name);
             end
             if made || ~isequal(choice, {d.ICARemove, d.ICARemoveSource, d.ICAModelKey})
                 obj.log("[ica] %s: %s", d.Name, EphysPipeline.icaChoiceText(d));

@@ -442,6 +442,7 @@ classdef EphysPipelineApp < handle
         ICAHighpassField           matlab.ui.control.NumericEditField   % ICA.FitHighpassHz
         ICAToleranceDefaultCheckBox matlab.ui.control.CheckBox    % ICA.Tolerance NaN = the method's own
         ICAToleranceField          matlab.ui.control.NumericEditField   % ICA.Tolerance when not the method's own
+        ICADeviceDropDown          matlab.ui.control.DropDown     % ICA.Device: cpu / gpu (Picard only)
         ICASelectionDropDown       matlab.ui.control.DropDown     % ICA.Selection: manual / auto
         ICAStatusLabel             matlab.ui.control.Label        % the active dataset's components, or what a run would stop on
         ICAComponentsButton        matlab.ui.control.Button       % ICA components...: the active dataset's components (onICAComponents)
@@ -496,8 +497,10 @@ classdef EphysPipelineApp < handle
         ArtViewShankButtons matlab.ui.control.StateButton        % one per shank, in its color: the shanks drawn (the plot's legend)
         ArtViewShankAllButton matlab.ui.control.Button           % All, after them (two shanks or more): every shank shown
         ArtViewShankColorCheckBox matlab.ui.control.CheckBox
-        ArtViewICADropDown  matlab.ui.control.DropDown           % ICA view: original / after / overlay (drawArtifactView)
+        ArtViewICADropDown  matlab.ui.control.DropDown           % ICA view: original / after / overlay / removed (drawArtifactView); UserData: the view I goes back to
         ArtViewICAFollowCheckBox matlab.ui.control.CheckBox      % lanes follow the ICA component picked in ICA components...
+        ArtViewHeatDropDown matlab.ui.control.DropDown           % Heatmap under the lanes: off / component / removed / signal (drawArtifactView)
+        ArtViewHeatTracesCheckBox matlab.ui.control.CheckBox     % Traces on top: unticked, the heatmap alone, every channel on the shanks shown
         ArtViewShadeButton  matlab.ui.control.StateButton        % shade the artifacts over the signal (S)
         ArtViewResetButton  matlab.ui.control.Button
         ArtViewHelpButton   matlab.ui.control.Button             % "?": the plot's colors, mouse and keys
@@ -982,7 +985,8 @@ classdef EphysPipelineApp < handle
         % recording shown instead of an artifact ([start end] s; [] = the
         % artifact of the spinner); drawn: what the axes show
         % (the window's key, its full time span and envelope resolution, the
-        % channels of its lanes, top first, and their spacing);
+        % channels of its lanes, top first, and their spacing, and heat: the
+        % heatmap drawn under them, "off" | "component" | "removed" | "signal");
         % gain: the voltage scale (onArtViewInput); layout / layoutKey: the
         % active dataset's channelLayout and the dataset + probe it is for;
         % mods: the modifier keys held (wheel events carry none); edit: a
@@ -997,7 +1001,7 @@ classdef EphysPipelineApp < handle
         ArtView struct = struct('intervals', zeros(0, 2), 'previewed', false, ...
             'settings', struct(), 'summary', [], 'chunk', [], 'win', [], 'free', [], ...
             'drawn', struct('key', [], 'span', [0 1], 'factor', 1, 'decimated', false, ...
-                'ch', zeros(1, 0), 'spacing', 1), 'gain', 1, ...
+                'ch', zeros(1, 0), 'spacing', 1, 'heat', "off"), 'gain', 1, ...
             'layout', [], 'layoutKey', "", 'mods', strings(1, 0), ...
             'edit', struct('armed', false, 'bound', "", 'x', NaN, 'pointer', 'arrow', 'interactions', []), ...
             'mark', struct('on', false, 'x0', NaN, 'interactions', [], 'kind', "mark"), 'sel', [])
@@ -1007,6 +1011,16 @@ classdef EphysPipelineApp < handle
         % from ([] = none yet).
         ArtOverview = []
         ArtEnvelope = []
+        % Where the ICA components are active, on that strip: the
+        % EphysTraceEnvelope of EphysTraceSource.components of the active
+        % dataset's ICA model (the ICA components window's while it is open;
+        % [] = none), and what it gives for the strip's pixel columns
+        % (icaActivity: key, the envelope's file, fingerprint and the strip's
+        % width; t, each column's first sample (s); amp, [nCol x nComp]
+        % single, each component's largest excursion in the column, uV;
+        % block, the samples a column spans), kept until the key changes.
+        ArtICAEnvelope = []
+        ArtICAActivity = []
 
         % Figure wheel / key / button handlers installed before
         % routeFigureInput: they get the events when neither the Artifacts

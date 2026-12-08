@@ -50,6 +50,12 @@ classdef IntanReader < EphysReader
     properties (Constant)
         Kind = "intan"
         NotchBandwidth = 10   % Hz: the 3-dB width of Intan's software notch (notchFilter)
+        % What the reader keeps of each traditional file in the
+        % RecordingFileIndex (rhdHeader, rhdClock). Raise the number when
+        % parseIntanHeader's or scanTimestamps' answer changes, so the
+        % entries kept before are read again.
+        HeaderFacts = "rhd-header/1"
+        ClockFacts = "rhd-clock/1"
     end
 
     properties (Access = private, Transient)
@@ -61,6 +67,10 @@ classdef IntanReader < EphysReader
         % far (block layout for the window reads). Filled by refreshMetadata
         % and rhdHeader; cleared by discoverFiles.
         pHeaders = []
+        % The traditional files as dir lists them (name, bytes, datenum):
+        % what rhdHeader looks a file up in the RecordingFileIndex with.
+        % Filled and cleared by discoverFiles.
+        pListing = []
         % Each file's software notch, first row and the first row of its run
         % (fileNotch), kept so a window read does not look every header up
         % again. Filled by fileNotch; cleared by discoverFiles and
@@ -106,6 +116,7 @@ classdef IntanReader < EphysReader
             obj.RecordingFormat = IntanReader.detectFormat(obj.Folder);
             obj.pSplitLayout = [];
             obj.pHeaders = [];
+            obj.pListing = [];
             obj.pNotch = [];
             obj.pColumns = [];
             obj.AcqDate = NaT;
@@ -127,17 +138,12 @@ classdef IntanReader < EphysReader
                     % files), then by modification time. A copy can reset the
                     % times, and the names turn back at a DST change, so neither
                     % alone orders the files.
+                    obj.pListing = D;   % each file's size and time, for rhdHeader
                     t0 = NaN(1, numel(D));
                     for k = 1:numel(D)
                         try
                             hdr = obj.rhdHeader(D(k).name);
-                            fid = fopen(fullfile(obj.Folder, D(k).name), 'r', 'ieee-le');
-                            if fid > 0
-                                fseek(fid, hdr.headerBytes, 'bof');
-                                v = fread(fid, 1, 'int32');
-                                fclose(fid);
-                                if isscalar(v); t0(k) = v; end
-                            end
+                            t0(k) = hdr.firstTimestamp;
                         catch
                             % an unreadable file is reported by refreshMetadata
                         end
@@ -355,15 +361,51 @@ classdef IntanReader < EphysReader
 
         function hdr = rhdHeader(obj, name)
             %rhdHeader  parseIntanHeader of the traditional file NAME (cached).
+            %   Kept by the reader until its next discoverFiles, and on
+            %   this machine in the RecordingFileIndex under the file's
+            %   size and modification time: a file that has neither grown
+            %   nor been written since it was parsed is not opened again,
+            %   by this reader or the next scan's.
             hdr = [];
             if ~isempty(obj.pHeaders)
                 hdr = obj.pHeaders([obj.pHeaders.name] == string(name));
             end
             if isempty(hdr)
-                hdr = IntanReader.parseIntanHeader(fullfile(obj.Folder, name));
+                ffn = obj.Folder + string(filesep) + string(name);   % (fullfile costs as much as the lookup)
+                e = [];
+                if ~isempty(obj.pListing)
+                    e = obj.pListing(string({obj.pListing.name}) == string(name));
+                end
+                if isempty(e); e = dir(char(ffn)); end
+                if isscalar(e)
+                    hdr = RecordingFileIndex.lookup(ffn, e.bytes, e.datenum, IntanReader.HeaderFacts);
+                end
+                if isempty(hdr)
+                    hdr = IntanReader.parseIntanHeader(ffn);
+                    % under the size and time the parse itself saw
+                    RecordingFileIndex.store(ffn, hdr.bytes, hdr.datenum, IntanReader.HeaderFacts, hdr);
+                else
+                    hdr.name = string(e.name);   % as the folder spells it now
+                end
                 obj.pHeaders = [obj.pHeaders, hdr];
             end
             hdr = hdr(1);
+        end
+
+        function ts = rhdClock(obj, hdr)
+            %rhdClock  scanTimestamps of the traditional file of header HDR.
+            %   From the RecordingFileIndex while the file has the size and
+            %   modification time HDR was parsed at; else read and kept
+            %   there, so a file whose clock jumps is read stamp by stamp
+            %   once, not at every scan.
+            ffn = obj.Folder + string(filesep) + hdr.name;
+            ts = RecordingFileIndex.lookup(ffn, hdr.bytes, hdr.datenum, IntanReader.ClockFacts);
+            if isempty(ts)
+                ts = IntanReader.scanTimestamps(ffn, hdr.headerBytes, hdr.bytesPerBlock, ...
+                    hdr.numDataBlocks, hdr.numSamplesPerDataBlock, ...
+                    hdr.mainVersion == 1 && hdr.secondaryVersion < 2);
+                RecordingFileIndex.store(ffn, hdr.bytes, hdr.datenum, IntanReader.ClockFacts, ts);
+            end
         end
 
         function t = startTime(obj)

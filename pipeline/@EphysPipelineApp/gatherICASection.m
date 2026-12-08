@@ -13,6 +13,7 @@ end
 I.Enabled   = logical(obj.ICAEnableCheckBox.Value);
 I.Method    = string(obj.ICAMethodDropDown.Value);
 I.FitHighpassHz = obj.ICAHighpassField.Value;
+I.Device    = string(obj.ICADeviceDropDown.Value);   % kept while off (RICA)
 I.Selection = string(obj.ICASelectionDropDown.Value);
 I.NumComponents = NaN;   % automatic: the rank of the fit sample
 if ~obj.ICAComponentsAutoCheckBox.Value

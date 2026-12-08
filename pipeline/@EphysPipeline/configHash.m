@@ -37,7 +37,8 @@ function h = configHash(c, step, d)
 %   D's ICAModelKey and its
 %   ICARemove - not Selection, LineHz or the Suggest_* rules, which only
 %   decide which components a dataset never reviewed gets: changing a rule
-%   while the same components are removed leaves the outputs current.
+%   while the same components are removed leaves the outputs current; nor
+%   Device, where the model is fitted (its key says which model it is).
 %   Nothing is fitted or read: the components are D's as they stand
 %   (ICARemove, ICAModelKey), so a run settles them first
 %   (EphysPipeline.prepareICAFor) and records the hash after it; the next
@@ -183,7 +184,9 @@ function p = icaPart(c, d)
 %   (ICARemove) and the key of the model they were chosen on
 %   (ICAModelKey). Not Selection, LineHz or the Suggest_* rules: they
 %   decide only what a dataset never reviewed is suggested, and ICARemove
-%   holds what came of it. Only while ICA.Enabled is on.
+%   holds what came of it. Not Device either: it decides where the model
+%   is fitted, not which model (ModelKey names the one in force). Only
+%   while ICA.Enabled is on.
 fit = ["Method" "NumComponents" "FitHighpassHz" "FitSegmentSec" "FitSamples"];
 p = struct();
 for f = fit(isfield(c.ICA, cellstr(fit)))

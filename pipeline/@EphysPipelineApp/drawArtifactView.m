@@ -540,7 +540,9 @@ icaOn = drawn && isfield(w, 'ica') && ~isempty(w.ica) && logical(obj.ICAEnableCh
 obj.ArtViewICADropDown.Enable = onOff(icaOn);
 obj.ArtViewICAFollowCheckBox.Enable = onOff(icaOn && ~isempty(icaDialogOn(obj, obj.currentDataset())));
 obj.ArtViewGotoField.Enable = onOff(~isempty(obj.currentDataset()));
-obj.ArtMarkButton.Enable = onOff(drawn);
+if ~isempty(obj.ArtMarkButton) && isvalid(obj.ArtMarkButton)   % in the Manual periods window, while it is open
+    obj.ArtMarkButton.Enable = onOff(drawn);
+end
 if ~isempty(obj.ArtMeasureButton)
     obj.ArtMeasureButton.Enable = onOff(drawn);
 end

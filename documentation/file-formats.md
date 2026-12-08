@@ -355,7 +355,10 @@ run).
 `EpsychRoot`, `RecordingRoots` (one or more roots of recording folders),
 `DestRoot`, `MaxLeadMin`, `MaxLagMin`, `MarginSec`, `MinDurationMin`,
 `Verify`, `IfExists`, `IncludeUnpaired`, `EveryMin`, `LookBackDays`,
-`QuietMin` and `RunWhen`. Saving fills in `Start` (the first run), `Code`
+`QuietMin`, `RunWhen`, and the precompute after copying: `Precompute` (the
+steps, `SessionPrecompute.Steps`; none by default), `PrecomputeConfig` (the
+pipeline config file it uses), `PrecomputeMaxMin` (no step started after this
+many minutes, default 120) and `PrecomputeParallel`. Saving fills in `Start` (the first run), `Code`
 (the pipeline folder the task runs), `Matlab` (the MATLAB it starts), `Saved`
 and `SavedBy`. It is written as `schedule.json.new` and renamed once Windows
 has accepted the task. A single subject or root comes back from JSON as a
@@ -373,6 +376,8 @@ again when it ends:
 | `Days` | the first and last day searched, `yyyy-MM-dd` |
 | `Errors` | what stopped a subject or the whole run (a destination or source that is not there) |
 | `Sessions` | one entry per session found: `Subject`, `Session` (its folder name), `DestDir`, `Status` (one of `CopySchedule.Statuses`), `Message` |
+| `Precompute` | with `Precompute` steps: one entry per dataset precomputed (`SessionPrecompute.run`'s table): `Session` (the session folder), `Dataset`, `Pairing`, `ICA`, `Artifacts`, `Envelope` (`computed`, `ready`, `skipped`, `waiting`, `failed`, `not reached`, or `""` for a step not asked for) and `Message` |
+| `PrecomputeError` | why the precompute could not run at all (its config is not there, say); `""` otherwise. It does not make the run `failed` |
 
 A `last_run.json` that still says `running` after the task has stopped
 belongs to a run that was killed; `matlab.log` has MATLAB's own output of
@@ -760,8 +765,21 @@ nothing is written.
 
 ```text
 { "schema": "ephys-artifacts/3", "dataset": <Name>, "fingerprint": <string>,
-  "intervals": [[t0, t1], ...], "nIntervals": <n>, "created": <timestamp> }
+  "intervals": [[t0, t1], ...], "nIntervals": <n>, "created": <timestamp>,
+  "summary": { "method", "threshold", "rmsWindowMs", "mergeGapMs", "minChannels", "padMs",
+               "fs", "nSamples", "durationSec", "nChan", "channelNames", "channelCounts",
+               "channelPct", "nBlanked", "fraction", "pctDuration", "files" } }
 ```
+
+`summary` is what the detection found, as `EphysDataset.analyzeArtifacts`
+reports it, without the intervals: the settings it ran with, the size of the
+recording, the samples each channel exceeded its threshold
+(`channelCounts`, `channelPct`) and the samples the intervals cover
+(`nBlanked`). The Artifacts tab shows it in place of a preview
+([A kept detection](EphysPipelineApp.md#artifacts)); `null` where a value is
+`NaN`. A cache written before the summary was kept has none: a run still uses
+it, and the Artifacts tab detects again. Writing it does not change the
+schema, since the fingerprint does not depend on it.
 
 `intervals` are the automatic detection alone, in recording-relative seconds,
 half-open on the 0-based sample clock: a period `[t0, t1)` covers samples
@@ -775,7 +793,10 @@ components; a cache whose fingerprint differs from the current
 settings (including one written under an earlier schema) is recomputed.
 `EphysPipeline.cachedDetection` compares the same fingerprint without
 detecting (the Visualize tab says whether the last run's periods are those the
-current settings find).
+current settings find; the Artifacts tab shows a matching detection without
+reading the recording). The precompute after a copy (`SessionPrecompute`)
+writes this file whatever `Artifacts.Enabled` and `CacheIntervals` say, with
+detection on, as a run with detection on writes it.
 
 ---
 

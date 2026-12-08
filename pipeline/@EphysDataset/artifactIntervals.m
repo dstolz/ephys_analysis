@@ -17,8 +17,11 @@ function [iv, detected] = artifactIntervals(obj, opts)
 %
 %   [IV, DETECTED] = ds.artifactIntervals(...) also returns how the detection
 %   ran, for toBin's report: struct(channelCounts [1 x nChan], samples each
-%   channel exceeded its threshold; rmsWindowMs, the window as resolved). Its
-%   channelCounts is [] and its rmsWindowMs NaN when nothing was detected on.
+%   channel exceeded its threshold; rmsWindowMs, the window as resolved;
+%   summary, the whole of it as analyzeArtifacts returns it, which the
+%   pipeline's artifact cache keeps for the Artifacts tab). Its
+%   channelCounts and summary are [] and its rmsWindowMs NaN when nothing
+%   was detected on.
 %
 %   Auto intervals are found with the same streamPlan + artifactChunk loop the
 %   Artifacts-tab preview uses (analyzeArtifacts), one chunk in memory at a time
@@ -100,7 +103,7 @@ acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
 [useFilter, fType, fCut, fOrd] = EphysDataset.resolveFilterOptions(acfg, ...
     opts.Filter, opts.FilterType, opts.FilterCutoff, opts.FilterOrder);
 
-detected = struct('channelCounts', [], 'rmsWindowMs', NaN);
+detected = struct('channelCounts', [], 'rmsWindowMs', NaN, 'summary', []);
 includeAuto = opts.IncludeAuto;
 if isempty(includeAuto)
     includeAuto = logical(acfg.Enabled);
@@ -161,7 +164,8 @@ run  = struct('UseParallel', opts.UseParallel, 'MaxWorkers', opts.MaxWorkers, ..
 % The chunks' detections, joined and padded once (artifactRun).
 res = artifactRun(obj, plan, [], filt, det, Fs, run);
 auto = res.intervals;
-detected = struct('channelCounts', res.channelCounts, 'rmsWindowMs', res.rmsWindowMs);
+detected = struct('channelCounts', res.channelCounts, 'rmsWindowMs', res.rmsWindowMs, ...
+    'summary', artifactSummary(res, det, Fs, obj.ChannelNames, string({plan.name})));
 % How the detection ran, for the manifest (Processing.artifacts).
 s = EphysDataset.detectionSettings(acfg);
 s.Enabled = true;

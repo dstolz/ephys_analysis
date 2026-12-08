@@ -19,9 +19,12 @@ switch obj.Tabs.SelectedTab
     case obj.TabProbe
         msg = "Probe: pick a probe .json and assign it; exclusions are saved per dataset.";
     case obj.TabArtifacts
-        msg = "Artifacts: tune the detector and preview what would be silenced; mark manual periods on the plot.";
+        msg = "Artifacts: tune the detector and preview what would be silenced; Manual periods... to mark periods on the plot.";
         obj.refreshManualArtifactsTable();
         obj.refreshReferencePanel();
+        if ~obj.ArtView.previewed
+            obj.showCachedArtifacts();   % a detection kept with these settings (a run's, the precompute's)
+        end
     case obj.TabSorting
         msg = "Sorting: " + EphysDataset.sorterLabel(obj.Config.Sorting.Sorter) + " settings; Run this step or the whole pipeline.";
         obj.refreshSortingLabel();

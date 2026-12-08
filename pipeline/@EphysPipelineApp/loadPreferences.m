@@ -9,7 +9,7 @@ function loadPreferences(obj)
 %   (context, channels, scale, lanes, color by shank, shading), the Trials-table parameter columns and
 %   column order, the Trials-plot label parameters, the Visualize
 %   display options, the Copy tab settings (subject, roots and their recent
-%   lists, pairing and copy options; not the dates), the Synthetic tab's settings and
+%   lists, pairing and copy options, the Precompute panel; not the dates), the Synthetic tab's settings and
 %   design, the Diagram tab's view and layout, the Run tab's Queue the
 %   waiting runs, and the kinds of file the Clean up tab removes, and the last Python exe set
 %   (the Python a new config starts with, see defaultPythonExe).
@@ -164,6 +164,10 @@ if AppPrefs.ispref(g, 'CopyOptions')
         applyIf(v, 'verify',     @(x) set(obj.CopyVerifyDropDown, 'Value', char(x)));
         applyIf(v, 'ifExists',   @(x) set(obj.CopyIfExistsDropDown, 'Value', char(x)));
         applyIf(v, 'openAfter',  @(x) set(obj.CopyScanAfterCheckBox, 'Value', logical(x)));
+        applyIf(v, 'precompute', @(x) setPrecomputeSteps(obj, x));
+        applyIf(v, 'precomputeConfig', @(x) set(obj.CopyPrecomputeConfigField, 'Value', char(x)));
+        applyIf(v, 'precomputeMaxMin', @(x) set(obj.CopyPrecomputeMaxField, 'Value', x));
+        applyIf(v, 'precomputeParallel', @(x) set(obj.CopyPrecomputeParallelCheckBox, 'Value', logical(x)));
     end
 end
 
@@ -231,6 +235,15 @@ function applySynthPref(obj, s)
 %applySynthPref  The saved Synthetic-tab design, unless an older generator wrote it (then the built-in one stays).
 if isfield(s, 'schema') && string(s.schema) == SyntheticDesign.FileSchema
     obj.applySynthDesign(SyntheticDesign.fromStruct(s));
+end
+end
+
+
+function setPrecomputeSteps(obj, x)
+%setPrecomputeSteps  Tick the Precompute panel's boxes of the steps X names (SessionPrecompute.Steps).
+on = ismember(SessionPrecompute.Steps, SessionPrecompute.normalizeSteps(string(x)));
+for k = 1:numel(obj.CopyPrecomputeStepBoxes)
+    obj.CopyPrecomputeStepBoxes(k).Value = on(k);
 end
 end
 

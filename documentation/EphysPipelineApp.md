@@ -369,7 +369,7 @@ that recording again by its folder.
 
 | Action | Target |
 | --- | --- |
-| Trials: every control but Prefetch ticked; Probe: Exclude channels, the channel-count check; Artifacts: Detect / Preview, manual periods table; Sorting: Use folder / Use auto / Open in phy, Optimize for probe (the default probe when the dataset has none); Spikes: Preview; Analysis: Open report / Open figures folder (the active dataset's first); Visualize; Review; Project: Associate file / Clear, the Tools panel set to **Active dataset** | the **active dataset** |
+| Trials: every control but Prefetch ticked; Probe: Exclude channels, the channel-count check; Artifacts: Detect / Preview, Manual periods...; Sorting: Use folder / Use auto / Open in phy, Optimize for probe (the default probe when the dataset has none); Spikes: Preview; Analysis: Open report / Open figures folder (the active dataset's first); Visualize; Review; Project: Associate file / Clear, the Tools panel set to **Active dataset** | the **active dataset** |
 | Run pipeline, Dry run, Run this step, Plan, Signals / Export / Analysis target tables; Project: Find sessions for selected, the Tools panel set to **Ticked datasets**; Clean up: Preview and the files it lists | the rows **ticked** in the Project table (`Project.Selection = "list"`), or **all** datasets when none are ticked (`"all"`) |
 | Trials: Prefetch ticked; Probe and Artifacts: Apply to ticked datasets | the rows **ticked** in the Project table; with none ticked it asks you to tick some |
 | Probe: Assign to selected datasets | the rows **ticked** in the Project table, or the **active dataset** when none are ticked |
@@ -399,7 +399,7 @@ that recording again by its folder.
    config's default probe. Enter per-recording **Exclude channels**.
 5. **Artifacts** (optional): set the common reference, and ICA denoising if
    many channels share noise ([ICA components](#ica-components)); tune and
-   preview the detector; mark manual periods on its plot.
+   preview the detector; mark manual periods on its plot (**Manual periods...**).
 6. Enable the steps you want on their tabs (**Sorting**, **Signals**,
    **Spikes**, **Export**, **Analysis**) and set their options. Each tab has **Run this
    step** for a single step over the selected datasets. For **Analysis**,
@@ -492,7 +492,7 @@ only with `IncludeUnpaired=true`, never copies an ambiguous row, and with
 | Stitch selected rows | merges the selected rows (click, then Ctrl- or Shift-click) into one `stitched` session: they must hold exactly one recording folder and at least two ePsych files. See [Stitching](#stitching-epsych-files) |
 | Unstitch | puts the selected stitched rows back as Find sessions paired them |
 | Preview (dry run) | reports what a copy would do, including a free-space check, how much of a partial copy is already there and how much is left to copy; writes nothing |
-| Copy selected | copies the ticked rows **in the background**: the app stays usable, a progress panel opens above the table and the table's **Result** column tracks each row (see [Watching a copy](#watching-a-copy)). The button becomes **Cancel copy**, which stops at once: robocopy is ended, or the SHA-256 being taken stops part way, and the row becomes `canceled`. The file being copied or checksummed is left part way; what has been copied is kept, and **Copy selected** (`resume`) completes it later |
+| Copy selected | copies the ticked rows **in the background**: the app stays usable, a progress panel opens above the table and the table's **Result** column tracks each row (see [Watching a copy](#watching-a-copy)). The button becomes **Cancel copy**, which stops at once: robocopy is ended, or the SHA-256 being taken stops part way, and the row becomes `canceled`. The file being copied or checksummed is left part way; what has been copied is kept, and **Copy selected** (`resume`) completes it later. With steps ticked on the [Precompute for curation](#precompute-for-curation) panel, the copied sessions are then precomputed in the background |
 | After copying, open the copied sessions as the project | after a batch in which no session failed, sets the Project root to the folder holding the copied (and already present) sessions, scans it and makes the first copied session the active dataset (for an Open Ephys session split into one dataset per recording, its first part folder) |
 
 The table lists one row per recording, and one per ePsych file that has no
@@ -648,6 +648,73 @@ copy. A session folder copied earlier with the other pairing (its ePsych file
 unstitched, or stitched when this row is not) fails the row: remove that
 behavior file by hand first.
 
+### Precompute for curation
+
+Curating a new session waits for a few slow things: the digital lines read
+before the Trials tab pairs the trials, the ICA model fitted before the ICA
+components window opens, the artifact detection behind the Artifacts tab's
+**Detect / Preview**, and the envelope the strip under its plot (and the
+Visualize tab's overview) draws. Each is kept in a file next to the dataset's
+outputs and reused while what made it is unchanged, so the **Precompute for
+curation** panel has them done right after a copy, while nobody waits
+([`SessionPrecompute`](../pipeline/SessionPrecompute.m)):
+
+| Control | Meaning |
+| --- | --- |
+| Trial pairing | read the digital lines once and keep them (`<Name>_events.mat`), for a dataset with an Epsych2 session (or a TDT block's epocs). With `Behavior.AutoApprove` in the config, a pairing whose trial and interval counts match without cuts is approved, as the Trials tab's **Prefetch** does; one that needs a person is left for the Trials tab |
+| ICA fit | with ICA on in the config: the bad channels suggested and the ICA model fitted (`<Name>_ica.mat`). With **Selection** `auto` the suggested components are chosen; with `manual` they are left for the ICA components window |
+| Artifact detection | the automatic detection of the config's Artifacts, Reference and ICA settings, kept in `<Name>_artifacts.json` with its per-channel counts (whether or not the config's automatic detection is on). The reference channels and bad channels are settled first. With ICA on and the components not chosen yet (`manual`), the detection waits: the next precompute of the session detects once they are chosen |
+| Overview envelope | the envelope of the recording as stored (`<Name>_envelope_recording.dat`) |
+| Config + Browse... | the pipeline config (`.json`) the precompute uses. Use the one you curate with: each file is kept with the settings that made it, and one made with other settings is made again when you curate. Blank: this app's config file (save it first: the precompute reads the file, so unsaved edits do not count) |
+| Time limit (min) | a scheduled run starts no precompute step after this many minutes (default 120, 1 to 720), so it does not hold up the next copies; the step under way finishes, and the next run does what is left. **Copy selected** has no limit |
+| Use process pool | artifact detection on the config's process pool (its Parallel section): faster, but the computer is busier while you curate. Off (default): one chunk at a time |
+| Stop | stops the precompute of the last **Copy selected**. What it has finished is kept; the step under way is dropped |
+
+Nothing is ticked at first; the panel's settings are preferences. With a step
+ticked:
+
+- **Copy selected** precomputes, once the batch is done, every session it
+  copied or found already present that holds a recording, oldest first. It
+  runs in a hidden MATLAB of its own, at below-normal priority, so the app
+  stays free: the panel's second row shows where it is
+  (`Precomputing 2 session(s) in the background (40%): 1 of 2: ...`) and then
+  how it went (`Precompute done at 15:42: 2 dataset(s): 6 computed, 2 ready.`,
+  red when a step failed); its tooltip and the log list what each dataset's
+  steps did. As each dataset is done, the open project's dataset of that
+  recording reads its manifest again, so the bad channels, reference
+  channels, ICA components and approved pairings are the app's too. Sessions
+  copied while a precompute runs go in the next one. The job runs on if the
+  app is closed; its files (settings, state, log) are under
+  `%LOCALAPPDATA%\ephys_analysis\precompute_jobs` and are deleted after a
+  week.
+- **Save schedule** takes the steps, config, time limit and process pool
+  with the other settings: each [scheduled run](#scheduled-copy) then
+  precomputes after copying.
+
+Each step's result is one of `computed` (done now), `ready` (already current:
+only checked, which takes seconds), `skipped` (does not apply: no trial
+source, ICA off, no recording, or a pipeline run is using the dataset),
+`waiting` (artifact detection waits for the ICA components), `failed` or
+`not reached` (the time limit, or **Stop**). A dataset a pipeline run is
+using (its run lock) is left alone, and while the precompute works on a
+dataset it holds that lock.
+
+On the Artifacts tab, a detection kept with the tab's settings is shown at
+once, without reading the recording: when the tab opens, when it shows
+another dataset, and when **Detect / Preview** is pressed (see
+[Artifacts](#artifacts)). The same from a script:
+
+```matlab
+R = SessionPrecompute.run(folders, Config="D:/configs/curate.json");      % in this MATLAB
+R = SessionPrecompute.run(folders, Config=cfg, Steps=["pairing" "envelope"]);
+job = SessionPrecompute.start(folders, Config="D:/configs/curate.json");  % in a hidden MATLAB
+while ~job.Done
+    pause(2);
+    job = SessionPrecompute.poll(job);
+end
+SessionPrecompute.countText(job.Results)     % "2 dataset(s): 6 computed, 2 ready"
+```
+
 ### Scheduled copy
 
 The **Scheduled copy** panel sets up a Windows Task Scheduler task that copies
@@ -695,6 +762,19 @@ log and on the status line:
 | `stitched_by_hand` | a session copied by hand with stitched ePsych files (its `session_manifest.json` says so), also when a later ePsych file starts during the recording: copying its paired row would add a second behavior file to the folder |
 | `skipped` | its source changed within the quiet time, or another copy is writing it at that moment. A later run takes it |
 
+**Precompute.** With steps ticked on the
+[Precompute for curation](#precompute-for-curation) panel when the schedule
+was saved, each run then precomputes the sessions of the days it searched
+that hold a recording and are copied (`copied`, `already_present`,
+`stitched_by_hand`), oldest first, with the config named there (read afresh
+on each run). What is already current is only checked, so a session is
+precomputed in full once and then costs seconds; one left by the time limit,
+or waiting for ICA components chosen by hand, is done by a later run. A
+precompute that fails, or cannot start (its config is not there), does not
+fail the run: the status line adds `Precompute: 2 dataset(s): 6 computed,
+2 ready.` (or why it did not run), and its tooltip what each dataset's steps
+did.
+
 **Two copies never write one session.** Every copy batch in flight (from the
 app, a script or a scheduled run) keeps a job folder under
 `%LOCALAPPDATA%\ephys_analysis\copy_jobs`, and a batch skips a session that
@@ -717,6 +797,9 @@ script:
 sch = CopySchedule;                        % this Windows user's schedule
 s = CopySchedule.defaults();               % roots, pairing, EveryMin=60, LookBackDays=3, QuietMin=15, ...
 s.Subjects = ["SUBJ-ID-1255" "SUBJ-ID-13*"];   % or "*": every subject
+s.Precompute = ["pairing" "ica" "artifacts" "envelope"];   % optional: after copying
+s.PrecomputeConfig = "D:/configs/curate.json";              % needed with Precompute
+s.PrecomputeMaxMin = 120;                  % no step started after 120 min
 sch.save(s);                               % write the settings, create the task
 st = sch.status();                         % next run, last run, problems
 sch.startNow();                            % a run now, in the background
@@ -736,8 +819,8 @@ preprocessed session while the source still holds every file with the same
 size, and the clean-up record says where to copy it back from. Copying it
 again with **If it exists** = `resume` copies only the missing files.
 
-The tab's settings (the subjects, roots, pairing and copy options, not the
-dates) are preferences. The scheduled copy keeps its own settings file, which
+The tab's settings (the subjects, roots, pairing and copy options and the
+Precompute panel, not the dates) are preferences. The scheduled copy keeps its own settings file, which
 its task reads.
 
 ## Project
@@ -1460,7 +1543,7 @@ never changed. A period comes from one of two sources:
 
 | Source | Where it comes from | Applies |
 | --- | --- | --- |
-| manual periods | marked by hand on this tab's plot (**Mark artifacts**); saved in the dataset's manifest | always |
+| manual periods | marked by hand on this tab's plot (**Manual periods...**, then **Mark artifacts** in its window); saved in the dataset's manifest | always |
 | automatic detections | the detector set up here, run over the whole recording by the pipeline's `artifacts` step | while **Enable automatic detection** is ticked, to the steps ticked under it |
 
 <!-- wiki: ![The Artifacts tab after Detect / Preview](images/app-artifacts-tab.png) -->
@@ -1468,9 +1551,9 @@ never changed. A period comes from one of two sources:
 The tab holds the automatic detector
 ([`EphysDataset.detectArtifacts`](EphysDataset.md#artifact-detection-and-blanking))
 and the manual periods, after the common reference, in three columns: the
-settings, on tabs, with the active dataset's manual periods below them, the
-artifact viewer at full height (one plot, where the detected artifacts are
-reviewed and the manual periods marked), and two tabs on the right:
+settings, on tabs, with **Detect / Preview** and **Manual periods...** below
+them, the artifact viewer at full height (one plot, where the detected
+artifacts are reviewed and the manual periods marked), and two tabs on the right:
 **Preview** (the preview's summary with its per-channel table) and
 **Selection** (a stretch measured with **Measure**, below).
 
@@ -1478,10 +1561,10 @@ The left column, from the top:
 
 | Part | Holds |
 | --- | --- |
-| **Dataset** | the active dataset: the one the tabs below show (its bad channels, its ICA components, the channels left out of its reference, its local reference), **Detect / Preview** analyzes and whose manual periods are listed |
+| **Dataset** | the active dataset: the one the tabs below show (its bad channels, its ICA components, the channels left out of its reference, its local reference), **Detect / Preview** analyzes and whose manual periods are marked |
 | **Bad channels**, **ICA**, **Reference**, **Detection** | the settings, one tab each, in the order a read of the recording applies them; **Detection** is shown when the app opens |
 | **Detect / Preview** and the line under it | the preview of the active dataset with the settings of all four tabs (below) |
-| Manual periods | the active dataset's manual periods, with **Mark artifacts** and **Clear all** |
+| **Manual periods (N)...** | how many manual periods the active dataset has; opens the Manual periods window, which lists them and holds **Mark artifacts** and **Clear all** (*Marking manual periods*, below) |
 
 A settings tab that needs attention carries the sign the tab strip uses
 after its name: *Reference x* for an error, *Detection !* for a warning.
@@ -1596,7 +1679,7 @@ outside the tabs.
 | The strip under the plot | display only: the whole recording; a click shows that time in the plot (*The whole recording*, below) |
 | **Measure**, the **Selection** tab | display only: a stretch dragged over the plot, scored by every detection method (*Measuring a stretch*, below) |
 | Ctrl+drag on the viewer, **Restore bounds** | the active dataset's `ArtifactAdjustments`: detected artifacts with their onset or offset moved by hand (written to its manifest; *Moving a detected artifact's bounds*, below) |
-| Manual periods table, **Mark artifacts**, **Clear all** | the active dataset's `ManualArtifacts` (written to its manifest); **Mark artifacts** marks them on the viewer's plot (*Marking manual periods*, below), **Clear all** removes them all, after asking (it cannot be undone) |
+| **Manual periods...**: the window's periods table, **Mark artifacts**, **Clear all** | the active dataset's `ManualArtifacts` (written to its manifest); **Mark artifacts** marks them on the viewer's plot (*Marking manual periods*, below), **Clear all** removes them all, after asking (it cannot be undone). **Keep on top of the app** is display only |
 
 Changing **Method** replaces the threshold with the new method's default
 (*Running RMS* 9, *MAD* 8, *Absolute microvolts* / *Common-mode* 1500 µV) when the
@@ -1640,6 +1723,20 @@ table lists **Ch**, **Name** (and **Shank** with a probe), **#Samples**
 flagged on that channel and **% of duration**. Those counts come before the
 **Min channels** combination, so they show which channels drive the
 detections. The preview writes nothing.
+
+**A kept detection.** When the active dataset's `<Name>_artifacts.json` holds
+a detection made with the tab's settings (by a pipeline run, or by the
+[precompute after a copy](#precompute-for-curation)) and its per-channel
+counts, the tab shows it at once, without reading the recording: when the tab
+opens, when it shows another dataset, as soon as the precompute has done the
+active dataset, and on **Detect / Preview**. The line under the button then
+says *Kept detection of <Name> (<Name>_artifacts.json, ...): the recording was
+not read again.* Change a setting and **Detect / Preview** reads the
+recording. A detection is matched on everything that decides what it finds
+(settings, bad channels, reference channels, ICA components), so one that
+cannot be matched without reading the recording (bad channels or reference
+channels not settled yet) is not shown. A file from before the counts were
+kept is still used by a run, but the tab detects again.
 
 **Artifact viewer.** After a preview, the middle plot shows one
 detected artifact at a time (◀ / ▶ or type its number), with **Context** ms of
@@ -1762,7 +1859,7 @@ default and shows every shank again.
 | drag, click (with **Mark artifacts** on) | mark a manual period; remove the one clicked (below) |
 | M, **Measure** | Measure on / off |
 | drag, click (with **Measure** on) | select a stretch and score it; clear the selection (below) |
-| Esc | turn **Mark artifacts** or **Measure** off |
+| Esc | turn **Mark artifacts** or **Measure** off (in the Manual periods window too) |
 | right-click a lane | mark its channel bad or not; **Leave out bad channels** (above) |
 | click the strip under the plot | show the detected artifact clicked, or the recording around that time (*The whole recording*, above) |
 
@@ -1796,25 +1893,37 @@ no longer find the artifact, the adjustment is not applied. It stays in the
 manifest and applies again if those settings come back. `toBin`'s own
 detection (a direct call without `ArtifactIntervals`) applies them too.
 
-**Marking manual periods.** Manual periods are marked on the same plot. Turn
-on **Mark artifacts** (left column, under the periods table; amber while on,
-and the pointer is a crosshair) and the left button marks: drag over the plot
+**Marking manual periods.** Manual periods are marked on the same plot, from
+a window of their own: press **Manual periods...** (left column, under
+**Detect / Preview**; it says how many the active dataset has, e.g. *Manual
+periods (3)...*). The window, titled `Manual periods: <Name>`, lists the
+active dataset's periods under `Manual periods of <Name> (N, saved in its
+manifest)`, in recording seconds: **Start (s)**, **End (s)**, **Duration
+(s)**, and holds **Mark artifacts** and **Clear all**. It does not block the
+app: keep it open beside the plot while you mark. With **Keep on top of the
+app** ticked (the default) it stays in front of the app; untick it to let
+the app cover it. The window follows the active dataset, opens where you
+last left it, and remembers the box. Pressing **Manual periods...** while
+it is open brings it to the front.
+
+Turn on **Mark artifacts** in the window (amber while on, and the pointer
+over the plot is a crosshair) and the left button marks: drag over the plot
 to add the period dragged over (a purple band follows the pointer; it merges
 with the periods it touches and is kept inside the window shown), or click a
 purple period to remove it. A drag shorter than four pixels counts as a
 click. The plot's own drag-to-pan pauses while marking is on; the wheel and
 the arrows still move the view, and Ctrl+drag still moves a detected
 artifact's bound. Mark on an artifact's window, or anywhere with **Go to
-(s)**. The periods go to the dataset's manifest at once, and the table, the
-plot and a Visualize plot of the dataset follow; **Clear** removes them all.
-Marking needs a window drawn, stops by itself when you leave the tab or the
-dataset, and with **Esc**. It is refused while a run is under way. The
-periods table, titled `Manual periods of <Name> (N, saved in its manifest)`,
-lists them in recording seconds: **Start (s)**, **End (s)**, **Duration (s)**.
-Kept in the manifest, they survive a rescan, a new config and a script that
+(s)**. The periods go to the dataset's manifest at once, and the window's
+table, the count on **Manual periods...**, the plot and a Visualize plot of
+the dataset follow; **Clear all** removes them all, after asking. Marking
+needs a window drawn, and stops by itself when you leave the tab or the
+dataset, when you close the Manual periods window, and with **Esc** (over
+the plot or in the window). It is refused while a run is under way. Kept in
+the manifest, the periods survive a rescan, a new config and a script that
 runs the same recording. The Visualize tab's **Mark manual periods
-(Artifacts tab)** opens this plot on the stretch it shows, with **Mark
-artifacts** on.
+(Artifacts tab)** opens this plot on the stretch it shows, and the Manual
+periods window with **Mark artifacts** on.
 
 **Measuring a stretch.** **Measure** (beside *Shade artifacts*, or **M** over
 the plot; amber while on) turns the same drag into a selection: the stretch
@@ -3491,7 +3600,8 @@ starts a new one.
 Any signal of the active dataset, with its spikes over it, read a window at a
 time. Nothing on disk is changed: the artifact periods are only shaded here
 (the manual ones are marked on the [Artifacts](#artifacts) tab's plot;
-**Mark manual periods** opens it on the stretch shown here).
+**Mark manual periods** opens it on the stretch shown here, with its Manual
+periods window).
 
 The tab loads the active dataset when it opens, and again whenever the active
 dataset changes while it is open (`onPlotVisualization`). It finds what the
@@ -3713,9 +3823,10 @@ data. Purple = manual periods. The artifact status line counts both and says whe
 erases the manual periods: in the `.bin`, and in the signals too while the
 Signals tab's *Erase the artifact periods first* is ticked. **Mark manual
 periods (Artifacts tab)** opens the Artifacts tab's plot on the stretch shown
-here (from its start, at most 10 s; *Go to (s)* there) with **Mark artifacts**
-on, where the periods are added, removed and cleared; with a plot of another
-dataset than the active one it just opens the tab. Manual periods are written to
+here (from its start, at most 10 s; *Go to (s)* there) and its Manual periods
+window with **Mark artifacts** on, where the periods are added, removed and
+cleared; with a plot of another dataset than the active one it just opens the
+tab and the window. Manual periods are written to
 the dataset's manifest, so they survive a rescan and a restart.
 
 ## Review
@@ -4393,7 +4504,7 @@ preference: its settings live in its own file, which its Windows task reads.
 | `<outputFolder>/<Name>_events.mat` | Trials **Load** or **Prefetch ticked** (a cache of the digital lines) |
 | `<outputFolder>/<Name>_behavior.mat` | the behavior step, or Trials **Write behavior .mat** |
 | `<outputFolder>/<Name>.bin` (or `<Name>_ks4.bin`; in `Sorting.BinDir` instead of the output folder when that is set) + `.json`, `<outputFolder>/kilosort4/{settings.json, run_ks4.py, ks4_launch.cmd, ks4_run.log, ks4_status.json, ks4_exit.txt}` and the phy files (plus `<probe>_excluded.json` with excluded channels, `<probe>_spaced.json` with `shank_spacing`, and `previous_<yyyyMMdd_HHmmss>/` holding an earlier sort's curation) | Sorting (a dry run writes only `settings.json` and `run_ks4.py`, into `kilosort4/dryrun/`) |
-| `<outputFolder>/<Name>_artifacts.json` | Artifacts (cache) |
+| `<outputFolder>/<Name>_artifacts.json` | Artifacts (cache), and the precompute after a copy ([Precompute for curation](#precompute-for-curation)), which also writes `<Name>_events.mat`, `<Name>_ica.mat` and the recording's envelope |
 | `<outputFolder>/<Name>_ica.mat` | ICA denoising: the fitted model, written by the first read of the recording with ICA on (**ICA components...**, **Fit ticked**, **Detect / Preview**, a run). It is a record of what the components were taken from, not a disposable cache, and is kept with the manifest |
 | `<outputFolder>/<Name>_envelope_<what>.dat` (a `.partial` file while it is built) | Visualize, in the background, the first time it shows a signal, and the Artifacts tab (the recording as stored) the first time it shows a dataset: the min / max that wide views and the overview strips draw ([format](file-formats.md#signal-envelope-name_envelope_whatdat)) |
 | `<Name>_extract_<TYPE>.mat` (or `<Name>_extract.mat`), `<Name>_spikes.mat`, `<Name>.nwb` (+ `<Name>_nwbinspector.json`) | Signals, Spikes, Export |
@@ -4408,6 +4519,7 @@ preference: its settings live in its own file, which its Windows task reads.
 | `%LOCALAPPDATA%\ephys_analysis\copy_jobs\<batch>\`: the copy engine's job, progress and heartbeat files | while a copy batch is in flight; removed when it ends |
 | `%LOCALAPPDATA%\ephys_analysis\copy_schedule\`: `schedule.json`, `task.xml`, `startup.m`; the Windows task `\ephys_analysis\Copy sessions (<user>)` | Copy → Save schedule (Remove deletes the task and the first two) |
 | the same folder: `copy_schedule.log` (appended; the previous 5 MB in `copy_schedule.1.log`), `last_run.json`, `matlab.log` | each scheduled run |
+| `%LOCALAPPDATA%\ephys_analysis\precompute_jobs\<job>\`: `job.json`, `status.json`, `log.txt`, `matlab.log`, `startup.m`, `cancel` | Copy selected with a step ticked on the Precompute panel ([Precompute for curation](#precompute-for-curation)); deleted after a week |
 | `<Folder>/<Name>_cleanup.json`; **deletes**, recycles or moves (to `<folder>\<dataset key>\...`) the files the Clean up preview marks Remove | Clean up → Delete / Recycle / Move files..., after its confirmation |
 
 A dataset's output folder (`<outputFolder>`) is `<Output root>/<Name>` when an
@@ -4450,7 +4562,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
 | `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab |
 | `syncArtSettingsTabs.m`, `private/stateGlyph.m` | Artifacts tab: the signs on its settings tabs (Bad channels, ICA, Reference, Detection), from the config's issues about each tab's fields and the tab's red lines; the sign after a tab's name, shared with the tab strip (`stateGlyph`) |
-| `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/artifactColors.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`) |
+| `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `onManualArtifacts.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/closeManualArtifactsDialog.m`, `private/artifactColors.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`) from the Manual periods window (`onManualArtifacts`: built when first opened, its controls the app's `ArtManual*` and `ArtMarkButton`; closed by `closeManualArtifactsDialog`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`) |
 | `onLocalReference.m`, `saveLocalReference.m`, `refreshReferencePanel.m`; `pipeline/LocalReferenceDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [local reference](#local-reference) (the window on the active dataset's probe, saving the map on it or on the ticked datasets, the Reference tab's line); the window draws the probe with the analysis app's `ProbePicker` (its `OnClick` hook and `paintGroups` colors) |
 | `onICAComponents.m`, `onICAFitTicked.m`, `refreshICAPanel.m`, `refreshArtifactICA.m`, `private/icaReviewProblems.m`, `private/prepareICAInDialog.m`, `private/vizWithoutICA.m`, `private/icaDialogOn.m`, `private/closeICADialog.m`, `private/artICAModel.m`, `private/artICASignal.m`, `private/artICAKey.m`; `pipeline/ICAComponentsDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [ICA denoising](#artifacts) tab and the [ICA components window](#ica-components) on the active dataset (the model fitted under a progress dialog, the choice saved on the dataset and its manifest, the tab's line, what a preview or a run would stop on); the window draws the weights with `ProbePicker`; the Artifacts plot's ICA view follows its ticks and the component it shows (`refreshArtifactICA`, from the window read as stored: `artICASignal`), and goes back to the saved choice when the app closes the window (`closeICADialog`); a model the plot must fit is fitted under a progress dialog with Cancel (`artICAModel`) |
 | `routeFigureInput.m` | shares the figure's wheel, key and button callbacks between the Artifacts tab's plot and the Visualize viewer |
@@ -4553,8 +4665,9 @@ what a run removes for each use and erase setting, a stale preview, Ctrl+drag
 moving an artifact's bounds into the manifest and Restore bounds, the keys
 that step through the artifacts, the shading, Context, Channels and Lanes,
 the probe order, shanks and colors, the voltage and time keys and wheel,
-Reset view, Go to (s), marking manual periods on the plot, Clear and
-Measure); the Trials tab (Load, the cut spinners, the table's parameter
+Reset view, Go to (s), the Manual periods window (its count, Keep on top of
+the app, Esc in it, closing it, where it reopens), marking manual periods on
+the plot, Clear and Measure); the Trials tab (Load, the cut spinners, the table's parameter
 columns and their order, Approve, the line polarity, the onset / offset
 lines, grid and trial labels, renamed lines and the label field, the
 workspace and **Write behavior .mat** items, Prefetch and Auto approve); Map

@@ -3,7 +3,8 @@ function onCopyScheduleSave(obj)
 %   The schedule copies with the Copy tab's roots, destination, pairing and
 %   copy options as they are now, plus its own subjects (blank: the Subject
 %   ID above; blank there too: "*", every subject), interval, days back,
-%   quiet time and when it may run. For "even when I am signed out" the app
+%   quiet time and when it may run, and the Precompute panel's steps, config
+%   (blank: this app's config file), time limit and process pool. For "even when I am signed out" the app
 %   first says that Windows will ask for the password in a window of its
 %   own, and waits for that window.
 title = "Scheduled copy";
@@ -29,6 +30,16 @@ s.EveryMin = obj.CopyScheduleEveryField.Value;
 s.LookBackDays = obj.CopyScheduleDaysField.Value;
 s.QuietMin = obj.CopyScheduleQuietField.Value;
 s.RunWhen = string(obj.CopyScheduleRunWhenDropDown.Value);
+s.Precompute = obj.copyPrecomputeSteps();
+s.PrecomputeMaxMin = obj.CopyPrecomputeMaxField.Value;
+s.PrecomputeParallel = logical(obj.CopyPrecomputeParallelCheckBox.Value);
+if ~isempty(s.Precompute)
+    [s.PrecomputeConfig, why] = obj.copyPrecomputeConfig();
+    if why ~= ""
+        uialert(obj.Fig, "To precompute after each scheduled copy, " + why + ".", title);
+        return
+    end
+end
 try
     s = CopySchedule.normalize(s);
 catch ME
@@ -63,6 +74,10 @@ end
 close(dlg);
 obj.copyLog(sprintf("Scheduled copy saved: %s, every %g min, sessions of the last %d day(s), to %s (Windows task %s).", ...
     CopySchedule.subjectText(s.Subjects), s.EveryMin, s.LookBackDays, s.DestRoot, obj.CopyScheduler.TaskName));
+if ~isempty(s.Precompute)
+    obj.copyLog(sprintf("Each run then precomputes %s for curation, for %g min at most (config %s).", ...
+        strjoin(SessionPrecompute.labelsOf(s.Precompute), ", "), s.PrecomputeMaxMin, s.PrecomputeConfig));
+end
 obj.refreshCopySchedule(Fill=true);
 obj.setStatus("Scheduled copy saved: " + CopySchedule.subjectText(s.Subjects) + ".", ...
     "It runs through Windows Task Scheduler whether or not the app is open; Run now tries it at once.");

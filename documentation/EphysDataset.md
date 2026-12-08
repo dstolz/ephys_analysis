@@ -1797,7 +1797,12 @@ possible only for manual ones) are dropped. The
 filter fields of `ArtifactConfig` apply here too, so the preview
 (`analyzeArtifacts`) and a run detect on the same signal. `UseParallel`,
 `MaxWorkers` and `MaxChunkSamples` work as for `analyzeArtifacts`, and the
-intervals are the same in either mode.
+intervals are the same in either mode. A second output,
+`[iv, detected] = artifactIntervals(...)`, says what the automatic detection
+found: `channelCounts` and `rmsWindowMs`, and `summary`, the struct
+`analyzeArtifacts` returns for the same detection (`[]` when none ran). The
+pipeline keeps that summary in its artifact cache, so the Artifacts tab can
+show a cached detection as it shows a preview.
 
 #### Manual periods
 

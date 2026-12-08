@@ -252,8 +252,9 @@ heading(cg, "Artifact periods", row);
 row = row + 1;
 obj.VizArtEditButton = uibutton(cg, "Text", "Mark manual periods (Artifacts tab)", ...
     "Tooltip", ["The detected periods (orange) and the manual ones (purple) are shaded here. " ...
-        "This opens the Artifacts tab's plot on the stretch shown here (up to 10 s) with Mark " ...
-        "artifacts on: drag to mark a period, click one to remove it; Clear is there too."], ...
+        "This opens the Artifacts tab's plot on the stretch shown here (up to 10 s) and its Manual " ...
+        "periods window with Mark artifacts on: drag to mark a period, click one to remove it; " ...
+        "Clear all is in the window too."], ...
     "ButtonPushedFcn", @(~, ~) vizToMarkView(obj));
 obj.VizArtEditButton.Layout.Row = row; obj.VizArtEditButton.Layout.Column = [1 4];
 cg.RowHeight{row} = 30;
@@ -350,16 +351,20 @@ end
 function vizToMarkView(obj)
 %vizToMarkView  Open the Artifacts tab's plot on the stretch shown here, marking.
 %   The plot shows the recording from the start of this view, as wide (up
-%   to 10 s; showArtifactView), with Mark artifacts on. Periods go to the
-%   active dataset, so with a plot of another one (or none) the tab just opens.
+%   to 10 s; showArtifactView), and the Manual periods window opens
+%   (onManualArtifacts) with Mark artifacts on. Periods go to the active
+%   dataset, so with a plot of another one (or none) the tab and the window
+%   just open.
 obj.selectTab(obj.TabArtifacts);
 v = obj.Viewer;
 shown = obj.currentVizDataset();
 d = obj.currentDataset();
 if isempty(d) || isempty(shown) || shown ~= d || isempty(v) || ~isvalid(v) || isempty(v.Source)
+    obj.onManualArtifacts();
     return
 end
 obj.showArtifactView([v.TStart, v.TStart + v.TWidth]);
+obj.onManualArtifacts();   % Mark artifacts is in it
 obj.onArtViewInput("mark", true);
 end
 

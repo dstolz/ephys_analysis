@@ -98,7 +98,7 @@ elseif L.State == "running"
 else
     parts(end+1) = "Last run " + timeText(L.Started) + ": " + ...
         ternary(L.State == "failed", "FAILED. ", "") + lastRunText(L);
-    bad = bad || L.State == "failed";
+    bad = bad || L.State == "failed" || precomputeFailed(L);
 end
 if st.Problem ~= ""
     parts(end+1) = "Problem: " + st.Problem + ".";
@@ -113,6 +113,11 @@ if ~isempty(s)
     lines(end+1) = "To: " + s.DestRoot;
     lines(end+1) = sprintf("Sessions of the last %d day(s), quiet for %g min; Verify %s; If it exists %s%s", ...
         s.LookBackDays, s.QuietMin, s.Verify, s.IfExists, ternary(s.IncludeUnpaired, "; unpaired included", ""));
+    if ~isempty(s.Precompute)
+        lines(end+1) = sprintf("Then precomputes %s, for %g min at most%s, with %s", ...
+            strjoin(SessionPrecompute.labelsOf(s.Precompute), ", "), s.PrecomputeMaxMin, ...
+            ternary(s.PrecomputeParallel, " (process pool)", ""), s.PrecomputeConfig);
+    end
 end
 lines(end+1) = "Windows task: " + sch.TaskName;
 if ~isempty(L) && L.State ~= "running"
@@ -129,6 +134,16 @@ if ~isempty(L) && L.State ~= "running"
     if height(other) > 12
         lines(end+1) = sprintf("  and %d more (see the log)", height(other) - 12);
     end
+    if L.PrecomputeError ~= ""
+        lines(end+1) = "  Precompute did not run: " + L.PrecomputeError;
+    end
+    pre = SessionPrecompute.resultLines(L.Precompute);
+    for k = 1:min(numel(pre), 12)
+        lines(end+1) = "  " + pre(k); %#ok<AGROW>
+    end
+    if numel(pre) > 12
+        lines(end+1) = sprintf("  and %d more (see the log)", numel(pre) - 12);
+    end
 end
 lines(end+1) = "Log: " + sch.logFile();
 tip = strjoin(lines, newline);
@@ -144,7 +159,18 @@ end
 if height(L.Sessions) > 0 || isempty(L.Errors)
     s = s + CopySchedule.countText(L.Sessions.Status);
 end
+if L.PrecomputeError ~= ""
+    s = s + " Precompute did not run: " + L.PrecomputeError + ".";
+elseif height(L.Precompute) > 0
+    s = s + " Precompute: " + SessionPrecompute.countText(L.Precompute) + ".";
+end
 s = strtrim(s);
+end
+
+
+function tf = precomputeFailed(L)
+%precomputeFailed  Whether the last run's precompute could not run, or a step of it failed.
+tf = L.PrecomputeError ~= "" || SessionPrecompute.anyFailed(L.Precompute);
 end
 
 

@@ -39,7 +39,8 @@ function tf = onArtViewInput(obj, kind, evt)
 %   the detected artifacts takes them so (artifactIntervals). Restore
 %   bounds puts them back as detected. Refused while a run is under way.
 %
-%   Marking a manual period: with Mark artifacts on, the pointer is a
+%   Marking a manual period: Mark artifacts is in the Manual periods window
+%   (onManualArtifacts), which does not block the app. With it on, the pointer is a
 %   crosshair and a left-button drag over the plot marks the time dragged
 %   over (a purple band follows the pointer; EphysDataset.addArtifact
 %   merges it with the periods it touches), kept inside the window drawn;
@@ -48,9 +49,10 @@ function tf = onArtViewInput(obj, kind, evt)
 %   move the view), and Ctrl+drag still moves a bound. The periods go to
 %   the dataset's ManualArtifacts and its manifest (saveManifests), and
 %   the periods table, the plot and a Visualize plot of the dataset follow.
-%   Marking is refused while a run is under way, and stops with Escape,
-%   on leaving the tab (onTabChanged) and when no window is drawn
-%   (drawArtifactView).
+%   Marking is refused while a run is under way, and stops with Escape
+%   (over the plot or in the window), on leaving the tab (onTabChanged),
+%   when no window is drawn (drawArtifactView) and when the Manual periods
+%   window closes (closeManualArtifactsDialog).
 %
 %   Measuring a stretch: Measure is the same drag in another mode (one of
 %   the two is on at a time; turning one on turns the other off). The time
@@ -576,14 +578,17 @@ end
 
 function modeButtons(obj, on, kind)
 % Mark artifacts and Measure as the drag mode says: the one on in amber.
+% Mark artifacts is in the Manual periods window, so only while it is open.
 b = obj.ArtMarkButton;
-b.Value = on && kind == "mark";
-if b.Value
-    b.Text = "Mark artifacts: ON (drag on the plot)";
-    styleButton(b, "active");
-else
-    b.Text = "Mark artifacts: off";
-    styleButton(b);
+if ~isempty(b) && isvalid(b)
+    b.Value = on && kind == "mark";
+    if b.Value
+        b.Text = "Mark artifacts: ON (drag on the plot)";
+        styleButton(b, "active");
+    else
+        b.Text = "Mark artifacts: off";
+        styleButton(b);
+    end
 end
 b = obj.ArtMeasureButton;
 if isempty(b) || ~isvalid(b); return; end

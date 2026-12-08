@@ -50,6 +50,18 @@ classdef CopySchedule
     %                       to the source?), or that another copy is writing
     %                       at that moment (copySessions); a later run takes it
     %
+    %   Precompute. With Precompute naming steps, a run then readies the
+    %   copied sessions of its days for curation (SessionPrecompute.run):
+    %   every session copied, already present or stitched by hand, oldest
+    %   first, with the pipeline config PrecomputeConfig, which is read
+    %   again on each run. What is already current is only checked, so a
+    %   session left over (the time limit, a session another session was
+    %   running the pipeline on, ICA components chosen since) is taken by a
+    %   later run. No step is started PrecomputeMaxMin minutes after the
+    %   precompute began; one under way finishes. A step that fails does not
+    %   make the run fail: the copies are its work. The last run's summary
+    %   (Precompute, a table as SessionPrecompute.run's) says what was done.
+    %
     %   Settings (CopySchedule.defaults)
     %     Subjects          subject IDs and patterns (string array), searched as
     %                       findCopySessions searches them: "SUBJ-ID-12*" is
@@ -84,6 +96,18 @@ classdef CopySchedule
     %                       while signed out, and Windows then refuses it. Drive
     %                       letters of network shares exist only inside a
     %                       sign-in, so they are saved as UNC paths
+    %     Precompute        steps to precompute after copying (string array of
+    %                       SessionPrecompute.Steps: "pairing", "ica",
+    %                       "artifacts", "envelope"; default none: off)
+    %     PrecomputeConfig  the pipeline config (.json) the precompute uses:
+    %                       the one you curate with (needed with Precompute)
+    %     PrecomputeMaxMin  minutes after which a run starts no further
+    %                       precompute step, 1 to 720 (default 120), so new
+    %                       sessions are not held up for long: runs never
+    %                       overlap
+    %     PrecomputeParallel  artifact detection on the config's process
+    %                       pool (default false: one chunk at a time, which
+    %                       leaves the computer free for curating)
     %   save also records Start (the first run), Code (the pipeline folder the
     %   task runs), Matlab (the MATLAB it starts), Saved and SavedBy.
     %
@@ -165,6 +189,9 @@ classdef CopySchedule
                     s.(f) = CopySchedule.uncPath(s.(f));
                 end
                 s.RecordingRoots = arrayfun(@CopySchedule.uncPath, s.RecordingRoots);
+                if s.PrecomputeConfig ~= ""
+                    s.PrecomputeConfig = CopySchedule.uncPath(s.PrecomputeConfig);
+                end
             end
             now_ = datetime('now');
             s.Start = isoText(nextStart(now_, s.EveryMin));
@@ -223,7 +250,8 @@ classdef CopySchedule
             %     Settings    the saved settings ([] when none)
             %     LastRun     the last run's summary ([] when there has been none):
             %                 State ("running" | "done" | "failed"), Started, Finished
-            %                 (datetimes), Days, Errors, Sessions (a table as copyNew's)
+            %                 (datetimes), Days, Errors, Sessions (a table as copyNew's),
+            %                 Precompute and PrecomputeError (copyNew's)
             st = struct('Scheduled', false, 'Enabled', false, 'Running', false, 'RunWhen', "", ...
                 'EveryMin', NaN, 'NextRun', NaT, 'LastResult', NaN, 'Problem', "", ...
                 'Settings', [], 'LastRun', readLastRun(obj.Folder));
@@ -289,6 +317,8 @@ classdef CopySchedule
                 'MaxLeadMin', 10, 'MaxLagMin', 2, 'MarginSec', 30, 'MinDurationMin', 2, ...
                 'Verify', "size", 'IfExists', "resume", 'IncludeUnpaired', false, ...
                 'EveryMin', 60, 'LookBackDays', 3, 'QuietMin', 15, 'RunWhen', "signed_in", ...
+                'Precompute', strings(1, 0), 'PrecomputeConfig', "", 'PrecomputeMaxMin', 120, ...
+                'PrecomputeParallel', false, ...
                 'Start', "", 'Code', "", 'Matlab', "", 'Saved', "", 'SavedBy', "");
         end
 
@@ -336,6 +366,20 @@ classdef CopySchedule
                 error('CopySchedule:BadSettings', 'IncludeUnpaired must be true or false.');
             end
             s.IncludeUnpaired = logical(s.IncludeUnpaired);
+            try
+                s.Precompute = SessionPrecompute.normalizeSteps(s.Precompute);
+            catch ME
+                error('CopySchedule:BadSettings', '%s', ME.message);
+            end
+            s.PrecomputeConfig = strtrim(strjoin(string(s.PrecomputeConfig), ""));
+            if ~isempty(s.Precompute) && s.PrecomputeConfig == ""
+                error('CopySchedule:BadSettings', 'Name the pipeline config the precompute uses (PrecomputeConfig).');
+            end
+            s.PrecomputeMaxMin = number(s.PrecomputeMaxMin, "PrecomputeMaxMin", 1, 720, false);
+            if ~(islogical(s.PrecomputeParallel) || isnumeric(s.PrecomputeParallel)) || ~isscalar(s.PrecomputeParallel)
+                error('CopySchedule:BadSettings', 'PrecomputeParallel must be true or false.');
+            end
+            s.PrecomputeParallel = logical(s.PrecomputeParallel);
             for f = ["Start", "Code", "Matlab", "Saved", "SavedBy"]
                 s.(f) = strjoin(string(s.(f)), "");
             end
@@ -353,6 +397,12 @@ classdef CopySchedule
             %               one row per session found; Status is one of
             %               CopySchedule.Statuses
             %     Errors    what stopped a subject, or the whole run (strings)
+            %     Precompute  with S.Precompute, SessionPrecompute.run's table
+            %               for the sessions of those days that are copied
+            %               (see the class help); empty otherwise
+            %     PrecomputeError  why the precompute could not run at all
+            %               (its config not there, say); "" otherwise. It
+            %               is not among Errors: the copies went through
             %   Options: LogFcn (default: print), Today (default: today).
             arguments
                 s (1,1) struct
@@ -364,7 +414,10 @@ classdef CopySchedule
             s = CopySchedule.normalize(s);
             day1 = dateshift(opts.Today, 'start', 'day');
             day0 = day1 - days(s.LookBackDays - 1);
-            out = struct('Days', [day0 day1], 'Sessions', emptySessions(), 'Errors', strings(0, 1));
+            out = struct('Days', [day0 day1], 'Sessions', emptySessions(), 'Errors', strings(0, 1), ...
+                'Precompute', SessionPrecompute.run(strings(1, 0)), 'PrecomputeError', "");
+            when = NaT(0, 1);        % each row of out.Sessions: when its session began
+            hasRec = false(0, 1);    % ... and whether it has a recording
             if ~isfolder(s.DestRoot)
                 out.Errors(end+1, 1) = "the destination " + s.DestRoot + " does not exist (is its disk connected?); nothing was copied";
                 logFcn("ERROR: " + out.Errors(end));
@@ -405,6 +458,13 @@ classdef CopySchedule
                 n = height(T);
                 out.Sessions = [out.Sessions; table(repmat(subj, n, 1), leafName(T.DestDir), T.DestDir, ...
                     status, message, 'VariableNames', out.Sessions.Properties.VariableNames)];
+                t = T.RecordingTime;
+                t(isnat(t)) = T.EpsychTime(isnat(t));
+                when = [when; t]; %#ok<AGROW>
+                hasRec = [hasRec; T.RecordingDir ~= ""]; %#ok<AGROW>
+            end
+            if ~isempty(s.Precompute)
+                out = precomputeCopied(out, s, when, hasRec, logFcn);
             end
         end
 
@@ -430,7 +490,8 @@ classdef CopySchedule
             logFcn = @(m) appendLine(logFile, m);
             info = struct('State', "running", 'Started', isoText(datetime('now')), 'Finished', "", ...
                 'Host', hostName(), 'User', windowsUser(), 'Pid', feature('getpid'), ...
-                'Days', strings(1, 0), 'Errors', strings(0, 1), 'Sessions', []);
+                'Days', strings(1, 0), 'Errors', strings(0, 1), 'Sessions', [], ...
+                'Precompute', [], 'PrecomputeError', "");
             writeJsonFile(lastFile, info);
             code = 1;
             try
@@ -443,12 +504,21 @@ classdef CopySchedule
                 if height(out.Sessions) > 0
                     info.Sessions = table2struct(out.Sessions);
                 end
+                if height(out.Precompute) > 0
+                    info.Precompute = table2struct(out.Precompute);
+                end
+                info.PrecomputeError = out.PrecomputeError;
                 failed = ~isempty(out.Errors) || any(out.Sessions.Status == "failed");
                 info.State = ternary(failed, "failed", "done");
                 code = double(failed);
                 summary = CopySchedule.countText(out.Sessions.Status);
                 if ~isempty(out.Errors)
                     summary = strtrim(strjoin(out.Errors, "; ") + ". " + ternary(height(out.Sessions) > 0, summary, ""));
+                end
+                if out.PrecomputeError ~= ""
+                    summary = summary + " Precompute did not run: " + out.PrecomputeError;
+                elseif height(out.Precompute) > 0
+                    summary = summary + " Precompute: " + SessionPrecompute.countText(out.Precompute) + ".";
                 end
             catch ME
                 info.State = "failed";
@@ -712,6 +782,38 @@ end
 
 
 % =============================================================================
+% the precompute
+% =============================================================================
+
+function out = precomputeCopied(out, s, when, hasRec, logFcn)
+%precomputeCopied  Ready the copied sessions of the run's days for curation (S.Precompute).
+%   The sessions copied now or before (and those stitched by hand) that have
+%   a recording, oldest first, each once: SessionPrecompute.run, with no step
+%   started S.PrecomputeMaxMin minutes after it began.
+take = ismember(out.Sessions.Status, ["copied" "already_present" "stitched_by_hand"]) & hasRec;
+folders = out.Sessions.DestDir(take);
+[~, order] = sort(when(take));
+folders = unique(folders(order), 'stable');
+folders = folders(isfolder(folders));
+if isempty(folders)
+    return
+end
+deadline = datetime('now') + minutes(s.PrecomputeMaxMin);
+logFcn(sprintf("Precompute: %s for %d session(s), starting no step after %s (config %s).", ...
+    strjoin(SessionPrecompute.labelsOf(s.Precompute), ", "), numel(folders), ...
+    string(deadline, 'HH:mm'), s.PrecomputeConfig));
+try
+    out.Precompute = SessionPrecompute.run(folders.', Config=s.PrecomputeConfig, Steps=s.Precompute, ...
+        UseParallel=s.PrecomputeParallel, Deadline=deadline, LogFcn=logFcn);
+    logFcn("Precompute: " + SessionPrecompute.countText(out.Precompute) + ".");
+catch ME
+    out.PrecomputeError = string(ME.message);
+    logFcn("ERROR: the precompute did not run: " + out.PrecomputeError);
+end
+end
+
+
+% =============================================================================
 % the task
 % =============================================================================
 
@@ -927,6 +1029,15 @@ try
             string({x.Status}).', string({x.Message}).', 'VariableNames', S.Properties.VariableNames);
     end
     L.Sessions = S;
+    % The precompute (written since it was added; [] and "" before).
+    pre = [];
+    if isfield(L, 'Precompute'); pre = L.Precompute; end
+    L.Precompute = SessionPrecompute.resultsTable(pre);
+    if isfield(L, 'PrecomputeError')
+        L.PrecomputeError = strjoin(string(L.PrecomputeError), "");
+    else
+        L.PrecomputeError = "";
+    end
 catch
     L = [];   % not a summary this code wrote
 end

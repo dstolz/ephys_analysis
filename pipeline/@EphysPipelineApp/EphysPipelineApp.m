@@ -47,6 +47,7 @@ classdef EphysPipelineApp < handle
     %                left out of it, automatic detection settings + preview,
     %                a viewer that steps through the detected artifacts
     %                (what a run removes and keeps around each), manual periods
+    %                (listed in a window of their own, marked on the viewer)
     %     Sorting    Kilosort4 settings (Optimize for probe,
     %                Reset to defaults), sorted-output association, Run this
     %                step, background-run log
@@ -254,6 +255,12 @@ classdef EphysPipelineApp < handle
         CopyScheduleRunNowButton    matlab.ui.control.Button
         CopyScheduleLogButton       matlab.ui.control.Button
         CopyScheduleStatusLabel     matlab.ui.control.Label              % refreshCopySchedule
+        CopyPrecomputeStepBoxes     matlab.ui.control.CheckBox           % one per SessionPrecompute.Steps, in its order
+        CopyPrecomputeConfigField   matlab.ui.control.EditField          % the pipeline config it uses ("": the app's config file)
+        CopyPrecomputeMaxField      matlab.ui.control.NumericEditField   % minutes a scheduled run starts steps for
+        CopyPrecomputeParallelCheckBox matlab.ui.control.CheckBox        % artifact detection on the config's process pool
+        CopyPrecomputeStatusLabel   matlab.ui.control.Label              % the precompute of Copy selected (pollPrecompute)
+        CopyPrecomputeStopButton    matlab.ui.control.Button
 
         % --- Project tab ---
         ConfigNameField   matlab.ui.control.EditField
@@ -459,16 +466,19 @@ classdef EphysPipelineApp < handle
         ArtSummaryLabel     matlab.ui.control.Label
         ArtChannelTable     matlab.ui.control.Table
         ArtStatusLabel      matlab.ui.control.Label
-        ArtManualLabel      matlab.ui.control.Label
-        ArtMarkButton       matlab.ui.control.StateButton        % Mark artifacts: drag over the plot to mark a manual period
+        ArtManualButton     matlab.ui.control.Button             % Manual periods (N)...: opens the Manual periods window (onManualArtifacts)
+        ArtManualDialog = []                                     % the Manual periods window, a uifigure ([] when closed)
+        ArtManualOnTopCheckBox matlab.ui.control.CheckBox        % in the window: Keep on top of the app (WindowStyle alwaysontop)
+        ArtManualLabel      matlab.ui.control.Label              % in the window: whose periods, how many
+        ArtMarkButton       matlab.ui.control.StateButton        % in the window: Mark artifacts: drag over the plot to mark a manual period
         ArtMeasureButton    matlab.ui.control.StateButton        % Measure: drag over the plot to score a stretch (measureArtifactSelection)
         ArtResultTabs       matlab.ui.container.TabGroup         % right column: Preview | Selection
         ArtSelectionTab     matlab.ui.container.Tab
         ArtSelectionLabel   matlab.ui.control.Label              % the selection scored by every method
         ArtSelectionMethodTable matlab.ui.control.Table          % ... per method
         ArtSelectionTable   matlab.ui.control.Table              % ... per channel
-        ArtManualClearButton matlab.ui.control.Button
-        ArtManualTable      matlab.ui.control.Table
+        ArtManualClearButton matlab.ui.control.Button            % in the window: Clear all
+        ArtManualTable      matlab.ui.control.Table              % in the window: the periods
         ArtViewPrevButton   matlab.ui.control.Button             % artifact viewer (showArtifactView)
         ArtViewSpinner      matlab.ui.control.Spinner
         ArtViewGotoField    matlab.ui.control.NumericEditField   % show the recording from this time (s)
@@ -1029,6 +1039,9 @@ classdef EphysPipelineApp < handle
         CopyLivePhase (1,1) string = ""                 % "copying" | "verifying" | "stitching" | "done"
         CopyScheduler CopySchedule = CopySchedule()     % this user's scheduled copy (a test points it elsewhere)
         CopyScheduleTimer = []                          % refreshes its state while a scheduled run is under way
+        PrecomputeJob = []                              % SessionPrecompute job after Copy selected ([] when none runs)
+        PrecomputeQueue (1,:) string = strings(1, 0)    % session folders waiting for that job to end
+        PrecomputeTimer = []                            % polls PrecomputeJob (pollPrecompute)
 
         % --- Review (sorted output) state ---
         ReviewData = struct([])
@@ -1254,6 +1267,13 @@ classdef EphysPipelineApp < handle
         onCopyScheduleRemove(obj)
         onCopyScheduleRunNow(obj)
         onCopyScheduleLog(obj)
+        steps = copyPrecomputeSteps(obj)
+        [file, why] = copyPrecomputeConfig(obj)
+        onCopyPrecomputeBrowse(obj)
+        startPrecompute(obj, folders)
+        pollPrecompute(obj)
+        onCopyPrecomputeStop(obj)
+        stopPrecomputeMonitor(obj)
 
         % --- Project tab ---
         onScan(obj)
@@ -1329,8 +1349,10 @@ classdef EphysPipelineApp < handle
 
         % --- Artifacts tab ---
         onDetectArtifacts(obj)
+        tf = showCachedArtifacts(obj)
         onArtifactControlsChanged(obj)
         refreshManualArtifactsTable(obj)
+        onManualArtifacts(obj)
         refreshReferencePanel(obj)
         refreshICAPanel(obj)
         onICAComponents(obj)

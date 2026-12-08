@@ -173,6 +173,19 @@ classdef RunLock
                 end
             end
         end
+        function tf = pidAlive(pid)
+            %pidAlive  Whether process PID exists on this machine.
+            %   RunLock.pidAlive(PID) is false for NaN or 0. A lock's holder is
+            %   checked with it, and so is the hidden MATLAB of a precompute
+            %   job (SessionPrecompute.poll).
+            if ~(isfinite(pid) && pid > 0); tf = false; return; end
+            if ispc
+                [st, out] = system(sprintf('tasklist /FI "PID eq %d" /FO CSV /NH', pid));
+                tf = st == 0 && contains(string(out), sprintf('"%d"', pid));
+            else
+                tf = system(sprintf('kill -0 %d 2>/dev/null', pid)) == 0;
+            end
+        end
     end
 
     methods (Static, Access = private)
@@ -226,17 +239,6 @@ classdef RunLock
             for name = ["ks4_run.log" "si_run.log"]
                 L = dir(fullfile(folder, name));
                 if ~isempty(L); a = min(a, (now - L(1).datenum) * 86400); end %#ok<TNOW1>
-            end
-        end
-
-        function tf = pidAlive(pid)
-            %pidAlive  Whether process PID exists on this machine.
-            if ~(isfinite(pid) && pid > 0); tf = false; return; end
-            if ispc
-                [st, out] = system(sprintf('tasklist /FI "PID eq %d" /FO CSV /NH', pid));
-                tf = st == 0 && contains(string(out), sprintf('"%d"', pid));
-            else
-                tf = system(sprintf('kill -0 %d 2>/dev/null', pid)) == 0;
             end
         end
 

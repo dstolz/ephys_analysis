@@ -896,6 +896,12 @@ classdef test_CopySessions < matlab.unittest.TestCase
 
             app.CopyEpsychRootField.Items = {};
             app.CopyEpsychRootField.Value = 'S:/epsych';
+            tc.verifyEqual(app.copyPrecomputeSteps(), strings(1, 0), "the Precompute panel starts with nothing ticked");
+            app.CopyPrecomputeStepBoxes(SessionPrecompute.Steps == "pairing").Value = true;
+            app.CopyPrecomputeStepBoxes(SessionPrecompute.Steps == "artifacts").Value = true;
+            app.CopyPrecomputeConfigField.Value = 'D:/configs/curate.json';
+            app.CopyPrecomputeMaxField.Value = 30;
+            app.CopyPrecomputeParallelCheckBox.Value = true;
             app.savePreferences();
             delete(app.Fig);
             app = EphysPipelineApp;
@@ -905,6 +911,13 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifyEqual(string(app.CopyRecordingRootsField.Items), ["S:/intan" "s:\intan;S:/OE/"]);
             tc.verifyEmpty(app.CopyEpsychRootField.Items, "an emptied list stays empty");
             tc.verifyEqual(string(app.CopyEpsychRootField.Value), "S:/epsych");
+            tc.verifyEqual(app.copyPrecomputeSteps(), ["pairing" "artifacts"], "the Precompute panel as it was left");
+            tc.verifyEqual(string(app.CopyPrecomputeConfigField.Value), "D:/configs/curate.json");
+            tc.verifyEqual(app.CopyPrecomputeMaxField.Value, 30);
+            tc.verifyTrue(app.CopyPrecomputeParallelCheckBox.Value);
+            [file, why] = app.copyPrecomputeConfig();
+            tc.verifyEqual(file, "D:/configs/curate.json");
+            tc.verifySubstring(why, "is not there");
         end
 
         function cancelStopsBeforeCopying(tc)
@@ -1493,6 +1506,64 @@ classdef test_CopySessions < matlab.unittest.TestCase
             for k = 1:numel(bad)
                 tc.verifyError(@() CopySchedule.normalize(bad{k}), 'CopySchedule:BadSettings');
             end
+
+            % Precompute: steps in their order, a config needed with them
+            s = CopySchedule.normalize(struct('Subjects', "A"));
+            tc.verifyEqual([numel(s.Precompute), s.PrecomputeMaxMin], [0, 120]);
+            tc.verifyEqual([s.PrecomputeConfig, string(s.PrecomputeParallel)], ["", "false"]);
+            s = CopySchedule.normalize(struct('Subjects', "A", 'Precompute', "artifacts, ICA", ...
+                'PrecomputeConfig', " C:\cfg\p.json ", 'PrecomputeMaxMin', "30", 'PrecomputeParallel', 1));
+            tc.verifyEqual(s.Precompute, ["ica" "artifacts"]);
+            tc.verifyEqual([s.PrecomputeConfig, string(s.PrecomputeMaxMin)], ["C:\cfg\p.json", "30"]);
+            tc.verifyTrue(s.PrecomputeParallel);
+            bad = {struct('Subjects', "A", 'Precompute', "ica"), ...
+                struct('Subjects', "A", 'Precompute', "sorting", 'PrecomputeConfig', "p.json"), ...
+                struct('Subjects', "A", 'PrecomputeMaxMin', 0), struct('Subjects', "A", 'PrecomputeMaxMin', 721), ...
+                struct('Subjects', "A", 'PrecomputeParallel', "yes")};
+            for k = 1:numel(bad)
+                tc.verifyError(@() CopySchedule.normalize(bad{k}), 'CopySchedule:BadSettings');
+            end
+        end
+
+        function scheduledCopyPrecomputesTheCopiedSessions(tc)
+            % With Precompute a run readies the copied sessions of its days
+            % for curation after copying (SessionPrecompute.run); the next
+            % run finds them ready; a precompute that cannot run does not
+            % fail the copy.
+            tc.assumeTrue(ispc, "robocopy needs Windows");
+            tc.addSession("260916T110742", 4);
+            tc.addSyntheticIntan("260916_110907");
+            mkdir(tc.Dest);
+            cfgFile = fullfile(tc.Root, "pipeline.json");
+            cfg = EphysPipelineConfig();
+            cfg.Project.OutputRoot = fullfile(tc.Root, "out");
+            cfg.save(cfgFile);
+            s = tc.schedule(MinDurationMin=0, Precompute=["pairing" "envelope"], PrecomputeConfig=cfgFile);
+            day = datetime(2026, 9, 16, 13, 0, 0);
+            lines = containers.Map('KeyType', 'double', 'ValueType', 'any');
+            out = CopySchedule.copyNew(s, Today=day, LogFcn=@(m) appendLog(lines, m));
+            tc.verifyEmpty(out.Errors);
+            tc.verifyEqual(out.Sessions.Status, "copied");
+            tc.verifyEqual(out.PrecomputeError, "");
+            P = out.Precompute;
+            tc.assertEqual(height(P), 1);
+            session = string(fullfile(tc.Dest, tc.Subj, tc.Subj + "_260916_110907"));
+            tc.verifyEqual(P.Session, session);
+            tc.verifyEqual([P.Pairing P.ICA P.Artifacts P.Envelope], ["computed" "" "" "computed"], P.Message);
+            logged = string(lines.values);
+            tc.verifyTrue(any(startsWith(logged, "Precompute: trial pairing, overview envelope for 1 session(s)")));
+            tc.verifyTrue(any(logged == "Precompute: 1 dataset(s): 2 computed."));
+
+            out = CopySchedule.copyNew(s, Today=day, LogFcn=@(~) []);
+            tc.verifyEqual(out.Sessions.Status, "already_present");
+            tc.verifyEqual([out.Precompute.Pairing out.Precompute.Envelope], ["ready" "ready"], ...
+                "a session of the days is checked again, and is current");
+
+            s.PrecomputeConfig = fullfile(tc.Root, "gone.json");
+            out = CopySchedule.copyNew(s, Today=day, LogFcn=@(~) []);
+            tc.verifyEmpty(out.Errors, "the copy itself went well");
+            tc.verifySubstring(out.PrecomputeError, "gone.json");
+            tc.verifyEqual(height(out.Precompute), 0);
         end
 
         function taskDefinitionRunsMatlabInTheBackground(tc)
@@ -1626,6 +1697,27 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifySubstring(txt, "Not run yet.");
             tc.verifyEqual(string(app.CopyScheduleRunNowButton.Enable), "on");
             tc.verifySubstring(string(app.CopyLogArea.Value{end}), "Scheduled copy saved");
+            tc.verifyEmpty(s.Precompute, "nothing ticked on the Precompute panel");
+
+            % the Precompute panel: its steps, config and time limit go with the schedule
+            cfgFile = fullfile(tc.Root, "pipeline.json");
+            cfg = EphysPipelineConfig();
+            cfg.save(cfgFile);
+            app.CopyPrecomputeStepBoxes(SessionPrecompute.Steps == "ica").Value = true;
+            app.CopyPrecomputeStepBoxes(SessionPrecompute.Steps == "envelope").Value = true;
+            app.CopyPrecomputeConfigField.Value = char(cfgFile);
+            app.CopyPrecomputeMaxField.Value = 45;
+            app.onCopyScheduleSave();
+            s = sch.read();
+            tc.verifyEqual(s.Precompute, ["ica" "envelope"]);
+            tc.verifyEqual([s.PrecomputeConfig, string(s.PrecomputeMaxMin)], [string(cfgFile), "45"]);
+            tc.verifyFalse(s.PrecomputeParallel);
+            tc.verifySubstring(string(app.CopyScheduleStatusLabel.Tooltip), ...
+                "Then precomputes ICA fit, overview envelope, for 45 min at most, with " + cfgFile);
+            tc.verifySubstring(strjoin(string(app.CopyLogArea.Value), newline), ...
+                "Each run then precomputes ICA fit, overview envelope for curation, for 45 min at most");
+            app.CopyPrecomputeStepBoxes(SessionPrecompute.Steps == "ica").Value = false;
+            app.CopyPrecomputeStepBoxes(SessionPrecompute.Steps == "envelope").Value = false;
 
             app.CopySubjectField.Value = '';                   % blank both: every subject
             app.CopyScheduleSubjectsField.Value = '';

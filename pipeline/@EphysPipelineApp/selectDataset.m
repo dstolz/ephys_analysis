@@ -60,6 +60,9 @@ obj.syncSourcePanel();
 obj.refreshSortingLabel();
 obj.refreshManualArtifactsTable();
 obj.refreshReferencePanel();
+if changed && idx > 0 && obj.Tabs.SelectedTab == obj.TabArtifacts && ~obj.ArtView.previewed
+    obj.showCachedArtifacts();   % a detection kept with these settings (a run's, the precompute's)
+end
 obj.syncVizDataset();
 shown = obj.currentVizDataset();
 if idx > 0 && obj.Tabs.SelectedTab == obj.TabVisualize && (isempty(shown) || shown ~= obj.currentDataset() || isempty(obj.VizData))

@@ -17,6 +17,11 @@ function onDetectArtifacts(obj)
 %   model that this fit replaced (an ICA setting changed since it opened)
 %   is closed, its unsaved ticks dropped (closeICADialog, Stale=true).
 %
+%   A detection kept in <Name>_artifacts.json with these very settings
+%   and its per-channel counts (a pipeline run's, or the precompute's after
+%   a copy, SessionPrecompute) is shown instead, and nothing is read
+%   (showCachedArtifacts).
+%
 %   See also EphysDataset.analyzeArtifacts, buildArtifactsTab, showArtifactView.
 
 if obj.refuseWhileRunning("Detect / Preview"); return; end
@@ -43,6 +48,16 @@ if ~isempty(p)
     uialert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Detect artifacts");
     obj.setStatus("Detect / Preview: " + d.Name + "'s ICA components need a look first.", ...
         "Open ICA components... on the Artifacts tab.");
+    return
+end
+
+% A detection kept with these very settings (a run's, or the precompute's
+% after a copy): shown as it is, nothing read.
+if obj.showCachedArtifacts()
+    s = obj.ArtView.summary;
+    obj.setStatus(sprintf("%s: %.3f%% flagged in %d interval(s), as kept in %s_artifacts.json.", ...
+        d.Name, s.pctDuration, s.nIntervals, d.Name), ...
+        "It was detected with these settings; change one and Detect / Preview reads the recording again.");
     return
 end
 
@@ -77,7 +92,7 @@ try
 
     obj.ArtView.summary = summary;
     obj.refreshArtChannelTable();
-    obj.ArtSummaryLabel.Text = summaryText(summary, ...
+    obj.ArtSummaryLabel.Text = artifactSummaryText(summary, ...
         logical(obj.ArtEnableCheckBox.Value));
     obj.ArtStatusLabel.Text = sprintf("Analyzed %s (%d file(s)).", ...
         d.Name, numel(summary.files));
@@ -113,41 +128,4 @@ if ~isvalid(dlg); return; end
 frac = max(0, min(1, (i - 1) / max(n, 1)));
 dlg.Value   = frac;
 dlg.Message = char(clock.message(sprintf("Chunk %d/%d: %s", i, n, name), frac));
-end
-
-
-function t = summaryText(s, enabled)
-%summaryText  Aggregate artifact statistics as a monospaced block, its lines
-%   short enough for the Artifacts tab's right column.
-if s.nChan > 0
-    [pkPct, pkCh] = max(s.channelPct);
-else
-    pkPct = 0; pkCh = 0;
-end
-if strcmp(char(s.method), 'rms') && ~isnan(s.rmsWindowMs)
-    winStr = sprintf('%.2f ms', s.rmsWindowMs);
-else
-    winStr = 'n/a';
-end
-lines = {
-    sprintf('Method      %s, threshold %g', char(s.method), s.threshold)
-    sprintf('RMS window  %s', winStr)
-    sprintf('Stitch gap  %g ms, pad %g ms', s.mergeGapMs, s.padMs)
-    sprintf('Min chans   %d', s.minChannels)
-    sprintf('Duration    %.2f s, %d ch', s.durationSec, s.nChan)
-    sprintf('            %d samples, %g Hz', s.nSamples, s.fs)
-    ''
-    sprintf('Blanked     %d samples (%.3f%%)', s.nBlanked, s.pctDuration)
-    sprintf('Intervals   %d', s.nIntervals)
-    sprintf('Worst ch    %d (%.3f%% flagged)', pkCh, pkPct)
-    ''
-    sprintf('On a run    %s', ternary(enabled, 'applied: detection is on', ...
-        'not applied: detection is off'))
-    };
-t = strjoin(lines, newline);
-end
-
-
-function out = ternary(c, a, b)
-if c; out = a; else; out = b; end
 end

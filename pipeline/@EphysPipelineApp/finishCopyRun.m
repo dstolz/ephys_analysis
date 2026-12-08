@@ -4,7 +4,8 @@ function finishCopyRun(obj, R)
 %   in one dialog; a canceled batch says how to complete it. With "open the
 %   copied sessions as the project" ticked and nothing failed, the Project root
 %   becomes the folder holding the copied / already present sessions and is
-%   scanned.
+%   scanned. With steps ticked in the Precompute panel, those sessions are
+%   then precomputed for curation in a hidden MATLAB (startPrecompute).
 
 obj.CopyProgressLabel.Text = '';
 obj.setStatus(obj.copySummaryText("Copy sessions", R), "");
@@ -21,6 +22,15 @@ end
 ready = R.DestDir(R.CopyStatus == "copied" | R.CopyStatus == "already_present");
 if ~isempty(ready) && obj.CopyScanAfterCheckBox.Value && ~any(R.CopyStatus == "failed")
     openAsProject(obj, ready);
+end
+
+% The Precompute panel's steps, in a hidden MATLAB: the sessions with a
+% recording, oldest first (startPrecompute; nothing when none is ticked).
+take = (R.CopyStatus == "copied" | R.CopyStatus == "already_present") & R.RecordingDir ~= "";
+if any(take)
+    [~, order] = sort(R.RecordingTime(take));
+    folders = R.DestDir(take);
+    obj.startPrecompute(folders(order));
 end
 end
 

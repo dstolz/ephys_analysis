@@ -4,7 +4,10 @@ function buildCopyTab(obj)
 %   file by the times in their names
 %   (findCopySessions), and copy the ticked sessions to local session folders
 %   (copySessions). Rows picked by hand can be stitched into one recording
-%   with several ePsych files (stitchCopySessions). The Scheduled copy panel
+%   with several ePsych files (stitchCopySessions). The Precompute panel
+%   names the slow work of curation to do right after a copy, by Copy
+%   selected (in a hidden MATLAB) and by the scheduled copy
+%   (SessionPrecompute). The Scheduled copy panel
 %   sets up a Windows task that copies new sessions at an interval without
 %   MATLAB open (CopySchedule). The app only collects the settings, shows the
 %   pairing and passes the ticked rows on; the pairing, stitching, copy and
@@ -14,8 +17,8 @@ function buildCopyTab(obj)
 %   entered in them (rememberCopyFolder); Forget... drops entries from a list
 %   (onForgetCopyFolders).
 
-g = uigridlayout(obj.TabCopy, [7 1]);
-g.RowHeight   = {'fit', 'fit', 0, 'fit', 'fit', '2x', '1x'};   % row 3 is the progress panel, collapsed while idle
+g = uigridlayout(obj.TabCopy, [8 1]);
+g.RowHeight   = {'fit', 'fit', 0, 'fit', 'fit', 'fit', '2x', '1x'};   % row 3 is the progress panel, collapsed while idle
 g.ColumnWidth = {'1x'};
 g.Padding     = [10 10 10 10];
 g.RowSpacing  = 8;
@@ -126,11 +129,12 @@ obj.CopyScanAfterCheckBox = uicheckbox(bar, "Text", "After copying, open the cop
     "Tooltip", "Set the Project root to the folder holding the copied sessions and Scan it.");
 obj.CopyScanAfterCheckBox.Layout.Row = 2; obj.CopyScanAfterCheckBox.Layout.Column = [13 15];
 buildProgressPanel(obj, g);
+buildPrecomputePanel(obj, g);
 buildSchedulePanel(obj, g);
 
 % --- stitching ------------------------------------------------------------------------
 st = uigridlayout(g, [1 3]);
-st.Layout.Row = 5;
+st.Layout.Row = 6;
 st.RowHeight   = {30};
 st.ColumnWidth = {'fit', 'fit', '1x'};
 st.Padding     = [0 0 0 0];
@@ -147,28 +151,96 @@ uilabel(st, "FontColor", [0.4 0.4 0.4], "Text", ...
 obj.CopyTable = uitable(g, "RowName", {}, ...
     "SelectionType", "row", "Multiselect", "on", ...
     "CellEditCallback", @(~, evt) obj.onCopyTableEdited(evt));
-obj.CopyTable.Layout.Row = 6;
+obj.CopyTable.Layout.Row = 7;
 makeSortable(obj, obj.CopyTable, "Copy");
 obj.CopyTable.DisplayDataChangedFcn = @(~, evt) obj.onCopySorted(evt);
 
 % --- log -------------------------------------------------------------------------------
 obj.CopyLogArea = uitextarea(g, "Editable", "off", "FontName", "Consolas", "Value", {''});
-obj.CopyLogArea.Layout.Row = 7;
+obj.CopyLogArea.Layout.Row = 8;
 
 obj.refreshCopyTable();
 end
 
 
+function buildPrecomputePanel(obj, g)
+%buildPrecomputePanel  What to precompute for curation right after a copy (SessionPrecompute).
+%   The same steps, config and options serve Copy selected (a hidden MATLAB
+%   precomputes the copied sessions once the copy is over; its state is on
+%   the second row, with Stop) and the scheduled copy (Save schedule takes
+%   them, as it takes the copy options above). They are preferences.
+p = uipanel(g, "Title", "Precompute for curation: after a copy, do the slow work the app would otherwise make you wait for", ...
+    "FontWeight", "bold");
+p.Layout.Row = 4;
+pg = uigridlayout(p, [2 10]);
+pg.RowHeight   = {30, 'fit'};
+pg.ColumnWidth = {'fit', 'fit', 'fit', 'fit', 'fit', '1x', 'fit', 'fit', 55, 'fit'};
+pg.Padding     = [8 6 8 6];
+pg.RowSpacing  = 6;
+
+tips = [
+    "Read the digital lines once and keep them (<Name>_events.mat), so the Trials tab loads the dataset at once. " + ...
+        "With Auto approve in the config, a pairing whose trial and interval counts match without cuts is approved."
+    "Fit the ICA model (<Name>_ica.mat), so the ICA components window opens at once. Only while ICA is on in the config; " + ...
+        "the bad channels are suggested first, as a run suggests them."
+    "Detect the artifacts with the config's Artifacts, Reference and ICA settings and keep them, with the per-channel counts " + ...
+        "(<Name>_artifacts.json): the Artifacts tab shows them at once while its settings are the same. With ICA on and " + ...
+        "the components chosen by hand, it waits until they are chosen; a later precompute then detects."
+    "Build the strip of the whole recording under the Artifacts tab's plot and the Visualize tab's overview " + ...
+        "(<Name>_envelope_recording.dat)."];
+labels = ["Trial pairing", "ICA fit", "Artifact detection", "Overview envelope"];
+boxes = matlab.ui.control.CheckBox.empty(1, 0);
+for k = 1:numel(labels)
+    b = uicheckbox(pg, "Text", labels(k), "Value", false, "Tooltip", tips(k), ...
+        "ValueChangedFcn", @(~,~) obj.savePreferences());
+    b.Layout.Row = 1; b.Layout.Column = k;
+    boxes(k) = b;
+end
+obj.CopyPrecomputeStepBoxes = boxes;
+
+tip = "The pipeline config (.json) the precompute uses. Use the one you curate with: every file is kept with the settings " + ...
+    "that made it, and one made with other settings is made again when you curate. Blank: this app's config file (save it first).";
+lbl = uilabel(pg, "Text", "Config:", "Tooltip", tip);
+lbl.Layout.Row = 1; lbl.Layout.Column = 5;
+obj.CopyPrecomputeConfigField = uieditfield(pg, "text", "Tooltip", tip, ...
+    "Placeholder", "blank: this app's config file", "ValueChangedFcn", @(~,~) obj.savePreferences());
+obj.CopyPrecomputeConfigField.Layout.Row = 1; obj.CopyPrecomputeConfigField.Layout.Column = 6;
+b = uibutton(pg, "Text", "Browse...", "ButtonPushedFcn", @(~,~) obj.onCopyPrecomputeBrowse());
+b.Layout.Row = 1; b.Layout.Column = 7;
+
+tip = "A scheduled run starts no precompute step after this many minutes, so it does not hold up the next copies " + ...
+    "(runs never overlap); a step under way finishes, and the next run takes what is left. Copy selected has no limit.";
+lbl = uilabel(pg, "Text", "Time limit (min):", "Tooltip", tip);
+lbl.Layout.Row = 1; lbl.Layout.Column = 8;
+obj.CopyPrecomputeMaxField = uieditfield(pg, "numeric", "Value", 120, "Limits", [1 720], ...
+    "RoundFractionalValues", "on", "Tooltip", tip, "ValueChangedFcn", @(~,~) obj.savePreferences());
+obj.CopyPrecomputeMaxField.Layout.Row = 1; obj.CopyPrecomputeMaxField.Layout.Column = 9;
+obj.CopyPrecomputeParallelCheckBox = uicheckbox(pg, "Text", "Use process pool", "Value", false, ...
+    "Tooltip", "Detect artifacts on the config's process pool (its Parallel section): faster, but the computer is busier " + ...
+        "while you curate. Off: one chunk at a time.", ...
+    "ValueChangedFcn", @(~,~) obj.savePreferences());
+obj.CopyPrecomputeParallelCheckBox.Layout.Row = 1; obj.CopyPrecomputeParallelCheckBox.Layout.Column = 10;
+
+obj.CopyPrecomputeStatusLabel = uilabel(pg, "WordWrap", "on", "FontColor", [0.35 0.35 0.35], "Text", ...
+    "Tick what to precompute: it is done after Copy selected, in the background, and by the scheduled copy once you Save schedule.");
+obj.CopyPrecomputeStatusLabel.Layout.Row = 2; obj.CopyPrecomputeStatusLabel.Layout.Column = [1 9];
+obj.CopyPrecomputeStopButton = uibutton(pg, "Text", "Stop", "Enable", "off", ...
+    "Tooltip", "Stop the precompute of the last Copy selected. What it has finished is kept; the step under way is dropped.", ...
+    "ButtonPushedFcn", @(~,~) obj.onCopyPrecomputeStop());
+obj.CopyPrecomputeStopButton.Layout.Row = 2; obj.CopyPrecomputeStopButton.Layout.Column = 10;
+end
+
 function buildSchedulePanel(obj, g)
 %buildSchedulePanel  The scheduled copy: its own settings, its buttons and its state.
 %   A schedule copies with the roots, destination, pairing and copy options
-%   above, as they are when it is saved, so only what is its own is here:
+%   above, and precomputes what the Precompute panel ticks, as they are when
+%   it is saved, so only what is its own is here:
 %   the subjects, how often, how many days back, how long a session must
 %   have been quiet, and whether it also runs while signed out.
 %   refreshCopySchedule shows its state on the second row.
 p = uipanel(g, "Title", "Scheduled copy: copies new sessions in the background through Windows Task Scheduler (MATLAB need not be open)", ...
     "FontWeight", "bold");
-p.Layout.Row = 4;
+p.Layout.Row = 5;
 sg = uigridlayout(p, [2 12]);
 sg.RowHeight   = {30, 'fit'};
 sg.ColumnWidth = {'fit', '1x', 'fit', 55, 'fit', 50, 'fit', 50, 'fit', 250, 'fit', 'fit'};
@@ -212,7 +284,7 @@ obj.CopyScheduleRunWhenDropDown = uidropdown(sg, "Tooltip", tip, ...
 obj.CopyScheduleRunWhenDropDown.Layout.Row = 1; obj.CopyScheduleRunWhenDropDown.Layout.Column = 10;
 
 obj.CopyScheduleSaveButton = uibutton(sg, "Text", "Save schedule", ...
-    "Tooltip", "Save these settings with the roots, destination, pairing and copy options above, and create (or replace) the Windows task. Paired sessions are copied; ambiguous, unpaired and to-be-stitched ones are left for you.", ...
+    "Tooltip", "Save these settings with the roots, destination, pairing and copy options above and what the Precompute panel ticks, and create (or replace) the Windows task. Paired sessions are copied; ambiguous, unpaired and to-be-stitched ones are left for you.", ...
     "ButtonPushedFcn", @(~,~) obj.onCopyScheduleSave());
 obj.CopyScheduleSaveButton.Layout.Row = 1; obj.CopyScheduleSaveButton.Layout.Column = 11;
 obj.CopyScheduleRemoveButton = uibutton(sg, "Text", "Remove", ...

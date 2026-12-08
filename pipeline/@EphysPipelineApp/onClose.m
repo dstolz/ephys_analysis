@@ -97,6 +97,7 @@ end
 if ~isempty(obj.ICADialog) && isvalid(obj.ICADialog)
     delete(obj.ICADialog);
 end
+closeManualArtifactsDialog(obj);   % where it was left kept for the next session
 if ~isempty(obj.TagDialog) && isvalid(obj.TagDialog)
     delete(obj.TagDialog);
 end

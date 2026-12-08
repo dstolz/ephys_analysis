@@ -1028,15 +1028,21 @@ classdef EphysPipeline < handle
                 cb = @(i, nChunks, name) report(lo + (1 - lo) * (i - 1) / max(nChunks, 1), 1, "detecting: " + string(name));
                 popt = namedargs2cell(EphysPipelineConfig.parallelOptions(obj.Config.Parallel));
                 detectStarted = datetime('now', 'TimeZone', 'local');
-                auto = d.artifactIntervals('IncludeManual', false, 'ProgressFcn', cb, ...
+                [auto, detected] = d.artifactIntervals('IncludeManual', false, 'ProgressFcn', cb, ...
                     'CommonModeUnreferenced', acfg.CommonModeUnreferenced, 'CommonModeThreshold', acfg.CommonModeThreshold, popt{:});
                 source = "computed";
                 how = "computed";
                 recorded = isstruct(d.Processing.artifacts);   % by artifactIntervals, when it detected
                 if a.CacheIntervals
-                    writeJsonFile(cacheFile, struct('schema', schema, 'dataset', d.Name, ...
+                    c = struct('schema', schema, 'dataset', d.Name, ...
                         'fingerprint', fp, 'intervals', auto, 'nIntervals', size(auto, 1), ...
-                        'created', string(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'))));
+                        'created', string(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')));
+                    if isstruct(detected.summary)
+                        % What the Artifacts tab shows of a detection (its
+                        % per-channel table): cachedDetection gives it back.
+                        c.summary = rmfield(detected.summary, intersect(fieldnames(detected.summary), {'intervals', 'nIntervals'}));
+                    end
+                    writeJsonFile(cacheFile, c);
                 end
                 if recorded
                     % The detection's record again, now with its run and the
@@ -1351,7 +1357,7 @@ classdef EphysPipeline < handle
             fp = string(jsonencode(s));
         end
 
-        function [ok, match, iv] = cachedDetection(cfg, d)
+        function [ok, match, iv, summary] = cachedDetection(cfg, d, opts)
             %cachedDetection  Whether dataset D's artifact cache holds what CFG detects, without detecting.
             %   [OK, MATCH, IV] = EphysPipeline.cachedDetection(CFG, D) reads
             %   <outputFolder>/<Name>_artifacts.json (the cache of
@@ -1376,14 +1382,28 @@ classdef EphysPipeline < handle
             %            periods; EphysDataset.adjustArtifacts), empty unless
             %            MATCH
             %   Nothing is written or detected, and D is not changed.
+            %
+            %   [OK, MATCH, IV, SUMMARY] = EphysPipeline.cachedDetection(CFG, D,
+            %   Preview=true) asks as the Artifacts tab's Detect / Preview
+            %   does: as though automatic detection were on (the tab
+            %   previews it either way; every cache is written with it on),
+            %   and SUMMARY is the detection as EphysDataset.analyzeArtifacts
+            %   returns it, IV as its intervals, when the cache keeps one
+            %   (written since the cache kept the per-channel counts); []
+            %   otherwise. SessionPrecompute fills the cache ahead of the tab.
             arguments
                 cfg (1,1) EphysPipelineConfig
                 d (1,1) EphysDataset
+                opts.Preview (1,1) logical = false
             end
             ok = false;
             match = false;
             iv = zeros(0, 2);
+            summary = [];
             acfg = EphysPipeline.detectionConfig(cfg);
+            if opts.Preview
+                acfg.Enabled = true;
+            end
             if ~acfg.Enabled || ~isfinite(d.NumSamples) || ~isfinite(d.NumChannels)
                 return
             end
@@ -1400,6 +1420,9 @@ classdef EphysPipeline < handle
             end
             match = true;
             iv = double(reshape(c.intervals, [], 2));
+            if isfield(c, 'summary') && isstruct(c.summary) && isscalar(c.summary)
+                summary = cachedSummary(c.summary, iv);
+            end
         end
 
         function f = artifactsFile(d)
@@ -1851,4 +1874,25 @@ function s = fileNameOf(f)
 %fileNameOf  A file's name and extension, without its folder ("" for "").
 [~, nm, ext] = fileparts(string(f));
 s = string(nm) + string(ext);
+end
+
+
+function s = cachedSummary(c, iv)
+%cachedSummary  The summary an artifact cache keeps, in analyzeArtifacts' shape.
+%   C is the cache's summary as jsondecode reads it (one channel's counts or
+%   name come back as a scalar, a string array as a cell or char, NaN as
+%   []); IV its intervals.
+s = c;
+for f = ["threshold" "rmsWindowMs" "mergeGapMs" "minChannels" "padMs" "fs" "nSamples" ...
+        "durationSec" "nChan" "nBlanked" "fraction" "pctDuration"]
+    if isfield(s, f) && isempty(s.(f)); s.(f) = NaN; end
+end
+for f = ["channelCounts" "channelPct"]
+    if isfield(s, f); s.(f) = reshape(double(s.(f)), 1, []); end
+end
+if isfield(s, 'channelNames'); s.channelNames = reshape(string(s.channelNames), 1, []); end
+if isfield(s, 'files'); s.files = reshape(string(s.files), 1, []); end
+if isfield(s, 'method'); s.method = string(s.method); end
+s.intervals = iv;
+s.nIntervals = size(iv, 1);
 end

@@ -10,6 +10,12 @@ says how to cut a release.
 
 ### Fixed
 
+- **ICA components...** printed a warning in the Command Window every time it worked out a model (*Attempt to
+  read from or write to already-destroyed variable 'madeHere'*), and the progress dialog the Artifacts plot shows
+  for its own ICA fit stayed open when the fit ended. `prepareICAInDialog` closed the dialog from a nested
+  function run at exit, after MATLAB had already cleared the variables it read. The dialog is now closed by a
+  cleanup that holds the dialog itself.
+
 - The Artifacts plot stayed empty while the ICA components window was open on a dataset with no preview, so
   ticking components showed nothing. **ICA components...** now draws 2 s from the middle of the recording when the
   plot is empty. **Go to (s)** also did nothing when 0 was typed: the field started at 0, and an unchanged value
@@ -99,6 +105,18 @@ says how to cut a release.
   template, a panel of another type); an Undo of an edit the selected panels took keeps it.
 
 ### Changed
+
+- EphysPipelineApp, Artifacts tab: the manual periods have a window of their own. The tab's Manual periods panel
+  (the periods table, **Mark artifacts**, **Clear all**) is replaced by one button, **Manual periods (N)...**,
+  which counts the active dataset's periods and opens the window, so the settings' tabs get the panel's height.
+  The window lists the periods and holds **Mark artifacts** and **Clear all**. It does not block the app: turn
+  marking on and drag over the plot beside it. **Keep on top of the app** (ticked by default) keeps it in front of
+  the app (`WindowStyle` `"alwaysontop"`); unticked, the app can cover it. The window follows the active dataset,
+  reopens where it was left, and remembers the box (preferences `ManualDialogPosition`, `ManualDialogOnTop`).
+  Closing it turns marking off, and **Esc** in it does too. The Visualize tab's **Mark manual periods** opens it
+  with marking on, and the Diagram's *Artifact periods* box opens the button. New: `onManualArtifacts`,
+  `ArtManualButton`, `ArtManualDialog`, `ArtManualOnTopCheckBox`. `ArtManualLabel`, `ArtManualTable`,
+  `ArtMarkButton` and `ArtManualClearButton` now live in the window, so they exist only while it is open.
 
 - EphysPipelineApp, Artifacts plot: the plot has no legend and no help text under it, so it takes their height.
   The help is on a **?** button right of **Reset view** (the `help` icon), which also says what each color means.
@@ -199,6 +217,34 @@ says how to cut a release.
 
 ### Added
 
+- Precompute for curation: after a copy, the slow work curation waits for is done ahead of time. New class
+  `SessionPrecompute` runs four steps on copied session folders with a pipeline config: **trial pairing** (the
+  digital lines kept in `<Name>_events.mat`; with `Behavior.AutoApprove` a matching pairing approved),
+  **ICA fit** (`<Name>_ica.mat`; components chosen with `Selection` `"auto"`), **artifact detection** (kept in
+  `<Name>_artifacts.json`, waiting while ICA components are to be chosen by hand) and the **overview envelope**
+  (`<Name>_envelope_recording.dat`). What is current is only checked, so a session can be passed again at little
+  cost; each step reports `computed`, `ready`, `skipped`, `waiting`, `failed` or `not reached`. A dataset a
+  pipeline run holds (`RunLock`) is left alone. `SessionPrecompute.run` works in this MATLAB (with `Deadline`,
+  `CancelFcn`, `ProgressFcn`, `DoneFcn`); `start` / `poll` / `cancel` run it in a hidden MATLAB at below-normal
+  priority (job files under `%LOCALAPPDATA%\ephys_analysis\precompute_jobs`). `RunLock.pidAlive` is now public,
+  for `poll` to tell a job whose MATLAB has gone.
+  - Copy tab: a **Precompute for curation** panel (the four steps, **Config**, **Time limit (min)**, **Use
+    process pool**, **Stop**; preferences). After **Copy selected**, the copied sessions are precomputed in the
+    background, oldest first, with progress on the panel; as each dataset is done the open project's dataset
+    reads its manifest again.
+  - `CopySchedule`: settings `Precompute`, `PrecomputeConfig`, `PrecomputeMaxMin` (default 120) and
+    `PrecomputeParallel`. Each scheduled run then precomputes the copied sessions of its days, starting no step
+    after the time limit; leftovers go to the next run. `copyNew` and `last_run.json` report it (`Precompute`,
+    `PrecomputeError`), and the status line and its tooltip say what was done. A precompute that fails does not
+    fail the run.
+- Artifacts tab: a detection kept in `<Name>_artifacts.json` with the tab's settings (by a run or by the
+  precompute) is shown at once, without reading the recording: the per-channel table, the summary and the
+  artifacts in the viewer and on the strip. It is shown when the tab opens, when it shows another dataset, when
+  the precompute has done the active dataset, and on **Detect / Preview** (which reads the recording only when
+  there is none). The cache now keeps the detection's `summary` (as `analyzeArtifacts` reports it, per-channel
+  counts included); `EphysDataset.artifactIntervals`' second output carries it, and
+  `EphysPipeline.cachedDetection` returns it as a fourth output and takes `Preview=true` (detection counted as
+  on). Caches written before keep working for runs.
 - EphysPipelineApp, Artifacts tab: a strip of the whole recording under the plot, as on the Visualize tab. It
   draws the recording's signal as stored, the detected artifacts of the last preview (orange) and the manual
   periods (purple), and a blue box where the plot is. A click on it shows that time in the plot: the detected

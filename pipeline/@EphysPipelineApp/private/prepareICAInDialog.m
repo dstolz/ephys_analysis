@@ -45,12 +45,14 @@ if ~d.icaOn()
 end
 given = ~isempty(dlg);                      % a dialog (or its maker) was given: its loss cancels
 make = [];
-madeHere = isa(dlg, 'function_handle');
-if madeHere
+if isa(dlg, 'function_handle')
     make = dlg;                             % made at the first report, closed here
     dlg = [];
 end
-closer = onCleanup(@() closeMade());        % closes a dialog made here
+% Set when show makes the dialog. Its task holds the dialog itself, not a
+% nested function: a nested function run from onCleanup could read this
+% workspace after MATLAB has already cleared it.
+closer = [];
 clock = ProgressClock();
 phase = "";
 st = d.prepareICA(Refresh=opts.Refresh, ProgressFcn=@show);
@@ -61,6 +63,7 @@ st = d.prepareICA(Refresh=opts.Refresh, ProgressFcn=@show);
         if ~isempty(make)
             dlg = make();
             make = [];
+            closer = onCleanup(@() closeIfValid(dlg));   % closed when the work ends, whatever the outcome
         end
         if ~given; return; end
         if isempty(dlg) || ~isvalid(dlg)
@@ -88,11 +91,11 @@ st = d.prepareICA(Refresh=opts.Refresh, ProgressFcn=@show);
             error('prepareICAInDialog:Canceled', 'The ICA fit of %s was canceled.', d.Name);
         end
     end
+end
 
-    function closeMade()
-        %closeMade  The dialog made here (DLG given as a function), closed.
-        if madeHere && ~isempty(dlg) && isvalid(dlg)
-            close(dlg);
-        end
-    end
+function closeIfValid(dlg)
+%closeIfValid  The dialog made here (DLG given as a function), closed if it is still open.
+if ~isempty(dlg) && isvalid(dlg)
+    close(dlg);
+end
 end

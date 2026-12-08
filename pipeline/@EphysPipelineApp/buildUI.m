@@ -102,7 +102,7 @@ styleButton([obj.CopyFindButton, obj.CopyRunButton, obj.ScanButton, obj.TrialsLo
     obj.SynthPreviewButton, obj.CleanupPreviewButton, obj.TagsButton, obj.VariablesButton, obj.ProjectEmptyButtons], "primary");
 styleButton([obj.TrialsApproveButton, obj.TrialsApproveNextButton, obj.CopyScheduleSaveButton, obj.SynthGenerateButton, obj.ReviewUseSortButton], "confirm");
 styleButton([obj.CleanupRunButton, obj.RunCancelButton, obj.RunKSStopRunsButton, obj.RunKSStopQueueButton, obj.RunTransferStopButton, ...
-    obj.CopyScheduleRemoveButton, obj.ArtManualClearButton], "danger");
+    obj.CopyScheduleRemoveButton], "danger");   % the Manual periods window styles its own (onManualArtifacts)
 styleButton(obj.ArtViewShadeButton, "active");   % on at the start
 end
 

@@ -12,15 +12,19 @@ function buildArtifactsTab(obj)
 %   of the recording instead.
 %
 %   One plot holds both kinds of period: the detected (automatic) artifacts
-%   shaded orange and the manual periods purple (artifactColors). With Mark
-%   artifacts on (under the periods table) a drag over the plot adds a
-%   manual period and a click on one removes it (onArtViewInput).
+%   shaded orange and the manual periods purple (artifactColors). The
+%   manual periods have a window of their own, opened by Manual periods...
+%   (ArtManualButton, which counts them; onManualArtifacts): their list,
+%   Mark artifacts and Clear all. It does not block the app, and stays in
+%   front of it unless Keep on top of the app is unticked. With Mark
+%   artifacts on, a drag over the plot adds a manual period and a click on
+%   one removes it (onArtViewInput).
 %
 %   The left column holds the settings on tabs (ArtSettingsTabs), in the
 %   order a read of the recording applies them: Bad channels, ICA, Reference,
 %   Detection (shown first). Above the tabs, the active dataset (the Dataset
 %   box), which every tab and the manual periods act on; below them, Detect
-%   / Preview with its status line, then the manual periods. A tab that
+%   / Preview with its status line, then Manual periods.... A tab that
 %   needs attention carries the main tab strip's sign after its name
 %   (syncArtSettingsTabs), and a setting opened from the Diagram or the
 %   Run tab's issues shows its tab (openSetting).
@@ -63,8 +67,8 @@ function buildArtifactsTab(obj)
 %   and so does a right-click on a channel's lane in the viewer (laneMenu),
 %   which draws them gray (drawArtifactView), as the table grays their rows.
 %
-%   Three columns: the settings' tabs with the manual
-%   periods below them, the viewer (the plot takes the full height), and the preview's
+%   Three columns: the settings' tabs with Detect / Preview and Manual
+%   periods... below them, the viewer (the plot takes the full height), and the preview's
 %   summary with its per-channel table. With a probe assigned to the
 %   dataset the viewer and the table can follow the probe layout, and the
 %   viewer colors the channels by shank and draws the shanks toggled on
@@ -99,12 +103,12 @@ g.ColumnWidth = {400, '1x', 350};
 g.Padding     = [10 10 10 10];
 changed = @(~,~) obj.onArtifactControlsChanged();
 
-% =========== left: the dataset, the settings' tabs, Detect / Preview, then the manual periods ===========
+% =========== left: the dataset, the settings' tabs, Detect / Preview, then Manual periods... ===========
 left = uigridlayout(g, [5 1]);
 left.Layout.Column = 1;
 left.Padding = [0 0 0 0];
 left.RowSpacing = 6;
-left.RowHeight = {'fit', '1x', 30, 'fit', 210};
+left.RowHeight = {'fit', '1x', 30, 'fit', 30};
 
 % the active dataset: every tab below and the manual periods act on it
 dg = uigridlayout(left, [1 2]);
@@ -136,31 +140,14 @@ obj.ArtDetectButton.Layout.Row = 3;
 obj.ArtStatusLabel = uilabel(left, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
 obj.ArtStatusLabel.Layout.Row = 4;
 
-manual = uipanel(left);
-manual.Layout.Row = 5;
-mg = uigridlayout(manual, [3 2]);
-mg.RowHeight = {'fit', '1x', 30};
-mg.ColumnWidth = {'1x', 'fit'};
-mg.Padding = [8 8 8 8];
-mg.RowSpacing = 6;
-obj.ArtManualLabel = uilabel(mg, "Text", "Manual periods (scan a project first)", ...
-    "FontWeight", "bold", "WordWrap", "on");
-obj.ArtManualLabel.Layout.Row = 1; obj.ArtManualLabel.Layout.Column = [1 2];
-obj.ArtManualTable = uitable(mg, "ColumnName", {'Start (s)', 'End (s)', 'Duration (s)'}, ...
-    "ColumnWidth", {'1x', '1x', '1x'}, "RowName", {});
-obj.ArtManualTable.Layout.Row = 2; obj.ArtManualTable.Layout.Column = [1 2];
-makeSortable(obj, obj.ArtManualTable);
-obj.ArtMarkButton = uibutton(mg, "state", "Text", "Mark artifacts: off", "Enable", "off", ...
-    "Tooltip", ["Toggle manual marking on the plot. When on: drag over the plot to mark a period " ...
-        "(purple); click a purple period to remove it (Esc turns it off). The plot shows a detected " ...
-        "artifact, or any stretch of the recording with Go to (s). Periods are saved to the " ...
-        "dataset's manifest and erased from the .bin and the signals by a run."], ...
-    "ValueChangedFcn", @(src, ~) obj.onArtViewInput("mark", src.Value));
-obj.ArtMarkButton.Layout.Row = 3; obj.ArtMarkButton.Layout.Column = 1;
-obj.ArtManualClearButton = uibutton(mg, "Text", "Clear all", "Tooltip", ...
-    "Remove every period you marked by hand on this dataset (asks first; this cannot be undone).", ...
-    "ButtonPushedFcn", @(~,~) obj.onClearManualArtifacts());
-obj.ArtManualClearButton.Layout.Row = 3; obj.ArtManualClearButton.Layout.Column = 2;
+% the manual periods are listed and marked from a window of their own
+% (onManualArtifacts); the button counts them (refreshManualArtifactsTable)
+obj.ArtManualButton = uibutton(left, "Text", "Manual periods...", "Tooltip", ...
+    "The periods you mark by hand on the plot, which a run always erases. Opens a window that lists the " + ...
+    "active dataset's periods, with Mark artifacts (drag over the plot to mark one, click a purple one to " + ...
+    "remove it) and Clear all. The app stays usable beside it.", ...
+    "ButtonPushedFcn", @(~,~) obj.onManualArtifacts());
+obj.ArtManualButton.Layout.Row = 5;
 
 % =========== middle: the artifact viewer, full height ===========
 % One detected artifact at a time with the signal around it, or a stretch of
@@ -352,7 +339,7 @@ s = join([
     "- PgDn / N and PgUp / P: the next and previous artifact (Shift: ten); End and Home: the last and first. " + ...
         "On a stretch shown with Go to (s) they page through the recording."
     "- Ctrl+drag moves the artifact's nearer bound (dashed); it is saved for the dataset."
-    "- Mark artifacts on: drag to mark a manual period, click a purple one to remove it; Esc stops marking."
+    "- Mark artifacts on (in the Manual periods... window): drag to mark a manual period, click a purple one to remove it; Esc stops marking."
     "- Measure on (M): drag to select a stretch and score it with every method (Selection tab, right); a click clears it."
     "- Right-click a lane to mark its channel bad or not."
     ""

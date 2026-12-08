@@ -137,33 +137,5 @@ run  = struct('UseParallel', opts.UseParallel, 'MaxWorkers', opts.MaxWorkers, ..
 % The chunks' detections, reduced in recording order and joined and padded
 % once over the whole list, exactly as artifactIntervals does (artifactRun).
 res = artifactRun(obj, plan, chanOrder, filt, det, Fs, run);
-nSamples = res.nSamples;
-nBlanked = res.nBlanked;
-nIntervals = res.numIntervals;
-intervals = res.intervals;
-channelCounts = res.channelCounts;     % [1 x nChan], from the chunks that held data
-rmsWindowMsUsed = res.rmsWindowMs;
-
-if isempty(channelCounts); channelCounts = zeros(1, 0); end
-
-summary = struct();
-summary.method      = method;
-summary.threshold   = thr;
-summary.rmsWindowMs = rmsWindowMsUsed;
-summary.mergeGapMs  = mergeGapMs;
-summary.minChannels = minCh;
-summary.padMs       = padMs;
-summary.fs          = Fs;
-summary.nSamples    = nSamples;
-summary.durationSec = nSamples / max(Fs, 1);
-summary.nChan       = numel(channelCounts);
-summary.channelNames = channelNames;
-summary.channelCounts = channelCounts;
-summary.channelPct  = 100 * channelCounts / max(nSamples, 1);
-summary.nBlanked    = nBlanked;
-summary.fraction    = nBlanked / max(nSamples, 1);
-summary.pctDuration = 100 * nBlanked / max(nSamples, 1);
-summary.nIntervals  = nIntervals;
-summary.intervals   = intervals;
-summary.files       = string({plan.name});
+summary = artifactSummary(res, det, Fs, channelNames, string({plan.name}));
 end

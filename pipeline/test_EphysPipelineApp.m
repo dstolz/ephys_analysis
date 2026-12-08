@@ -994,8 +994,8 @@ if S.sec("3", "scan, selection, plan")
         && isequal(app.ReviewDatasetRows, 1) && isequal(app.ReviewDatasetTable.Selection, 1), ...
         'the scan makes the dataset active: menu item checked, every tab''s Dataset box set, table row highlighted, its Review Datasets row selected');
     app.onDatasetCellSelection(struct('Indices', [1 1]));
-    check(contains(app.SortResultsLabel.Text, "manual") && size(app.ArtManualTable.Data, 1) == 1, ...
-        'selecting a row shows its sorting association and manual periods');
+    check(contains(app.SortResultsLabel.Text, "manual") && strcmp(app.ArtManualButton.Text, "Manual periods (1)..."), ...
+        'selecting a row shows its sorting association and counts its manual periods');
     check(isequal(app.SortPhyLamp.Color, [0.2 0.7 0.3]) && startsWith(app.SortPhyLabel.Text, "Modified in phy (saved ") ...
         && contains(app.SortPhyLabel.Text, "labeled 1 good, 1 mua, 1 noise") && startsWith(T.Sorting(1), "phy: 1 good unit,"), ...
         'a sort whose labels phy saved: green phy lamp, the labels counted, and "phy: 1 good unit" in the Project table');
@@ -1612,6 +1612,30 @@ end
 if S.sec("3a0c", "Artifacts tab: marking manual periods on the plot")
     app.selectTab(app.TabArtifacts);
     manual0 = dA.ManualArtifacts;
+    nm0 = size(manual0, 1);
+    check(strcmp(app.ArtManualButton.Text, sprintf("Manual periods (%d)...", nm0)) ...
+        && (isempty(app.ArtManualDialog) || ~isvalid(app.ArtManualDialog)) ...
+        && isempty(findall(groot, 'Type', 'figure', 'Tag', 'ManualArtifactsDialog')), ...
+        'the tab holds only Manual periods..., with the count; the list and Mark artifacts are in its window, not open yet');
+    for p = ["ManualDialogOnTop", "ManualDialogPosition"]
+        if AppPrefs.ispref(g, p); AppPrefs.rmpref(g, p); end
+    end
+    app.ArtManualButton.ButtonPushedFcn(app.ArtManualButton, []);
+    mdlg = app.ArtManualDialog;
+    check(isscalar(mdlg) && isvalid(mdlg) && string(mdlg.WindowStyle) == "alwaysontop" && app.ArtManualOnTopCheckBox.Value ...
+        && string(mdlg.Name) == "Manual periods: " + dA.Name && contains(app.ArtManualLabel.Text, dA.Name) ...
+        && size(app.ArtManualTable.Data, 1) == nm0 && ~app.ArtMarkButton.Value, ...
+        'Manual periods... opens its window: in front of the app but not modal, the active dataset''s periods listed');
+    app.ArtManualOnTopCheckBox.Value = false;
+    app.ArtManualOnTopCheckBox.ValueChangedFcn(app.ArtManualOnTopCheckBox, []);
+    check(string(mdlg.WindowStyle) == "normal" && ~AppPrefs.getpref(g, 'ManualDialogOnTop'), ...
+        'Keep on top of the app unticked: the app may cover the window; the choice is kept');
+    app.ArtManualOnTopCheckBox.Value = true;
+    app.ArtManualOnTopCheckBox.ValueChangedFcn(app.ArtManualOnTopCheckBox, []);
+    check(string(mdlg.WindowStyle) == "alwaysontop" && AppPrefs.getpref(g, 'ManualDialogOnTop'), 'ticked again: in front of the app');
+    app.ArtManualButton.ButtonPushedFcn(app.ArtManualButton, []);
+    check(app.ArtManualDialog == mdlg && numel(findall(groot, 'Type', 'figure', 'Tag', 'ManualArtifactsDialog')) == 1, ...
+        'Manual periods... again brings the open window to the front: no second one');
     check(isempty(app.ArtView.win) && strcmp(app.ArtMarkButton.Enable, 'off') && strcmp(app.ArtViewGotoField.Enable, 'on') ...
         && ~isprop(app, 'ArtViewTabs') && ~isprop(app, 'VizArtButton') ...
         && any(contains(string(get(findobj(ax, 'Type', 'text'), 'String')), "Go to (s)")), ...
@@ -1644,6 +1668,7 @@ if S.sec("3a0c", "Artifacts tab: marking manual periods on the plot")
     mA = readJsonFile(dA.manifestFile());
     check(inFlight && size(dA.ManualArtifacts, 1) == 2 && max(abs(dA.ManualArtifacts(2, :) - [0.005 0.009])) < 1e-9 ...
         && isequal(dA.ManualArtifacts(1, :), manual0) && size(app.ArtManualTable.Data, 1) == 2 ...
+        && strcmp(app.ArtManualButton.Text, "Manual periods (2)...") && contains(app.ArtManualLabel.Text, "(2, saved") ...
         && isequal(size(mA.manual_artifacts), [2 2]) && isempty(findobj(ax, 'Tag', 'artMarkBand')) ...
         && isempty(app.Fig.WindowButtonMotionFcn) && nOf(colManual) == 2 && app.ArtView.mark.on, ...
         'a drag over the plot marks a period (a purple band while dragging): saved in the manifest, listed, shaded purple');
@@ -1785,6 +1810,29 @@ if S.sec("3a0c", "Artifacts tab: marking manual periods on the plot")
     check(isempty(app.ArtView.free) && app.ArtView.win.k == 1 && app.ArtViewSpinner.Value == 1, ...
         'Next from a stretch: the first artifact after its start');
 
+    % The window: Esc in it stops marking, as over the plot; closing it
+    % stops marking too (its button goes with it) and keeps where it was.
+    mdlg.WindowKeyPressFcn(mdlg, kEvt('escape', {}));
+    check(~app.ArtView.mark.on && ~app.ArtMarkButton.Value && isequal(ax.Interactions, pan0), ...
+        'Esc in the Manual periods window turns marking off');
+    app.ArtMarkButton.Value = true;
+    app.ArtMarkButton.ValueChangedFcn(app.ArtMarkButton, []);
+    pMoved = fitToScreen([60 80 420 460]);
+    mdlg.Position = pMoved;   % as if moved and resized
+    mdlg.CloseRequestFcn(mdlg, []);
+    check(~isvalid(mdlg) && ~app.ArtView.mark.on && strcmp(app.Fig.Pointer, 'arrow') && isequal(ax.Interactions, pan0) ...
+        && isequal(AppPrefs.getpref(g, 'ManualDialogPosition'), pMoved), ...
+        'closing the window turns marking off and remembers where it was left (ManualDialogPosition)');
+    app.drawArtifactView();
+    check(app.ArtView.win.k == 1, 'with the window closed the plot still draws');
+    app.onManualArtifacts();
+    mdlg = app.ArtManualDialog;
+    check(max(abs(mdlg.Position - pMoved)) <= 2 && ~app.ArtMarkButton.Value && strcmp(app.ArtMarkButton.Enable, 'on') ...
+        && size(app.ArtManualTable.Data, 1) == nm0, ...
+        'the next window opens there, its periods listed, Mark artifacts off and ready on the window drawn');
+    app.ArtMarkButton.Value = true;
+    app.ArtMarkButton.ValueChangedFcn(app.ArtMarkButton, []);
+
     % Marking stops on leaving the tab or the dataset, and is refused during a run.
     app.selectTab(app.TabProject);
     check(~app.ArtView.mark.on && ~app.ArtMarkButton.Value && isequal(ax.Interactions, pan0), ...
@@ -1807,6 +1855,12 @@ if S.sec("3a0c", "Artifacts tab: marking manual periods on the plot")
     app.selectDataset(1, Reset=true);
     dA.ManualArtifacts = manual0; dA.writeManifest();   % as the fixture had it
     app.refreshManualArtifactsTable();
+    check(isvalid(mdlg) && size(app.ArtManualTable.Data, 1) == nm0 && contains(app.ArtManualLabel.Text, app.currentDataset().Name), ...
+        'the window follows the active dataset');
+    mdlg.CloseRequestFcn(mdlg, []);
+    for p = ["ManualDialogOnTop", "ManualDialogPosition"]
+        if AppPrefs.ispref(g, p); AppPrefs.rmpref(g, p); end
+    end
     app.selectTab(app.TabProject);
 end
 
@@ -2071,7 +2125,11 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.ArtView.win = []; app.ArtView.free = [];
     app.drawArtifactView();
     check(isempty(app.ArtViewGotoField.Value), 'nothing on the plot: Go to (s) is empty, so any time typed (0 too) is a change');
+    lastwarn('');
     app.onICAComponents();
+    [~, wid] = lastwarn();
+    check(~strcmp(wid, 'MATLAB:class:DestructorError'), ...
+        'ICA components... works out the model under its progress dialog without a cleanup warning');
     dlg = app.ICADialog;
     dlg.Fig.Visible = 'off';
     w = app.ArtView.win;
@@ -2238,7 +2296,11 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.ICAComponentsField.Value = 2;
     app.onArtifactControlsChanged();
     app.applyArtifactConfigToProject();
+    lastwarn('');
     app.showArtifactView([0 0.012]);
+    [~, wid] = lastwarn();
+    check(~strcmp(wid, 'MATLAB:class:DestructorError'), ...
+        'the plot''s fit closes the progress dialog it made, without a cleanup warning');
     w8 = app.ArtView.win;
     check(string(dA.ICAState.key) ~= kAuto && isfield(w8, 'ica') && ~isempty(w8.ica) && ~w8.ica.reviewed ...
         && contains(subOf(), "NOT ICA denoised (components not reviewed)"), ...
@@ -2331,6 +2393,58 @@ if S.sec("3a0f", "Artifacts tab: the strip of the whole recording under the plot
     shA = shadeOf(colAuto);
     check(strcmp(vbox.Visible, 'off') && isscalar(shA) && all(isnan(shA.XData(:))), ...
         'a dataset change clears the preview from the strip, and its box');
+    app.selectTab(app.TabProject);
+end
+
+if S.sec("3a0g", "Artifacts tab: a detection the precompute kept shows at once")
+    % The precompute after a copy (SessionPrecompute) keeps the detection of
+    % the config with its per-channel counts; when the app hears the dataset
+    % is done (pollPrecompute) it reads its manifest again and the tab shows
+    % the detection without reading the recording. Detect / Preview then
+    % shows it too, while the settings are those it was made with.
+    scanned();
+    artFile = EphysPipeline.artifactsFile(dA);
+    manText = fileread(dA.manifestFile());
+    app.selectTab(app.TabProject);
+    app.selectDataset(1, Reset=true);
+    if isfile(artFile); delete(artFile); end
+    app.ArtMethodDropDown.Value = 'microvolts';
+    app.ArtThresholdField.Value = 6300;
+    app.ArtMinChannelsField.Value = 1;
+    app.onArtifactControlsChanged();
+    app.selectTab(app.TabArtifacts);
+    check(~app.ArtView.previewed, 'nothing kept yet: the tab waits for Detect / Preview');
+    R = SessionPrecompute.run(dA.Folder, Config=app.Config, Steps="artifacts", LogFcn=@(~) []);
+    check(R.Artifacts == "computed" && isfile(artFile), 'the precompute keeps the detection of the app''s settings');
+    app.PrecomputeJob = struct('Done', true, 'State', "done", 'Results', R, 'Applied', 0, ...
+        'Folders', string(dA.Folder), 'LogFile', fullfile(root, 'precompute_log.txt'), 'Fraction', 1, 'Message', "");
+    app.pollPrecompute();                       % as its timer hears the hidden MATLAB's last word
+    smK = dA.analyzeArtifacts();
+    check(app.ArtView.previewed && isequal(size(app.ArtView.intervals), size(smK.intervals)) ...
+        && max(abs(app.ArtView.intervals - smK.intervals), [], 'all') < 1e-9 && size(smK.intervals, 1) > 1 ...
+        && startsWith(app.ArtStatusLabel.Text, "Kept detection of " + dA.Name) ...
+        && isequal(app.ArtView.summary.channelCounts, smK.channelCounts) && app.ArtSummaryLabel.Text ~= "", ...
+        'the dataset done, the tab shows the kept detection: its artifacts and per-channel counts, the recording not read');
+    check(startsWith(app.CopyPrecomputeStatusLabel.Text, "Precompute done at") ...
+        && contains(app.CopyPrecomputeStatusLabel.Text, "1 dataset(s): 1 computed") && isempty(app.PrecomputeJob), ...
+        'the Copy tab says the precompute is done');
+    app.selectDataset(1, Reset=true);           % the tab shows another dataset, or the same again
+    check(app.ArtView.previewed && startsWith(app.ArtStatusLabel.Text, "Kept detection of"), ...
+        'shown again on selecting the dataset');
+    app.onDetectArtifacts();
+    check(app.ArtView.previewed && startsWith(app.ArtStatusLabel.Text, "Kept detection of"), ...
+        'Detect / Preview with the same settings shows the kept detection');
+    app.ArtThresholdField.Value = 6000;
+    app.onArtifactControlsChanged();
+    app.selectDataset(1, Reset=true);
+    check(~app.ArtView.previewed, 'another threshold: the kept detection is not shown');
+
+    delete(artFile);                            % as the other sections expect: nothing kept
+    fid = fopen(dA.manifestFile(), 'w'); fwrite(fid, manText, 'char'); fclose(fid);
+    dA.applyManifest();
+    app.applyArtifactsSection(art0);
+    app.onArtifactControlsChanged();
+    app.selectDataset(1, Reset=true);
     app.selectTab(app.TabProject);
 end
 
@@ -4686,10 +4800,12 @@ if S.sec("6", "a config for another root; a rescan; the Visualize tab")
     wArt = app.ArtView.win;
     check(app.Tabs.SelectedTab == app.TabArtifacts && isstruct(wArt) && wArt.k == 0 ...
         && abs(app.ArtView.free(1) - 0.002) < 1 / Fs && abs(diff(app.ArtView.free) - 0.004) < 2 / Fs ...
-        && app.ArtView.mark.on && app.ArtMarkButton.Value, ...
-        'Mark manual periods opens the Artifacts tab''s plot on the stretch shown here, with marking on');
+        && app.ArtView.mark.on && isvalid(app.ArtManualDialog) && app.ArtMarkButton.Value, ...
+        'Mark manual periods opens the Artifacts tab''s plot on the stretch shown here, and its Manual periods window with marking on');
     app.selectTab(app.TabVisualize);
-    check(~app.ArtView.mark.on, 'and coming back to Visualize stops marking');
+    check(~app.ArtView.mark.on && ~app.ArtMarkButton.Value, 'and coming back to Visualize stops marking');
+    app.ArtManualDialog.CloseRequestFcn(app.ArtManualDialog, []);
+    if AppPrefs.ispref(g, 'ManualDialogPosition'); AppPrefs.rmpref(g, 'ManualDialogPosition'); end
     app.applyArtifactsSection(cfgB.Artifacts);
     app.onArtifactControlsChanged();
     fM1 = fullfile(root2, 'recM001_260101_120000'); mkdir(fM1);

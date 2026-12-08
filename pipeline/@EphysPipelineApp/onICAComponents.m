@@ -29,9 +29,11 @@ function onICAComponents(obj)
 %   nothing on the plot (no preview, no Go to), it shows 2 s from the
 %   middle of the recording when the window opens. The
 %   window's time course and spectrum are over the stretch the plot shows
-%   (read from the window the plot holds, else as stored). It opens modal
-%   or not as its Modal box was last left (preference ICADialogModal,
-%   default not modal, so the plot can be used beside it).
+%   (read from the window the plot holds, else as stored). The window stays
+%   above the app without blocking it, so the plot can be zoomed, panned
+%   and paged without hiding it, and opens where the last one was when it
+%   closed (preference ICADialogPosition; centered on the app the first
+%   time).
 %
 %   See also ICAComponentsDialog, prepareICAInDialog, refreshICAPanel,
 %   refreshArtifactICA, EphysDataset.prepareICA, icaSuggest.
@@ -119,9 +121,10 @@ if isstruct(w) && ~isfield(w, 'error') && ~isempty(w.X)
     tSec = (w.s0 + size(w.X, 1) / 2) / w.Fs;
     wSec = size(w.X, 1) / w.Fs;
 end
-modal = false;
-if AppPrefs.ispref(obj.PrefGroup, 'ICADialogModal')
-    modal = isequal(AppPrefs.getpref(obj.PrefGroup, 'ICADialogModal'), true);
+g = obj.PrefGroup;   % a value: OnClose may run as the app closes
+pos = [];
+if AppPrefs.ispref(g, 'ICADialogPosition')
+    pos = AppPrefs.getpref(g, 'ICADialogPosition');   % checked by the window: [] or a bad value centers it on the app
 end
 obj.ICADialogDataset = d;
 obj.ICADialog = ICAComponentsDialog(st, Remove=d.ICARemove, Source=d.ICARemoveSource, Dataset=d.Name, ...
@@ -129,7 +132,7 @@ obj.ICADialog = ICAComponentsDialog(st, Remove=d.ICARemove, Source=d.ICARemoveSo
     ReadFcn=@(off, n) readAsStored(obj, d, off, n), ...   % as stored: no ICA, no reference
     Rules=rules, FitFcn=@(pd) refitICA(obj, d, pd), OnSave=@(remove) saveICAChoice(obj, d, remove), ...
     OnChange=@() obj.refreshArtifactICA(), Time=tSec, Window=wSec, ...
-    Modal=modal, OnModalChanged=@(tf) AppPrefs.setpref(obj.PrefGroup, 'ICADialogModal', logical(tf)), ...
+    Position=pos, OnClose=@(p) AppPrefs.setpref(g, 'ICADialogPosition', p), ...
     Message=voided, Parent=obj.Fig);
 try
     w = obj.ArtView.win;

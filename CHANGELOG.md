@@ -100,6 +100,13 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp, ICA components window: the window now always stays in front of the app (`WindowStyle`
+  `"alwaysontop"`) without blocking it, so the Artifacts plot can be zoomed, panned and paged while the window stays
+  visible; before, a click on the plot brought the app in front and hid the window. The **Modal** box is gone
+  (preference `ICADialogModal` no longer read). The window opens where the last one was left, at its size
+  (preference `ICADialogPosition`), so once moved off the plot it stays off it. `ICAComponentsDialog` takes
+  `Position` and `OnClose(POSITION)`, and no longer takes `Modal` or `OnModalChanged` or has `setModal` or `Modal`.
+
 - EphysPipelineApp, Project tab: **Clear ticks (= all)** is now **Clear all ticks**. It does the same thing, and its
   tooltip still says that with no row ticked a run takes all the datasets.
 
@@ -183,6 +190,13 @@ says how to cut a release.
 
 ### Added
 
+- EphysPipelineApp, Artifacts tab: a strip of the whole recording under the plot, as on the Visualize tab. It
+  draws the recording's signal as stored, the detected artifacts of the last preview (orange) and the manual
+  periods (purple), and a blue box where the plot is. A click on it shows that time in the plot: the detected
+  artifact clicked, else the recording around it (2 s, or as wide as the stretch shown). The signal comes from
+  the recording's envelope (`<Name>_envelope_recording.dat`, shared with the Visualize tab), built in the
+  background while the tab is showing when there is none yet. The strip is a class of its own,
+  `EphysTraceOverview`, which the Visualize tab's viewer (`EphysTraceViewer`) now draws its strip with too.
 - EphysPipelineApp, Artifacts tab, ICA: **Fit ticked** fits the ICA model of every ticked dataset in one go, under
   one cancelable progress dialog, and keeps each in `<Name>_ica.mat`. A batch of datasets can then be reviewed one
   after another without a fit between them: **ICA components...** reads each model back. A model already kept for

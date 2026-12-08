@@ -1593,6 +1593,7 @@ outside the tabs.
 | Dataset (above the tabs) | the active dataset, the same choice as the Dataset menu and the other tabs' Dataset boxes |
 | **Detect / Preview** | `analyzeArtifacts` over the active dataset (streamed, read-only; on the process pool when the Run tab's **Parallel** box is ticked): summary + per-channel table, and the detected artifacts in the viewer. With ICA on, the model is worked out first; if that replaces the model an open **ICA components...** window shows (an ICA setting changed), the window is closed, its unsaved ticks dropped, and the status bar says so |
 | Detected artifacts: ◀ / number / ▶, Go to (s), Context (ms), Channels, Shank, Color by shank, Scale, **Shade artifacts**, **Reset view** | the artifact viewer (display only, below) |
+| The strip under the plot | display only: the whole recording; a click shows that time in the plot (*The whole recording*, below) |
 | **Measure**, the **Selection** tab | display only: a stretch dragged over the plot, scored by every detection method (*Measuring a stretch*, below) |
 | Ctrl+drag on the viewer, **Restore bounds** | the active dataset's `ArtifactAdjustments`: detected artifacts with their onset or offset moved by hand (written to its manifest; *Moving a detected artifact's bounds*, below) |
 | Manual periods table, **Mark artifacts**, **Clear all** | the active dataset's `ManualArtifacts` (written to its manifest); **Mark artifacts** marks them on the viewer's plot (*Marking manual periods*, below), **Clear all** removes them all, after asking (it cannot be undone) |
@@ -1699,6 +1700,27 @@ stretch, PgDn / PgUp page to the next / previous stretch as wide and End /
 Home go to the recording's end / start; ◀ / ▶ go back to the detected
 artifacts (the last before the stretch, the first after its start).
 
+**The whole recording.** The strip under the plot shows the active
+dataset's recording from start to end, as the Visualize tab's overview strip
+does: its signal, the detected artifacts of the last preview shaded orange
+(with any bounds moved by hand) and the manual periods purple, each at least a
+pixel wide, and a blue box where the plot is. Click it to show that time in
+the plot: the detected artifact clicked (within three pixels of it, the
+nearest), with its **Context**, or else a stretch of the recording around the
+time clicked, as **Go to (s)** shows it (2 s, or as wide as the stretch
+already shown). Only a plain left click counts. It works before any preview,
+so it is also a quick way to find a place to mark a manual period. The signal
+is the recording as stored, with no ICA and no reference, so it stays put
+while the settings on the left change, and a broad artifact a reference would
+cancel still shows; per pixel column it is the median, over the channels a run
+keeps, of each channel's min and max. It is drawn from the recording's
+envelope, `<Name>_envelope_recording.dat`, the file the Visualize tab uses for
+the recording read as stored (*Envelope*, under [Visualize](#visualize)).
+When there is none yet, the tab builds it in the background while it is
+showing (the strip's caption says how far; the strip can be used meanwhile),
+unless the Visualize tab is already building it, and draws the signal once it
+is there. Another active dataset stops the build, and so does closing the app.
+
 **Probe layout.** With a probe (the dataset's, assigned on the Probe tab, else
 the config's default probe), *Order channels by probe layout* is ticked by
 default. The lanes are then drawn as
@@ -1736,6 +1758,7 @@ default.
 | drag, click (with **Measure** on) | select a stretch and score it; clear the selection (below) |
 | Esc | turn **Mark artifacts** or **Measure** off |
 | right-click a lane | mark its channel bad or not; **Leave out bad channels** (above) |
+| click the strip under the plot | show the detected artifact clicked, or the recording around that time (*The whole recording*, above) |
 
 The voltage scale carries over from one artifact to the next until **Reset
 view** or a new **Scale**; with Manual the voltage keys change **Lanes**.
@@ -1989,11 +2012,12 @@ components: <dataset name>*.
   loaded, **ICA components...** pressed again, or **Fit ticked**, **Detect /
   Preview** or the Visualize tab fitting the model again), its unsaved
   ticks are dropped and the plot goes back to the saved choice too.
-- **Modal**, beside the buttons: ticked, the window stays in front and the
-  app cannot be used until it closes; unticked (the default), you can zoom,
-  pan, step and page the Artifacts plot with the usual keys and the mouse
-  while the window is open (click the plot first, so the app has the
-  keyboard). The choice is remembered.
+- **The window stays in front of the app**, but does not block it: you can
+  zoom, pan, step and page the Artifacts plot with the usual keys and the
+  mouse while the window is open (click the plot first, so the app has the
+  keyboard), and the window stays visible. Move it off the plot (and resize
+  it): the next one opens where you left it. A message the app shows while
+  the window is over it can be hidden behind it; move the window to see it.
 
 **How to judge a component.** These are guides, not rules; look at the
 recording before and after.
@@ -3548,7 +3572,11 @@ signal or dataset stops the build (its partial file is deleted), and so does
 closing the app; the next time the signal is shown the build starts again. Once
 built, a view wider than one full-rate read is drawn from the coarsest level
 with a block per pixel column or less (the status line says "drawn from the
-envelope"), and the overview strip shows the signal. The envelope holds the
+envelope"), and the overview strip shows the signal. The Artifacts tab's strip
+under its plot draws the recording as stored from the same file
+(`<Name>_envelope_recording.dat`), and builds it there when it is missing. The
+strip is an [`EphysTraceOverview`](../pipeline/EphysTraceOverview.m) on both
+tabs. The envelope holds the
 samples as stored, so a view wider than one read needs the display filter off
 and the reference *As the pipeline* or *None*; with either set, the view stays
 within one read and the status line says why. The cache is used only while its
@@ -4361,7 +4389,7 @@ preference: its settings live in its own file, which its Windows task reads.
 | `<outputFolder>/<Name>.bin` (or `<Name>_ks4.bin`; in `Sorting.BinDir` instead of the output folder when that is set) + `.json`, `<outputFolder>/kilosort4/{settings.json, run_ks4.py, ks4_launch.cmd, ks4_run.log, ks4_status.json, ks4_exit.txt}` and the phy files (plus `<probe>_excluded.json` with excluded channels, `<probe>_spaced.json` with `shank_spacing`, and `previous_<yyyyMMdd_HHmmss>/` holding an earlier sort's curation) | Sorting (a dry run writes only `settings.json` and `run_ks4.py`, into `kilosort4/dryrun/`) |
 | `<outputFolder>/<Name>_artifacts.json` | Artifacts (cache) |
 | `<outputFolder>/<Name>_ica.mat` | ICA denoising: the fitted model, written by the first read of the recording with ICA on (**ICA components...**, **Fit ticked**, **Detect / Preview**, a run). It is a record of what the components were taken from, not a disposable cache, and is kept with the manifest |
-| `<outputFolder>/<Name>_envelope_<what>.dat` (a `.partial` file while it is built) | Visualize, in the background, the first time it shows a signal: the min / max that wide views and the overview strip draw ([format](file-formats.md#signal-envelope-name_envelope_whatdat)) |
+| `<outputFolder>/<Name>_envelope_<what>.dat` (a `.partial` file while it is built) | Visualize, in the background, the first time it shows a signal, and the Artifacts tab (the recording as stored) the first time it shows a dataset: the min / max that wide views and the overview strips draw ([format](file-formats.md#signal-envelope-name_envelope_whatdat)) |
 | `<Name>_extract_<TYPE>.mat` (or `<Name>_extract.mat`), `<Name>_spikes.mat`, `<Name>.nwb` (+ `<Name>_nwbinspector.json`) | Signals, Spikes, Export |
 | the analysis config's figure files (by default `<output root, else project root>/analysis/<Name>_<Plot>.png` / `.svg`), its report beside them (by default `<output root, else project root>/analysis/analysis_report.html`) and `<report folder>/analysis_runs/<runId>_<name>.json` | Analysis (a dry run writes nothing) |
 | `cluster_notes.tsv`, `quality_metrics.json`, `quality_report.html` in the sorted-output folder | a Review **Notes** edit; loading a sort on the Review tab (the metrics' cache); Review **QC report** |
@@ -4416,7 +4444,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
 | `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab |
 | `syncArtSettingsTabs.m`, `private/stateGlyph.m` | Artifacts tab: the signs on its settings tabs (Bad channels, ICA, Reference, Detection), from the config's issues about each tab's fields and the tab's red lines; the sign after a tab's name, shared with the tab strip (`stateGlyph`) |
-| `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/artifactColors.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`); the orange / purple of the two kinds, shared with Visualize (`artifactColors`) |
+| `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/artifactColors.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`) |
 | `onLocalReference.m`, `saveLocalReference.m`, `refreshReferencePanel.m`; `pipeline/LocalReferenceDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [local reference](#local-reference) (the window on the active dataset's probe, saving the map on it or on the ticked datasets, the Reference tab's line); the window draws the probe with the analysis app's `ProbePicker` (its `OnClick` hook and `paintGroups` colors) |
 | `onICAComponents.m`, `onICAFitTicked.m`, `refreshICAPanel.m`, `refreshArtifactICA.m`, `private/icaReviewProblems.m`, `private/prepareICAInDialog.m`, `private/vizWithoutICA.m`, `private/icaDialogOn.m`, `private/closeICADialog.m`, `private/artICAModel.m`, `private/artICASignal.m`, `private/artICAKey.m`; `pipeline/ICAComponentsDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [ICA denoising](#artifacts) tab and the [ICA components window](#ica-components) on the active dataset (the model fitted under a progress dialog, the choice saved on the dataset and its manifest, the tab's line, what a preview or a run would stop on); the window draws the weights with `ProbePicker`; the Artifacts plot's ICA view follows its ticks and the component it shows (`refreshArtifactICA`, from the window read as stored: `artICASignal`), and goes back to the saved choice when the app closes the window (`closeICADialog`); a model the plot must fit is fitted under a progress dialog with Cancel (`artICAModel`) |
 | `routeFigureInput.m` | shares the figure's wheel, key and button callbacks between the Artifacts tab's plot and the Visualize viewer |
@@ -4426,7 +4454,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `onSpikesPreview.m`, `syncSpikesEnableStates.m` | Spikes tab |
 | `onBrowseExportOutput.m` | Export tab (output folder) |
 | `buildAnalysisTab.m`, `gatherAnalysisSection.m`, `applyAnalysisSection.m`, `onAnalysisControlsChanged.m`, `onBrowseAnalysisConfig.m`, `onOpenAnalysisConfig.m`, `refreshAnalysisSummary.m`, `onOpenAnalysisOutput.m` | Analysis tab (the analysis config, its summary, Open in the analysis app, Open report / figures folder) |
-| `onPlotVisualization.m`, `applyVizSettings.m`, `onVizControlsChanged.m`, `onVizViewChanged.m`, `onVizInput.m`, `onVizButtonDown/Up.m`, `refreshVizShading.m`, `vizDetectedIntervals.m`, `updateVizArtStatus.m`, `syncVizDataset.m`, `loadVizEvents.m`, `onVizReadEvents.m`, `onVizSaveSVG.m`, `showVizHelp.m`; `pipeline/EphysTraceViewer.m`, `pipeline/EphysTraceSource.m`, `pipeline/EphysTraceEnvelope.m` | Visualize tab: loading the active dataset's signals and spikes, the controls, the wheel / keys / drags, the shading (`vizDetectedIntervals`: the Artifacts preview's intervals the plot shades, or why none; `updateVizArtStatus`: their counts, and whether the last run's match the current settings); the digital-input events and Read events; Save view as SVG; the "?" window of mouse and key controls; the viewer, the windowed sources behind it and their envelopes (min / max cached on disk, built in the background) |
+| `onPlotVisualization.m`, `applyVizSettings.m`, `onVizControlsChanged.m`, `onVizViewChanged.m`, `onVizInput.m`, `onVizButtonDown/Up.m`, `refreshVizShading.m`, `vizDetectedIntervals.m`, `updateVizArtStatus.m`, `syncVizDataset.m`, `loadVizEvents.m`, `onVizReadEvents.m`, `onVizSaveSVG.m`, `showVizHelp.m`; `pipeline/EphysTraceViewer.m`, `pipeline/EphysTraceOverview.m`, `pipeline/EphysTraceSource.m`, `pipeline/EphysTraceEnvelope.m`, `pipeline/private/setupTraceAxes.m`, `pipeline/private/plotPixels.m` | Visualize tab: loading the active dataset's signals and spikes, the controls, the wheel / keys / drags, the shading (`vizDetectedIntervals`: the Artifacts preview's intervals the plot shades, or why none; `updateVizArtStatus`: their counts, and whether the last run's match the current settings); the digital-input events and Read events; Save view as SVG; the "?" window of mouse and key controls; the viewer, its overview strip (`EphysTraceOverview`, also under the Artifacts plot), the windowed sources behind it and their envelopes (min / max cached on disk, built in the background) |
 | `buildFlowTab.m`, `refreshFlowChart.m`, `flowChartHTML.m`, `flowOverviewHTML.m`, `onFlowViewChanged.m`, `onFlowLayoutChanged.m`, `onSaveFlowChart.m`, `onOpenFlowChartInBrowser.m`, `onFlowNavigate.m`, `flowNavControls.m`, `clearFlowHighlight.m` | Diagram tab: the page in the view picked, drawn by [`PipelineDiagram`](../pipeline/@PipelineDiagram/PipelineDiagram.m), a plain class the app calls (`detail`: every parameter; `overview`: the data flow; `manifest`: a dataset's manifest, for the manifest viewer; `private/grid*`: the grid those two share, laid out and routed there; `zoomFrame`: the zoom and pan, kept per view by the app), save / open, a box's click |
 | `buildCopyTab.m`, `onCopyFind.m`, `onCopyRun.m`, `refreshCopyTable.m`, `onCopyTableEdited.m`, `onCopyStitch.m`, `onCopyUnstitch.m`, `onBrowseCopyFolder.m`, `copyLog.m`, `onCopyCancel.m`, `startCopyMonitor.m`, `stopCopyMonitor.m`, `pollCopyJob.m`, `setCopyRunning.m`, `applyCopyResult.m`, `finishCopyRun.m`, `showCopyProgress.m`, `copySummaryText.m`, `refreshCopySchedule.m`, `onCopyScheduleSave.m`, `onCopyScheduleRemove.m`, `onCopyScheduleRunNow.m`, `onCopyScheduleLog.m`; `pipeline/findCopySessions.m`, `pipeline/stitchCopySessions.m`, `pipeline/copySessions.m`, `pipeline/copy_engine.ps1`, `pipeline/stitchEpsychSessions.m`, `pipeline/CopySchedule.m` | Copy tab, the pairing / stitching / copy functions it calls, the detached copy engine, and the scheduled copy (its Windows task and what each run does) |
 | `loadReviewResults.m`, `renderReviewPlots.m`, `syncReviewDataset.m`, `showReviewSorts.m`, `onReviewSortEdited.m`, `reviewSortChoice.m`, `onReviewUseSort.m`, `private/reviewSorts.m`, `private/sorterOfSort.m`, `showReviewUnits.m`, `refreshReviewDatasets.m`, `onReviewDatasetSelected.m` | Review tab (`refreshReviewDatasets`: the Datasets table, each dataset's sort read once and kept; `onReviewDatasetSelected`: a row click makes its dataset active; `reviewSorts`: the active dataset's sorts and the one to show; `onReviewSortEdited` / `reviewSortChoice`: a row's Sort cell picks which of the dataset's sorts the tab loads when it shows the dataset, kept per dataset, for review only; `showReviewSorts`: whether Use this sort is on; `onReviewUseSort`: the sort shown made the dataset's own; `showReviewUnits`: the units table in its sort, the selected unit's row kept) |

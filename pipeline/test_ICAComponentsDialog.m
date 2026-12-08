@@ -17,8 +17,9 @@ function test_ICAComponentsDialog()
 %     4b. OnChange is called after a tick, Suggest, Clear, a pick, Fit
 %        again and once at close (Save, Cancel), with remove(), Selected
 %        and isOpen() as they are then; an OnChange that errors is shown;
-%        Modal: not modal by default, Modal=true, the Modal box
-%        (setModal) and OnModalChanged
+%        the window opens at Position, and OnClose gets where it was left,
+%        once (Cancel, deleted); a Position that is not one, an OnClose
+%        that errors: no error
 %     5. a stretch past the end or before the start, a bad time, a ReadFcn
 %        that errors, a read of the wrong size: a message, never an error
 %     6. Save calls OnSave with the sorted ticks and closes; an OnSave
@@ -81,7 +82,7 @@ nReads = 0;
 saved = {};
 gotPd = {};
 seen = struct('remove', {}, 'selected', {}, 'open', {});   % what OnChange saw (noteChange)
-modalSeen = {};                                              % what OnModalChanged got (noteModal)
+closeSeen = {};                                              % what OnClose got (noteClose)
 victim = [];                                                 % the window fitWhileGone deletes or closes
 nChange = 0;                                                 % OnChange calls (countChange)
 windows = {};    % an onCleanup per window: emptied at the end of each section, which deletes them
@@ -91,8 +92,8 @@ nReads = 0;
 dlg = openDlg(st, Remove=2, Source="manual", ReadFcn=@readX, Rules=rules);
 check(isempty(dlg.Picker), 'no probe: no ProbePicker');
 check(nReads == 0, 'nothing read while no component is picked');
-check(string(dlg.Fig.WindowStyle) == "normal" && ~dlg.Modal && ~dlg.Ctl.Modal.Value ...
-    && string(dlg.Fig.Visible) == "off", 'not modal by default (the app usable beside it), built hidden');
+check(string(dlg.Fig.WindowStyle) == "alwaysontop" && ~isfield(dlg.Ctl, 'Modal') ...
+    && string(dlg.Fig.Visible) == "off", 'kept on top of the app, not modal (the app usable beside it), built hidden');
 D = sortrows(dlg.Ctl.Table.Data, 'Component');
 check(isequal(D.Component, (1:nC).'), 'one row per component');
 check(isequal(D.Remove, [false; true; false; false]), 'Remove ticked as given');
@@ -203,7 +204,7 @@ check(nReads == 1 && dlgT.TimeSec == 4 && dlgT.WindowSec == 1 ...
     && max(abs(dlgT.Plots.TimeLine.XData(:) - (3500 + (0:999).') / Fs)) <= 1e-12, ...
     'Time and Window at open: the stretch the caller shows (3.5 to 4.5 s)');
 
-fprintf('\n== 4b. OnChange, Modal ==\n');
+fprintf('\n== 4b. OnChange, Position, OnClose ==\n');
 seen = struct('remove', {}, 'selected', {}, 'open', {});
 dlg = openDlg(st, ReadFcn=@readX, Rules=rules, OnSave=@onSave, FitFcn=@() st);
 dlg.OnChange = @() noteChange(dlg);
@@ -235,16 +236,30 @@ catch
 end
 check(~threw && isequal(dlg.remove(), 2) && contains(string(dlg.Ctl.Message.Text), "the plot is gone"), ...
     'an OnChange that errors: the tick kept, the error shown, never thrown');
-modalSeen = {};
-dlg = openDlg(st, ReadFcn=@readX, Modal=true, OnModalChanged=@(tf) noteModal(tf));
-check(dlg.Modal && string(dlg.Fig.WindowStyle) == "modal" && dlg.Ctl.Modal.Value, 'Modal=true: modal, the box ticked');
-dlg.Ctl.Modal.Value = false;
-dlg.Ctl.Modal.ValueChangedFcn(dlg.Ctl.Modal, []);   % as a click on the box
-check(~dlg.Modal && string(dlg.Fig.WindowStyle) == "normal" && isequal(modalSeen, {false}), ...
-    'the Modal box unticked: not modal, OnModalChanged(false) to remember it');
-dlg.setModal(true);
-check(dlg.Modal && string(dlg.Fig.WindowStyle) == "modal" && dlg.Ctl.Modal.Value && numel(modalSeen) == 1, ...
-    'setModal(true): modal, the box follows; OnModalChanged only for the box');
+closeSeen = {};
+p = fitToScreen([120 90 900 520]);
+dlg = openDlg(st, ReadFcn=@readX, Position=p, OnClose=@(pos) noteClose(pos));
+check(isequal(dlg.Fig.Position, p), 'Position: the window opens there');
+q = fitToScreen([150 110 860 500]);
+dlg.Fig.Position = q;   % as if moved and resized
+dlg.cancel();
+delete(dlg);
+check(numel(closeSeen) == 1 && isequal(closeSeen{1}, q), ...
+    'Cancel: OnClose once, with where the window was left (deleting it then calls nothing)');
+closeSeen = {};
+dlg = openDlg(st, ReadFcn=@readX, Position=p, OnClose=@(pos) noteClose(pos));
+delete(dlg);
+check(numel(closeSeen) == 1 && isequal(closeSeen{1}, p), 'the window deleted (as the app does): OnClose too');
+dlgD = openDlg(st, ReadFcn=@readX);
+dlg = openDlg(st, ReadFcn=@readX, Position=[1 2 3], OnClose=@(q) error('test:Close', 'the preferences are gone'));
+check(isequal(dlg.Fig.Position, dlgD.Fig.Position), 'a Position that is not one: where it opens without one');
+threw = false;
+try
+    dlg.cancel();
+catch
+    threw = true;
+end
+check(~threw && ~dlg.isOpen(), 'an OnClose that errors: the window closes all the same, no error');
 windows = {};
 dlg = openDlg(st, ReadFcn=@readX);
 
@@ -431,8 +446,8 @@ end
         seen(end + 1) = struct('remove', d.remove(), 'selected', d.Selected, 'open', d.isOpen());
     end
 
-    function noteModal(tf)
-        modalSeen{end + 1} = tf;
+    function noteClose(pos)
+        closeSeen{end + 1} = pos;
     end
 
     function s = fitWith(pd)

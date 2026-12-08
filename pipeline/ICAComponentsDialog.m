@@ -23,7 +23,7 @@ classdef ICAComponentsDialog < handle
     %         Dataset=ds.Name, Probe=probe, NumChannels=ds.NumChannels, NumSamples=ds.NumSamples, ...
     %         ReadFcn=@(off, n) ds.readWindowUV(off, n, Reference=false), Rules=rules, ...
     %         FitFcn=@() ds.prepareICA(Refresh=true), OnSave=@(remove) keep(remove), ...
-    %         OnChange=@() redraw(), Modal=false, Parent=fig);
+    %         OnChange=@() redraw(), Position=lastPos, OnClose=@(pos) keepPos(pos), Parent=fig);
     %
     %   ST is the state of EphysDataset.prepareICA (the icaFit model's
     %   fields: U, A, mean, Fs, rank, measures, ...; plus key and channels,
@@ -68,18 +68,23 @@ classdef ICAComponentsDialog < handle
     %     Time         the middle of the stretch at open (s; default NaN:
     %                  the middle of the recording)
     %     Window       the stretch's length at open (s; default 2)
-    %     Modal        true makes the window modal (WindowStyle "modal"),
-    %                  false (default) leaves the app usable beside it; the
-    %                  Modal box in the window changes it (setModal)
-    %     OnModalChanged  OnModalChanged(TF): called when the Modal box is
-    %                  changed, to remember the choice ([] = none)
+    %     Position     where the window opens, [x y width height] in pixels
+    %                  (fitted to its screen: fitToScreen); [] (default)
+    %                  centers it on Parent
+    %     OnClose      OnClose(POSITION): called once when the window goes,
+    %                  however (Save, Cancel, its close box, or deleted),
+    %                  with its last Position, to open the next one there
+    %                  ([] = none). An error it raises is ignored
     %     Parent       the uifigure to center on ([] = none)
     %     Visible      false builds the window hidden (tests)
     %     Message      a note shown in red beside the buttons at open (""
     %                  = none), e.g. that the dataset's earlier choice was
     %                  voided by a new model
     %
-    %   The window does not block (no uiwait), modal or not: OnSave saves.
+    %   The window stays above the other windows (WindowStyle
+    %   "alwaysontop") but is not modal: the app stays usable beside it, so
+    %   its plot can be zoomed, panned and paged without hiding the window.
+    %   It does not block (no uiwait): OnSave saves.
     %   Cancel or closing it saves nothing. Fit again replaces the model
     %   and clears the ticks, since component numbers do not carry over to a
     %   new fit (a fit that gives the same model, the same key, keeps them).
@@ -90,18 +95,18 @@ classdef ICAComponentsDialog < handle
     %
     %   Properties (read-only): Fig, Ctl (the controls: Intro, Table,
     %   Summary, Problems, WeightsTitle, WeightAxes, TimeAxes, SpectrumAxes,
-    %   Message, Suggest, Clear, FitAgain, Modal, Cancel, Save), Picker (the
+    %   Message, Suggest, Clear, FitAgain, Cancel, Save), Picker (the
     %   ProbePicker, [] without a probe), Plots (the lines drawn: Weights
     %   (the stem, without a probe), TimeLine, SpectrumLine), State,
     %   Selected (the component shown, [] = none), Missing (numbers ticked
     %   that the model lacks), How ("none" | "suggested" | "manual"),
     %   Problems, Suggestion (remove, why: what the rules give), ReadMessage
     %   (why the stretch is not shown, "" when it is), TimeSec, WindowSec,
-    %   Modal, RemovedShare (the share of the fit sample's variance the
-    %   ticked components carry).
+    %   RemovedShare (the share of the fit sample's variance the ticked
+    %   components carry).
     %   Methods, the paths the controls take: tick(K, TF), select(K),
     %   suggest, clear, remove (the ticked numbers), setStretch(TIME,
-    %   WINDOW), setModal(TF), fitAgain, save, cancel, isOpen.
+    %   WINDOW), fitAgain, save, cancel, isOpen.
     %
     %   See also EphysDataset.prepareICA, icaProjection, icaSuggest, ProbePicker,
     %   LocalReferenceDialog, EphysPipelineApp.
@@ -120,7 +125,6 @@ classdef ICAComponentsDialog < handle
         ReadMessage (1,1) string = ""              % why the stretch is not shown ("" = it is)
         TimeSec (1,1) double = 0                   % the middle of the stretch shown (s)
         WindowSec (1,1) double = 2                 % the stretch's length (s)
-        Modal (1,1) logical = false                % the window is modal
     end
 
     properties (Dependent)
@@ -133,7 +137,7 @@ classdef ICAComponentsDialog < handle
         ReadFcn = []                               % X = ReadFcn(SAMPLEOFFSET, NSAMP), as stored
         Rules = []                                 % icaSuggest's rules
         OnChange = []                              % OnChange(): the ticks, the component shown or the model changed, or the window closed
-        OnModalChanged = []                        % OnModalChanged(TF): the Modal box changed
+        OnClose = []                               % OnClose(POSITION): the window went, from POSITION
     end
 
     properties (Access = private)
@@ -146,6 +150,7 @@ classdef ICAComponentsDialog < handle
         NumChannels (1,1) double = Inf
         NumSamples (1,1) double = NaN
         Done (1,1) logical = false
+        CloseReported (1,1) logical = false        % OnClose was called (once)
     end
 
     properties (Constant, Access = private)
@@ -171,8 +176,8 @@ classdef ICAComponentsDialog < handle
                 opts.OnChange = []
                 opts.Time (1,1) double = NaN
                 opts.Window (1,1) double = 2
-                opts.Modal (1,1) logical = false
-                opts.OnModalChanged = []
+                opts.Position = []
+                opts.OnClose = []
                 opts.Parent = []
                 opts.Visible (1,1) logical = true
                 opts.Message (1,1) string = ""
@@ -186,8 +191,7 @@ classdef ICAComponentsDialog < handle
             obj.FitFcn = opts.FitFcn;
             obj.OnSave = opts.OnSave;
             obj.OnChange = opts.OnChange;
-            obj.OnModalChanged = opts.OnModalChanged;
-            obj.Modal = opts.Modal;
+            obj.OnClose = opts.OnClose;
             obj.State = st;
             obj.loadRemove(opts.Remove);
             switch lower(opts.Source)
@@ -212,6 +216,7 @@ classdef ICAComponentsDialog < handle
         end
 
         function delete(obj)
+            obj.reportClose();
             if ~isempty(obj.Fig) && isvalid(obj.Fig); delete(obj.Fig); end
         end
 
@@ -310,18 +315,6 @@ classdef ICAComponentsDialog < handle
             obj.drawSelected();
         end
 
-        function setModal(obj, tf)
-            %setModal  Make the window modal (TF true) or leave the app usable beside it (false).
-            if obj.Done; return; end
-            obj.Modal = logical(tf);
-            obj.Ctl.Modal.Value = obj.Modal;
-            if obj.Modal
-                obj.Fig.WindowStyle = "modal";
-            else
-                obj.Fig.WindowStyle = "normal";
-            end
-        end
-
         function fitAgain(obj)
             %fitAgain  FitFcn's new model in place of the one shown; the ticks are cleared unless it is the same model.
             %   The window may be closed or deleted while FitFcn runs (it
@@ -411,12 +404,13 @@ classdef ICAComponentsDialog < handle
         function build(obj, opts)
             name = "ICA components";
             if opts.Dataset ~= ""; name = name + ": " + opts.Dataset; end
-            style = "normal";
-            if obj.Modal; style = "modal"; end
             fig = uifigure("Name", name, "Visible", "off", "Position", [100 100 1280 640], ...
-                "WindowStyle", style, "Tag", "ICAComponentsDialog");
+                "WindowStyle", "alwaysontop", "Tag", "ICAComponentsDialog");   % above the app, which stays usable
             parent = opts.Parent;
-            if ~isempty(parent) && isvalid(parent)
+            pos = opts.Position;
+            if isnumeric(pos) && numel(pos) == 4 && all(isfinite(pos)) && all(pos(3:4) > 0)
+                fig.Position = double(reshape(pos, 1, 4));   % where the last one was left
+            elseif ~isempty(parent) && isvalid(parent)
                 p = parent.Position;
                 fig.Position(1:2) = p(1:2) + max(0, (p(3:4) - fig.Position(3:4)) / 2);
             end
@@ -434,7 +428,8 @@ classdef ICAComponentsDialog < handle
                 "then takes them out of the recording before anything else, and keeps the rest. Click a row to see " + ...
                 "the component: how much of it each channel carries, and its time course and spectrum over the " + ...
                 "stretch the Artifacts plot shows. The Artifacts plot follows the ticks as you change them " + ...
-                "(ICA view: original, ICA removed, or both); with Modal off you can use it while this window is open.");
+                "(ICA view: original, ICA removed, or both), and you can zoom, pan and page it while this window " + ...
+                "stays in front. Move this window off the plot: it opens where you leave it.");
 
             % --- the table (left) and the selected component (right)
             m = uigridlayout(g, [1 2], "ColumnWidth", {'1x', '1x'}, "Padding", [0 0 0 0], "ColumnSpacing", 10);
@@ -489,7 +484,7 @@ classdef ICAComponentsDialog < handle
             c.SpectrumAxes.Layout.Column = 2;
 
             % --- the buttons
-            fg = uigridlayout(g, [1 7], "ColumnWidth", {90, 90, 110, '1x', 'fit', 90, 90}, "RowHeight", {30}, ...
+            fg = uigridlayout(g, [1 6], "ColumnWidth", {90, 90, 110, '1x', 90, 90}, "RowHeight", {30}, ...
                 "Padding", [0 0 0 0]);
             c.Suggest = uibutton(fg, "Text", "Suggest", "ButtonPushedFcn", @(~, ~) obj.suggest(), ...
                 "Tooltip", "Tick the components the rules suggest (the Suggested column), in place of the ticks " + ...
@@ -509,20 +504,14 @@ classdef ICAComponentsDialog < handle
             c.FitAgain.Layout.Column = 3;
             c.Message = uilabel(fg, "Text", "", "WordWrap", "on", "FontColor", red);
             c.Message.Layout.Column = 4;
-            c.Modal = uicheckbox(fg, "Text", "Modal", "Value", obj.Modal, ...
-                "ValueChangedFcn", @(src, ~) obj.onModalBox(src.Value), ...
-                "Tooltip", "Ticked: the window stays in front and the app cannot be used until it closes. " + ...
-                "Unticked: the app stays usable, so you can zoom, pan and page the Artifacts plot (keys and " + ...
-                "mouse) while you pick components here. Remembered for next time.");
-            c.Modal.Layout.Column = 5;
             c.Cancel = uibutton(fg, "Text", "Cancel", "ButtonPushedFcn", @(~, ~) obj.cancel(), ...
                 "Tooltip", "Close, saving nothing.");
-            c.Cancel.Layout.Column = 6;
+            c.Cancel.Layout.Column = 5;
             c.Save = uibutton(fg, "Text", "Save", "ButtonPushedFcn", @(~, ~) obj.save(), ...
                 "Tooltip", "Keep the ticked components as this dataset's choice, in its manifest, and close. " + ...
                 "Every step then removes them." + newline + ...
                 "Script name: ds.ICARemove (ds.ICARemoveSource = ""manual"")");
-            c.Save.Layout.Column = 7;
+            c.Save.Layout.Column = 6;
             styleButton([c.Suggest, c.Clear, c.FitAgain, c.Cancel]);
             styleButton(c.Save, "confirm");
             obj.Ctl = c;
@@ -811,14 +800,15 @@ classdef ICAComponentsDialog < handle
             end
         end
 
-        function onModalBox(obj, tf)
-            %onModalBox  The Modal box: the window's modality, remembered through OnModalChanged.
-            obj.setModal(tf);
-            if isempty(obj.OnModalChanged); return; end
+        function reportClose(obj)
+            %reportClose  OnClose(POSITION), once, while the window is still there to give its position; an error is ignored.
+            if obj.CloseReported || isempty(obj.Fig) || ~isvalid(obj.Fig); return; end
+            obj.CloseReported = true;
+            if isempty(obj.OnClose); return; end
             try
-                obj.OnModalChanged(logical(tf));
-            catch ME
-                obj.showMessage("The Modal choice could not be remembered: " + string(ME.message));
+                obj.OnClose(obj.Fig.Position);
+            catch
+                % the window goes anyway: where it was is only a convenience for the next one
             end
         end
 
@@ -901,6 +891,7 @@ classdef ICAComponentsDialog < handle
         function finish(obj)
             if obj.Done; return; end
             obj.Done = true;
+            obj.reportClose();
             if ~isempty(obj.Fig) && isvalid(obj.Fig); delete(obj.Fig); end
             obj.notifyChange();   % closed: the caller goes back to the dataset's saved choice
         end

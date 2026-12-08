@@ -73,6 +73,12 @@ function buildArtifactsTab(obj)
 %   onset or offset, kept for the dataset (Restore bounds puts them back;
 %   onArtViewInput).
 %
+%   Under the plot, a strip of the whole recording, as on the Visualize tab
+%   (ArtOverview, an EphysTraceOverview; drawArtifactOverview): its signal,
+%   the detected artifacts and the manual periods, and a blue box where the
+%   plot is. A click on it shows that time in the plot (overviewClick): the
+%   detected artifact clicked, else a stretch of the recording around it.
+%
 %   Measure (beside Shade artifacts) turns a drag over the plot into a
 %   selection instead: the stretch dragged over is scored by every
 %   detection method at once (running RMS, MAD, absolute, common mode;
@@ -155,12 +161,13 @@ obj.ArtManualClearButton.Layout.Row = 3; obj.ArtManualClearButton.Layout.Column 
 % =========== middle: the artifact viewer, full height ===========
 % One detected artifact at a time with the signal around it, or a stretch of
 % the recording (showArtifactView reads, drawArtifactView draws); the
-% detected and the manual periods are shaded on it, and marked on it.
-mid = uigridlayout(g, [6 1]);
+% detected and the manual periods are shaded on it, and marked on it. Under
+% it, the whole recording (drawArtifactOverview): a click goes there.
+mid = uigridlayout(g, [7 1]);
 mid.Layout.Column = 2;
 mid.Padding = [0 0 0 0];
 mid.RowSpacing = 4;
-mid.RowHeight = {'fit', 'fit', 'fit', 'fit', '1x', 'fit'};
+mid.RowHeight = {'fit', 'fit', 'fit', 'fit', '1x', 64, 'fit'};
 
 nav = uigridlayout(mid, [1 11]);
 nav.Padding = [0 0 0 0]; nav.ColumnSpacing = 6;
@@ -264,9 +271,20 @@ obj.ArtViewAxes.Toolbar.Visible = "on";
 obj.ArtViewAxes.Interactions = [panInteraction(Dimensions="x"), dataTipInteraction];
 obj.ArtViewAxes.ContextMenu = uicontextmenu(obj.Fig, ...
     "ContextMenuOpeningFcn", @(m, ~) laneMenu(obj, m));
+
+% The whole recording, as on the Visualize tab: a click shows that time
+% above. The press reaches onArtViewInput first (routeFigureInput), which
+% leaves a press off the plot alone; then the strip's own ButtonDownFcn.
+obj.ArtOverviewAxes = uiaxes(mid);
+obj.ArtOverviewAxes.FontSize = 9;
+obj.ArtOverview = EphysTraceOverview(obj.ArtOverviewAxes, Caption="whole recording: click to show it above");
+obj.ArtOverviewAxes.ButtonDownFcn = @(~, evt) overviewClick(obj, evt.IntersectionPoint(1));
+addlistener(obj.ArtOverviewAxes, 'ObjectBeingDestroyed', @(~, ~) dropEnvelope(obj));   % its build stops with the app
 obj.drawArtifactView();   % the empty state
 
 uilabel(mid, "WordWrap", "on", "FontColor", [0.45 0.45 0.45], "Text", ...
+    "Click the strip under the plot to go there: the detected artifact clicked (orange), " + ...
+    "else the recording around that time. " + ...
     "Pointer over the plot: wheel zooms time, drag or " + char(8592) + "/" + char(8594) + ...
     " pans, Shift+" + char(8592) + "/" + char(8594) + " zooms time, Ctrl+wheel, " + ...
     char(8593) + "/" + char(8595) + " or +/" + char(8722) + " scale the voltage, S shades, R resets. " + ...
@@ -355,6 +373,40 @@ if ~isempty(obj.ArtView.free)
     wid = diff(obj.ArtView.free);
 end
 obj.showArtifactView([t, t + wid]);
+end
+
+
+function overviewClick(obj, t)
+% A click on the strip under the plot, at time T (s): the detected artifact
+% clicked (within three pixels of it, the nearest) with its context, else
+% the recording around T, as wide as the stretch shown or 2 s (Go to).
+% Only a plain left click: a right-click or Ctrl+click is not a seek.
+d = obj.currentDataset();
+if isempty(d) || ~isfinite(t) || ~strcmp(obj.Fig.SelectionType, 'normal'); return; end
+ax = obj.ArtOverviewAxes;
+secPerPixel = diff(ax.XLim) / max(ax.InnerPosition(3), 1);
+iv = d.adjustArtifacts(obj.ArtView.intervals);   % as drawn on the strip
+if ~isempty(iv)
+    [gap, k] = min(max(max(iv(:, 1) - t, t - iv(:, 2)), 0));   % 0 inside one
+    if gap <= 3 * secPerPixel
+        obj.ArtViewSpinner.Value = k;
+        obj.showArtifactView("artifact");
+        return
+    end
+end
+wid = 2;
+if ~isempty(obj.ArtView.free)
+    wid = diff(obj.ArtView.free);
+end
+obj.showArtifactView(t + [-0.5 0.5] * wid);
+end
+
+
+function dropEnvelope(obj)
+% The strip's envelope build stops with the app (its axes go).
+if isvalid(obj) && ~isempty(obj.ArtEnvelope) && isvalid(obj.ArtEnvelope)
+    delete(obj.ArtEnvelope);
+end
 end
 
 

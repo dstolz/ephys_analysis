@@ -288,7 +288,32 @@ v.dragTo([400 300]);
 moved = v.endDrag();
 check(moved && abs(v.TStart - 100 * 0.8 / w0) < 1e-9,'a drag to the left pans later in time by the pixels moved');
 v.seekOverview(2);
-check(abs(v.TStart + v.TWidth / 2 - 2) < 1e-9, 'the overview centers the view on a time');
+vb = findall(ov, 'Tag', 'OverviewView');
+check(abs(v.TStart + v.TWidth / 2 - 2) < 1e-9 && isscalar(vb) && abs(mean(vb.XData) - 2) < 1e-9 ...
+    && isequal(ov.XLim, [0 v.TotalDuration]), ...
+    'the overview centers the view on a time, and its strip boxes the view on the whole recording');
+
+% The strip itself (EphysTraceOverview), as the app's Artifacts tab draws one of its own.
+sax = uiaxes(fig, 'Position', [60 85 900 30]);
+so = EphysTraceOverview(sax, Caption="strip");
+so.setDuration(10);
+so.setShading(struct('intervals', {[1 1.001; 4 5], zeros(0, 2)}, 'color', {[1 0 0], [0 0 1]}));
+so.setView(2, 0.001);
+red = findall(sax, 'Tag', 'OverviewShade', 'FaceColor', [1 0 0]);
+sbox = findall(sax, 'Tag', 'OverviewView');
+ssig = findall(sax, 'Tag', 'OverviewSignal');
+scap = findall(sax, 'Tag', 'OverviewCaption');
+check(isequal(sax.XLim, [0 10]) && numel(findall(sax, 'Tag', 'OverviewShade')) == 2 && isscalar(red) ...
+    && size(red.XData, 2) == 2 && abs(red.XData(2, 1) - (1 + 10 / 1500)) < 1e-12 && red.XData(2, 2) == 5 ...
+    && abs(diff(sbox.XData(1:2)) - 10 / 250) < 1e-12 && abs(mean(sbox.XData) - 2.0005) < 1e-12 ...
+    && so.Caption == "strip" && strcmp(ssig.Visible, 'off'), ...
+    'EphysTraceOverview: each set of periods in its color (a short one a pixel wide), a box on the view (at least 0.4% wide), no signal without an envelope');
+so.setView([]);
+so.Caption = "another";
+check(strcmp(sbox.Visible, 'off') && isempty(so.View) && string(scap.String) == "another", ...
+    'setView([]) hides the box; the caption can change');
+delete(sax);
+check(~isvalid(so), 'the strip goes with its axes');
 
 fprintf('\n== 5. events ==\n');
 % TTL1 turns on at the spike's row: 0-based sample sp is row sp+1, at

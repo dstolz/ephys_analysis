@@ -129,7 +129,9 @@ Three ideas make the rest easy:
    left: **Bad channels**, **Reference** and **Detection**. Choose a common
    reference on **Reference** if you want one, press **Detect / Preview** to
    see what the detector finds, and mark extra noisy periods by hand on the
-   plot. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
+   plot. The strip under the plot shows the whole recording, with the
+   artifacts found in orange and your periods in purple. Click it to look at
+   that part. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
    channels for you. To mark the same bad channels on several recordings,
    tick them on the Project tab, type the channels in **Bad** and press
    **Apply to ticked datasets**. To reference each shank to one of its own
@@ -186,8 +188,9 @@ turn it on, and the components are chosen for each recording.
    **Follow component** ticked). If the plot was empty, it now shows 2 s from
    the middle of the recording; type a time in **Go to (s)** to see another
    part. You can still zoom, pan and step through
-   that plot with the usual keys and the mouse: click the plot first. Tick
-   **Modal** in the window if you would rather it stay in front.
+   that plot with the usual keys and the mouse: click the plot first. The
+   window stays in front of the app while you do. Drag it off the plot; it
+   opens there next time.
 4. Tick **Remove** on the components that are noise. The Artifacts plot
    takes them out as you tick. Set **ICA** above the plot to
    *ICA removed + original* to see the recording without ICA in light blue

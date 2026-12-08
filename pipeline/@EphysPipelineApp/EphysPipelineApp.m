@@ -487,6 +487,7 @@ classdef EphysPipelineApp < handle
         ArtViewResetButton  matlab.ui.control.Button
         ArtViewNoteLabel    matlab.ui.control.Label              % what red / black mean on a run
         ArtViewAxes         matlab.ui.control.UIAxes
+        ArtOverviewAxes     matlab.ui.control.UIAxes             % the whole recording under the plot: click to show a time (drawArtifactOverview)
 
         % --- Probe tab ---
         ProbeFolderField    matlab.ui.control.EditField
@@ -984,6 +985,12 @@ classdef EphysPipelineApp < handle
             'layout', [], 'layoutKey', "", 'mods', strings(1, 0), ...
             'edit', struct('armed', false, 'bound', "", 'x', NaN, 'pointer', 'arrow', 'interactions', []), ...
             'mark', struct('on', false, 'x0', NaN, 'interactions', [], 'kind', "mark"), 'sel', [])
+        % The strip under the Artifacts tab's plot (drawArtifactOverview): an
+        % EphysTraceOverview on ArtOverviewAxes, and the EphysTraceEnvelope of
+        % the active dataset's recording as stored that it draws the signal
+        % from ([] = none yet).
+        ArtOverview = []
+        ArtEnvelope = []
 
         % Figure wheel / key / button handlers installed before
         % routeFigureInput: they get the events when neither the Artifacts
@@ -1337,6 +1344,7 @@ classdef EphysPipelineApp < handle
         onClearManualArtifacts(obj, opts)
         showArtifactView(obj, span)
         drawArtifactView(obj)
+        drawArtifactOverview(obj)
         tf = onArtViewInput(obj, kind, evt)
         syncArtProbeControls(obj)
         refreshArtChannelTable(obj)

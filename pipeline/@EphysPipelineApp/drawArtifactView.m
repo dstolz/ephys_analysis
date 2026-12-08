@@ -53,12 +53,15 @@ function drawArtifactView(obj)
 %   window it shows why (no preview yet, nothing detected, a read error).
 %   Called on every change to those controls; it never reads data. It also
 %   sets which of the viewer's controls apply, Mark artifacts and Go to (s)
-%   included: marking stops when no window is drawn.
+%   included: marking stops when no window is drawn. The strip of the whole
+%   recording under the plot follows (drawArtifactOverview).
 %
-%   See also showArtifactView, onArtViewInput, onDetectArtifacts, refreshVizShading.
+%   See also showArtifactView, onArtViewInput, onDetectArtifacts, refreshVizShading,
+%   drawArtifactOverview.
 
 ax = obj.ArtViewAxes;
 if isempty(ax) || ~isvalid(ax); return; end
+obj.drawArtifactOverview();
 V = obj.ArtView;
 n = size(V.intervals, 1);
 L = V.layout;

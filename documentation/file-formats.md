@@ -946,8 +946,9 @@ while the read takes out, or will take out, [ICA components](EphysDataset.md#ica
 `bin` (the Sorting `.bin`), or `LFP` / `MUA` / `SPIKE` / `AUX`. A bare `.bin`
 or extract file without a dataset gets `<stem>_envelope_<what>.dat` beside it.
 Written by `EphysTraceEnvelope` (built in the background the first time the tab
-shows the signal); only the Visualize tab reads it, and deleting it costs only
-the time to build it again.
+shows the signal; `recording` also the first time the Artifacts tab shows the
+dataset, for the strip under its plot); only those two tabs read it, and
+deleting it costs only the time to build it again.
 
 It holds, per channel, the min and max of every block of samples at several
 block sizes ("levels"), so a view of any width is drawn from a few thousand

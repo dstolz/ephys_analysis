@@ -174,6 +174,16 @@ dA = []; manMask = []; sm = []; nArt = 0; allMask = [];   % what scanned() and d
         nArt = size(app.ArtView.intervals, 1);
         allMask = manMask | dA.manualArtifactMask(nSamp, 0, Fs, sm.intervals);
     end
+    function stripClick(t)
+        % A click at time T on the strip under the Artifacts plot (3a0f), as
+        % MATLAB delivers it: the figure's button down (routed to the plot's
+        % handler, which leaves a press off the plot alone), the strip's own
+        % ButtonDownFcn with the point clicked, the button up.
+        sv = app.ArtOverviewAxes;
+        app.Fig.WindowButtonDownFcn(app.Fig, []);
+        sv.ButtonDownFcn(sv, struct('IntersectionPoint', [t 0.5 0]));
+        app.Fig.WindowButtonUpFcn(app.Fig, []);
+    end
     function sampleLabels()
         % 4e's sampler: the Run tab's labels while a Run waits for a Kilosort4
         % slot; ends the earlier run once both have said so (or after 60 s).
@@ -2059,7 +2069,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
         'ICA components... on an empty plot: a stretch of the recording drawn, with the window''s ticks; the window told the stretch');
     dlg.cancel();
 
-    % the Artifacts plot follows the ICA components window: its ticks, the component it shows, its modality
+    % the Artifacts plot follows the ICA components window: its ticks, the component it shows; the window on top, where last left
     ax = app.ArtViewAxes;
     subOf = @() strjoin(string(ax.Subtitle.String), " ");
     near = @(X, Y) max(abs(X - Y), [], 'all') <= 1e-5 * max([1, max(abs(Y), [], 'all')]);
@@ -2075,10 +2085,10 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.onICAComponents();
     dlg = app.ICADialog;
     dlg.Fig.Visible = 'off';
-    check(~isempty(dlg) && dlg.isOpen() && ~dlg.Modal && string(dlg.Fig.WindowStyle) == "normal" ...
+    check(~isempty(dlg) && dlg.isOpen() && string(dlg.Fig.WindowStyle) == "alwaysontop" ...
         && abs(dlg.TimeSec - (w.s0 + size(w.X, 1) / 2) / w.Fs) < 1e-9 && abs(dlg.WindowSec - size(w.X, 1) / w.Fs) < 1e-9 ...
         && strcmp(app.ArtViewICAFollowCheckBox.Enable, 'on'), ...
-        'ICA components... opens not modal (the plot usable beside it), on the stretch the plot shows; Follow component on');
+        'ICA components... opens on top of the app, not modal (the plot usable beside it), on the stretch the plot shows; Follow component on');
     xl = [w.s0, w.s0 + 200] / w.Fs;   % zoomed in
     ax.XLim = xl;
     dlg.tick(1);
@@ -2114,20 +2124,21 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     check(isempty(findobj(ax.Children, 'flat', 'DisplayName', 'Original (before ICA)')) ...
         && contains(subOf(), "original (without ICA)"), 'Original (no ICA): the window without ICA alone');
     app.ArtViewICADropDown.Value = 'after';
-    dlg.Ctl.Modal.Value = true;
-    dlg.Ctl.Modal.ValueChangedFcn(dlg.Ctl.Modal, []);   % as a click on the box
-    check(dlg.Modal && string(dlg.Fig.WindowStyle) == "modal" && isequal(AppPrefs.getpref(g, 'ICADialogModal'), true), ...
-        'the Modal box makes the window modal, remembered (ICADialogModal)');
+    pMoved = fitToScreen([40 60 1000 560]);
+    dlg.Fig.Position = pMoved;   % as if moved off the plot and resized
     dlg.cancel();
     w3 = app.ArtView.win;
     check(~w3.ica.live && isempty(w3.ica.remove) && near(w3.X, double(w3.ica.before)) ...
         && strcmp(app.ArtViewICAFollowCheckBox.Enable, 'off') && contains(subOf(), "NOT ICA denoised"), ...
         'Cancel: the plot goes back to the dataset''s choice (none reviewed), Follow component off');
+    check(isequal(AppPrefs.getpref(g, 'ICADialogPosition'), pMoved), ...
+        'closing the window remembers where it was left (ICADialogPosition)');
     app.onICAComponents();
     dlg = app.ICADialog;
+    pOpen = dlg.Fig.Position;
     dlg.Fig.Visible = 'off';
-    check(dlg.Modal && string(dlg.Fig.WindowStyle) == "modal", 'ICA components... opens modal as last left');
-    dlg.setModal(false);
+    check(max(abs(pOpen - pMoved)) <= 2 && string(dlg.Fig.WindowStyle) == "alwaysontop", ...
+        'ICA components... opens the window where the last one was left, on top of the app');
     dlg.tick(1);
     dlg.save();
     w4 = app.ArtView.win;
@@ -2228,7 +2239,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
 
     dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
     app.saveManifests(dA);
-    AppPrefs.setpref(g, 'ICADialogModal', false);
+    AppPrefs.rmpref(g, 'ICADialogPosition');
     app.ArtViewChannelsField.Value = 8;
     app.onSelectDatasets("none");
     if ~isempty(ticked0); app.onSelectDatasets("all"); end
@@ -2242,6 +2253,72 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.applyArtifactConfigToProject();
     check(~app.Config.ICA.Enabled && ~dA.icaOn() && ~logical(app.ICAMethodDropDown.Parent.Visible), ...
         'off again: the config, the datasets and the panel');
+    app.selectTab(app.TabProject);
+end
+
+if S.sec("3a0f", "Artifacts tab: the strip of the whole recording under the plot")
+    sov = app.ArtOverviewAxes;
+    shadeOf = @(c) findall(sov, 'Tag', 'OverviewShade', 'FaceColor', c);
+    vbox = findall(sov, 'Tag', 'OverviewView');
+    sig = findall(sov, 'Tag', 'OverviewSignal');
+    dur = nSamp / Fs;
+    envFile = fullfile(dA.outputFolder(), dA.Name + "_envelope_recording.dat");
+    app.selectTab(app.TabProject);
+    app.selectDataset(1, Reset=true);
+    if ~isempty(app.ArtEnvelope); delete(app.ArtEnvelope); end   % as if never built (an earlier section may have)
+    if isfile(envFile); delete(envFile); end
+    app.drawArtifactView();
+    shM = shadeOf(colManual);
+    check(isscalar(vbox) && isscalar(sig) && abs(sov.XLim(2) - dur) < 1e-12 && isscalar(shM) && size(shM.XData, 2) == 1 ...
+        && strcmp(vbox.Visible, 'off') && strcmp(sig.Visible, 'off') && app.ArtEnvelope.State == "missing" ...
+        && ~isfile(envFile) && isempty(sov.Interactions), ...
+        'off the tab the strip spans the recording with its manual period purple and no box (nothing drawn above); its envelope waits');
+    app.selectTab(app.TabArtifacts);
+    waitUntil(@() app.ArtEnvelope.State ~= "building" && strcmp(sig.Visible, 'on'), 60);
+    check(app.ArtEnvelope.State == "ready" && isfile(envFile) && strcmp(sig.Visible, 'on') && numel(sig.XData) > 10 ...
+        && all(sig.YData >= 0.02 & sig.YData <= 0.98) && max(sig.XData) < dur ...
+        && app.ArtOverview.Caption == "whole recording, as stored: click to show it above", ...
+        'on the tab, the recording''s envelope is built in the background and the strip draws its signal');
+    detected();
+    drawnow;
+    ivA = dA.adjustArtifacts(app.ArtView.intervals);
+    shA = shadeOf(colAuto);
+    w = app.ArtView.win;
+    mid = @() mean(vbox.XData);
+    check(isscalar(shA) && size(shA.XData, 2) == nArt && strcmp(vbox.Visible, 'on') ...
+        && abs(mid() - (w.s0 + (size(w.X, 1) - 1) / 2) / Fs) < 1e-9, ...
+        'after a preview the detected artifacts are orange on the strip, and a box marks the window drawn');
+
+    % Clicks as MATLAB delivers them (stripClick).
+    pp = getpixelposition(sov, true);
+    app.Fig.CurrentPoint = pp(1:2) + pp(3:4) / 2;
+    app.Fig.SelectionType = 'normal';
+    stripClick(mean(ivA(nArt, :)));
+    check(app.ArtViewSpinner.Value == nArt && app.ArtView.win.k == nArt && startsWith(ax.Title.String, "Artifact " + nArt + " of") ...
+        && abs(mid() - (app.ArtView.win.s0 + (size(app.ArtView.win.X, 1) - 1) / 2) / Fs) < 1e-9, ...
+        'a click on an orange period shows that artifact, and the box follows');
+    tol = 3 * dur / sov.InnerPosition(3);                    % three pixels
+    tt = linspace(0.0015, dur - 0.0015, 400);                % room for a 2 ms stretch around it
+    gapTo = min(max(ivA(:, 1) - tt, tt - ivA(:, 2)), [], 1); % to the nearest artifact (<= 0 inside one)
+    [gapMax, iBest] = max(gapTo);
+    tGap = tt(iBest);
+    app.showArtifactView([0.002 0.004]);                     % a stretch 2 ms wide
+    stripClick(tGap);
+    free = app.ArtView.free;
+    check(gapMax > tol && app.ArtView.win.k == 0 && abs(mean(free) - tGap) <= 1 / Fs && abs(diff(free) - 0.002) <= 2 / Fs ...
+        && startsWith(ax.Title.String, "Recording from"), ...
+        'a click away from every artifact shows the recording around that time, as wide as the stretch shown');
+    app.Fig.SelectionType = 'alt';                           % a right-click (or Ctrl+click)
+    stripClick(mean(ivA(1, :)));
+    app.Fig.SelectionType = 'normal';
+    check(isequal(app.ArtView.free, free) && app.ArtView.win.k == 0, 'a right-click on the strip goes nowhere');
+
+    app.applyArtifactsSection(art0);
+    app.onArtifactControlsChanged();
+    app.selectDataset(1, Reset=true);
+    shA = shadeOf(colAuto);
+    check(strcmp(vbox.Visible, 'off') && isscalar(shA) && all(isnan(shA.XData(:))), ...
+        'a dataset change clears the preview from the strip, and its box');
     app.selectTab(app.TabProject);
 end
 
@@ -3931,6 +4008,11 @@ if S.sec("4c", "Run tab: resource monitoring")
 end
 
 if S.sec("4d", "Clean up tab")
+    % The Artifacts tab's strip builds the recording's envelope (3a0f and the
+    % other Artifacts sections); the counts below start without it.
+    if ~isempty(app.ArtEnvelope); delete(app.ArtEnvelope); end
+    oldEnv = dir(fullfile(app.Project.Datasets(1).outputFolder(), '*_envelope_*'));
+    arrayfun(@(f) delete(fullfile(f.folder, f.name)), oldEnv);
     ksRoot = app.Project.Datasets(1).kilosortDir();   % under the OutputRoot
     ksOut = ksRoot;
     if ~isfolder(ksOut); mkdir(ksOut); end

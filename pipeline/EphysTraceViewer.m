@@ -39,7 +39,9 @@ classdef EphysTraceViewer < handle
     %   with no display Filter and Reference "none"; with either, the view
     %   stays within one full-rate read), and the overview strip draws the
     %   signal itself: per pixel column the median, over the lanes'
-    %   channels, of each channel's min and max about its own middle.
+    %   channels, of each channel's min and max about its own middle. The
+    %   strip (OverviewAxes) is an EphysTraceOverview: the signal, the
+    %   spike density, the shaded periods and the view.
     %
     %   Lanes
     %   -----
@@ -181,11 +183,7 @@ classdef EphysTraceViewer < handle
         ScaleLine = gobjects(0)
         ScaleText = gobjects(0)
         Message = gobjects(0)
-        OvView = gobjects(0)
-        OvRate = gobjects(0)
-        OvSignal = gobjects(0)  % the signal in the overview strip, from the envelope
-        OvBand = []             % what it draws: key, x, y
-        OvShade = gobjects(0, 1)
+        Overview = []           % EphysTraceOverview on OverviewAxes ([] = none)
         Env = []            % reduced samples: key, b, r0, mn, mx, offset, set, level (0: from full rate)
         Cache = []          % processed full-rate samples: key, r0, X, set
         Drawn = []          % what the axes show: span, b
@@ -208,7 +206,7 @@ classdef EphysTraceViewer < handle
             end
             obj.Axes = ax;
             obj.OverviewAxes = opts.OverviewAxes;
-            setupAxes(ax);
+            setupTraceAxes(ax);
             obj.Image = image(ax, 'CData', zeros(1, 1, 'single'), 'CDataMapping', 'scaled', ...
                 'Visible', 'off', 'HitTest', 'off', 'PickableParts', 'none');
             obj.BreakLine = line(ax, NaN, NaN, 'Color', [0.6 0.6 0.6], 'LineStyle', ':', ...
@@ -228,17 +226,7 @@ classdef EphysTraceViewer < handle
                 'HorizontalAlignment', 'center', 'Color', [0.4 0.4 0.4], 'FontSize', 12, ...
                 'Interpreter', 'none', 'HitTest', 'off', 'PickableParts', 'none');
             if ~isempty(obj.OverviewAxes)
-                ov = obj.OverviewAxes;
-                setupAxes(ov);
-                set(ov, 'YLim', [0 1], 'YTick', [], 'XLim', [0 1], 'Box', 'on');
-                obj.OvSignal = line(ov, NaN, NaN, 'Color', [0.68 0.68 0.68], 'LineWidth', 0.5, 'Visible', 'off', ...
-                    'Tag', 'OverviewSignal', 'HitTest', 'off', 'PickableParts', 'none');
-                obj.OvRate = line(ov, NaN, NaN, 'Color', [0.35 0.35 0.35], 'HitTest', 'off', 'PickableParts', 'none');
-                obj.OvView = patch(ov, 'XData', [0 1 1 0], 'YData', [0 0 1 1], 'FaceColor', [0 0.45 0.74], ...
-                    'FaceAlpha', 0.25, 'EdgeColor', [0 0.45 0.74], 'HitTest', 'off', 'PickableParts', 'none');
-                text(ov, 0.004, 0.94, "whole recording: click or drag to go there", 'Units', 'normalized', ...
-                    'VerticalAlignment', 'top', 'FontSize', 8, 'Color', [0.45 0.45 0.45], ...
-                    'Interpreter', 'none', 'HitTest', 'off', 'PickableParts', 'none');
+                obj.Overview = EphysTraceOverview(obj.OverviewAxes);
             end
             obj.AxesListener = listener(ax, 'ObjectBeingDestroyed', @(~, ~) delete(obj));
             obj.render();
@@ -251,6 +239,9 @@ classdef EphysTraceViewer < handle
             end
             if ~isempty(obj.Envelope) && isvalid(obj.Envelope)
                 delete(obj.Envelope);       % a build under way stops
+            end
+            if ~isempty(obj.Overview) && isvalid(obj.Overview)
+                delete(obj.Overview);
             end
             delete(obj.AxesListener);
         end
@@ -1813,85 +1804,21 @@ classdef EphysTraceViewer < handle
         end
 
         function updateOverview(obj)
-            ov = obj.OverviewAxes;
+            % The strip: the time axis, the signal (from the envelope, once
+            % built), the spike density, the shaded periods and the view.
+            ov = obj.Overview;
             if isempty(ov) || ~isvalid(ov); return; end
-            dur = obj.TotalDuration;
-            ov.XLim = [0 dur];
-            obj.drawOverviewSignal();
-            R = obj.rate();
-            set(obj.OvRate, 'XData', R.x, 'YData', R.y);
-            S = obj.Shading;
-            for i = 1:numel(S)
-                if i > numel(obj.OvShade) || ~isvalid(obj.OvShade(i))
-                    obj.OvShade(i, 1) = patch(ov, 'XData', NaN, 'YData', NaN, 'EdgeColor', 'none', ...
-                        'HitTest', 'off', 'PickableParts', 'none');
-                end
-                iv = S(i).intervals;
-                if isempty(iv)
-                    set(obj.OvShade(i), 'XData', NaN, 'YData', NaN);
-                    continue
-                end
-                % At least a pixel wide, so a short period still shows.
-                w = max(iv(:, 2) - iv(:, 1), dur / 1500);
-                n = size(iv, 1);
-                set(obj.OvShade(i), 'XData', [iv(:, 1), iv(:, 1) + w, iv(:, 1) + w, iv(:, 1)].', ...
-                    'YData', repmat([0; 0; 1; 1], 1, n), 'FaceColor', S(i).color, 'FaceAlpha', 0.6);
-            end
-            for i = numel(S) + 1:numel(obj.OvShade)
-                set(obj.OvShade(i), 'XData', NaN, 'YData', NaN);
-            end
+            ov.setDuration(obj.TotalDuration);
+            ov.setSignal(obj.Envelope, obj.Channels);
+            ov.setRate(obj.rate());
+            ov.setShading(obj.Shading);
             obj.updateOverviewView();
         end
 
         function updateOverviewView(obj)
-            ov = obj.OverviewAxes;
+            ov = obj.Overview;
             if isempty(ov) || ~isvalid(ov); return; end
-            % At least 0.4% of the strip wide, so a short view stays visible.
-            w = max(obj.TWidth, obj.TotalDuration / 250);
-            a = obj.TStart + obj.TWidth / 2 - w / 2;
-            set(obj.OvView, 'XData', [a, a + w, a + w, a]);
-        end
-
-        function drawOverviewSignal(obj)
-            % The signal in the overview strip, once the envelope is built:
-            % its coarsest level with a block per pixel column or more, M
-            % blocks a column; per column the median, over the lanes'
-            % channels, of each channel's min and max about its own middle
-            % (its median), scaled so a typical column spans 40% of the
-            % strip, so a larger excursion (an artifact) reaches its edge.
-            h = obj.OvSignal;
-            if isempty(h) || ~isgraphics(h); return; end
-            E = obj.Envelope;
-            if isempty(obj.Channels) || isempty(E) || ~isvalid(E) || ~E.isReady()
-                set(h, 'XData', NaN, 'YData', NaN, 'Visible', 'off');
-                obj.OvBand = [];
-                return
-            end
-            pp = plotPixels(obj.OverviewAxes);
-            px = max(100, round(pp(3)));
-            chans = unique(obj.Channels);
-            key = E.File + "|" + E.Fingerprint + "|" + strjoin(string(chans), ",") + "|" + px;
-            if isempty(obj.OvBand) || obj.OvBand.key ~= key
-                L = find(E.NumBlocks >= px, 1, 'last');
-                if isempty(L); L = 1; end
-                [mn, mx] = E.read(L, 0, E.NumBlocks(L), chans);
-                m = max(1, floor(size(mn, 1) / px));
-                if m > 1
-                    mn = EphysTraceSource.binMinMax(mn, m);
-                    [~, mx] = EphysTraceSource.binMinMax(mx, m);
-                end
-                mid = median((mn + mx) / 2, 1, 'omitnan');
-                mid(~isfinite(mid)) = 0;
-                lo = double(median(mn - mid, 2, 'omitnan'));
-                hi = double(median(mx - mid, 2, 'omitnan'));
-                s = 2.5 * median(hi - lo, 'omitnan');
-                if ~(s > 0); s = max(abs([lo; hi])); end
-                if ~(s > 0); s = 1; end
-                y = min(max(0.5 + [lo, hi] / s, 0.02), 0.98);
-                t = (0:numel(lo) - 1).' * m * E.Blocks(L) / E.Source.Fs;   % each column at its first sample
-                obj.OvBand = struct('key', key, 'x', reshape([t, t].', [], 1), 'y', reshape(y.', [], 1));
-            end
-            set(h, 'XData', obj.OvBand.x, 'YData', obj.OvBand.y, 'Visible', 'on');
+            ov.setView(obj.TStart, obj.TWidth);
         end
 
         %% envelope
@@ -1935,7 +1862,9 @@ classdef EphysTraceViewer < handle
             if ~isempty(E) && isvalid(E)
                 delete(E);
             end
-            obj.OvBand = [];
+            if ~isempty(obj.Overview) && isvalid(obj.Overview)
+                obj.Overview.setSignal([]);
+            end
             if ~isempty(obj.Env) && endsWith(obj.Env.key, "|envelope")
                 obj.Env = [];
             end
@@ -1978,24 +1907,6 @@ if isvalid(obj)
         warning('EphysTraceViewer:Render', 'Drawing failed: %s', ME.message);
     end
 end
-end
-
-
-function setupAxes(ax)
-% Axes for a viewer: no built-in interactions (the viewer takes the wheel
-% and the drags), manual limits, lane names in the ticks.
-try
-    ax.Toolbar.Visible = 'off';
-catch
-end
-try
-    disableDefaultInteractivity(ax);
-catch
-end
-ax.Interactions = [];
-hold(ax, 'on');
-set(ax, 'XLimMode', 'manual', 'YLimMode', 'manual', 'Box', 'on', 'TickDir', 'out', ...
-    'TickLabelInterpreter', 'none', 'YDir', 'normal', 'Layer', 'top');
 end
 
 
@@ -2199,16 +2110,6 @@ while lo < hi
     end
 end
 i = lo;
-end
-
-
-function pp = plotPixels(ax)
-% The plot box [x y w h] in pixels: a uiaxes' InnerPosition is in pixels; a
-% plain axes' may be normalized, and its Position is that box.
-pp = ax.InnerPosition;
-if isprop(ax, 'Units') && ~strcmp(ax.Units, 'pixels')
-    pp = getpixelposition(ax);
-end
 end
 
 

@@ -759,7 +759,7 @@ with its Epsych2 session.
 | Tag new datasets + Choose... | (under **Scan**) `Project.AutoTag` and `Project.NewDatasetTags`: each dataset a scan finds for the first time gets these tags ([Tags for new datasets](#tags-for-new-datasets)) |
 | Name pattern + Columns | `Project.NamePattern`: how each dataset name splits into tokens ([Name pattern and token columns](#name-pattern-and-token-columns)); one checkbox per token, ticked tokens (`Project.TokenColumns`, default `SubjectID`) become table columns after Name. The label right of the **Tags:** filter shows how many names match, or the pattern error. After a scan that found Open Ephys sessions whose names do not match, the status bar suggests `{SubjectID}_{Date:yyyy-MM-dd}_{Time:HH-mm-ss}*` |
 | Filter | (right of **Tags...**) one editable dropdown per name-pattern token, listing the values found (`-` = the name does not match). Rows whose token does not match are hidden; type `*` / `?` wildcards or comma-separated alternatives (case-insensitive). Filters are a view only: they are not saved, and ticks on hidden rows stay in the selection (the label shows `showing k of n (m ticked hidden)`) |
-| All / **Clear all ticks** | **All** ticks every shown row; **Clear all ticks** unticks every row, shown or hidden, and with no row ticked a run, a plan and every step take all the datasets |
+| **Tick Datasets**: **All Visible**, **All Selected**, **Clear all ticks** | **All Visible** ticks every shown row (the filters hide the others); **All Selected** ticks the rows selected in the table (Shift / Ctrl+click selects several; the active dataset's row when none is) and leaves every other tick as it is; **Clear all ticks** unticks every row, shown or hidden, and with no row ticked a run, a plan and every step take all the datasets |
 | **Tags...** | edits the tags of the datasets on the selected rows (Shift / Ctrl+click selects several), ticked or not, or of the active dataset when no row is selected; also **Dataset → Tags...** ([Dataset tags](#dataset-tags)) |
 | Tags: filter | (under the token filters) the tags picked or typed (**any of** / **all of** them), the tags to leave out (**not**) and a search over the name, key and tags, all applied, as in the [dataset browser](DatasetBrowser.md) ([Dataset tags](#dataset-tags)). A view only, like the token filters: not saved, and ticks on hidden rows stay in the selection |
 | Status: filter | (under the **Tags:** filter) a box per state a dataset can be in; ticked, only the datasets in that state show ([Status filter](#status-filter)). A view only, like the other filters |
@@ -928,7 +928,7 @@ The tag window opens two ways:
   **New tag** takes new ones, several separated by commas (an entry that is
   no valid tag is named in red and nothing is added); **Current** is the set
   you are building (**Remove selected**, **Clear all**). **OK** saves it.
-- **Tags...** (beside All / None, and **Dataset → Tags...**) works on the
+- **Tags...** (beside the **Tick Datasets** buttons, and **Dataset → Tags...**) works on the
   rows **selected** in the table (click one, Shift / Ctrl+click for more),
   whether they are ticked or not: the ticks choose what a run processes,
   not what is tagged. With one row selected it is the same single edit,

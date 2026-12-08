@@ -1,4 +1,4 @@
-"""Write the button and section icons of the analysis app and the dataset browser as SVG files.
+"""Write the button and section icons of the analysis app, the dataset browser and the pipeline app (Tick Datasets) as SVG files.
 
     python tools/makeButtonIcons.py
 
@@ -39,6 +39,12 @@ ICONS = {
     "checkNone": '<rect x="3" y="3" width="18" height="18" rx="3"/>',
     "checkInvert": '<rect x="3" y="3" width="18" height="18" rx="3"/>'
                    '<path d="M7 18h9a2 2 0 0 0 2-2V7z" fill="{a}" stroke="none"/>',
+    # table rows ticked: every row, the selected (shaded) row only, none (red x)
+    "tickVisible": '<path d="M11 6h10M11 12h10M11 18h10"/>'
+                   '<path d="M3 6l2 2 3.5-3.5M3 12l2 2 3.5-3.5M3 18l2 2 3.5-3.5" stroke="{a}"/>',
+    "tickSelected": '<rect x="1" y="8" width="22" height="8" rx="2" fill="{a}" stroke="none" opacity="0.3"/>'
+                    '<path d="M11 6h10M11 12h10M11 18h10"/><path d="M3 12l2 2 3.5-3.5" stroke="{a}"/>',
+    "tickClear": '<path d="M11 6h10M11 12h10M11 18h10"/><path d="M3 9.5l5 5M8 9.5l-5 5" stroke="{r}"/>',
     "checklist": '<path d="M11 6h10M11 12h10M11 18h10"/><path d="M3 6l2 2 3.5-3.5M3 12l2 2 3.5-3.5" stroke="{a}"/>'
                  '<path d="M4 18h3"/>',
     "copySettings": '<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 5h2a2 2 0 0 1 2 2v3"/>'

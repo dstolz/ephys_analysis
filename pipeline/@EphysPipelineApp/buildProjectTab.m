@@ -107,25 +107,38 @@ obj.NameTokenGrid.RowHeight = {'fit'};
 obj.NameTokenGrid.Padding   = [0 0 0 0];
 
 % --- row 2: table toolbar ----------------------------------------------------
-% Three rows, so a 1280 px window holds it all: Datasets, All / None, Tags...
-% and the token filters on top; under the token filters the tag filter, then
-% the names-match / "showing k of n" label and the scan status on its right;
-% under the tag filter the status filter.
+% Three rows, so a 1280 px window holds it all: Datasets, the Tick Datasets
+% panel (All Visible / All Selected, Clear all ticks under them; down all
+% three rows), Tags... and the token filters on top; under the token filters
+% the tag filter, then the names-match / "showing k of n" label and the scan
+% status on its right; under the tag filter the status filter.
 tb = uigridlayout(g, [3 7]);
 tb.Layout.Row = 2;
 tb.RowHeight   = {30, 30, 'fit'};
-tb.ColumnWidth = {'fit', 60, 150, 96, 'fit', '3x', '2x'};
+tb.ColumnWidth = {'fit', 110, 110, 96, 'fit', '3x', '2x'};
 tb.Padding     = [0 0 0 0];
 tb.RowSpacing  = 6;
 lbl = uilabel(tb, "Text", "Datasets", "FontWeight", "bold");
 lbl.Layout.Row = 1; lbl.Layout.Column = 1;
-obj.SelectAllButton = uibutton(tb, "Text", "All", "Tooltip", "Tick every shown dataset", ...
+tp = uipanel(tb, "Title", "Tick Datasets", "Tooltip", ...
+    "The ticks choose the datasets a run, a plan and every step take (none ticked = all of them).");
+tp.Layout.Row = [1 3]; tp.Layout.Column = [2 3];
+tg = uigridlayout(tp, [2 2], "RowHeight", {'1x', '1x'}, "ColumnWidth", {'1x', '1x'}, ...
+    "Padding", [6 4 6 4], "RowSpacing", 4, "ColumnSpacing", 6);
+obj.SelectAllButton = uibutton(tg, "Text", "All Visible", "Icon", buttonIcon("tickVisible"), ...
+    "Tooltip", "Tick every dataset shown (the filters hide the others).", ...
     "ButtonPushedFcn", @(~,~) obj.onSelectDatasets("all"));
-obj.SelectAllButton.Layout.Row = 1; obj.SelectAllButton.Layout.Column = 2;
-obj.SelectNoneButton = uibutton(tb, "Text", "Clear all ticks", "Tooltip", ["Untick every dataset, shown or filtered out." 
+obj.SelectAllButton.Layout.Row = 1; obj.SelectAllButton.Layout.Column = 1;
+obj.SelectSelectedButton = uibutton(tg, "Text", "All Selected", "Icon", buttonIcon("tickSelected"), ...
+    "Tooltip", ["Tick the datasets on the selected rows (Shift / Ctrl+click selects several; the active one when no row is selected)." ...
+    "Ticks on other rows stay."], ...
+    "ButtonPushedFcn", @(~,~) obj.onSelectDatasets("selected"));
+obj.SelectSelectedButton.Layout.Row = 1; obj.SelectSelectedButton.Layout.Column = 2;
+obj.SelectNoneButton = uibutton(tg, "Text", "Clear all ticks", "Icon", buttonIcon("tickClear"), ...
+    "Tooltip", ["Untick every dataset, shown or filtered out."
     "With no row ticked, a run, a plan and every step take ALL the datasets."], ...
     "ButtonPushedFcn", @(~,~) obj.onSelectDatasets("none"));
-obj.SelectNoneButton.Layout.Row = 1; obj.SelectNoneButton.Layout.Column = 3;
+obj.SelectNoneButton.Layout.Row = 2; obj.SelectNoneButton.Layout.Column = [1 2];
 % Tags...: the selected rows' tags (bulk when two or more), else the active one's.
 obj.TagsButton = uibutton(tb, "Text", "Tags...", ...
     "Tooltip", "Tag the datasets on the selected rows, ticked or not (Shift / Ctrl+click selects several; the active one when no row is selected). A click on a Tags cell tags that dataset.", ...

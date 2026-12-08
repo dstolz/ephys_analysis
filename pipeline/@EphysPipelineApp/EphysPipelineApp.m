@@ -277,8 +277,9 @@ classdef EphysPipelineApp < handle
         TDTStatusLabel       matlab.ui.control.Label      % the stream the active block reads
         ScanButton        matlab.ui.control.Button
         RefreshMetaButton matlab.ui.control.Button
-        SelectAllButton   matlab.ui.control.Button
-        SelectNoneButton  matlab.ui.control.Button
+        SelectAllButton   matlab.ui.control.Button     % Tick Datasets: All Visible
+        SelectSelectedButton matlab.ui.control.Button  % Tick Datasets: All Selected
+        SelectNoneButton  matlab.ui.control.Button     % Tick Datasets: Clear all ticks
         OutputRootField   matlab.ui.control.EditField
         BrowseOutputButton matlab.ui.control.Button
         NamePatternField  matlab.ui.control.EditField

@@ -2443,6 +2443,23 @@ if S.sec("3e", "Project tab: Tags column, dialog, filter")
         && cellOf(nameA) == "shared" && contains(app.StatusBar.Text, "Tagged 2 datasets: added shared.") ...
         && isequaln(app.Config.toStruct(), cfg0) && string(app.Fig.Name) == title0, ...
         'Add reaches both selected datasets and their manifests; the config stays as it was');
+
+    % Tick Datasets: All Selected ticks the selected rows and unticks none.
+    check(app.SelectAllButton.Text == "All Visible" && app.SelectSelectedButton.Text == "All Selected" ...
+        && app.SelectAllButton.Parent.Parent.Title == "Tick Datasets" && app.SelectSelectedButton.Parent == app.SelectNoneButton.Parent ...
+        && all(arrayfun(@(b) b.Icon ~= "", [app.SelectAllButton app.SelectSelectedButton app.SelectNoneButton])), ...
+        'All Visible, All Selected and Clear all ticks sit together, with icons, under Tick Datasets');
+    app.onSelectDatasets("none");
+    tickedOf = @(name) app.DatasetsTable.Data.Select(app.DatasetsTable.Data.Name == name);
+    selectedNames = @() unique(app.DatasetsTable.Data.Name(app.DatasetsTable.Selection(:, 1)));
+    selectRows(nameB);
+    app.SelectSelectedButton.ButtonPushedFcn(app.SelectSelectedButton, []);
+    check(tickedOf(nameB) && ~tickedOf(nameA) && isequal(app.Config.Project.Datasets, nameB), ...
+        'All Selected ticks the selected row alone');
+    selectRows(nameA);
+    app.SelectSelectedButton.ButtonPushedFcn(app.SelectSelectedButton, []);
+    check(tickedOf(nameA) && tickedOf(nameB) && isequal(selectedNames(), nameA), ...
+        'All Selected again keeps the ticks already there, and the selection stays on its dataset when the rows move');
     app.onSelectDatasets("all");   % the filter checks below count ticks on hidden rows
 
     % recA full (12 tags): Add over the limit, policy "all" then "skip".

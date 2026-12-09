@@ -251,10 +251,10 @@ overnight) and keeps each model. Afterwards, **ICA components...** opens on
 any of them at once. The status line says how many still need a review. A
 model already kept is not fitted again, so pressing **Fit ticked** again
 costs little. If you changed an ICA setting while the ICA components window
-was open, **Fit ticked** (or **Detect / Preview**) fits that recording again
-and closes the window, since its components belong to the old fit; ticks you
-had not saved are dropped. Press **ICA components...** again to pick from the
-new fit.
+was open, **Fit ticked** (or **Detect / Preview**, or the Spikes tab's
+**Preview**) fits that recording again and closes the window, since its
+components belong to the old fit; ticks you had not saved are dropped. Press
+**ICA components...** again to pick from the new fit.
 
 **Fits too slow?** If the computer has an NVIDIA graphics card, set **Fit on**
 to *GPU (NVIDIA graphics card)* on the ICA tab. A fit that takes minutes on
@@ -268,7 +268,9 @@ plot removes the chosen components from every stretch it shows. If the model
 is missing for the current settings (you changed one, or deleted the model
 file), the plot fits it first and shows its progress. Press **Cancel** to see
 the recording without ICA for now; the plot's subtitle says *NOT ICA denoised
-(the ICA fit was canceled)*. **Fit ticked** fits it once for good.
+(the ICA fit was canceled)*. **Fit ticked** fits it once for good. The
+Spikes tab's **Preview** fits a missing model the same way first; **Cancel**
+there previews nothing.
 
 **Rather not review every recording?** Under **Components picked**, choose
 *Automatically (suggestion rules)*. A recording you have not reviewed takes the
@@ -284,7 +286,9 @@ made yourself: the plan says `error: ICA` until you review it.
 reviewed)*, the plan says `error: ICA` for a recording whose components were
 never reviewed, and the run does not start. **Detect / Preview** and the
 Spikes preview stop with the same message, and Visualize draws the traces
-without ICA, saying so. Review the recording, or choose *Automatically*.
+without ICA, saying so. **Detect / Preview** and the Spikes preview also
+stop when an ICA setting changed since you reviewed, because the new fit
+voids your choice. Review the recording, or choose *Automatically*.
 
 On the **Signals** tab, each signal's own tab (LFP, MUA, SPIKE) has an **ICA
 denoising** box to say whether that signal takes it. Turning ICA on (even if you remove nothing), or changing a recording's
@@ -523,10 +527,16 @@ See [Lab database](database.md) for the details.
   *RICA (MATLAB)*, which needs the Statistics and Machine Learning Toolbox and
   nothing else.
 - **The ICA fit says it "did not converge".** The fit stopped before it
-  settled. On the Artifacts tab (**ICA**), untick **Method's default** next
-  to **Convergence tolerance** and type a larger number: ten times the one
-  shown (1e-6 in place of Picard's 1e-7), then ten times again if it still
-  fails. Then press **ICA components...** (or **Fit ticked**) again.
+  settled. On the Artifacts tab (**ICA**), give it more room, in one of two
+  ways. If the progress showed the gradient still falling when it stopped,
+  untick **Method's default** next to **Max iterations** and type a larger
+  number (2000 in place of Picard's 500). If the gradient had stopped
+  falling, untick **Method's default** next to **Convergence tolerance**
+  instead and type a larger number: ten times the one shown (1e-6 in place
+  of Picard's 1e-7), then ten times again if it still fails. Then press
+  **ICA components...** (or **Fit ticked**) again. Unticking **Method's
+  default** and leaving the number as shown changes nothing: the recording
+  is not fitted again, and the components you picked stay.
 - **A channel was switched off in RHX during a recording.** The recording is
   read as if that channel had been off from the start: its channels are the
   ones every file of the recording holds. **Dataset → View manifest...**

@@ -3,8 +3,22 @@ function onSpikesPreview(obj)
 %   Uses the Spikes-tab settings on a single in-memory block (no streaming
 %   options), and lists per-channel thresholds, counts, rates and the
 %   coincident copies found (on the dataset's probe, EphysPipeline.resolveProbe).
-%   With ICA denoising on and the dataset's components not reviewed
-%   (ICA.Selection "manual"), it says so and previews nothing.
+%
+%   With ICA denoising on, the block is read denoised, as the step reads
+%   it, and the ICA model is worked out before the read, never fitted
+%   unseen by it: read back, or fitted under a progress dialog with
+%   Cancel, made only once a fit starts (prepareICAInDialog, as the
+%   Artifacts plot does, artICAModel). Cancel previews nothing and keeps
+%   nothing (said on the label and the status line). With the dataset's
+%   components not reviewed (ICA.Selection "manual"), or any other thing
+%   a run would stop on (EphysDataset.icaProblems), an alert says so and
+%   nothing is previewed. That is asked before the fit and again after
+%   it, since a model fitted again (an ICA setting changed since the
+%   review) voids a choice made on the old one. An ICA components window
+%   left open on a model that this fit replaced is closed, its unsaved
+%   ticks dropped (closeICADialog, Stale=true; said on the status line).
+%
+%   See also EphysDataset.detectSpikes, onDetectArtifacts, prepareICAInDialog.
 d = obj.currentDataset();
 if isempty(d)
     obj.alertNoProject("Spikes preview");
@@ -13,7 +27,7 @@ end
 if isnan(d.Fs) || isempty(d.PerFile); d.refreshMetadata(); end
 p = d.icaProblems();   % ICA on and a run would stop (chiefly: components not reviewed); nothing fitted
 if ~isempty(p)
-    uialert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Spikes preview");
+    stopOnICA(obj, d, p, "");
     return
 end
 K = obj.gatherSpikesSection();
@@ -24,6 +38,25 @@ cleanup = onCleanup(@() set(obj.SpkPreviewButton, "Enable", "on"));
 obj.SpkPreviewLabel.Text = "Reading...";
 drawnow;
 try
+    % The ICA model first: the read would fit a missing one without a word.
+    % The dialog is made only once a fit starts (none for a model held or
+    % read back, none with ICA off).
+    prepareICAInDialog(d, @() uiprogressdlg(obj.Fig, "Title", "Spikes preview: ICA model", ...
+        "Indeterminate", "on", "Cancelable", "on", "Message", "Fitting the ICA components of " + d.Name + ...
+        " for the preview: no model is kept for the settings and channels in force."));
+    if d.icaOn()
+        obj.refreshICAPanel();   % the model, and a choice it voided or suggested
+    end
+    closedNote = "";
+    if closeICADialog(obj, Stale=true)   % a window on the model just replaced: its ticks would be saved on the old one
+        closedNote = " The ICA model was fitted again (an ICA setting changed), so the ICA components " + ...
+            "window on the old model was closed (nothing saved).";
+    end
+    p = d.icaProblems();   % with the model at hand: a choice the new fit voided
+    if ~isempty(p)
+        stopOnICA(obj, d, p, closedNote);
+        return
+    end
     if d.supportsRandomAccess()
         X = d.readWindowUV(0, nWant);
     else
@@ -81,7 +114,30 @@ try
         txt = txt + " Thresholds from this window; the step measures the whole recording.";
     end
     obj.SpkPreviewLabel.Text = txt;
+    if closedNote ~= ""
+        obj.setStatus("Spikes preview of " + d.Name + "." + closedNote, ...
+            "Open ICA components... on the Artifacts tab to check the new model's components.");
+    end
 catch ME
-    obj.SpkPreviewLabel.Text = "Preview failed: " + string(ME.message);
+    if strcmp(ME.identifier, 'prepareICAInDialog:Canceled')
+        obj.refreshICAPanel();
+        obj.SpkPreviewLabel.Text = "Not previewed: the ICA fit of " + d.Name + " was canceled, so nothing was kept.";
+        obj.setStatus("Spikes preview: the ICA fit of " + d.Name + " was canceled; nothing was kept.", ...
+            "Fit ticked on the Artifacts tab's ICA tab fits the model once for good.");
+    else
+        obj.SpkPreviewLabel.Text = "Preview failed: " + string(ME.message);
+    end
 end
+end
+
+
+function stopOnICA(obj, d, p, note)
+%stopOnICA  Say that the preview stops on dataset D's ICA denoising: P is
+%   what a run would stop on (EphysDataset.icaProblems), in an alert;
+%   NOTE is added to the status line ("" for none).
+AppDialog.alert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Spikes preview");
+obj.SpkPreviewLabel.Text = "Not previewed: a run would stop on the ICA denoising of " + d.Name + ...
+    " (see the alert).";
+obj.setStatus("Spikes preview: " + d.Name + "'s ICA components need a look first." + note, ...
+    "Open ICA components... on the Artifacts tab.");
 end

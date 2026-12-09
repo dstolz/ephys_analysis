@@ -4,7 +4,9 @@ function refreshICAPanel(obj)
 %   and the settings are shown only then (they take no room while ICA is
 %   off); the Components number only while Automatic is unticked, the
 %   Convergence tolerance only while Method's default is unticked (ticked,
-%   it shows the method's own, icaFit's: 1e-7 for Picard, 1e-6 for RICA),
+%   it shows the method's own, icaFit's (icaSolverDefaults): 1e-7 for
+%   Picard, 1e-6 for RICA), Max iterations likewise (its method's own: 500
+%   for Picard, 1000 for RICA),
 %   Fit on only for Picard (RICA always fits on the CPU; the value is kept);
 %   ICA components... only with a dataset, Fit ticked only with a scanned
 %   project. The line below says the active
@@ -27,16 +29,18 @@ signTab = onCleanup(@() obj.syncArtSettingsTabs());   %#ok<NASGU> the status lin
 onOff = @(tf) matlab.lang.OnOffSwitchState(logical(tf));
 on = logical(obj.ICAEnableCheckBox.Value);
 set([obj.ICAMethodDropDown, obj.ICAComponentsAutoCheckBox, obj.ICAHighpassField, ...
-    obj.ICAToleranceDefaultCheckBox, obj.ICASelectionDropDown], 'Enable', onOff(on));
+    obj.ICAToleranceDefaultCheckBox, obj.ICAMaxIterDefaultCheckBox, obj.ICASelectionDropDown], 'Enable', onOff(on));
 obj.ICAComponentsField.Enable = onOff(on && ~obj.ICAComponentsAutoCheckBox.Value);
 obj.ICAToleranceField.Enable = onOff(on && ~obj.ICAToleranceDefaultCheckBox.Value);
-obj.ICADeviceDropDown.Enable = onOff(on && string(obj.ICAMethodDropDown.Value) == "picard");
-if obj.ICAToleranceDefaultCheckBox.Value   % the method's own, as icaFit runs it (its solverLimits)
-    tol = 1e-7;                            % picard (python-picard's tol)
-    if string(obj.ICAMethodDropDown.Value) == "rica"
-        tol = 1e-6;                        % rica's GradientTolerance
-    end
-    obj.ICAToleranceField.Value = tol;
+obj.ICAMaxIterField.Enable = onOff(on && ~obj.ICAMaxIterDefaultCheckBox.Value);
+isRica = string(obj.ICAMethodDropDown.Value) == "rica";
+obj.ICADeviceDropDown.Enable = onOff(on && ~isRica);
+def = icaSolverDefaults(string(obj.ICAMethodDropDown.Value));   % the method's own, as icaFit runs it
+if obj.ICAToleranceDefaultCheckBox.Value
+    obj.ICAToleranceField.Value = def.Tolerance;
+end
+if obj.ICAMaxIterDefaultCheckBox.Value
+    obj.ICAMaxIterField.Value = def.MaxIterations;
 end
 sg = obj.ICAMethodDropDown.Parent;   % the settings' grid takes no room while ICA is off
 sg.Visible = onOff(on);

@@ -104,11 +104,17 @@ function model = icaFit(X, opts)
 %     LineHz          Hz (default 60): the line frequency of lineRatio; 0 or
 %                     NaN = no lineRatio (NaN).
 %     MaxIterations   NaN (default) = the method's own: 500 for picard (as
-%                     python-picard), 1000 for rica (its IterationLimit).
+%                     python-picard), 1000 for rica (its IterationLimit,
+%                     for each of its fits). A fit stops where it
+%                     converges, so the limit changes no model that
+%                     converged: it only decides how long a slow fit may
+%                     run before it is icaFit:NotConverged. The pipeline
+%                     passes ICA.MaxIterations.
 %     Tolerance       NaN (default) = 1e-7 for picard (the gradient test
 %                     above, as python-picard), 1e-6 for rica (its
 %                     GradientTolerance). A larger value stops the fit
-%                     sooner. The pipeline passes ICA.Tolerance.
+%                     sooner. The pipeline passes ICA.Tolerance. Both
+%                     methods' own limits are icaSolverDefaults'.
 %     Device          "cpu" (default) | "gpu": where picard's iterations run.
 %                     "gpu" moves the whitened sample to the GPU (gpuArray,
 %                     Parallel Computing Toolbox) and runs the work over
@@ -212,8 +218,9 @@ function model = icaFit(X, opts)
 %   uses the Parallel Computing Toolbox (gpuArray) and a supported NVIDIA
 %   GPU when there is one.
 %
-%   See also icaProjection, icaSuggest, usePicard, EphysDataset.prepareICA,
-%   EphysDataset.applyICA, pca, rica, pwelch, canUseGPU, gpuArray.
+%   See also icaProjection, icaSuggest, icaSolverDefaults, usePicard,
+%   EphysDataset.prepareICA, EphysDataset.applyICA, pca, rica, pwelch,
+%   canUseGPU, gpuArray.
 
 arguments
     X {mustBeFloat, mustBeReal}
@@ -409,17 +416,12 @@ end
 
 
 function [maxIter, tol] = solverLimits(opts)
-%solverLimits  MaxIterations and Tolerance, the method's defaults for NaN.
-switch opts.Method
-    case "picard"
-        def = [500 1e-7];   % python-picard's max_iter and tol
-    otherwise
-        def = [1000 1e-6];  % rica's IterationLimit and GradientTolerance
-end
+%solverLimits  MaxIterations and Tolerance, the method's defaults (icaSolverDefaults) for NaN.
+def = icaSolverDefaults(opts.Method);
 maxIter = opts.MaxIterations;
-if isnan(maxIter); maxIter = def(1); end
+if isnan(maxIter); maxIter = def.MaxIterations; end
 tol = opts.Tolerance;
-if isnan(tol); tol = def(2); end
+if isnan(tol); tol = def.Tolerance; end
 end
 
 
@@ -498,8 +500,8 @@ conv = struct('criterion', "max |projected relative gradient| of Picard-O (tanh 
 iters = NaN;
 if ~(g < tol)
     error('icaFit:NotConverged', ['Picard did not converge in %d iterations: the largest projected ' ...
-        'gradient is %.3g, above Tolerance %.3g. Raise Tolerance%s or MaxIterations, or fit on more ' ...
-        'samples.'], maxIter, g, tol, toleranceWhere());
+        'gradient is %.3g, above Tolerance %.3g. Raise Tolerance or MaxIterations%s, or fit on more ' ...
+        'samples.'], maxIter, g, tol, limitsWhere());
 end
 
     function iteration(n, gn)
@@ -567,8 +569,8 @@ while ~settled && rounds < 5
     perFit = max(perFit, n);
     if hitLimit || contains(lower(string(wmsg) + " " + string(wid)), ["converge" "iteration"])
         error('icaFit:NotConverged', ['rica did not converge in %d iterations (fit %d)%s. Raise ' ...
-            'Tolerance%s (now %.3g) or MaxIterations, or fit on more samples.'], maxIter, rounds, ...
-            warnText(wmsg), toleranceWhere(), tol);
+            'Tolerance (now %.3g) or MaxIterations (now %d)%s, or fit on more samples.'], maxIter, rounds, ...
+            warnText(wmsg), tol, maxIter, limitsWhere());
     end
     Wt = ricaWeights(mdl, Z, k);
     newSigma = ones(k, 1);
@@ -659,9 +661,10 @@ end
 end
 
 
-function t = toleranceWhere()
-%toleranceWhere  Where the pipeline sets Tolerance, for the NotConverged messages.
-t = ' (in the pipeline: ICA.Tolerance, Convergence tolerance on the app''s ICA tab)';
+function t = limitsWhere()
+%limitsWhere  Where the pipeline sets Tolerance and MaxIterations, for the NotConverged messages.
+t = [' (in the pipeline: ICA.Tolerance and ICA.MaxIterations, Convergence tolerance and Max ' ...
+    'iterations on the app''s ICA tab)'];
 end
 
 

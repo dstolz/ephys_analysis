@@ -16,8 +16,9 @@ function test_EphysPipeline()
 %   Kilosort4 runs already queued or going, and the manifest's own parsing.
 %   ICA denoising (no model is fitted): the hashes are those of a config
 %   without the ICA section while it is off and change with it, the fit
-%   options, the components and the ticks (not with Selection, LineHz or the
-%   suggestion rules); the "error: ICA" plan rows of a dataset never
+%   options, the components and the ticks (not with Selection, LineHz, the
+%   suggestion rules, Device, MaxIterations or a Tolerance that is the
+%   method's own); the "error: ICA" plan rows of a dataset never
 %   reviewed under Selection "manual" (none under "auto"), checkRun and
 %   prepareICAFor refusing it, the dry run's text.
 %   Steps needing the Signal Processing Toolbox (toMat) are checked only when
@@ -248,6 +249,13 @@ noTol = struct('Probe', cfgOn.Probe, 'Reference', cfgOn.Reference, 'ICA', rmfiel
     'Export', cfgOn.Export);
 check(isnan(cfgOn.ICA.Tolerance) && isequal(hashes(noTol), hKey), ...
     'Tolerance NaN (the method''s own): the hashes of an ICA section without the field (outputs made before it stay current)');
+cTr = cfgOn; cTr.ICA.Tolerance = icaSolverDefaults("rica").Tolerance;       % rica's own, typed in
+cTp = cfgOn; cTp.ICA.Method = "picard";
+cTp7 = cTp; cTp7.ICA.Tolerance = icaSolverDefaults("picard").Tolerance;     % Picard's own, typed in
+cTx = cfgOn; cTx.ICA.Tolerance = icaSolverDefaults("picard").Tolerance;     % Picard's own, but the method is rica
+check(isequal(hashes(cTr), hKey) && isequal(hashes(cTp7), hashes(cTp)) && all(hashes(cTx) ~= hKey), ...
+    ['Tolerance the method''s own typed in (rica 1e-6, Picard 1e-7: the app''s Method''s default unticked) hashes ' ...
+     'as NaN does (the same fit); another method''s own is a tolerance like any other']);
 cDev = cfgOn; cDev.ICA.Method = "picard";
 hPic = hashes(cDev);
 cDev.ICA.Device = "gpu";
@@ -255,6 +263,11 @@ noDev = noTol; noDev.ICA = rmfield(cfgOn.ICA, 'Device');
 check(cfgOn.ICA.Device == "cpu" && isequal(hashes(cDev), hPic) && isequal(hashes(noDev), hKey), ...
     ['Device changes no hash, and an ICA section without it hashes as before (where the model is fitted: ' ...
      'its key names it)']);
+cIt = cfgOn; cIt.ICA.MaxIterations = 2000;
+noIt = noTol; noIt.ICA = rmfield(cfgOn.ICA, 'MaxIterations');
+check(isnan(cfgOn.ICA.MaxIterations) && isequal(hashes(cIt), hKey) && isequal(hashes(noIt), hKey), ...
+    ['MaxIterations changes no hash, and an ICA section without it hashes as before (a fit stops where it ' ...
+     'converges: the limit decides only whether a slow fit fails)']);
 ticksOk = true;
 for t = ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]
     cT = cfgOn; cT.Signals.(t) = false;

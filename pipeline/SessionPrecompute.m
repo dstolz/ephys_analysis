@@ -253,16 +253,7 @@ classdef SessionPrecompute
         function job = poll(job)
             %poll  JOB as its status file says it now stands; Done once it is over (or its MATLAB is gone).
             if job.Done; return; end
-            st = readJsonFile(job.StatusFile, ErrorOnFail=false);
-            if isstruct(st) && isscalar(st) && isfield(st, 'State')
-                job.State = string(st.State);
-                job.Fraction = double(st.Fraction);
-                job.Message = string(st.Message);
-                if isfield(st, 'Pid') && isfinite(double(st.Pid)); job.Pid = double(st.Pid); end
-                if isfield(st, 'Results')
-                    job.Results = SessionPrecompute.resultsTable(st.Results);
-                end
-            end
+            job = applyStatus(job);
             if ismember(job.State, ["done" "failed" "canceled"])
                 job.Done = true;
                 return
@@ -271,6 +262,13 @@ classdef SessionPrecompute
             % MATLAB is given two minutes to start before that is told from
             % a start that is only slow.
             if ~RunLock.pidAlive(job.Pid) && (isfinite(job.Pid) || datetime('now') - job.Started > minutes(2))
+                % The job may have written its last status and exited since
+                % the read above: read it once more before calling that a crash.
+                job = applyStatus(job);
+                if ismember(job.State, ["done" "failed" "canceled"])
+                    job.Done = true;
+                    return
+                end
                 job.State = "failed";
                 job.Message = "its MATLAB ended without finishing (see " + job.MatlabLog + ")";
                 job.Done = true;
@@ -905,6 +903,21 @@ end
 % =============================================================================
 % small helpers
 % =============================================================================
+
+function job = applyStatus(job)
+%applyStatus  JOB with what its status file says now (State, Fraction, Message, Pid, Results); unchanged when unreadable.
+st = readJsonFile(job.StatusFile, ErrorOnFail=false);
+if isstruct(st) && isscalar(st) && isfield(st, 'State')
+    job.State = string(st.State);
+    job.Fraction = double(st.Fraction);
+    job.Message = string(st.Message);
+    if isfield(st, 'Pid') && isfinite(double(st.Pid)); job.Pid = double(st.Pid); end
+    if isfield(st, 'Results')
+        job.Results = SessionPrecompute.resultsTable(st.Results);
+    end
+end
+end
+
 
 function appendLine(f, msg)
 %appendLine  Add one time-stamped line to a log, opening and closing it each time.

@@ -8,7 +8,8 @@ function test_ICADiagram()
 %     2. ICA on, the Every-parameter page: one "ICA denoising" box between
 %        the recording and the common reference, with its method,
 %        components, fit, picking rule and the controls that set them as
-%        its target; the dataset's state (not reviewed / removed, by hand
+%        its target (a convergence tolerance and an iteration limit only
+%        when set, not the method's own); the dataset's state (not reviewed / removed, by hand
 %        or suggested) from its properties only; each amplifier signal's
 %        head says whether it takes ICA from its <TYPE>_ICA tick, ahead of
 %        the reference; Sorting, Spikes and the .bin say they read denoised
@@ -17,8 +18,12 @@ function test_ICADiagram()
 %        take it
 %     4. EphysTraceSource: with components removed the key and stamp change
 %        with ICARemove; the source read "none" is the recording as
-%        stored, so its key does not; the envelope's cache file and header
-%        say ICA first ("ICA (2 removed)")
+%        stored, so its key does not; the ICA hash (appliedICA) changes
+%        with each fit option, not with Device, MaxIterations, Selection,
+%        LineHz, the Suggest_* rules or a Tolerance that is the method's
+%        own, but with LineHz and the rules while the first read is still
+%        to suggest (Selection "auto", never reviewed); the envelope's
+%        cache file and header say ICA first ("ICA (2 removed)")
 %     5. EphysTraceSource.components: each component's activity is the
 %        recording as stored less the mean times U.' .* g, the same read in
 %        pieces; its envelope <Name>_envelope_components.dat (one level) is
@@ -107,6 +112,13 @@ check(contains(htmlD, "rica, components: automatic") && contains(htmlD, "compone
     'the box names the method, the components, the fit and how components are picked');
 check(contains(htmlD, "data-nav=""ICAEnableCheckBox,ICAMethodDropDown,"), ...
     'a click on the box opens the ICA tab''s controls (ICAEnableCheckBox first)');
+cfgL = cfg1; cfgL.ICA.Tolerance = 1e-5; cfgL.ICA.MaxIterations = 2000;
+htmlL = string(PipelineDiagram.detail(cfgL, d));
+check(~contains(htmlD, "convergence tolerance") && ~contains(htmlD, "iterations") ...
+    && contains(htmlL, "convergence tolerance 1e-05") && contains(htmlL, "at most 2000 iterations") ...
+    && contains(htmlD, "ICAToleranceField") && contains(htmlD, "ICAMaxIterField"), ...
+    ['the method''s own tolerance and iteration limit are not said; a value set is, and the box''s controls ' ...
+     'include their fields']);
 check(contains(htmlD, "not reviewed: a run stops until components are picked"), ...
     'the active dataset with no choice: not reviewed');
 d.ICARemove = [1 2 3 7];
@@ -183,6 +195,38 @@ check(key2 ~= key1 && n2 == 2 && isfield(srcP.stamp(), 'ica'), ...
     'the choice of components changes the key (so no cached window is served), and the stamp has it');
 check(~contains(srcN.key(), "|ica:") && ~isfield(srcN.stamp(), 'ica') && srcN.appliedICA() == "", ...
     'the source read none is the recording as stored: no ICA in its key');
+h2 = srcP.appliedICA();
+keeps = {'Device', "gpu"; 'MaxIterations', 2000; 'Selection', "auto"; 'LineHz', 50; 'Suggest_Breadth', 0.5; ...
+    'Suggest_Kurtosis', 4; 'Tolerance', icaSolverDefaults("rica").Tolerance};
+kept = true;
+for k = 1:size(keeps, 1)
+    kept = kept && appliedICAWith(srcP, keeps{k, 1}, keeps{k, 2}) == h2;
+end
+check(kept, ['components chosen: what keeps the model and the choice keeps the ICA hash (so the envelope): ' ...
+    'Device, MaxIterations, Selection, LineHz, the Suggest_* rules, a Tolerance that is the method''s own']);
+fits = {'Method', "picard"; 'NumComponents', 3; 'FitHighpassHz', 2; 'FitSegmentSec', 2; 'FitSamples', 5000; ...
+    'Tolerance', 1e-4};
+moved = h1 ~= h2;
+for k = 1:size(fits, 1)
+    moved = moved && appliedICAWith(srcP, fits{k, 1}, fits{k, 2}) ~= h2;
+end
+check(moved && srcP.appliedICA() == h2, ...
+    'the choice and each fit option (another model, so the choice is settled again) change the ICA hash at once');
+aP = a;
+aP.ICA.Selection = "auto";
+d.ArtifactConfig = aP;
+d.ICARemove = double.empty(1, 0);
+d.ICARemoveSource = "";
+[hP, nP] = srcP.appliedICA();   % never reviewed under "auto": the first read suggests
+keptP = appliedICAWith(srcP, 'Device', "gpu") == hP && appliedICAWith(srcP, 'MaxIterations', 2000) == hP;
+movedP = appliedICAWith(srcP, 'LineHz', 50) ~= hP && appliedICAWith(srcP, 'Suggest_Breadth', 0.5) ~= hP ...
+    && appliedICAWith(srcP, 'Suggest_Kurtosis', 4) ~= hP && appliedICAWith(srcP, 'FitSamples', 5000) ~= hP;
+check(strlength(hP) > 0 && nP == 0 && keptP && movedP, ...
+    ['never reviewed under "auto": LineHz and the Suggest_* rules (what the first read suggests) change the ' ...
+     'ICA hash too, a fit option does, Device and MaxIterations do not']);
+d.ArtifactConfig = a;                % back to the choice made by hand, for the envelope below
+d.ICARemove = [1 2];
+d.ICARemoveSource = "manual";
 envFile = EphysTraceEnvelope.fileFor(srcP);
 check(endsWith(envFile, "_envelope_recording_ica_car.dat") && ~endsWith(EphysTraceEnvelope.fileFor(srcN), "_ica.dat"), ...
     'the envelope cache file of the denoised read has its own name');
@@ -244,6 +288,18 @@ end
 check(strcmp(errNo, 'EphysTraceSource:NoModel'), 'no usable model: EphysTraceSource:NoModel');
 
 fprintf('\n%d passed, %d failed\n', nPass, nFail);
+end
+
+
+function h = appliedICAWith(src, field, value)
+%appliedICAWith  SRC.appliedICA() with its dataset's ArtifactConfig.ICA.(FIELD) = VALUE, the config put back after.
+d = src.Dataset;
+a0 = d.ArtifactConfig;
+a = a0;
+a.ICA.(field) = value;
+d.ArtifactConfig = a;
+h = src.appliedICA();
+d.ArtifactConfig = a0;
 end
 
 

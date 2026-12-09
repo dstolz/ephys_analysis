@@ -2,8 +2,9 @@ function applyICASection(obj, I)
 %applyICASection  ICA section -> the Artifacts tab's ICA settings tab.
 %   Values the controls cannot show are reported (setControlValue,
 %   setDropIfMember). NumComponents NaN ticks Automatic and leaves the
-%   number field as it is; Tolerance NaN ticks Method's default (the
-%   field then shows the method's own, refreshICAPanel).
+%   number field as it is; Tolerance NaN, and MaxIterations NaN, tick
+%   their Method's default (the field then shows the method's own,
+%   refreshICAPanel).
 %
 %   See also gatherICASection, refreshICAPanel.
 if isempty(obj.ICAEnableCheckBox) || ~isvalid(obj.ICAEnableCheckBox); return; end
@@ -20,6 +21,10 @@ end
 obj.ICAToleranceDefaultCheckBox.Value = isnan(I.Tolerance);
 if ~isnan(I.Tolerance)
     obj.setControlValue(obj.ICAToleranceField, I.Tolerance, "ICA.Tolerance");
+end
+obj.ICAMaxIterDefaultCheckBox.Value = isnan(I.MaxIterations);
+if ~isnan(I.MaxIterations)
+    obj.setControlValue(obj.ICAMaxIterField, I.MaxIterations, "ICA.MaxIterations");
 end
 obj.refreshICAPanel();
 end

@@ -5,16 +5,23 @@ function closed = closeICADialog(obj, opts)
 %   close, so its OnChange (refreshArtifactICA) is not called; it is
 %   called here instead when the window was open on the active dataset,
 %   so the plot stops drawing the window's ticks as taken out (and
-%   Measure stops scoring them). CLOSED is true when a window was deleted.
+%   Measure stops scoring them). CLOSED is true when a window that was
+%   open was closed. Save and Cancel close the window but leave the
+%   ICAComponentsDialog object valid (OBJ.ICADialog still holds it): that
+%   object is deleted too, with CLOSED false, so the callers do not say
+%   that a window was closed when none was open.
 %
 %   closeICADialog(OBJ, Stale=true) closes it only when its model is no
 %   longer its dataset's (the dataset's ICAState has another key, or none:
-%   Fit ticked, or Detect / Preview after an ICA setting changed, fitted it
-%   again), so that ticking and Save cannot keep component numbers of a
-%   model the dataset no longer has.
+%   Fit ticked, or Detect / Preview, Visualize or the Spikes preview after
+%   an ICA setting changed, fitted it again), so that ticking and Save
+%   cannot keep component numbers of a model the dataset no longer has.
+%   With its window already closed (Save, Cancel) and its model still the
+%   dataset's, the object is left as it is.
 %
-%   Used by onICAComponents, applyConfig, onICAFitTicked and
-%   onDetectArtifacts. selectDataset and onClose delete the window
+%   Used by onICAComponents, applyConfig, onICAFitTicked,
+%   onDetectArtifacts, onPlotVisualization and onSpikesPreview.
+%   selectDataset and onClose delete the window
 %   themselves: the plot is cleared with the dataset, or the app closes.
 %
 %   See also ICAComponentsDialog, onICAComponents, refreshArtifactICA, icaDialogOn.
@@ -32,9 +39,10 @@ if opts.Stale && ~isempty(d) && isvalid(d) && sameKey(d.ICAState, dlg.State)
     return
 end
 cur = obj.currentDataset();
-followed = dlg.isOpen() && ~isempty(d) && isvalid(d) && ~isempty(cur) && cur == d;
+wasOpen = dlg.isOpen();   % false once Save or Cancel closed it: the object outlives its window
+followed = wasOpen && ~isempty(d) && isvalid(d) && ~isempty(cur) && cur == d;
 delete(dlg);
-closed = true;
+closed = wasOpen;
 if followed
     try
         obj.refreshArtifactICA();   % the plot: the dataset's saved choice again

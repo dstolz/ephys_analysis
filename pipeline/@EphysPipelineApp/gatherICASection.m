@@ -3,7 +3,8 @@ function I = gatherICASection(obj)
 %   Starts from the working config's section, so the fields without a
 %   control (FitSegmentSec, FitSamples, LineHz, the Suggest_* rules) keep
 %   their values. Automatic (components) is NumComponents NaN; Method's
-%   default (convergence tolerance) is Tolerance NaN.
+%   default (convergence tolerance) is Tolerance NaN, and Method's default
+%   (max iterations) is MaxIterations NaN.
 %
 %   See also applyICASection, refreshICAPanel, buildArtifactsTab.
 I = obj.Config.ICA;
@@ -22,5 +23,9 @@ end
 I.Tolerance = NaN;       % the method's own
 if ~obj.ICAToleranceDefaultCheckBox.Value
     I.Tolerance = obj.ICAToleranceField.Value;
+end
+I.MaxIterations = NaN;   % the method's own
+if ~obj.ICAMaxIterDefaultCheckBox.Value
+    I.MaxIterations = obj.ICAMaxIterField.Value;
 end
 end

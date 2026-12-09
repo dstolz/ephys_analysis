@@ -1754,8 +1754,8 @@ a detection made with the tab's settings (by a pipeline run, or by the
 counts, the tab shows it at once, without reading the recording: when the tab
 opens, when it shows another dataset, as soon as the precompute has done the
 active dataset, and on **Detect / Preview**. The line under the button then
-says *Kept detection of <Name> (<Name>_artifacts.json, ...): the recording was
-not read again.* Change a setting and **Detect / Preview** reads the
+says `Kept detection of <Name> (<Name>_artifacts.json, ...): the recording was
+not read again.` Change a setting and **Detect / Preview** reads the
 recording. A detection is matched on everything that decides what it finds
 (settings, bad channels, reference channels, ICA components), so one that
 cannot be matched without reading the recording (bad channels or reference

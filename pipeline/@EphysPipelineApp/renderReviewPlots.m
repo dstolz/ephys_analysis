@@ -9,24 +9,37 @@ function renderReviewPlots(obj)
 %   shank (renderReviewUnitShank), reads that unit's spikes once. The first
 %   three can carry the unit's waveform as a box at a compass point, scaled
 %   (the controls above them; drawWaveInsets).
+%
+%   The units-per-shank, firing-rate and all-units amplitude plots show the
+%   units on the shanks the Shanks row shows (reviewShownUnits), and say
+%   which in their subtitle. Shanks take the app's shank colors
+%   (shankPalette, as the Artifacts plot): the firing-rate bars, the
+%   units-per-shank plot's shank labels and the Shanks buttons.
 
 if isempty(obj.ReviewData); return; end
 R = obj.ReviewData;
 sel = obj.ReviewSelectedUnit;
+[show, onShanks] = reviewShownUnits(obj);
+note = "";
+if ~isempty(onShanks)
+    note = "on shank" + plural(numel(onShanks)) + " " + strjoin(string(onShanks), ", ");
+end
 
-% Per-shank color for the firing-rate bars.
-nSh = max(R.nShank, 1);
-shankColors = lines(nSh);
-[~, shankIdx] = ismember(R.shank, R.shankIDs);
-shankIdx(shankIdx < 1) = 1;
-
-plotUnitsPerShank(obj.ReviewShankAxes, R);
+plotUnitsPerShank(obj.ReviewShankAxes, R, onShanks, note);
 plotISI(obj.ReviewISIAxes, R, sel);
 plotACG(obj.ReviewACGAxes, R, sel);
-plotAmplitudes(obj.ReviewAmpAxes, R, sel);
-plotFiringRates(obj.ReviewRateAxes, R, sel, shankColors, shankIdx);
+plotAmplitudes(obj.ReviewAmpAxes, R, sel, show, note);
+plotFiringRates(obj.ReviewRateAxes, R, sel, show, note);
 obj.renderReviewUnitShank();
 drawWaveInsets(obj, R, sel);      % after the shank plot, which reads the spikes it shares
+b = obj.ReviewShankButtons(isvalid(obj.ReviewShankButtons));
+styleShankRow(b, obj.ReviewShankAllButton, shankColors([b.UserData], R.shankIDs), true);
+end
+
+
+function s = plural(n)
+s = "";
+if n ~= 1; s = "s"; end
 end
 
 
@@ -123,28 +136,42 @@ end
 
 
 %% ---------------------------------------------------------------------------
-function plotUnitsPerShank(ax, R)
-%plotUnitsPerShank  Stacked good/mua/other counts per shank.
+function plotUnitsPerShank(ax, R, onShanks, note)
+%plotUnitsPerShank  Stacked good/mua/other counts per shank shown, each
+%   shank's label in its color (shankColors).
 cla(ax, 'reset');
 ax.FontSize = 9;
-nSh = R.nShank;
+ids = reshape(R.shankIDs, 1, []);
+if ~isempty(onShanks); ids = ids(ismember(ids, onShanks)); end
+nSh = numel(ids);
 counts = zeros(nSh, 3);   % [good mua other]
 for s = 1:nSh
-    m = R.shank == R.shankIDs(s);
+    m = R.shank == ids(s);
     counts(s, 1) = sum(m & R.group == "good");
     counts(s, 2) = sum(m & R.group == "mua");
     counts(s, 3) = sum(m) - counts(s, 1) - counts(s, 2);
 end
-b = bar(ax, 1:nSh, counts, 'stacked');
-b(1).FaceColor = [0.20 0.60 0.25];   % good
-b(2).FaceColor = [0.55 0.55 0.60];   % mua
-b(3).FaceColor = [0.80 0.45 0.20];   % other
+if nSh > 0
+    b = bar(ax, 1:nSh, counts, 'stacked');
+    b(1).FaceColor = [0.20 0.60 0.25];   % good
+    b(2).FaceColor = [0.55 0.55 0.60];   % mua
+    b(3).FaceColor = [0.80 0.45 0.20];   % other
+    legend(ax, {'good', 'mua', 'other'}, 'Location', 'eastoutside', 'Box', 'off');
+end
+C = shankColors(ids, R.shankIDs);
+labels = strings(1, nSh);
+for s = 1:nSh
+    labels(s) = sprintf("\\color[rgb]{%.2f,%.2f,%.2f}\\bf%g", C(s, :), ids(s));
+end
 ax.XTick = 1:nSh;
-ax.XTickLabel = string(R.shankIDs);
+ax.XAxis.TickLabelInterpreter = 'tex';
+ax.XTickLabel = labels;
 xlabel(ax, "Shank");
 ylabel(ax, "# units");
-title(ax, sprintf("Units per shank (%d total)", numel(R.clusterID)));
-legend(ax, {'good', 'mua', 'other'}, 'Location', 'eastoutside', 'Box', 'off');
+total = numel(R.clusterID);
+if ~isempty(onShanks); total = sum(counts, 'all'); end
+title(ax, sprintf("Units per shank (%d total)", total));
+if note ~= ""; subtitle(ax, note); end
 grid(ax, 'on');
 end
 
@@ -248,15 +275,18 @@ ax.XTick = []; ax.YTick = [];
 end
 
 
-function plotAmplitudes(ax, R, sel)
-%plotAmplitudes  Spike amplitude vs time: all units (colored), or one unit.
+function plotAmplitudes(ax, R, sel, show, note)
+%plotAmplitudes  Spike amplitude vs time: the units shown (SHOW; each in a
+%   color of its own), or one unit.
 cla(ax, 'reset');
 budget = 30000;
 if sel < 1 || sel > numel(R.clusterID)
-    t = R.spikeSec;
-    a = R.spikeAmp;
-    cidx = R.spikeUnitIdx;
-    N = numel(t);
+    mine = show(R.spikeUnitIdx);
+    t = R.spikeSec(mine);
+    a = R.spikeAmp(mine);
+    cidx = R.spikeUnitIdx(mine);
+    nAll = numel(t);
+    N = nAll;
     if N > budget
         keep = round(linspace(1, N, budget));
         t = t(keep); a = a(keep); cidx = cidx(keep);
@@ -264,7 +294,8 @@ if sel < 1 || sel > numel(R.clusterID)
     cmapU = lines(max(numel(R.clusterID), 1));
     scatter(ax, t, a, 4, cmapU(cidx, :), 'filled', 'MarkerFaceAlpha', 0.35);
     title(ax, sprintf("Amplitudes over time (%d units, %s spikes)", ...
-        numel(R.clusterID), thousands(numel(R.spikeSec))));
+        nnz(show), thousands(nAll)));
+    if note ~= ""; subtitle(ax, note); end
 else
     m = R.spikeUnitIdx == sel;
     t = R.spikeSec(m);
@@ -285,22 +316,28 @@ if all(isfinite(R.span)); xlim(ax, R.span); end   % the sorted part of the recor
 end
 
 
-function plotFiringRates(ax, R, sel, shankColors, shankIdx)
-%plotFiringRates  Per-unit firing rate, bars colored by shank.
+function plotFiringRates(ax, R, sel, show, note)
+%plotFiringRates  Per-unit firing rate of the units shown (SHOW), bars in
+%   their shank's color (shankColors), the focused unit outlined.
 cla(ax, 'reset');
 ax.FontSize = 9;
-U = numel(R.clusterID);
-b = bar(ax, 1:U, R.firingRate, 'FaceColor', 'flat');
-b.CData = shankColors(shankIdx, :);
+idx = find(show(:)).';
+U = numel(idx);
+if U > 0
+    b = bar(ax, 1:U, R.firingRate(idx), 'FaceColor', 'flat');
+    b.CData = shankColors(R.shank(idx), R.shankIDs);
+end
 hold(ax, 'on');
-if sel >= 1 && sel <= U
-    bar(ax, sel, R.firingRate(sel), 'FaceColor', 'none', ...
+j = find(idx == sel, 1);
+if ~isempty(j)
+    bar(ax, j, R.firingRate(sel), 'FaceColor', 'none', ...
         'EdgeColor', 'k', 'LineWidth', 1.5);
 end
 hold(ax, 'off');
 xlabel(ax, "Unit index");
 ylabel(ax, "Firing rate (Hz)");
 title(ax, "Firing rate per unit (color = shank)");
+if note ~= ""; subtitle(ax, note); end
 grid(ax, 'on');
 if U > 0; xlim(ax, [0.5 U + 0.5]); end
 end

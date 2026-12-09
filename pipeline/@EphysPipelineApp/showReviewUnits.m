@@ -5,14 +5,17 @@ function showReviewUnits(obj)
 %   for every sort loaded and the next session. Rows map to units by the
 %   cluster id in column 1, never by position: the focused unit
 %   (ReviewSelectedUnit) keeps its row selected wherever the sort puts it,
-%   and no row is selected when none is focused.
+%   and no row is selected when none is focused. Only the units on the
+%   shanks the Shanks row shows are listed (reviewShownUnits).
 tbl = obj.ReviewUnitsTable;
 R = obj.ReviewData;
 if isempty(R)
     tbl.Data = {};
     return
 end
-C = TableSort.apply(reviewTableRows(R), obj.tableSort("Review"), tbl.ColumnName);
+C = reviewTableRows(R);
+C = C(reviewShownUnits(obj), :);
+C = TableSort.apply(C, obj.tableSort("Review"), tbl.ColumnName);
 tbl.Data = C;
 removeStyle(tbl);
 % Rows tinted by group, in the hues of the units-per-shank plot (good green,

@@ -97,7 +97,8 @@ classdef EphysTraceViewer < handle
     %                                   the voltage; Shift: scroll the lanes
     %     handleKey(key, mods)          arrows: pan time / scale voltage;
     %                                   Shift+arrows: zoom time / scroll lanes;
-    %                                   PageUp/Down: a window; Home/End;
+    %                                   Ctrl+left/right, PageUp/Down, p/n:
+    %                                   a window; Home/End; +/-: voltage;
     %                                   a: auto scale; r: reset
     %     beginDrag / dragTo / endDrag  drag to pan time (and lanes)
     %     seekOverview(t)               center the view on T (overview strip)
@@ -550,14 +551,18 @@ classdef EphysTraceViewer < handle
             tf = true;
             shift = any(mods == "shift");
             ctrl = any(mods == "control" | mods == "command");
+            if ctrl && strlength(string(key)) == 1   % Ctrl+letter: the menus' (Ctrl+N, Ctrl+R)
+                tf = false;
+                return
+            end
             switch string(key)
                 case "rightarrow"
                     if shift; obj.zoomTime(1 / 1.5); elseif ctrl; obj.panTime(1); else; obj.panTime(0.25); end
                 case "leftarrow"
                     if shift; obj.zoomTime(1.5); elseif ctrl; obj.panTime(-1); else; obj.panTime(-0.25); end
-                case "pagedown"
+                case {"pagedown", "n"}
                     obj.panTime(1);
-                case "pageup"
+                case {"pageup", "p"}
                     obj.panTime(-1);
                 case "uparrow"
                     if shift; obj.scrollLanes(-1); else; obj.scaleVoltage(1.25); end

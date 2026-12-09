@@ -82,7 +82,10 @@ tab without real data.
   suggests what to do next on the right.
 - **Help → Help for this tab** opens the page for the tab you are on.
   **Help → Keyboard shortcuts and right-click menus** lists the keys and the
-  right-click menus.
+  right-click menus. The Artifacts and Visualize plots take the same keys
+  and wheel moves: the wheel zooms time, Ctrl+wheel and the up / down arrows
+  scale the voltage, the left / right arrows pan, **A** fits the voltage,
+  **S** turns the shading on or off and **R** resets the view.
 
 Three ideas make the rest easy:
 
@@ -138,7 +141,9 @@ Three ideas make the rest easy:
    artifacts found in orange and your periods in purple. Click it to look at
    that part. Press **?** above the plot to see what its colors mean and
    which keys move it. With a probe, the colored **Shanks** buttons show or
-   hide each shank's channels, in the shank's color; **All** shows them all again. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
+   hide each shank's channels, in the shank's color; **All** shows them all again.
+   The shanks you hid, and **Order channels by probe layout**, stay as you
+   set them when you switch to a dataset on the same probe. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
    channels for you. To mark the same bad channels on several recordings,
    tick them on the Project tab, type the channels in **Bad** and press
    **Apply to ticked datasets**. To reference each shank to one of its own
@@ -165,7 +170,10 @@ Three ideas make the rest easy:
 8. **Save the config** (**File → Save config**), so the next batch runs the
    same way.
 9. **Review.** Look at the sorted units and their quality, add notes, or open
-   them in phy to curate them.
+   them in phy to curate them. The colored **Shanks** buttons above the units
+   table show or hide each shank's units, in the same colors as the Artifacts
+   plot. The shanks you hid stay hidden when you switch to a dataset on the
+   same probe.
 10. **Clean up** (optional). Once everything is written, free the disk space
     the raw recordings and the sorter's copies take, keeping what has a
     checked copy elsewhere.

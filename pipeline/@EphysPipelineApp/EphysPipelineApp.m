@@ -604,6 +604,9 @@ classdef EphysPipelineApp < handle
         ReviewAmpAxes       matlab.ui.control.UIAxes
         ReviewRateAxes      matlab.ui.control.UIAxes
         ReviewUnitShankAxes matlab.ui.control.UIAxes          % the selected unit's spikes on its shank
+        ReviewShankGrid     matlab.ui.container.GridLayout    % holds the Shanks toggles (syncReviewShanks)
+        ReviewShankButtons  matlab.ui.control.StateButton     % one per shank of the sort, in its color: the units shown
+        ReviewShankAllButton matlab.ui.control.Button         % All, after them (two shanks or more): every shank shown
         ReviewShankSpikesCheckBox matlab.ui.control.CheckBox
         ReviewShankCountSpinner matlab.ui.control.Spinner
         ReviewShankMeanCheckBox matlab.ui.control.CheckBox
@@ -984,6 +987,9 @@ classdef EphysPipelineApp < handle
         % heatmap drawn under them, "off" | "component" | "removed" | "signal");
         % gain: the voltage scale (onArtViewInput); layout / layoutKey: the
         % active dataset's channelLayout and the dataset + probe it is for;
+        % layoutProbe: that probe file alone (a dataset on the same probe
+        % keeps the probe-order checkbox and the Shanks row's selection;
+        % syncArtProbeControls);
         % mods: the modifier keys held (wheel events carry none); edit: a
         % bound being moved (onArtViewInput): armed while Ctrl is held,
         % bound "on" / "off" while one is dragged to time x (ms), and the
@@ -997,7 +1003,7 @@ classdef EphysPipelineApp < handle
             'settings', struct(), 'summary', [], 'chunk', [], 'win', [], 'free', [], ...
             'drawn', struct('key', [], 'span', [0 1], 'factor', 1, 'decimated', false, ...
                 'ch', zeros(1, 0), 'spacing', 1, 'heat', "off"), 'gain', 1, ...
-            'layout', [], 'layoutKey', "", 'mods', strings(1, 0), ...
+            'layout', [], 'layoutKey', "", 'layoutProbe', "", 'mods', strings(1, 0), ...
             'edit', struct('armed', false, 'bound', "", 'x', NaN, 'pointer', 'arrow', 'interactions', []), ...
             'mark', struct('on', false, 'x0', NaN, 'interactions', [], 'kind', "mark"), 'sel', [])
         % The strip under the Artifacts tab's plot (drawArtifactOverview): an
@@ -1068,6 +1074,7 @@ classdef EphysPipelineApp < handle
         % picked for review ("" = the one in use).
         ReviewDatasetStats struct = struct('key', {}, 'folder', {}, 'cells', {}, 'sorts', {}, 'list', {}, 'choice', {})
         ReviewSpikeWaves = struct([])        % the last unit's spikes read for the shank plot (renderReviewUnitShank)
+        ReviewShankKey (1,1) string = ""     % the probe file and shanks the Shanks row is for: the same keeps its selection (syncReviewShanks)
 
         % Epsych2 session summaries for the Project table's Behavior column,
         % by file (epsychSessionMeta, read again when the file changes;

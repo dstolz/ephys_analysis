@@ -1918,22 +1918,30 @@ black. Removed samples stay red. Without a probe the row says *no probe*. The pr
 rows, as for sorting: recording channel `c` sits at the site whose `chanMap`
 value is `c − 1`
 ([`EphysDataset.channelLayout`](EphysDataset.md#probe-layout)). The detectors
-treat every channel alike, so the order only changes the display. Changing the
-active dataset, assigning it a probe, or, for a dataset without one, changing
-the default probe (an edit, or an opened config) resets the checkbox to its
-default and shows every shank again.
+treat every channel alike, so the order only changes the display. When the
+active dataset changes to one on the same probe file, the checkbox keeps its
+value and the **Shanks** buttons their selection (with the same shanks). A
+different probe (another dataset's, one assigned to the dataset, or, for a
+dataset without one, a change of the default probe: an edit, or an opened
+config) resets the checkbox to its default and shows every shank again.
 
-**Scaling and stepping.** The plot's x axis is recording time (s). Keep the pointer over the plot (**?** lists these too):
+**Scaling and stepping.** The plot's x axis is recording time (s). Keep the
+pointer over the plot (**?** lists these too). The keys and the wheel do
+what they do on the [Visualize](#visualize) plot wherever both plots have
+the action; PgDn / PgUp, N / P and Home / End step through the artifacts
+here, through the recording there.
 
 | Input | Does |
 | --- | --- |
 | wheel (or Shift+wheel) | zoom time about the pointer |
 | Ctrl+wheel (or Ctrl+Shift+wheel) | scale the voltage |
-| drag, ← / → | pan time |
+| drag, ← / → | pan time (the arrows a quarter of the view) |
+| Ctrl+← / Ctrl+→ | pan time by a whole view |
 | Shift+← / Shift+→ | zoom time out / in |
 | ↑ / ↓, + / − | scale the voltage up / down |
 | PgDn or N, PgUp or P | next / previous artifact (with Shift, ten on); on a stretch, the next / previous stretch |
 | End, Home | last / first artifact; on a stretch, the recording's end / start |
+| A | auto scale: the voltage at the Scale fit again, the time zoom kept (from *Manual*, *Fit the artifact*) |
 | S, **Shade artifacts** | shading on / off |
 | I | **ICA** flips between *Original (no ICA)* and the ICA view shown before it |
 | R, **Reset view** | show the whole window at the Scale fit |
@@ -3916,7 +3924,8 @@ would fall on one pixel column are drawn once.
 
 **Interaction.** The **?** button at the right end of the toolbar opens a
 small window listing these; it can stay open beside the plot. With the pointer
-over the plot:
+over the plot (as on the [Artifacts tab's plot](#artifacts) wherever both
+plots have the action):
 
 | Input | Action |
 | --- | --- |
@@ -3926,11 +3935,12 @@ over the plot:
 | drag | pan time and lanes |
 | ← / → | pan a quarter window; Ctrl: a whole window |
 | Shift+← / → | zoom time out / in |
-| Page Up / Page Down | a whole window |
+| Page Up / Page Down, P / N | the previous / next window |
 | ↑ / ↓, + / − | scale the voltage |
 | Shift+↑ / ↓ | scroll the lanes |
 | Home / End | the recording's start / end |
 | A, R | auto scale; reset the view (2 s from the current start, top lane, auto scale) |
+| S | shading on / off (**Shade artifact periods**) |
 
 The toolbar above the plot does the same with buttons (**< Page**, **Page >**,
 **Zoom in / out**, **Taller / Shorter**, **Auto scale**, **Reset view**). The
@@ -4082,6 +4092,16 @@ dataset whose name does not match `Project.NamePattern`, is read with
   order ([Sorted tables](#sorted-tables)). Rows are matched to units by the
   cluster id, so a click, a note and the selected row reach the right unit
   in any order.
+- **Shanks** (the row above the table): a button per shank of the sort, as
+  the Artifacts plot's **Shanks** row, in the same shank colors. Click one to
+  hide or show its shank's units in the units table, the units-per-shank,
+  firing-rate and amplitude plots (the last one shown stays on; the plots'
+  subtitles say *on shank 1*). With two shanks or more, **All** shows every
+  shank again. The Summary still counts every unit. A focused unit on a
+  shank you hide is let go. The row keeps its selection when the next sort
+  shown has the same shanks and its dataset the same probe file (its own,
+  else the config's default probe); a different probe shows every shank
+  again.
 - **Good-unit criteria** (above the table): ISI ratio <, Presence >, Cutoff <,
   SNR >, Drift <, Rate > (blank = not applied), the config's
   `Sorting.Quality` (default 0.5, 0.9 and 0.1 for the first three, the
@@ -4106,7 +4126,9 @@ dataset whose name does not match `Project.NamePattern`, is read with
   line marks the unit's mean firing rate, the level of no correlation); both
   ask for a unit when none is selected. Below them, amplitude vs time (at
   most 30,000 spikes, over the sorted time). Under the unit on its shank,
-  smaller: units per shank and firing rate per unit.
+  smaller: units per shank (each shank's number in its color) and firing
+  rate per unit (each bar in its shank's color). The shank colors are the
+  Artifacts plot's and Visualize's *By shank*.
 - **Waveform on plots** (the row above the interval and autocorrelogram
   plots): lays the selected unit's waveform on its peak channel over the
   interval, autocorrelogram and amplitude plots, in a box over a pale ground.
@@ -4138,6 +4160,8 @@ dataset whose name does not match `Project.NamePattern`, is read with
     `bin_scale`).
   - A unit's spikes are read once. Changing Spikes, Mean or the band redraws
     without reading again; changing the count reads again.
+  - Spikes, the count, Mean ± and the band are kept between sessions
+    (preference `ReviewShankOptions`).
   - When the `.bin` is not there (a Clean up removed it, or its disk is not
     connected), the unit's template is drawn in its place. The subtitle says
     so, and the status bar names the file.
@@ -4620,7 +4644,8 @@ of a config lives here:
 | `TrialsParamColumns`, `TrialsColumnOrder` | the trial parameters shown in the Trials table, and its column order (table variable names; a parameter column is `Param_<name>`) |
 | `TrialsLabelParams` | the trial parameters written as trial labels in the Trials plot |
 | `VizOptions` | the Visualize tab's display settings |
-| `ArtifactViewOptions` | the Artifacts tab's viewer options: Context, Channels, Scale (and Lanes when Manual), Color by shank, Shade artifacts, ICA, Follow component, Heatmap, Traces on top. The detection settings and the reference are the config's; Order by probe and Shank follow the dataset's probe |
+| `ArtifactViewOptions` | the Artifacts tab's viewer options: Context, Channels, Scale (and Lanes when Manual), Color by shank, Shade artifacts, ICA, Follow component, Heatmap, Traces on top. The detection settings and the reference are the config's; Order by probe and the Shanks buttons follow the dataset's probe |
+| `ReviewShankOptions` | the Review tab's shank plot: Spikes (`spikes`), the count of spikes read (`count`), Mean ± (`mean`) and its band (`band`: `SD`, `SEM` or `none`). The Shanks buttons follow the sort's shanks |
 | `CopyOptions` | the Copy tab's subject, roots, pairing and copy options (not the dates) |
 | `SynthOptions` | the Synthetic tab's settings and its design (as `SyntheticDesign` JSON in `design`; a design saved by an older generator is not restored) |
 | `DiagramView`, `DiagramLayout`, `DiagramDirection` | the Diagram tab's **View** (`detail` \| `overview`), **Layout** (`tree` \| `steps`) and **Direction** (`vertical` \| `horizontal`) |
@@ -4818,7 +4843,8 @@ workspace and **Write behavior .mat** items, Prefetch and Auto approve); Map
 channels; the run saving the pipeline script and the issue report's Run log;
 the Review tab (unit labels, location and Notes, the quality metrics, QC
 column, criteria and report, the shank, ISI and autocorrelogram plots, the
-waveform overlay, the template without the sorted `.bin`; the Datasets table's Sort
+waveform overlay, the template without the sorted `.bin`, the Shanks row and
+its colors, the shank plot's options kept; the Datasets table's Sort
 cell: the dataset's own sort and every other, a SpikeInterface sort, a browsed
 folder, a pinned folder that is not there; Use this sort pinning a sort,
 or going back to auto for the config sorter's run folder); background

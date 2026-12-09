@@ -338,16 +338,6 @@ C(ok, :) = M(round(f(ok) * 255) + 1, :);
 end
 
 
-function C = shankColors(shank, shanks)
-% One color per shank (as the Artifacts viewer), gray off the probe.
-pal = [0.00 0.45 0.74; 0.13 0.55 0.13; 0.49 0.18 0.56; 0.00 0.60 0.60; ...
-       0.35 0.35 0.35; 0.30 0.70 0.95; 0.47 0.67 0.19; 0.25 0.25 0.60];
-C = repmat([0.55 0.55 0.55], numel(shank), 1);
-[on, si] = ismember(shank, shanks);
-C(on, :) = pal(mod(si(on) - 1, size(pal, 1)) + 1, :);
-end
-
-
 function show = unitGroups(units, pick)
 % Which units the Units box keeps, by their label.
 g = lower(string(units.group(:))).';

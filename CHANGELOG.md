@@ -143,6 +143,17 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp: the Artifacts and Visualize plots take the same keys wherever both have the action. The
+  Artifacts plot gains Ctrl+← / → (pan a whole view) and **A** (auto scale: the Scale fit again, the time zoom
+  kept; from *Manual*, *Fit the artifact*); Visualize gains **N** / **P** (the next / previous window, as Page
+  Down / Up) and **S** (**Shade artifact periods** on / off). `EphysTraceViewer.handleKey` leaves Ctrl+letters
+  to the menus (Ctrl+R no longer also resets the Visualize view). Both **?** windows and **Help → Keyboard
+  shortcuts** list them alike.
+- EphysPipelineApp, Artifacts tab: a change to a dataset on the same probe file keeps **Order channels by probe
+  layout** and the **Shanks** buttons as they were (`ArtView.layoutProbe`); a different probe resets them as before.
+- EphysPipelineApp, Review tab: the firing-rate bars and the units-per-shank plot's shank labels take the app's
+  shank colors (the Artifacts plot's and Visualize's *By shank*, now one palette: private `shankPalette`,
+  `shankColors`) instead of `lines()`.
 - EphysPipelineApp, Artifacts tab: the **ICA** list and **Follow component** moved from the Channels / Shanks row to
   a new row of their own above the plot, with the new **Heatmap** list and **Traces on top** box.
 - EphysPipelineApp, Copy tab: the **Overview envelope** box of the precompute also builds the ICA components'
@@ -317,6 +328,14 @@ says how to cut a release.
 
 ### Added
 
+- EphysPipelineApp, Review tab: a **Shanks** row above the units table, as the Artifacts plot's: a button per shank
+  of the sort in its color, and **All**. A shank toggled off leaves the units table and the units-per-shank,
+  firing-rate and amplitude plots (their subtitles say *on shank 1*); the Summary counts every unit. The row keeps
+  its selection across sorts with the same shanks on the same probe file. New: `ReviewShankGrid`,
+  `ReviewShankButtons`, `ReviewShankAllButton`, `ReviewShankKey`; the Artifacts plot's row and this one share the
+  private `shankButtonRow` and `styleShankRow`.
+- EphysPipelineApp, Review tab: the shank plot's **Spikes**, count, **Mean ±** and band are kept between sessions
+  (preference `ReviewShankOptions`).
 - EphysPipelineApp, Artifacts tab: a **Heatmap** list above the plot (*Off*, the default, *Selected component*,
   *What ICA removes*, *Signal*) draws the channels by time as colors under the traces: blue negative, white zero,
   red positive. *Selected component* is what the component picked in the ICA components window contributes to each

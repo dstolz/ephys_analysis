@@ -55,6 +55,7 @@ obj.ReviewData = struct([]);
 obj.ReviewSelectedUnit = 0;
 obj.ReviewSpikeWaves = struct([]);
 obj.ReviewUnitsTable.Data = {};
+syncReviewShanks(obj);                    % the Shanks row turned off, kept for the next sort
 obj.ReviewUseSortButton.Enable = "off";   % no sort shown
 stylePhyButton(obj.ReviewPhyButton, "");
 for ax = [obj.ReviewShankAxes, obj.ReviewISIAxes, obj.ReviewACGAxes, obj.ReviewAmpAxes, obj.ReviewRateAxes, obj.ReviewUnitShankAxes]

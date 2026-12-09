@@ -286,6 +286,11 @@ tf = v.handleKey("rightarrow", string.empty);
 check(tf && abs(v.TStart - 1.3) < 1e-9, 'right arrow pans a quarter window');
 v.handleKey("home", string.empty);
 check(v.TStart == 0 && ~v.handleKey("q", string.empty), 'Home goes to the start; other keys are not taken');
+v.handleKey("n", string.empty);
+tN = v.TStart;
+v.handleKey("p", string.empty);
+check(abs(tN - 0.8) < 1e-9 && v.TStart == 0 && ~v.handleKey("n", "control") && v.TStart == 0, ...
+    'N / P step a window, as Page Down / Up; Ctrl+N is left to the menus');
 fig.CurrentPoint = [500 300];
 w0 = ax.InnerPosition(3);
 v.beginDrag([500 300]);

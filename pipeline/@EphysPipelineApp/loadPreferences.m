@@ -6,7 +6,8 @@ function loadPreferences(obj)
 %   the datasets-table column order, the sort of each sortable table
 %   (TableSorts: Project, Trials, Review units, Clean up and the
 %   Artifacts tab's per-channel Selection table), the Artifacts tab's viewer options
-%   (context, channels, scale, lanes, color by shank, shading), the Trials-table parameter columns and
+%   (context, channels, scale, lanes, color by shank, shading), the Review
+%   tab's shank-plot options (Spikes, count, Mean, band), the Trials-table parameter columns and
 %   column order, the Trials-plot label parameters, the Visualize
 %   display options, the Copy tab settings (subject, roots and their recent
 %   lists, pairing and copy options, the Precompute panel; not the dates), the Synthetic tab's settings and
@@ -144,6 +145,17 @@ if AppPrefs.ispref(g, 'ArtifactViewOptions')
         else
             styleButton(obj.ArtViewShadeButton);
         end
+    end
+end
+
+% --- Review tab: what the shank plot draws (one struct) ---
+if AppPrefs.ispref(g, 'ReviewShankOptions')
+    v = AppPrefs.getpref(g, 'ReviewShankOptions');
+    if isstruct(v)
+        applyIf(v, 'spikes', @(x) set(obj.ReviewShankSpikesCheckBox, 'Value', logical(x)));
+        applyIf(v, 'count',  @(x) set(obj.ReviewShankCountSpinner, 'Value', x));   % outside its limits: skipped
+        applyIf(v, 'mean',   @(x) set(obj.ReviewShankMeanCheckBox, 'Value', logical(x)));
+        applyIf(v, 'band',   @(x) set(obj.ReviewShankBandDropDown, 'Value', char(x)));
     end
 end
 

@@ -7,10 +7,12 @@ function tf = onArtViewInput(obj, kind, evt)
 %   Restore bounds ("restore"), Mark artifacts ("mark", EVT its value) and
 %   Measure ("measure", EVT its value), turns either off ("stop"), and
 %   returns whether it took the event. The
-%   wheel and the keys act with the pointer over the plot:
+%   wheel and the keys act with the pointer over the plot, as on the
+%   Visualize plot (onVizInput) wherever both plots have the action:
 %     wheel, Shift+wheel ......... zoom time about the pointer
 %     Ctrl+wheel ................. scale the voltage (Ctrl+Shift+wheel too)
 %     left / right arrow ......... pan time by a quarter of the view
+%     Ctrl+left / right arrow .... pan time by a whole view
 %     Shift+left / right arrow ... zoom time out / in about the view's center
 %     up / down arrow, + / - ..... scale the voltage up / down
 %     page down / n, page up / p . next / previous artifact (Shift: 10 on);
@@ -18,6 +20,9 @@ function tf = onArtViewInput(obj, kind, evt)
 %                                  the next / previous stretch as wide
 %     end, home .................. last / first artifact; on a stretch, the
 %                                  end / start of the recording
+%     a .......................... auto scale: the voltage at the Scale fit
+%                                  (from Manual, Fit the artifact), the
+%                                  time zoom kept
 %     s .......................... shading on / off (as Shade artifacts)
 %     r .......................... reset (as Reset view)
 %     m .......................... Measure on / off
@@ -134,17 +139,22 @@ switch kind
         end
     case "key"
         mods = string(evt.Modifier);
-        if any(mods == "control" | mods == "command" | mods == "alt"); return; end
+        key = string(evt.Key);
+        ctrl = any(mods == "control" | mods == "command");
+        if any(mods == "alt"); return; end
+        if ctrl && ~ismember(key, ["leftarrow" "rightarrow"]); return; end   % Ctrl+arrows pan a view
         shift = any(mods == "shift");
-        switch string(evt.Key)
+        switch key
             case {"uparrow", "equal", "add"}
                 scaleVoltage(obj, 1.25);
             case {"downarrow", "hyphen", "subtract"}
                 scaleVoltage(obj, 1 / 1.25);
             case "rightarrow"
-                if shift; zoomTime(obj, 1 / 1.5, []); else; panTime(obj, 0.25); end
+                if shift; zoomTime(obj, 1 / 1.5, []); elseif ctrl; panTime(obj, 1); else; panTime(obj, 0.25); end
             case "leftarrow"
-                if shift; zoomTime(obj, 1.5, []); else; panTime(obj, -0.25); end
+                if shift; zoomTime(obj, 1.5, []); elseif ctrl; panTime(obj, -1); else; panTime(obj, -0.25); end
+            case "a"
+                autoScale(obj);
             case {"pagedown", "n"}
                 if w.k == 0
                     pageStretch(obj, 1);
@@ -240,6 +250,17 @@ if obj.ArtViewScaleDropDown.Value == "manual" && obj.ArtViewLanesField.Value > 0
     return
 end
 obj.ArtView.gain = min(max(obj.ArtView.gain * f, 1 / 64), 1024);
+obj.drawArtifactView();
+end
+
+
+function autoScale(obj)
+% A: the voltage at the Scale fit again (gain 1; from Scale: Manual, Fit the
+% artifact), the time zoom kept, as Visualize's A fits its traces.
+if obj.ArtViewScaleDropDown.Value == "manual"
+    obj.ArtViewScaleDropDown.Value = 'artifact';
+end
+obj.ArtView.gain = 1;
 obj.drawArtifactView();
 end
 

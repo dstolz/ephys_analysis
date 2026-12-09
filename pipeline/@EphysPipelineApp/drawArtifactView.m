@@ -648,20 +648,6 @@ tf = a == b | (isnan(a) & isnan(b));
 end
 
 
-function pal = shankPalette()
-% Shank colors: blues, greens, purple and gray, clear of the red of the
-% removed samples and the orange of the detected artifacts (lines() is not).
-pal = [0.00 0.45 0.74
-       0.13 0.55 0.13
-       0.49 0.18 0.56
-       0.00 0.60 0.60
-       0.35 0.35 0.35
-       0.30 0.70 0.95
-       0.47 0.67 0.19
-       0.25 0.25 0.60];
-end
-
-
 function v = clampView(v, span)
 % Time limits V moved inside SPAN (and no wider); SPAN when V is unusable.
 if numel(v) ~= 2 || ~all(isfinite(v)) || v(2) <= v(1)
@@ -738,25 +724,14 @@ function styleShankButtons(obj, enable)
 % its shank's lanes are drawn in (shankPalette by its place among the
 % probe's shanks, as the lanes; the kept signal's black with Color by shank
 % unticked), filled with white bold text while its shank is shown, its
-% color in its text on the ordinary face (styleButton) while hidden.
+% color in its text on the ordinary face (styleShankRow) while hidden.
 b = obj.ArtViewShankButtons(isvalid(obj.ArtViewShankButtons));
 if isempty(b); return; end
-pal = shankPalette();
-byShank = logical(obj.ArtViewShankColorCheckBox.Value);
-for k = 1:numel(b)
-    c = [0.1 0.1 0.1];
-    if byShank
-        c = pal(mod(k - 1, size(pal, 1)) + 1, :);
-    end
-    if b(k).Value
-        set(b(k), 'BackgroundColor', c, 'FontColor', [1 1 1], 'FontWeight', 'bold');
-    else
-        set(b(k), 'BackgroundColor', [0.89 0.92 0.96], 'FontColor', c, 'FontWeight', 'normal');
-    end
+c = [0.1 0.1 0.1];
+if logical(obj.ArtViewShankColorCheckBox.Value)
+    c = shankColors(1:numel(b), 1:numel(b));   % by place, as the lanes
 end
-set(b, 'Enable', matlab.lang.OnOffSwitchState(enable));
-% All (two shanks or more): something to do only while one is hidden
-set(obj.ArtViewShankAllButton, 'Enable', matlab.lang.OnOffSwitchState(enable && ~all([b.Value])));
+styleShankRow(b, obj.ArtViewShankAllButton, c, enable);
 end
 
 

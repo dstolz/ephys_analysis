@@ -13,7 +13,9 @@ function buildReviewTab(obj)
 %   the dataset changes (syncReviewDataset), the sort its Sort cell picks
 %   (else the one in use); Browse... / Load take any other sorted-output
 %   folder. Below,
-%   on the left, the good-unit criteria and a per-unit table. On the right,
+%   on the left, the good-unit criteria, a Shanks row (a toggle per shank of
+%   the sort, in its color, as the Artifacts plot's; syncReviewShanks) and a
+%   per-unit table of the units on the shanks shown. On the right,
 %   the selected unit's inter-spike interval histogram and autocorrelogram
 %   sit above spike amplitudes over time, and
 %   beside them, largest, the selected unit's spikes on the shank it was
@@ -79,9 +81,9 @@ obj.ReviewSummaryLabel = uilabel(sg, ...
     "FontName", "monospaced", "FontColor", [0.2 0.2 0.2]);
 
 % =================== left column: source + criteria + units ===================
-left = uigridlayout(g, [7 1]);
+left = uigridlayout(g, [8 1]);
 left.Layout.Row = 2; left.Layout.Column = 1;
-left.RowHeight = {30, 30, 30, 30, 'fit', '1x', 30};
+left.RowHeight = {30, 30, 30, 30, 'fit', 30, '1x', 30};
 left.Padding   = [0 0 0 0];
 left.RowSpacing = 6;
 
@@ -153,6 +155,20 @@ for k = 1:size(crit, 1)
     obj.ReviewCriteriaFields.(crit(k, 1)) = fld;
 end
 
+% Shanks: a toggle per shank of the sort, in its color, as the Artifacts
+% plot's (syncReviewShanks builds them and All; renderReviewPlots colors
+% them): the units table and the plots show the units on the shanks on.
+sr = uigridlayout(left, [1 3]);
+sr.Layout.Row = 6;
+sr.ColumnWidth = {'fit', 60, '1x'};   % 2: the shanks' (shankButtonRow)
+sr.Padding = [0 0 0 0];
+sr.ColumnSpacing = 6;
+uilabel(sr, "Text", "Shanks:", "Tooltip", ...
+    "Show the units on these shanks in the table and the plots; the summary counts every unit.");
+obj.ReviewShankGrid = uigridlayout(sr, [1 1], "Padding", [0 0 0 0], "ColumnSpacing", 3);
+uilabel(sr, "Text", "");
+syncReviewShanks(obj);   % no sort yet
+
 % Ch = peak channel name; X / Y = template center on the probe (um); QC =
 % meets the criteria above, then the metrics they judge (EphysDataset.unitQuality:
 % ISI violations ratio, presence ratio, amplitude cutoff, SNR); Notes is
@@ -171,10 +187,10 @@ obj.ReviewUnitsTable = uitable(left, ...
     "CellEditCallback", @(~, evt) obj.onReviewNoteEdited(evt), ...
     "DisplayDataChangedFcn", @(~, evt) obj.onTableSorted("Review", evt), ...
     "ContextMenu", uicontextmenu(obj.Fig, "ContextMenuOpeningFcn", @(m, ~) obj.onTableSortMenu(m, "Review")));
-obj.ReviewUnitsTable.Layout.Row = 6;
+obj.ReviewUnitsTable.Layout.Row = 7;
 
 ub = uigridlayout(left, [1 3]);
-ub.Layout.Row = 7;
+ub.Layout.Row = 8;
 ub.ColumnWidth = {'1x', '1.2x', '1x'};
 ub.Padding = [0 0 0 0];
 obj.ReviewAllUnitsButton = uibutton(ub, "Text", "Show all units", ...

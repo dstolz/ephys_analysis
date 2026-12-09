@@ -113,6 +113,7 @@ try
     stylePhyButton(obj.ReviewPhyButton, folder);   % green "Open in phy (curated)" once curated
     obj.ReviewSelectedUnit = 0;
     obj.ReviewSpikeWaves = struct([]);
+    syncReviewShanks(obj);   % the Shanks row: kept on the same probe, else every shank on
 
     fillSummary(obj, R);
     obj.showReviewSorts(folder);

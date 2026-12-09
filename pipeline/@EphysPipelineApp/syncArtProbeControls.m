@@ -5,9 +5,13 @@ function syncArtProbeControls(obj)
 %   the last call (ArtView.layoutKey) this reads the dataset's channelLayout
 %   into ArtView.layout, ticks "Order channels by probe layout" when there
 %   is a probe (unticked and disabled without one: that is its default, so
-%   a change of dataset or probe resets it) and gives the viewer's Shanks
-%   row a toggle per shank of the probe, all on (setShankButtons). "Color
-%   by shank" keeps its value. The per-channel table and the plot are then redrawn. Called when
+%   a change of probe resets it) and gives the viewer's Shanks row a
+%   toggle per shank of the probe, all on (setShankButtons). When the
+%   probe is the one already laid out (ArtView.layoutProbe: another
+%   dataset on the same probe file), the checkbox keeps its value and,
+%   with the same shanks, the Shanks row is kept as it is, so the shanks
+%   hidden stay hidden. "Color by shank"
+%   keeps its value. The per-channel table and the plot are then redrawn. Called when
 %   the active dataset changes (selectDataset), after a probe is assigned
 %   (onAssignProbe) and when the default probe changes (onConfigChanged,
 %   applyConfig).
@@ -17,10 +21,8 @@ function syncArtProbeControls(obj)
 if isempty(obj.ArtProbeOrderCheckBox) || ~isvalid(obj.ArtProbeOrderCheckBox); return; end
 d = obj.currentDataset();
 key = "";
-pf = "";
+pf = activeProbeFile(obj, d);
 if ~isempty(d)
-    pf = d.ProbeFile;
-    if pf == ""; pf = obj.Config.Probe.DefaultProbeFile; end
     key = string(d.Folder) + "|" + pf;
 end
 if key == obj.ArtView.layoutKey && ~isempty(obj.ArtView.layout); return; end
@@ -31,11 +33,16 @@ obj.ArtView.layout = L;
 obj.ArtView.layoutKey = key;
 has = ~isempty(L) && L.hasProbe;
 
-obj.ArtProbeOrderCheckBox.Value = has;
+sameProbe = has && pf == obj.ArtView.layoutProbe;
+if ~sameProbe; obj.ArtProbeOrderCheckBox.Value = has; end
 obj.ArtProbeOrderCheckBox.Enable = matlab.lang.OnOffSwitchState(has);
-shanks = [];
-if has; shanks = L.shanks; end
-setShankButtons(obj, shanks);
+shanks = zeros(1, 0);
+if has; shanks = reshape(L.shanks, 1, []); end
+b = obj.ArtViewShankButtons(isvalid(obj.ArtViewShankButtons));
+if ~(sameProbe && ~isempty(b) && isequal([b.UserData], shanks))
+    setShankButtons(obj, shanks);
+end
+obj.ArtView.layoutProbe = pf;
 
 obj.refreshArtChannelTable();
 obj.drawArtifactView();

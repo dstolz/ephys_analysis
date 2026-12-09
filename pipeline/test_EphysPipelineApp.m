@@ -1565,6 +1565,12 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     app.onArtViewInput("key", keyEvt('rightarrow', {}));
     check(ax.XLim(1) > xz(1) && abs(diff(ax.XLim) - diff(xz)) < 1e-9, 'right arrow pans later in time');
     xz = ax.XLim;
+    check(app.onArtViewInput("key", keyEvt('leftarrow', {'control'})) ...
+        && abs(ax.XLim(1) - max(xz(1) - diff(xz), app.ArtView.drawn.span(1))) < 1e-9 && abs(diff(ax.XLim) - diff(xz)) < 1e-9 ...
+        && ~app.onArtViewInput("key", keyEvt('s', {'control'})), ...
+        'Ctrl+left pans a whole view earlier, as on the Visualize plot; Ctrl+letters are the menus''');
+    app.onArtViewInput("key", keyEvt('rightarrow', {'control'}));
+    xz = ax.XLim;
     app.drawArtifactView();
     check(max(abs(ax.XLim - xz)) < 1e-9, 'a redraw of the same artifact keeps the time zoom');
     app.ArtView.mods = strings(1, 0);
@@ -1579,6 +1585,9 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     check(~app.onArtViewInput("key", keyEvt('uparrow', {})) && app.ArtView.gain < g0, ...
         'with the pointer off the plot the keys are left alone');
     app.Fig.CurrentPoint = pp(1:2) + pp(3:4) / 2;
+    xz = ax.XLim;
+    check(app.onArtViewInput("key", keyEvt('a', {})) && app.ArtView.gain == 1 && max(abs(ax.XLim - xz)) < 1e-9, ...
+        'A: auto scale (the Scale fit again), the time zoom kept, as on the Visualize plot');
     app.ArtViewResetButton.ButtonPushedFcn(app.ArtViewResetButton, []);
     check(app.ArtView.gain == 1 && max(abs(ax.XLim - xFull)) < 1e-9 && abs(diff(ax.YLim) - yFull) < 1e-9, ...
         'Reset view: the whole window at the Scale fit');
@@ -1593,7 +1602,8 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     app.onArtViewInput("key", keyEvt('uparrow', {}));
     check(abs(app.ArtViewLanesField.Value - 160) < 1e-9 && app.ArtView.gain == g0 ...
         && abs(ax.YTick(2) - ax.YTick(1) - 160) < 1e-9, 'with Scale: Manual the voltage keys change Lanes');
-    app.ArtViewScaleDropDown.Value = 'artifact';
+    app.onArtViewInput("key", keyEvt('a', {}));
+    check(app.ArtViewScaleDropDown.Value == "artifact" && app.ArtView.gain == 1, 'A from Scale: Manual fits the artifact again');
     app.selectTab(app.TabArtifacts);
     g0 = app.ArtView.gain;
     app.Fig.WindowKeyPressFcn(app.Fig, keyEvt('uparrow', {}));
@@ -1602,6 +1612,15 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     g0 = app.ArtView.gain;
     app.Fig.WindowKeyPressFcn(app.Fig, keyEvt('uparrow', {}));
     check(app.ArtView.gain == g0, 'on another tab they do not');
+    shb(1).Value = false;
+    shb(1).ValueChangedFcn(shb(1), []);
+    app.ArtProbeOrderCheckBox.Value = false;
+    app.ArtProbeOrderCheckBox.ValueChangedFcn(app.ArtProbeOrderCheckBox, []);
+    app.selectDataset(1, Reset=true);
+    shb2 = app.ArtViewShankButtons;
+    check(isequal(shb2, shb) && ~shb2(1).Value && shb2(2).Value && app.ArtView.layoutProbe == probe2 ...
+        && ~app.ArtProbeOrderCheckBox.Value && strcmp(app.ArtProbeOrderCheckBox.Enable, 'on'), ...
+        'a dataset change on the same probe keeps the shanks hidden and probe order unticked');
     dA.ProbeFile = "";
     app.applyArtifactsSection(art0);
     app.onArtifactControlsChanged();
@@ -1610,8 +1629,9 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
         'without the probe again the probe controls go back off');
     app.ProbeDefaultField.Value = char(probe2);
     app.onConfigChanged();
-    check(app.ArtProbeOrderCheckBox.Value && isequal([app.ArtViewShankButtons.UserData], [1 2]), ...
-        'a dataset without a probe of its own is laid out on the default probe (as the pipeline uses it)');
+    check(app.ArtProbeOrderCheckBox.Value && isequal([app.ArtViewShankButtons.UserData], [1 2]) ...
+        && all([app.ArtViewShankButtons.Value]), ...
+        'a dataset without a probe of its own is laid out on the default probe (as the pipeline uses it), every shank shown');
     app.ProbeDefaultField.Value = '';
     app.onConfigChanged();
     check(~app.ArtProbeOrderCheckBox.Value && isempty(app.ArtViewShankButtons), ...
@@ -4371,6 +4391,67 @@ if S.sec("4a3", "Review tab: any of the dataset's sorts")
     check(isscalar(app.ReviewSorts) && key(app.ReviewData.folder) == key(phyDir), 'with the extra sorts gone, only the pinned sort is listed');
 end
 
+if S.sec("4a4", "Review tab: the Shanks row, shank colors, the shank plot's options kept")
+    app.syncReviewDataset();
+    shb = app.ReviewShankButtons;
+    check(isscalar(shb) && shb.UserData == 0 && shb.Value && isempty(app.ReviewShankAllButton), ...
+        'a sort on one shank: one Shanks button, on, and no All');
+    shDir = fullfile(root, 'phy_shanks');            % the fixture's units on two shanks
+    makePhyFixture(shDir, Fs, ChannelMap=[0 1 2 3], Shanks=[1 1 2 2], SettingsJson=true);
+    app.ReviewFolderField.Value = shDir;
+    app.loadReviewResults();
+    R = app.ReviewData;
+    shb = app.ReviewShankButtons;
+    pal = [0.00 0.45 0.74; 0.13 0.55 0.13];          % shankPalette's first two rows, as the Artifacts plot's
+    rb = findobj(app.ReviewRateAxes, 'Type', 'bar');
+    [~, si] = ismember(R.shank, [1 2]);
+    check(isequal([shb.UserData], [1 2]) && all([shb.Value]) && isequal(shb(1).BackgroundColor, pal(1, :)) ...
+        && isequal(shb(2).BackgroundColor, pal(2, :)) && strcmp(app.ReviewShankAllButton.Enable, 'off') ...
+        && size(app.ReviewUnitsTable.Data, 1) == 3 && isscalar(rb) && isequal(rb.CData, pal(si, :)) ...
+        && all(contains(string(app.ReviewShankAxes.XTickLabel), "\color[rgb]")), ...
+        'two shanks: a button each in the Artifacts plot''s shank colors, all on; the firing-rate bars and shank labels in the same colors');
+    shb(2).Value = false;
+    shb(2).ValueChangedFcn(shb(2), []);
+    on1 = R.clusterID(R.shank == 1);
+    ids = cell2mat(app.ReviewUnitsTable.Data(:, 1));
+    rb = findobj(app.ReviewRateAxes, 'Type', 'bar');
+    check(isequal(sort(ids(:)), sort(on1(:))) && numel(rb.YData) == numel(on1) && numel(app.ReviewShankAxes.XTick) == 1 ...
+        && string(app.ReviewRateAxes.Subtitle.String) == "on shank 1" && string(app.ReviewAmpAxes.Subtitle.String) == "on shank 1" ...
+        && isequal(shb(2).FontColor, pal(2, :)) && strcmp(app.ReviewShankAllButton.Enable, 'on') ...
+        && any(string(app.ReviewSummaryLabel.Text) == "Total units : 3"), ...
+        'a shank toggled off: the table and plots show the other shank''s units; its button keeps its color in its text; the summary counts every unit');
+    shb(1).Value = false;
+    shb(1).ValueChangedFcn(shb(1), []);
+    check(shb(1).Value, 'the last shank shown stays on');
+    allB = app.ReviewShankAllButton;
+    allB.ButtonPushedFcn(allB, []);
+    check(all([shb.Value]) && size(app.ReviewUnitsTable.Data, 1) == 3, 'All shows every shank''s units again');
+    u2 = find(R.shank == 2, 1);
+    app.ReviewSelectedUnit = u2;
+    shb(2).Value = false;
+    shb(2).ValueChangedFcn(shb(2), []);
+    check(app.ReviewSelectedUnit == 0, 'a focused unit on a shank hidden is let go');
+    app.loadReviewResults();
+    check(isequal(app.ReviewShankButtons, shb) && ~shb(2).Value && size(app.ReviewUnitsTable.Data, 1) == numel(on1), ...
+        'the same sort, or another on the same probe and shanks, keeps the shanks hidden');
+    app.syncReviewDataset();                          % the dataset's own sort: one shank
+    app.ReviewFolderField.Value = shDir;
+    app.loadReviewResults();
+    shb = app.ReviewShankButtons;
+    check(isequal([shb.UserData], [1 2]) && all([shb.Value]), 'other shanks: every shank shown again');
+    app.ReviewShankSpikesCheckBox.Value = false; app.ReviewShankCountSpinner.Value = 250;
+    app.ReviewShankBandDropDown.Value = 'SEM';
+    app.savePreferences();
+    v = AppPrefs.getpref(g, 'ReviewShankOptions');
+    check(isequal(v, struct('spikes', false, 'count', 250, 'mean', true, 'band', 'SEM')), ...
+        'the shank plot''s Spikes, count, Mean and band are saved as a preference');
+    app.ReviewShankSpikesCheckBox.Value = true; app.ReviewShankCountSpinner.Value = 100;
+    app.ReviewShankBandDropDown.Value = 'SD';
+    app.savePreferences();
+    app.syncReviewDataset();
+    rmdir(shDir, 's');
+end
+
 if S.sec("4b3", "Run tab: the run diagram")
     D = app.RunDiagramHTML.Data;
     st = [D.steps.state];
@@ -5065,6 +5146,21 @@ if S.sec("6", "a config for another root; a rescan; the Visualize tab")
     check(abs(w0 - 20 / Fs) < 1e-12 && abs(t1 - t0 - w0 / 4) < 1e-9 && abs(w1 - 1.25 * w0) < 1e-9 ...
         && abs(app.Viewer.TStart - t2 - w1) < 1e-9, ...
         'with the pointer over the plot the right arrow pans, the wheel zooms time; Page > moves a window');
+    vKey = @(k, mods) app.Fig.WindowKeyPressFcn(app.Fig, struct('Key', k, 'Modifier', {mods}, 'Character', ''));
+    t3 = app.Viewer.TStart;   % near the recording's end: P first, so neither step is clamped
+    vKey('p', {});
+    t4 = app.Viewer.TStart;
+    vKey('n', {});
+    t5 = app.Viewer.TStart;
+    vKey('r', {'control'});
+    sh0 = app.VizShadingCheckBox.Value;
+    vKey('s', {});
+    sh1 = app.VizShadingCheckBox.Value;
+    vKey('s', {});
+    check(abs(t3 - t4 - w1) < 1e-9 &&abs(t5 - t3) < 1e-9 && app.Viewer.TStart == t5 && abs(app.Viewer.TWidth - w1) < 1e-12, ...
+        'N / P step a window, as on the Artifacts plot; Ctrl+R is the menu''s, not reset');
+    check(sh1 == ~sh0 && app.VizShadingCheckBox.Value == sh0, ...
+        'S turns the shading off and on, as on the Artifacts plot');
     app.Fig.CurrentPoint = [1 1];
     w2 = app.Viewer.TWidth;
     app.Fig.WindowScrollWheelFcn(app.Fig, struct('VerticalScrollCount', 1));

@@ -5,7 +5,7 @@ function onReviewRefresh(obj)
 %   shown, the one in the folder field, which may be another of the
 %   dataset's sorts or a browsed folder: its summary, units table and plots
 %   (loadReviewResults). The focused unit stays focused when the sort still
-%   has it. With nothing loaded, or the folder gone, the dataset's own sort
+%   has it, on a shank shown (the Shanks row keeps its selection). With nothing loaded, or the folder gone, the dataset's own sort
 %   is looked for again (syncReviewDataset), which says so when there is
 %   none. For after phy saved, a sorting run finished or the criteria were
 %   edited elsewhere.
@@ -40,7 +40,8 @@ catch
 end
 if ~isempty(cid) && ~isempty(obj.ReviewData)
     u = find(obj.ReviewData.clusterID == cid, 1);
-    if ~isempty(u)
+    show = reviewShownUnits(obj);
+    if ~isempty(u) && show(u)   % not on a shank the Shanks row hides
         obj.ReviewSelectedUnit = u;
         obj.showReviewUnits();
         obj.renderReviewPlots();

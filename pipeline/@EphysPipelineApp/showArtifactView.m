@@ -11,15 +11,33 @@ function showArtifactView(obj, span)
 %
 %   obj.showArtifactView([T0 T1]) reads the recording from T0 to T1 s
 %   instead (Go to, a page on from a stretch, the Visualize tab's Mark
-%   artifacts here), kept inside the recording and to at most 10 s, with
-%   no artifact chosen (ArtView.free holds it), so manual periods can be
-%   marked anywhere. It is filtered as the last preview detected, else as
-%   the dataset's detection settings say. obj.showArtifactView() reads
-%   again what is shown (the stretch, else the artifact).
+%   artifacts here, a zoom out past a stretch), kept inside the recording
+%   and no wider than widestWindow (at least 10 s), with no artifact chosen
+%   (ArtView.free holds it), so manual periods can be marked anywhere. It
+%   is filtered as the last preview detected, else as the dataset's
+%   detection settings say. obj.showArtifactView() reads again what is
+%   shown: the stretch, else the artifact, over ArtView.wide too (the
+%   window a zoom out past it asked for, onArtViewInput). The other two
+%   forms drop ArtView.wide, so a new artifact, or the same one at a new
+%   Context, starts on its Context.
+%
+%   The plot's Filter (ArtViewFilterDropDown, artViewFilter) can draw it
+%   otherwise: As detected (default) is the above; As the ICA fit takes the
+%   ICA tab's Fit high-pass and Fit low-pass; Custom the plot's own
+%   High-pass and Low-pass (0 = none). The display only. The subtitle names
+%   the filter drawn; a Filter that cannot be applied (a low-pass not above
+%   the high-pass, a cut-off not below the Nyquist frequency) is said in
+%   the plot and the status line, and the stretch shown is kept.
 %
 %   The window and the chosen artifact's detected span (none for a stretch)
 %   go to ArtView.win, and drawArtifactView draws them with the detected
-%   artifacts and the manual periods. Display only: nothing is written.
+%   artifacts and the manual periods. The window also says how far a zoom
+%   out may widen it: win.reach, the [first last] s it can take in (the
+%   recording, or for a reader without random access the chunk read), and
+%   win.widest (widestWindow). Display only: nothing is written. With
+%   Events on (ArtViewEventsDropDown), the first window drawn of a dataset
+%   finds its digital lines too (artEventLines "find": the Signals extract
+%   or <Name>_events.mat, never the recording).
 %
 %   ICA view: while the dataset has an ICA model to take components out
 %   with (artICAModel: the ICA components window open on it, or ICA on and
@@ -31,8 +49,9 @@ function showArtifactView(obj, span)
 %   (before); win.X is the window with the components taken out (the
 %   window's ticks while it is open, else the dataset's choice).
 %   drawArtifactView draws one, the other or both (ArtViewICADropDown).
-%   An open ICA components window is then told the stretch drawn, for its
-%   time course and spectrum.
+%   An open ICA components window is then told the stretch drawn and the
+%   filter it is drawn with (artICADialogFilter), for its time course and
+%   spectrum.
 %
 %   Settling the model may fit it (the model missing, or kept for other
 %   ICA settings or bad channels): never unseen. The fit runs under a
@@ -53,8 +72,11 @@ function showArtifactView(obj, span)
 
 if nargin < 2
     span = obj.ArtView.free;          % what is shown
-elseif isequal(span, "artifact")
-    span = [];
+else
+    obj.ArtView.wide = [];            % a new window: no zoom out kept
+    if isequal(span, "artifact")
+        span = [];
+    end
 end
 obj.ArtView.win = [];
 obj.ArtView.free = [];
@@ -82,6 +104,11 @@ if isempty(span)
     % sample g is at g / Fs).
     a = max(0, floor((min(on, bounds(1)) - ctxMs / 1e3) * Fs));
     b = ceil((max(off, bounds(2)) + ctxMs / 1e3) * Fs);
+    wide = obj.ArtView.wide;              % widened by a zoom out past it (onArtViewInput)
+    if ~isempty(wide)
+        a = min(a, max(0, floor(wide(1) * Fs)));
+        b = max(b, ceil(wide(2) * Fs));
+    end
     anchor = round(on * Fs);              % the artifact's first sample picks the chunk
 else
     k = 0;                                % no artifact chosen
@@ -101,7 +128,7 @@ else
     end
     dur = Inf;
     if isfinite(d.NumSamples); dur = d.NumSamples / Fs; end
-    wid = min(max(span(2) - span(1), 20 / Fs), min(10, dur));
+    wid = min(max(span(2) - span(1), 20 / Fs), min(widestWindow(d, Fs), dur));
     t0 = min(max(span(1), 0), max(0, dur - wid));
     if ~isfinite(t0); t0 = 0; end         % the end of a recording of unknown length
     span = [t0, t0 + wid];
@@ -117,6 +144,17 @@ else
     anchor = a;
 end
 
+% The plot's Filter: as detected (ACFG's own), as the ICA fit, or its own.
+try
+    [acfg, how] = artViewFilter(obj, acfg, Fs);
+catch ME
+    if k == 0; obj.ArtView.free = span; end   % the stretch stays the one shown: a fixed filter reads it again
+    obj.ArtView.win = struct('error', string(ME.message));
+    obj.drawArtifactView();
+    obj.setStatus(string(ME.message));
+    return
+end
+
 % A margin that absorbs the filter's edges.
 pad = 0;
 if acfg.Filter
@@ -128,7 +166,7 @@ try
     im = artICAModel(obj, d, true);    % a model to take components out with: read as stored (a fit shown, with Cancel)
     % a canceled fit: as stored too, without ICA (a denoised read would start the fit again, unseen)
     asStored = ~isempty(im.state) || im.why ~= "";
-    [X, s0] = readSpan(obj, d, max(0, a - pad), b + pad, anchor, asStored);
+    [X, s0, reach] = readSpan(obj, d, max(0, a - pad), b + pad, anchor, asStored);
     g = s0 + (0:size(X, 1) - 1)';      % recording sample of each row
     keep = g >= a & g <= b;             % drop the filter margin
     first = find(keep, 1);
@@ -185,12 +223,15 @@ else
     w.maskFocus = true(m, 1);
     obj.ArtView.free = [s0, s0 + m - 1] / Fs;   % as read (a chunk may clip it)
 end
-w.view = viewNote(acfg);
+w.view = viewNote(acfg, how);
 if isempty(ica) && ~isempty(icaReviewProblems(d, obj.Config.ICA.Selection))   % ICA on, not reviewed: read without it
     w.view = w.view + ", NOT ICA denoised (components not reviewed)";
 end
 w.acfg = acfg;            % the settings it was read with (measureArtifactSelection)
 w.ica = ica;              % the ICA view ([] = none: X is the recording as read)
+w.reach = reach / Fs;     % [first last] s a zoom out may widen it to (onArtViewInput)
+w.widest = widestWindow(d, Fs);   % and how wide (s)
+artEventLines(obj, "find");   % the dataset's digital lines, the first window drawn with Events on
 obj.ArtView.win = w;
 obj.drawArtifactView();
 pushICAStretch(obj, d);
@@ -203,28 +244,35 @@ end
 
 
 function pushICAStretch(obj, d)
-%pushICAStretch  The open ICA components window shows its time course over the stretch drawn.
+%pushICAStretch  The open ICA components window shows its time course over the stretch drawn, filtered as it is drawn.
 dlg = icaDialogOn(obj, d);
 w = obj.ArtView.win;
 if isempty(dlg) || ~isstruct(w) || isfield(w, 'error'); return; end
 m = size(w.X, 1);
 t = (w.s0 + m / 2) / w.Fs;   % the window's samples exactly: off = s0, n = m
 wid = m / w.Fs;
+f = artICADialogFilter(w);   % the plot's Filter
 if abs(dlg.TimeSec - t) > 0.5 / w.Fs || abs(dlg.WindowSec - wid) > 0.5 / w.Fs
-    dlg.setStretch(t, wid);
+    dlg.setStretch(t, wid, Filter=f);
+elseif ~isequaln(dlg.Filter, f)
+    dlg.setFilter(f);
 end
 end
 
 
-function [X, s0] = readSpan(obj, d, a, b, anchor, asStored)
+function [X, s0, reach] = readSpan(obj, d, a, b, anchor, asStored)
 %readSpan  Recording samples a..b (0-based, inclusive) in microvolts.
 %   Clipped to the recording with random access, and otherwise to the chunk
 %   holding sample ANCHOR, which is read once and kept in ArtView.chunk.
 %   S0 is the recording sample of X's first row. ASSTORED true reads the
 %   recording as stored (no ICA, no reference: the ICA view takes them).
+%   REACH is what it is clipped to: [first last] sample (last Inf for a
+%   recording of unknown length).
 if d.supportsRandomAccess()
+    reach = [0, Inf];
     if isfinite(d.NumSamples)
         b = min(b, d.NumSamples - 1);
+        reach(2) = d.NumSamples - 1;
     end
     X = d.readWindowUV(a, max(0, b - a + 1), Reference=~asStored);
     s0 = a;
@@ -252,23 +300,38 @@ if isempty(c) || c.folder ~= string(d.Folder) || c.asStored ~= asStored || ancho
     obj.ArtView.chunk = c;
     clear closer
 end
-a = max(a, c.offset);
-b = min(b, c.offset + size(c.X, 1) - 1);
+reach = [c.offset, c.offset + size(c.X, 1) - 1];
+a = max(a, reach(1));
+b = min(b, reach(2));
 X = double(c.X(a - c.offset + 1 : b - c.offset + 1, :));
 s0 = a;
 end
 
 
-function s = viewNote(acfg)
-%viewNote  The signal shown, in words.
+function s = widestWindow(d, Fs)
+%widestWindow  The widest window the plot reads for a stretch or a zoom out (s).
+%   As wide as 2^25 samples x channels (about 17 s of 64 channels at
+%   30 kHz, 35 s of 32), and never less than 10 s. The plot holds a window
+%   a few times over (the ICA view, the draw's copies), about 1.3 GB at
+%   that size, and a redraw goes over all of it.
+s = 10;
+if d.NumChannels > 0 && Fs > 0
+    s = max(s, 2^25 / (d.NumChannels * Fs));
+end
+end
+
+
+function s = viewNote(acfg, how)
+%viewNote  The signal shown, in words: its filter, then HOW (artViewFilter:
+%   ", as detected", ", as the ICA fit" or ", display filter").
 if ~acfg.Filter
-    s = "broadband, as detected";
+    s = "broadband" + how;
     return
 end
 cut = strjoin(compose("%g", acfg.FilterCutoff), "-");
 switch string(acfg.FilterType)
-    case "highpass", s = "high-passed at " + cut + " Hz, as detected";
-    case "lowpass",  s = "low-passed at " + cut + " Hz, as detected";
-    otherwise,       s = "band-passed " + cut + " Hz, as detected";
+    case "highpass", s = "high-passed at " + cut + " Hz" + how;
+    case "lowpass",  s = "low-passed at " + cut + " Hz" + how;
+    otherwise,       s = "band-passed " + cut + " Hz" + how;
 end
 end

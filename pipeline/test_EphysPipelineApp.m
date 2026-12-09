@@ -706,7 +706,8 @@ if S.sec("1b2", "messages, run confirmation, tab signs, banner, empty state")
     app.syncProjectEmptyState();
     hasData = ~isempty(app.Project) && app.Project.NumDatasets > 0;
     check(logical(app.ProjectEmptyPanel.Visible) == ~hasData && logical(app.DatasetsTable.Visible) == hasData ...
-        && numel(app.ProjectEmptyButtons) == 2 && app.ProjectEmptyButtons(2).Text == "Try with made-up data", ...
+        && numel(app.ProjectEmptyButtons) == 3 && app.ProjectEmptyButtons(2).Text == "Scan" ...
+        && app.ProjectEmptyButtons(3).Text == "Try with made-up data", ...
         'the Project tab shows the empty-state card until a project is scanned, the table after');
 
     sp = AppSplash("t", "a", 1, Show=false);
@@ -1447,6 +1448,29 @@ if S.sec("3a0", "Artifacts tab: the artifact viewer")
     check(diff(ax.XLim) <= diff(iv2) + 2e-3 + 2 / Fs, 'Context sets the signal shown around it (ms)');
     check(ax.XLim(1) > iv2(1) - 1 && ax.XLim(2) < iv2(2) + 1 && strcmp(ax.XLabel.String, 'Recording time (s)'), ...
         'the x axis is recording time (s), not time from the artifact');
+    % A zoom out past the window reads a wider one: about twice the view,
+    % holding the window, the artifact still chosen; a Context typed starts on it again.
+    app.selectTab(app.TabArtifacts);
+    drawnow;
+    span0 = app.ArtView.drawn.span;
+    pp = getpixelposition(ax, true);
+    app.Fig.CurrentPoint = pp(1:2) + pp(3:4) / 2;
+    zoomed = app.onArtViewInput("key", kEvt('leftarrow', {'shift'}));
+    span1 = app.ArtView.drawn.span;
+    key1 = app.ArtView.drawn.key;
+    check(zoomed && app.ArtView.win.k == 2 && startsWith(ax.Title.String, "Artifact 2 of") ...
+        && isscalar(findobj(ax, 'Tag', 'artOnset')) && ~isempty(app.ArtView.wide) ...
+        && abs(diff(span1) - min(3 * diff(span0), (nSamp - 1) / Fs)) <= 2 / Fs ...
+        && span1(1) <= span0(1) + 1e-12 && span1(2) >= span0(2) - 1e-12 ...
+        && abs(diff(ax.XLim) - min(1.5 * diff(span0), diff(span1))) < 1e-9, ...
+        'Shift+left past the window reads a wider one holding it, the artifact still chosen, the view 1.5 times as wide');
+    app.onArtViewInput("key", kEvt('leftarrow', {'shift'}));
+    check(isequal(app.ArtView.drawn.key, key1) && abs(diff(ax.XLim) - min(2.25 * diff(span0), diff(span1))) < 1e-9, ...
+        'the next step out is inside the window read: nothing is read again');
+    app.ArtViewContextField.ValueChangedFcn(app.ArtViewContextField, []);
+    check(isempty(app.ArtView.wide) && max(abs(app.ArtView.drawn.span - span0)) < 1e-12 ...
+        && max(abs(ax.XLim - span0)) < 1e-12, 'a Context typed shows its window again, the zoom out dropped');
+    app.selectTab(app.TabProject);
     app.ArtViewChannelsField.Value = 2;
     app.drawArtifactView();
     fitAll = diff(ax.YLim);
@@ -1467,6 +1491,49 @@ if S.sec("3a0", "Artifacts tab: the artifact viewer")
     app.ArtViewLanesField.ValueChangedFcn(app.ArtViewLanesField, []);
     check(app.ArtViewScaleDropDown.Value == "artifact" && abs(diff(ax.YLim) - fitAll) < 1e-6 * fitAll, ...
         'a spacing of 0 goes back to fitting the artifact');
+    % The plot's Filter: the display only. As detected by default; a cut-off
+    % typed filters it (Custom), one that cannot be applied is refused.
+    w = app.ArtView.win;
+    X0 = w.X;
+    check(app.ArtViewFilterDropDown.Value == "detected" && app.ArtViewHighpassField.Value == 0 ...
+        && app.ArtViewLowpassField.Value == 0 && w.view == "broadband, as detected", ...
+        'the plot''s Filter is As detected, its fields the cut-offs detection used (none)');
+    app.ArtViewLowpassField.Value = 3000;
+    app.ArtViewLowpassField.ValueChangedFcn(app.ArtViewLowpassField, struct('PreviousValue', 0));
+    w = app.ArtView.win;
+    m = size(w.X, 1);
+    dCur = app.currentDataset();
+    Xr = dCur.readWindowUV(0, nSamp, Reference=true);   % the filter's margin takes in the whole recording
+    if ~dCur.supportsRandomAccess(); Xr = double(single(Xr)); end   % the plot keeps a chunk in single
+    Xf = dCur.filterContinuous(Xr, Type="lowpass", Cutoff=3000, Order=4, Fs=Fs);
+    check(app.ArtViewFilterDropDown.Value == "custom" && w.view == "low-passed at 3000 Hz, display filter" ...
+        && isequal(size(w.X), size(X0)) && max(abs(w.X - Xf(w.s0 + (1:m), :)), [], 'all') < 1e-6 * max(abs(Xf), [], 'all') ...
+        && any(contains(string(ax.Subtitle.String), "low-passed at 3000 Hz, display filter")), ...
+        'a Low-pass typed draws the window low-passed (4th order, zero phase), Custom, and the subtitle says so');
+    check(isequal(w.acfg.FilterCutoff, 3000) && w.acfg.FilterType == "lowpass" && w.acfg.Filter, ...
+        'the window''s settings are the filter drawn (Measure reads with them)');
+    app.ArtViewHighpassField.Value = 5000;
+    app.ArtViewHighpassField.ValueChangedFcn(app.ArtViewHighpassField, struct('PreviousValue', 0));
+    check(app.ArtViewHighpassField.Value == 0 && contains(app.StatusBar.Text, "must be above") ...
+        && app.ArtView.win.view == "low-passed at 3000 Hz, display filter", ...
+        'a High-pass above the Low-pass is refused: the field goes back, the status line says why');
+    app.ArtViewLowpassField.Value = Fs / 2;
+    app.ArtViewLowpassField.ValueChangedFcn(app.ArtViewLowpassField, struct('PreviousValue', 3000));
+    check(app.ArtViewLowpassField.Value == 3000 && contains(app.StatusBar.Text, "half the sample rate"), ...
+        'a cut-off at the Nyquist frequency is refused');
+    lp0 = app.ICALowpassField.Value;
+    app.ICALowpassField.Value = 300;
+    app.ArtViewFilterDropDown.Value = 'icafit';
+    app.ArtViewFilterDropDown.ValueChangedFcn(app.ArtViewFilterDropDown, []);
+    check(app.ArtView.win.view == "band-passed 1-300 Hz, as the ICA fit" && app.ArtViewHighpassField.Value == 1 ...
+        && app.ArtViewLowpassField.Value == 300, ...
+        'As the ICA fit takes the ICA tab''s Fit high-pass and Fit low-pass; the fields show them');
+    app.ICALowpassField.Value = lp0;
+    app.ArtViewFilterDropDown.Value = 'detected';
+    app.ArtViewFilterDropDown.ValueChangedFcn(app.ArtViewFilterDropDown, []);
+    check(isequal(app.ArtView.win.X, X0) && app.ArtView.win.view == "broadband, as detected" ...
+        && app.ArtViewHighpassField.Value == 0 && app.ArtViewLowpassField.Value == 0, ...
+        'As detected draws the window as detection saw it again');
     app.ArtViewContextField.Value = 0; app.ArtViewChannelsField.Value = 8; app.ArtViewScaleDropDown.Value = 'artifact';
     app.ArtThresholdField.Value = 1e6;
     app.onArtifactControlsChanged();
@@ -1591,6 +1658,13 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     app.ArtView.mods = strings(1, 0);
     app.onArtViewInput("scroll", struct('VerticalScrollCount', -1));
     check(diff(ax.XLim) < diff(xz), 'the wheel zooms time');
+    key0 = app.ArtView.drawn.key;
+    for i = 1:8
+        app.onArtViewInput("scroll", struct('VerticalScrollCount', 1));
+    end
+    check(abs(diff(app.ArtView.drawn.span) - (nSamp - 1) / Fs) < 1e-9 && isequal(app.ArtView.drawn.key, key0) ...
+        && max(abs(ax.XLim - app.ArtView.drawn.span)) < 1e-9 && isempty(app.ArtView.wide), ...
+        'the wheel zooms out to the whole window; holding the whole recording, nothing more is read');
     g0 = app.ArtView.gain;
     app.ArtView.mods = "control";
     app.onArtViewInput("scroll", struct('VerticalScrollCount', 1));
@@ -1780,6 +1854,13 @@ if S.sec("3a0c", "Artifacts tab: marking manual periods on the plot")
     check(abs(app.ArtView.free(2) - (nSamp - 1) / Fs) < 1e-12, 'End: the end of the recording');
     app.Fig.WindowKeyPressFcn(app.Fig, kEvt('home', {}));
     check(app.ArtView.free(1) == 0, 'Home: its start');
+    f0 = app.ArtView.free;
+    app.Fig.CurrentPoint = pxAt(mean(f0));
+    app.Fig.WindowKeyPressFcn(app.Fig, kEvt('leftarrow', {'shift'}));
+    f = app.ArtView.free;
+    check(app.ArtView.win.k == 0 && f(1) == 0 && abs(diff(f) - 3 * diff(f0)) <= 2 / Fs && app.ArtViewGotoField.Value == 0 ...
+        && ax.XLim(1) == 0 && abs(diff(ax.XLim) - 1.5 * diff(f0)) < 1e-9, ...
+        'Shift+left past a stretch reads a wider one (twice the view, from the recording''s start), the view as asked');
 
     % Measure: a drag selects a stretch and scores it with every method.
     colSel = [0.15 0.45 0.9];
@@ -2063,9 +2144,15 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
         && I0.TaperUm == 0 && app.ICATaperField.Value == 0 && strcmp(app.ICATaperField.Enable, 'off') ...
         && app.ICAGroupsDropDown.Parent.Parent == app.ICAMethodDropDown.Parent, ...
         'Fit: all channels together, Distance taper 0 (off) by default, both off with ICA, in the settings');
+    check(I0.FitLowpassHz == 0 && app.ICALowpassField.Value == 0 && strcmp(app.ICALowpassField.Enable, 'off') ...
+        && app.ICALowpassField.Parent == app.ICAMethodDropDown.Parent ...
+        && isequal(app.ICALowpassField.Layout.Column, app.ICAHighpassField.Layout.Column) ...
+        && app.ICALowpassField.Layout.Row == app.ICAHighpassField.Layout.Row + 1, ...
+        'Fit low-pass: 0 (none) by default, off with ICA, in the settings right under Fit high-pass');
 
     % gather / apply: the panel's fields; those without a control keep the config's values
-    I2 = I0; I2.Enabled = true; I2.Method = "rica"; I2.NumComponents = 3; I2.FitHighpassHz = 2.5; I2.Selection = "auto";
+    I2 = I0; I2.Enabled = true; I2.Method = "rica"; I2.NumComponents = 3; I2.FitHighpassHz = 2.5; I2.FitLowpassHz = 400;
+    I2.Selection = "auto";
     I2.Tolerance = 1e-5; I2.MaxIterations = 3000; I2.Device = "gpu"; I2.KeepUnconverged = true;
     I2.Groups = "shank"; I2.TaperUm = 35;
     I2.FitSegmentSec = 3; I2.LineHz = 50; I2.Suggest_Kurtosis = 8;
@@ -2084,11 +2171,15 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     check(Ig.Groups == "shank" && string(app.ICAGroupsDropDown.Value) == "shank" && strcmp(app.ICAGroupsDropDown.Enable, 'on') ...
         && Ig.TaperUm == 35 && app.ICATaperField.Value == 35 && strcmp(app.ICATaperField.Enable, 'on'), ...
         'Fit (ICA.Groups) and Distance taper (ICA.TaperUm) round-trip, live while ICA is on');
+    check(Ig.FitLowpassHz == 400 && app.ICALowpassField.Value == 400 && strcmp(app.ICALowpassField.Enable, 'on'), ...
+        'Fit low-pass (ICA.FitLowpassHz) round-trips, live while ICA is on');
     app.ICAGroupsDropDown.Value = 'all';
     app.ICATaperField.Value = 0;
+    app.ICALowpassField.Value = 0;
     app.onArtifactControlsChanged();
-    check(app.Config.ICA.Groups == "all" && app.Config.ICA.TaperUm == 0, ...
-        'the item chosen in Fit is ICA.Groups, the number in Distance taper ICA.TaperUm (the defaults again, for the fits below)');
+    check(app.Config.ICA.Groups == "all" && app.Config.ICA.TaperUm == 0 && app.Config.ICA.FitLowpassHz == 0, ...
+        ['the item chosen in Fit is ICA.Groups, the number in Distance taper ICA.TaperUm, the one in Fit low-pass ' ...
+         'ICA.FitLowpassHz (the defaults again, for the fits below)']);
     check(~app.ICAComponentsAutoCheckBox.Value && strcmp(app.ICAComponentsField.Enable, 'on') ...
         && strcmp(app.ICAMethodDropDown.Enable, 'on') && logical(app.ICAMethodDropDown.Parent.Visible) ...
         && strcmp(app.ICAComponentsButton.Enable, 'on'), ...
@@ -2295,6 +2386,20 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
         && abs(dlg.TimeSec - (w.s0 + size(w.X, 1) / 2) / w.Fs) < 1e-9 && abs(dlg.WindowSec - size(w.X, 1) / w.Fs) < 1e-9 ...
         && strcmp(app.ArtViewICAFollowCheckBox.Enable, 'on'), ...
         'ICA components... opens on top of the app, not modal (the plot usable beside it), on the stretch the plot shows; Follow component on');
+    app.ArtViewLowpassField.Value = 3000;
+    app.ArtViewLowpassField.ValueChangedFcn(app.ArtViewLowpassField, struct('PreviousValue', 0));
+    check(isequal(dlg.Filter, struct('Type', "lowpass", 'Cutoff', 3000, 'Order', 4)) ...
+        && abs(dlg.TimeSec - (w.s0 + size(w.X, 1) / 2) / w.Fs) < 1e-9 && dlg.Ctl.Message.Text == "", ...
+        'the plot''s Filter goes to the open window (its time course filtered as the plot is), on the same stretch');
+    app.ArtViewFilterDropDown.Value = 'detected';
+    app.ArtViewFilterDropDown.ValueChangedFcn(app.ArtViewFilterDropDown, []);
+    a3 = app.ArtView.win.acfg;
+    want = [];
+    if a3.Filter
+        want = struct('Type', string(a3.FilterType), 'Cutoff', reshape(double(a3.FilterCutoff), 1, []), ...
+            'Order', double(a3.FilterOrder));
+    end
+    check(isequaln(dlg.Filter, want), 'As detected again: the window takes the detection filter (none: unfiltered)');
     xl = [w.s0, w.s0 + 200] / w.Fs;   % zoomed in
     ax.XLim = xl;
     dlg.tick(1);
@@ -2924,6 +3029,97 @@ if S.sec("3a0g", "Artifacts tab: a detection the precompute kept shows at once")
     delete(artFile);                            % as the other sections expect: nothing kept
     fid = fopen(dA.manifestFile(), 'w'); fwrite(fid, manText, 'char'); fclose(fid);
     dA.applyManifest();
+    app.applyArtifactsSection(art0);
+    app.onArtifactControlsChanged();
+    app.selectDataset(1, Reset=true);
+    app.selectTab(app.TabProject);
+end
+
+if S.sec("3a0h", "Artifacts tab: digital lines on the plot (Events, Lines)")
+    % The fixture's digital line is high on rows 50..70: on the plot's clock
+    % (sample g at g / Fs) it turns on at sample 49 and off at sample 70.
+    scanned();
+    app.selectDataset(1, Reset=true);
+    app.selectTab(app.TabArtifacts);
+    evFile = fullfile(dA.outputFolder(), dA.Name + "_events.mat");
+    if isfile(evFile); delete(evFile); end         % none kept yet (the precompute may keep them)
+    evDD = app.ArtViewEventsDropDown;
+    linesB = app.ArtViewEventLinesButton;
+    evAny = @() findobj(ax, '-regexp', 'Tag', '^artEvent');
+    detected();
+    base0 = ax.YLim(2);
+    check(string(evDD.Value) == "off" && evDD.Enable == "on" && linesB.Enable == "off" ...
+        && linesB.Text == "Lines..." && isempty(evAny()) && app.ArtView.events.key == "", ...
+        'Events is off by default: nothing drawn, Lines off, the lines not looked for');
+    evDD.Value = 'both';
+    evDD.ValueChangedFcn(evDD, []);
+    check(linesB.Enable == "on" && linesB.Text == "Lines: none" && contains(linesB.Tooltip, "No events yet") ...
+        && isempty(evAny()) && ax.YLim(2) == base0, ...
+        'Events on, no Signals extract and no events file: none found, and Lines says so');
+    linesB.ButtonPushedFcn(linesB, []);
+    cm = getappdata(linesB, 'EventLinesMenu');
+    readItem = findobj(cm, 'Tag', 'read');
+    check(isscalar(readItem) && readItem.Enable == "on" && any(string(get(cm.Children, 'Text')) == "No digital lines found"), ...
+        'its menu offers Read events while there are none');
+    readItem.MenuSelectedFcn(readItem, []);
+    E = app.ArtView.events.E;
+    k = find(arrayfun(@(e) ~isempty(e.on), E), 1);
+    onT = (find(digRaw, 1) - 1) / Fs;
+    offT = find(digRaw, 1, 'last') / Fs;
+    check(isfile(evFile) && ~isempty(k) && abs(E(k).on(1) - onT) < 1e-12 && abs(E(k).off(1) - offT) < 1e-12 ...
+        && linesB.Text == sprintf("Lines: %d of %d", nnz([E.show]), numel(E)) ...
+        && contains(app.StatusBar.Text, "read from the recording"), ...
+        'Read events reads the digital inputs (kept in <Name>_events.mat), on the plot''s clock');
+    nm = E(k).name;
+    sp = app.ArtView.drawn.spacing;
+    top = (numel(app.ArtView.drawn.ch) - 0.5) * sp;   % the top lane's upper edge
+    onM = findobj(ax, 'Tag', 'artEventMark', 'LineStyle', '-', 'DisplayName', char(nm));
+    offM = findobj(ax, 'Tag', 'artEventMark', 'LineStyle', ':', 'DisplayName', char(nm));
+    check(isscalar(onM) && any(abs(onM.XData - onT) < 1e-12) && isscalar(offM) && any(abs(offM.XData - offT) < 1e-12) ...
+        && abs(min(onM.YData) + 0.5 * sp) < 1e-9 * sp && abs(max(onM.YData) - top) < 1e-9 * sp ...
+        && isequal(onM.Color, E(k).color) && onM.HitTest == "off", ...
+        'over the traces: a solid line at the onset, a dotted one at the offset, across the lanes in the line''s color');
+    ttl = findobj(ax, 'Tag', 'artEventTTL', 'DisplayName', char(nm));
+    check(isscalar(ttl) && min(ttl.YData) > top && any(abs(ttl.XData - onT) < 1e-12) && max(ttl.YData) > min(ttl.YData) ...
+        && ax.YLim(2) > base0 && string(ax.YTickLabel(end)) == nm && isscalar(findobj(ax, 'Tag', 'artEventStrip')), ...
+        'above the traces: the line as a TTL row over the top lane, named at the left');
+    evDD.Value = 'overlay';
+    evDD.ValueChangedFcn(evDD, []);
+    check(~isempty(findobj(ax, 'Tag', 'artEventMark')) && isempty(findobj(ax, 'Tag', 'artEventTTL')) ...
+        && abs(ax.YLim(2) - top) < 1e-9 * sp, 'Over the traces alone: the marks, no TTL rows');
+    evDD.Value = 'strip';
+    evDD.ValueChangedFcn(evDD, []);
+    check(isempty(findobj(ax, 'Tag', 'artEventMark')) && ~isempty(findobj(ax, 'Tag', 'artEventTTL')), ...
+        'Above the traces alone: the rows, no marks');
+    linesB.ButtonPushedFcn(linesB, []);
+    cmOld = cm;
+    cm = getappdata(linesB, 'EventLinesMenu');
+    item = findobj(cm, 'Tag', char(nm));
+    readItem = findobj(cm, 'Tag', 'read');
+    check(~isvalid(cmOld) && isscalar(item) && item.Checked == "on" && readItem.Enable == "off", ...
+        'the menu (made again) lists the lines, ticked while drawn; Read events is off while there are lines');
+    item.MenuSelectedFcn(item, []);
+    check(~app.ArtView.events.E(k).show && isempty(findobj(ax, 'Tag', 'artEventTTL', 'DisplayName', char(nm))) ...
+        && linesB.Text == sprintf("Lines: %d of %d", nnz([E.show]) - 1, numel(E)), 'a pick turns the line off');
+    linesB.ButtonPushedFcn(linesB, []);
+    allItem = findobj(getappdata(linesB, 'EventLinesMenu'), 'Tag', 'all');
+    allItem.MenuSelectedFcn(allItem, []);
+    check(app.ArtView.events.E(k).show && isscalar(findobj(ax, 'Tag', 'artEventTTL', 'DisplayName', char(nm))), ...
+        'All lines with events draws it again');
+    app.savePreferences();
+    vArt = AppPrefs.getpref(g, 'ArtifactViewOptions');
+    check(string(vArt.events) == "strip", 'the preferences keep what Events draws');
+    app.selectDataset(1, Reset=true);
+    check(app.ArtView.events.key == "" && isempty(evAny()), 'a dataset change forgets its lines (looked for again)');
+    detected();
+    check(isscalar(findobj(ax, 'Tag', 'artEventTTL', 'DisplayName', char(nm))) ...
+        && contains(linesB.Tooltip, dA.Name + "_events.mat"), ...
+        'the next window drawn finds them in <Name>_events.mat, the line picked still picked');
+    evDD.Value = 'off';
+    evDD.ValueChangedFcn(evDD, []);
+    check(isempty(evAny()) && linesB.Enable == "off" && abs(ax.YLim(2) - base0) < 1e-9 * sp, ...
+        'Events off: nothing drawn, Lines off');
+    app.savePreferences();                         % as the other sections expect: Events off
     app.applyArtifactsSection(art0);
     app.onArtifactControlsChanged();
     app.selectDataset(1, Reset=true);
@@ -5052,8 +5248,14 @@ if S.sec("5", "save and reopen")
     app.ArtViewShadeButton.Value = false;
     app.ArtViewScaleDropDown.Value = 'manual';
     app.ArtViewLanesField.Value = 150;
+    app.ArtViewFilterDropDown.Value = 'custom';
+    app.ArtViewHighpassField.Value = 2;
+    app.ArtViewLowpassField.Value = 400;
     app.TableSorts.Trials = struct('column', "Onset", 'direction', "descend");
     app.savePreferences();
+    app.ArtViewFilterDropDown.Value = 'detected';   % this window goes on as detected
+    app.ArtViewHighpassField.Value = 0;
+    app.ArtViewLowpassField.Value = 0;
     app2 = EphysPipelineApp(Splash=true);
     app2Cleanup = onCleanup(@() delete(app2.Fig));
     H2 = app2.Splash.History;
@@ -5073,8 +5275,10 @@ if S.sec("5", "save and reopen")
         mat2str(app.Fig.Position), mat2str(scr)));
     check(app2.ArtViewContextField.Value == 40 && app2.ArtViewChannelsField.Value == 5 ...
         && ~app2.ArtViewShankColorCheckBox.Value && ~app2.ArtViewShadeButton.Value ...
-        && app2.ArtViewScaleDropDown.Value == "manual" && app2.ArtViewLanesField.Value == 150, ...
-        'the Artifacts viewer options are recalled by a new window (Shade artifacts drawn off)');
+        && app2.ArtViewScaleDropDown.Value == "manual" && app2.ArtViewLanesField.Value == 150 ...
+        && app2.ArtViewFilterDropDown.Value == "custom" && app2.ArtViewHighpassField.Value == 2 ...
+        && app2.ArtViewLowpassField.Value == 400, ...
+        'the Artifacts viewer options are recalled by a new window (Shade artifacts drawn off, the plot''s Filter)');
     check(app2.ArtThresholdField.Value == app.ArtThresholdField.Value ...
         && strcmp(app2.ArtMethodDropDown.Value, app.ArtMethodDropDown.Value), ...
         'the detection settings come back with the config');

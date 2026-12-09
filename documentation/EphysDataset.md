@@ -1204,11 +1204,22 @@ with the dataset (`ICAState`) and never fits it again.
   recording, enough of them for `max(ICA.FitSamples, 30 x channels^2)` rows
   (`FitSamples` 2^20, about 35 s at 30 kHz). A recording shorter than that is
   used whole, cut into whole segments. Each segment is read as stored (no ICA, no
-  reference, the line noise still in), high-passed at `ICA.FitHighpassHz` (1 Hz;
-  0 = none) with a zero-phase filter (`filterContinuous`) and trimmed back to the
-  segment. Each read is padded on both sides, where the filter's memory of an
-  edge has fallen to 1e-6. The segments stay contiguous, so the spectra of
-  the measures are taken within them.
+  reference, the line noise still in), filtered with a zero-phase 4th-order
+  Butterworth filter (`filterContinuous`) and trimmed back to the segment: a
+  high-pass at `ICA.FitHighpassHz` (1 Hz; 0 = none), a low-pass at
+  `ICA.FitLowpassHz` (0 = none, the default), or a band-pass between them when
+  both are set (the low-pass must then be above the high-pass, and both below
+  the Nyquist frequency). Each read is padded on both sides, where the filter's
+  memory of an edge has fallen to 1e-6. The segments stay contiguous, so the
+  spectra of the measures are taken within them.
+- **Filtering the sample, not the data.** Only the fit sample is filtered: the
+  components are removed from the broadband read. A high-pass keeps slow drifts
+  from steering the fit. A low-pass fits the model on the slower activity only
+  (LFP-band artifacts, movement, line noise), so that spikes do not steer it.
+  The [measures](#the-measures-and-the-suggestion) are taken on the filtered
+  sample, so a low-pass below 6 kHz lowers `spikeBand` (at 300 Hz or below it is
+  about 0, and `icaSpikeLike` flags no component), and the line harmonics above
+  it no longer count in `lineRatio`.
 - **Manual artifact periods left out.** The rows inside `ManualArtifacts` are
   left out of the fit and used for the `artifactRatio` measure. Automatically
   detected periods are not left out: detection reads the denoised recording, so
@@ -1406,7 +1417,9 @@ the fit of a 64-channel recording (2^20 rows) took 9 s, against 85 s on the CPU
 | `spikeBand` | the share of its power (from the same `pwelch` spectrum as `lineRatio`, the DC bin left out) between 300 Hz and 6 kHz, or half the sample rate when that is lower: 0 to 1. `NaN` when the sample rate is too low. A model fitted before this measure was added lacks it until it is fitted again (`prepareICA(Refresh=true)`); nothing is fitted again by itself, and the choices saved on that model stay valid |
 
 `model.channelShare` (`[nChan x nComp]`) is the share of each channel's variance
-that each component carries. The measures are those of the fit sample. Changing
+that each component carries. The measures are those of the fit sample, as
+filtered ([The fit](#the-fit)): with `ICA.FitLowpassHz` set, `spikeBand` and
+`lineRatio` see only what the low-pass lets through. Changing
 `LineHz` keeps the model, so its `lineRatio` stays that of the `LineHz` it was
 fitted with (fit again with `Refresh=true` to change it).
 
@@ -1516,9 +1529,11 @@ modified times), sample count, rate and channel count, the channels fitted, and
 `ICA.Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples`
 and `Tolerance` (only when it is set: not `NaN` and not the method's own, which
 fits the same model, so a model fitted before the option existed, with `NaN` or
-with the method's own typed in, is reused and keeps its key), and `Groups`
+with the method's own typed in, is reused and keeps its key), `Groups`
 while it is `"shank"`, with the probe's path and each channel's shank (a probe
-written again with other shanks is fitted again). Changing the manual artifact periods,
+written again with other shanks is fitted again), and `FitLowpassHz` while it
+is not 0 (so a model fitted before the option existed is reused and keeps its
+key). Changing the manual artifact periods,
 `MaxIterations`, `KeepUnconverged`, `Device`, `TaperUm`, `Selection`, `LineHz` or the
 `Suggest_*` rules keeps the model, all but a model kept though its fit did not
 converge: that one is reused only while `KeepUnconverged` is on and
@@ -1865,7 +1880,7 @@ the rule:
 | `ReferenceBadLow`, `ReferenceBadHigh` | `0.3`, `2` | noise-floor band, as a multiple of the median across channels, outside which `suggestReferenceExclude` leaves a channel out of the reference, and `prepareBadChannels` marks it bad |
 | `LocalReference` | `false` | subtract the dataset's `LocalReferenceMap` before `Reference` ([local reference](#local-reference-a-channel-per-shank-or-probe)) |
 | `ExcludeBadChannels` | `false` | leave the [bad channels](#bad-channels) out of every step (`excludedChannels`) |
-| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `Groups` (`"all"`; `"shank"`: each shank of the probe fitted on its own, [The fit](#the-fit)), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `MaxIterations` (`NaN`: the method's own iteration limit, 500 for Picard, 1000 for RICA), `KeepUnconverged` (`false`; `true` keeps a fit that did not converge, [The fit](#the-fit)), `Device` (`"cpu"`; `"gpu"`: Picard's fit [on the GPU](#on-the-gpu)), `TaperUm` (0: no taper; µm, the [distance taper](#ica-denoising)), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
+| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `Groups` (`"all"`; `"shank"`: each shank of the probe fitted on its own, [The fit](#the-fit)), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitLowpassHz` (0: none; above `FitHighpassHz` when both are set, [The fit](#the-fit)), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `MaxIterations` (`NaN`: the method's own iteration limit, 500 for Picard, 1000 for RICA), `KeepUnconverged` (`false`; `true` keeps a fit that did not converge, [The fit](#the-fit)), `Device` (`"cpu"`; `"gpu"`: Picard's fit [on the GPU](#on-the-gpu)), `TaperUm` (0: no taper; µm, the [distance taper](#ica-denoising)), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
 | `Enabled` | `false` | `toBin` blanks, and `artifactIntervals` includes auto detections, only when true |
 | `Method` | `"rms"` | detector method |
 | `Threshold` | `9` | robust SDs (µV for microvolts/commonmode) |

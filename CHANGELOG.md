@@ -143,6 +143,13 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp: the Artifacts plot is no longer limited to the signal it read (an artifact's **Context**, by
+  default twice its length either side and at most 5 s, or the stretch **Go to (s)** read, at most 10 s). Zooming out past it (the
+  wheel, Shift+←) reads a wider window, about twice the view asked for and holding what was shown, the artifact
+  still chosen (`onArtViewInput`'s `widenWindow`, `ArtView.wide` and `ArtView.nextView`). The window stops at the
+  recording's ends (for a reader without random access, the chunk read) and at the widest window, which also
+  caps **Go to (s)** and Visualize's **Mark manual periods**: 2^25 samples × channels, at least 10 s (about 17 s
+  of 64 channels at 30 kHz). A new artifact or a typed **Context** starts on its **Context** again.
 - EphysPipelineApp: the Artifacts and Visualize plots take the same keys wherever both have the action. The
   Artifacts plot gains Ctrl+← / → (pan a whole view) and **A** (auto scale: the Scale fit again, the time zoom
   kept; from *Manual*, *Fit the artifact*); Visualize gains **N** / **P** (the next / previous window, as Page
@@ -335,6 +342,39 @@ says how to cut a release.
 
 ### Added
 
+- ICA denoising, a low-pass of the fit sample: `ICA.FitLowpassHz` (the ICA tab's **Fit low-pass (Hz)**, under
+  **Fit high-pass (Hz)**; 0 = none, the default) low-passes the sample the model is fitted on, so the fit can be
+  steered by the slower activity only (movement, LFP-band noise) and not by spikes. With `ICA.FitHighpassHz` the
+  sample is band-passed between the two (zero-phase, 4th-order Butterworth, `filterContinuous`); the low-pass must
+  be above the high-pass (`validate`, `EphysDataset:ICA:Bad`) and below the Nyquist frequency
+  (`EphysDataset:prepareICA:FilterAboveNyquist`). The components are still removed from the broadband read. The
+  measures are taken on the filtered sample, so a low-pass at 300 Hz or below leaves `spikeBand` near 0. Another
+  value fits another model; 0 keeps the fingerprints, model keys and output hashes as they were, so no model or
+  output turns stale. The model's `fit` record adds `lowpassHz`, and the Diagram's ICA box says the band.
+- EphysPipelineApp: a display filter for the Artifacts plot. **Filter**, at the end of the **Channels** row,
+  draws the plot *As detected* (the default, as before), *As the ICA fit* (the ICA tab's **Fit high-pass** and
+  **Fit low-pass**) or *Custom* (the plot's own **High-pass (Hz)** and **Low-pass (Hz)**; typing one picks it),
+  a zero-phase 4th-order Butterworth (`artViewFilter`). The display only: detection, the ICA fit and every run
+  keep their own filters. The fields show the cut-offs drawn, the subtitle names them, and the ICA views, the
+  heatmap and **Measure** take them too. A low-pass not above the high-pass, or a cut-off at or above the
+  Nyquist frequency, is refused (the field goes back, the status line says why). Kept with the viewer's other
+  options in `ArtifactViewOptions`. The ICA components window takes the plot's filter
+  (`artICADialogFilter`): its time course is drawn filtered and its spectrum draws the filtered component over
+  the unfiltered one (light gray), the spike band share in its title still the unfiltered one's. A script gives
+  it with `ICAComponentsDialog`'s new option `Filter` (Type, Cutoff, Order; error
+  `ICAComponentsDialog:BadFilter`), `setFilter(F)` or `setStretch(T, W, Filter=F)`; the stretch is then read
+  with a margin for the filter's edges, as the plot reads it. The average around artifact onsets is not
+  filtered.
+- EphysPipelineApp: the dataset's digital lines on the Artifacts plot, as on the Visualize tab. **Events**, at
+  the right of the ICA / Heatmap row, draws them *Over the traces* (a solid line at each onset, a dotted one at
+  each offset, across the lanes), *Above the traces (TTL)* (a TTL row per line above the top lane, named on the
+  y axis), *Both* or *Off* (the default; kept in `ArtifactViewOptions`). **Lines** says how many are drawn and
+  opens a menu of them (each ticked while drawn, *All lines with events*, *None*) with **Read events**, which
+  reads the recording's digital inputs while none are found. The lines come from where Visualize finds them
+  (the Signals extract, else `<Name>_events.mat`): its search is now the private `datasetEventLines`, which
+  `loadVizEvents` and the Artifacts plot's `artEventLines` share. Both plots draw them with new
+  `EphysTraceViewer` statics, `eventMarkXY`, `ttlTraceXY` and `eventRowHeight`, which the viewer's own event
+  drawing now uses.
 - ICA denoising, shank by shank: `ICA.Groups` `"shank"` (the ICA tab's **Fit**: *Each shank on its own*) fits
   each shank of the dataset's probe (its `kcoords`) on its own, so a component is made from, and removed from,
   one shank only. The model is the shanks' models side by side (`U` and `A` 0 off each component's shank), its

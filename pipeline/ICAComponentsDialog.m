@@ -33,6 +33,19 @@ classdef ICAComponentsDialog < handle
     %   components take out of the channels is drawn by the caller (the
     %   app's Artifacts plot), told of every change through OnChange.
     %
+    %   A Filter (the option, or setFilter; the app gives the one its
+    %   Artifacts plot draws with) draws the time course over the stretch
+    %   filtered: a zero-phase Butterworth high-pass, low-pass or band-pass
+    %   of the component, its title naming it. The stretch is then read with
+    %   a margin each side for the filter's edges, as the Artifacts plot reads
+    %   it (10 periods of the lowest cut-off, at least 50 ms, inside the
+    %   recording), so the app serves it from the window its plot holds. The
+    %   spectrum draws the filtered component over the unfiltered one (light
+    %   gray), and its spike band share stays the unfiltered one's: a
+    %   property of the component, not of the display. The average around
+    %   the artifact onsets is not filtered (each onset's baseline is taken
+    %   off).
+    %
     %     dlg = ICAComponentsDialog(st, Remove=ds.ICARemove, Source=ds.ICARemoveSource, ...
     %         Dataset=ds.Name, Probe=probe, NumChannels=ds.NumChannels, NumSamples=ds.NumSamples, ...
     %         ReadFcn=@(off, n) ds.readWindowUV(off, n, Reference=false), Rules=rules, ...
@@ -111,6 +124,12 @@ classdef ICAComponentsDialog < handle
     %                  the default): the variance removed per channel is
     %                  then each component's share times its taper squared
     %                  (icaProjection), and the line under the table says so
+    %     Filter       the filter the time course is drawn with (above): a
+    %                  struct of Type ("highpass" | "lowpass" | "bandpass"),
+    %                  Cutoff (Hz: one, or [low high] for a band-pass, below
+    %                  half the model's Fs) and Order (optional, 4 by
+    %                  default); [] (default) = none. One that is not is the
+    %                  error ICAComponentsDialog:BadFilter
     %
     %   A model fitted shank by shank (ST.groups, ST.group: ICA.Groups
     %   "shank", icaFit's Groups) has a Shank column after #, the
@@ -136,7 +155,9 @@ classdef ICAComponentsDialog < handle
     %   TimeMode, TimeAxes, SpectrumAxes, Message, Suggest, Clear, FitAgain,
     %   GoToPeak, Cancel, Save), Picker (the
     %   ProbePicker, [] without a probe), Plots (the lines drawn: Weights
-    %   (the stem, without a probe), TimeLine, SpectrumLine), State,
+    %   (the stem, without a probe), TimeLine, SpectrumLine (filtered with a
+    %   Filter), SpectrumUnfiltered (the gray one under it; [] without a
+    %   Filter)), Filter (as the option Filter, Order filled in; [] = none), State,
     %   Selected (the component shown, [] = none), Missing (numbers ticked
     %   that the model lacks), How ("none" | "suggested" | "manual"),
     %   Problems, Suggestion (remove, why: what the rules give), ReadMessage
@@ -145,7 +166,7 @@ classdef ICAComponentsDialog < handle
     %   components carry), WeightsMode ("weights" | "removed": what the
     %   weights panel shows), SpikeBandShare (the share of the shown
     %   component's power at 300 Hz to min(6 kHz, Fs/2) over the stretch,
-    %   0 to 1; NaN when no spectrum is drawn), TimeMode ("stretch" |
+    %   unfiltered, 0 to 1; NaN when no spectrum is drawn), TimeMode ("stretch" |
     %   "artifacts": what the time panel shows), ArtifactAverage (the shown
     %   component's average around the artifact onsets, as drawn: a struct
     %   of t (s from the onset), mean and sem (columns), n (the onsets
@@ -163,7 +184,10 @@ classdef ICAComponentsDialog < handle
     %   ArtifactsFcn.
     %   Methods, the paths the controls take: tick(K, TF), select(K),
     %   showWeights(MODE), showTime(MODE), goToPeak, suggest, clear, remove
-    %   (the ticked numbers), setStretch(TIME, WINDOW), fitAgain, save,
+    %   (the ticked numbers), setStretch(TIME, WINDOW) (setStretch(TIME,
+    %   WINDOW, Filter=F) takes filter F too, in one draw), setFilter(F) (as
+    %   the option Filter; one that is not is said in the window and the
+    %   filter kept), fitAgain, save,
     %   cancel, isOpen; setTaper(TAPER) takes a new distance taper (as the
     %   option Taper) while the window is open, as the app's Distance taper
     %   is changed.
@@ -175,7 +199,8 @@ classdef ICAComponentsDialog < handle
         Fig = []                                   % the uifigure
         Ctl = struct()                             % the controls
         Picker = []                                % the ProbePicker drawing the weights ([] without a probe)
-        Plots = struct('Weights', [], 'TimeLine', [], 'SpectrumLine', [])
+        Plots = struct('Weights', [], 'TimeLine', [], 'SpectrumLine', [], 'SpectrumUnfiltered', [])
+        Filter = []                                % the time course's filter: Type, Cutoff, Order ([] = none)
         State = []                                 % the ICA state shown (EphysDataset.prepareICA)
         Selected (1,:) double = []                 % the component shown ([] = none)
         Missing (1,:) double = []                  % component numbers ticked that the model lacks
@@ -212,7 +237,7 @@ classdef ICAComponentsDialog < handle
     properties (Access = private)
         ArtCache = []                              % the average around the onsets of every component: key, size, intervals, result
         Ticked (:,1) logical = false(0, 1)         % one per component: Remove ticked
-        Stretch = []                               % the stretch read last: offset, n, X
+        Stretch = []                               % the stretch read last: offset, n, first (the read's first sample), X (with the filter's margin)
         Sort = struct('column', "", 'direction', "")   % the table's sort (TableSort)
         SuggestError (1,1) string = ""             % why the rules could not be applied
         Refitted (1,1) string = ""                 % "" | "new" | "same": what Fit again gave
@@ -231,6 +256,7 @@ classdef ICAComponentsDialog < handle
 
     properties (Constant, Access = private)
         Gray = [0.38 0.38 0.38]
+        LightGray = [0.72 0.72 0.72]               % the unfiltered spectrum, under the filtered one
         Red = [0.75 0.1 0.1]
         TraceColor = [0.15 0.45 0.80]
         Amber = [0.65 0.38 0.0]                    % the Suggested cells, the spike-band cells and the warning
@@ -261,6 +287,7 @@ classdef ICAComponentsDialog < handle
                 opts.Visible (1,1) logical = true
                 opts.Message (1,1) string = ""
                 opts.Taper = []
+                opts.Filter = []
             end
             ICAComponentsDialog.checkState(st);
             obj.Taper = ICAComponentsDialog.usableTaper(opts.Taper);
@@ -276,6 +303,10 @@ classdef ICAComponentsDialog < handle
             obj.OnGoTo = opts.OnGoTo;
             obj.ArtifactsFcn = opts.ArtifactsFcn;
             obj.State = st;
+            [obj.Filter, why] = ICAComponentsDialog.usableFilter(opts.Filter, obj.fs());
+            if why ~= ""
+                error('ICAComponentsDialog:BadFilter', '%s', why);
+            end
             obj.loadRemove(opts.Remove);
             switch lower(opts.Source)
                 case "suggested"; obj.How = "suggested";
@@ -449,16 +480,49 @@ classdef ICAComponentsDialog < handle
             obj.notifyChange();
         end
 
-        function setStretch(obj, t, w)
+        function setStretch(obj, t, w, opts)
             %setStretch  Show the stretch WINDOW seconds long around time T (s); the shown component's plots are drawn again.
-            if nargin < 3; w = obj.WindowSec; end
+            %   setStretch(T, WINDOW, Filter=F) takes filter F too (as
+            %   setFilter), drawn once. A bad time, window or filter is said
+            %   in the window, and nothing changes.
+            arguments
+                obj
+                t
+                w = obj.WindowSec
+                opts.Filter
+            end
             if obj.Done; return; end
             if ~(isscalar(t) && isnumeric(t) && isfinite(t) && t >= 0 && isscalar(w) && isnumeric(w) && isfinite(w) && w > 0)
                 obj.showMessage("The time is 0 s or later, and the window longer than 0 s.");
                 return
             end
+            f = obj.Filter;
+            if isfield(opts, 'Filter')
+                [f, why] = ICAComponentsDialog.usableFilter(opts.Filter, obj.fs());
+                if why ~= ""
+                    obj.showMessage(why);
+                    return
+                end
+            end
             obj.TimeSec = double(t);
             obj.WindowSec = double(w);
+            obj.Filter = f;
+            obj.showMessage("");
+            obj.drawSelected();
+        end
+
+        function setFilter(obj, f)
+            %setFilter  Draw the time course filtered by F (as the option Filter; [] = none); the shown component's plots are drawn again.
+            %   One that is not a filter is said in the window, and the
+            %   filter shown kept. The same filter draws nothing again.
+            if obj.Done; return; end
+            [f, why] = ICAComponentsDialog.usableFilter(f, obj.fs());
+            if why ~= ""
+                obj.showMessage(why);
+                return
+            end
+            if isequaln(f, obj.Filter); return; end
+            obj.Filter = f;
             obj.showMessage("");
             obj.drawSelected();
         end
@@ -984,7 +1048,7 @@ classdef ICAComponentsDialog < handle
             %drawSelected  The shown component's weights, time course and spectrum.
             c = obj.Ctl;
             k = obj.Selected;
-            obj.Plots = struct('Weights', [], 'TimeLine', [], 'SpectrumLine', []);
+            obj.Plots = struct('Weights', [], 'TimeLine', [], 'SpectrumLine', [], 'SpectrumUnfiltered', []);
             obj.SpikeBandShare = NaN;
             obj.ArtifactAverage = [];
             obj.updateGoTo();
@@ -995,19 +1059,44 @@ classdef ICAComponentsDialog < handle
                 obj.noteIn(c.SpectrumAxes, hint);
                 return
             end
-            X = obj.readStretch();
+            [X, rows] = obj.readStretch();
+            if ~isempty(X)
+                [s, raw, how] = obj.componentOver(k, X, rows);
+            end
             if obj.TimeMode == "artifacts"
                 obj.drawArtifacts(k);   % reads its own stretches: shown even when the stretch cannot be read
             elseif isempty(X)
                 obj.noteIn(c.TimeAxes, obj.ReadMessage);
             else
-                obj.drawTime(k, X);
+                obj.drawTime(k, s, how);
             end
             if isempty(X)
                 obj.noteIn(c.SpectrumAxes, obj.ReadMessage);
             else
-                obj.drawSpectrum(k, X);
+                obj.drawSpectrum(k, s, raw, how);
             end
+        end
+
+        function [s, raw, how] = componentOver(obj, k, X, rows)
+            %componentOver  Component K over the stretch: RAW as stored, S filtered by Filter (RAW without one), HOW the filter in words ("" = none).
+            %   X is the read with its filter margin (readStretch), ROWS the
+            %   stretch's rows of it. The component is (X(:, channels) -
+            %   mean) * U(k, :)', filtered over the whole read and then cut
+            %   to the stretch, so the filter's edges fall in the margin. A
+            %   read too short to filter (12 times the order or less) is
+            %   drawn unfiltered.
+            st = obj.State;
+            y = (X(:, st.channels) - reshape(st.mean, 1, [])) * st.U(k, :).';
+            raw = y(rows);
+            s = raw;
+            how = "";
+            f = obj.Filter;
+            if isempty(f) || numel(y) <= 12 * f.Order
+                return
+            end
+            y = EphysDataset().filterContinuous(y, Type=f.Type, Cutoff=f.Cutoff, Order=f.Order, Fs=obj.fs());
+            s = y(rows);
+            how = ICAComponentsDialog.filterText(f);
         end
 
         function drawWeightsPanel(obj)
@@ -1110,30 +1199,33 @@ classdef ICAComponentsDialog < handle
             end
         end
 
-        function drawTime(obj, k, X)
-            %drawTime  Component K's time course over the stretch X.
-            st = obj.State;
+        function drawTime(obj, k, s, how)
+            %drawTime  Component K's time course S over the stretch, filtered as HOW says ("" = not).
             Fs = obj.fs();
-            s = (X(:, st.channels) - reshape(st.mean, 1, [])) * st.U(k, :).';
-            t = (obj.Stretch.offset + (0:size(X, 1) - 1).') / Fs;
+            t = (obj.Stretch.offset + (0:numel(s) - 1).') / Fs;
             ax = obj.Ctl.TimeAxes;
             ICAComponentsDialog.resetAxes(ax);
             obj.Plots.TimeLine = plot(ax, t, s, "Color", ICAComponentsDialog.TraceColor, "LineWidth", 0.75);
             xlim(ax, [t(1) t(end)]);
             xlabel(ax, "Time (s)");
             ylabel(ax, "Component (a.u.)");
-            title(ax, sprintf("Component %d: time course", k));
+            if how == ""
+                title(ax, sprintf("Component %d: time course", k));
+            else
+                title(ax, sprintf("Component %d: time course, %s", k, how));
+            end
         end
 
-        function drawSpectrum(obj, k, X)
-            %drawSpectrum  Component K's power spectrum over the stretch X, and its spike band share.
-            st = obj.State;
+        function drawSpectrum(obj, k, s, raw, how)
+            %drawSpectrum  Component K's power spectrum over the stretch, and its spike band share.
+            %   RAW is the component as stored; S filtered as HOW says (""
+            %   = not, S is RAW). Filtered, S's spectrum is drawn over
+            %   RAW's (light gray), in RAW's limits; the share is RAW's.
             Fs = obj.fs();
-            s = (X(:, st.channels) - reshape(st.mean, 1, [])) * st.U(k, :).';
             ax = obj.Ctl.SpectrumAxes;
             obj.SpikeBandShare = NaN;
             try
-                [pxx, f] = pwelch(s, [], [], [], Fs);
+                [pxx, f] = pwelch(raw, [], [], [], Fs);
                 lo = 300;
                 hi = min(6000, Fs / 2);
                 share = NaN;
@@ -1144,17 +1236,34 @@ classdef ICAComponentsDialog < handle
                 end
                 keep = f > 0 & pxx > 0;
                 ICAComponentsDialog.resetAxes(ax);
-                obj.Plots.SpectrumLine = plot(ax, f(keep), pxx(keep), "Color", ICAComponentsDialog.TraceColor, ...
-                    "LineWidth", 0.75);
+                if how == ""
+                    obj.Plots.SpectrumLine = plot(ax, f(keep), pxx(keep), "Color", ICAComponentsDialog.TraceColor, ...
+                        "LineWidth", 0.75);
+                else
+                    [pf, ff] = pwelch(s, [], [], [], Fs);
+                    keepF = ff > 0 & pf > 0;
+                    hold(ax, 'on');
+                    obj.Plots.SpectrumUnfiltered = plot(ax, f(keep), pxx(keep), "Color", ICAComponentsDialog.LightGray, ...
+                        "LineWidth", 0.75, "DisplayName", "Unfiltered");
+                    obj.Plots.SpectrumLine = plot(ax, ff(keepF), pf(keepF), "Color", ICAComponentsDialog.TraceColor, ...
+                        "LineWidth", 0.75, "DisplayName", upper(extractBefore(how, 2)) + extractAfter(how, 1));
+                    hold(ax, 'off');
+                    legend(ax, "Location", "southwest", "Box", "off");
+                end
                 ax.XScale = "log";
                 ax.YScale = "log";
+                if how ~= "" && any(keep)
+                    ax.YLim = [min(pxx(keep)) / 10, max(pxx(keep)) * 2];   % the unfiltered one's: a steep roll-off falls out of the bottom
+                end
                 xlabel(ax, "Frequency (Hz)");
                 ylabel(ax, "Power (a.u.^2/Hz)");
+                unfiltered = "";
+                if how ~= ""; unfiltered = "unfiltered "; end
                 if isnan(share)
                     title(ax, sprintf("Component %d: power spectrum", k));
                 else
-                    title(ax, sprintf("Component %d: power spectrum (%.0f%% of its power at %g-%g Hz)", ...
-                        k, 100 * share, lo, hi));
+                    title(ax, sprintf("Component %d: power spectrum (%.0f%% of its %spower at %g-%g Hz)", ...
+                        k, 100 * share, unfiltered, lo, hi));
                 end
                 obj.SpikeBandShare = share;
             catch ME
@@ -1335,18 +1444,48 @@ classdef ICAComponentsDialog < handle
             end
         end
 
-        function X = currentStretch(obj)
-            %currentStretch  The stretch read last when it is the one asked for, else [] (nothing is read).
-            X = [];
-            [off, n, why] = obj.stretchRange();
-            if why == "" && ~isempty(obj.Stretch) && obj.Stretch.offset == off && obj.Stretch.n == n
-                X = obj.Stretch.X;
+        function pad = filterMargin(obj)
+            %filterMargin  Samples read beyond each end of the stretch for the Filter's edges (0 without one).
+            %   As the app's Artifacts plot reads (showArtifactView): 10
+            %   periods of the lowest cut-off, at least 50 ms. The same
+            %   margin lets the app serve the read from the window its plot
+            %   holds.
+            pad = 0;
+            Fs = obj.fs();
+            if isempty(obj.Filter) || ~(Fs > 0); return; end
+            pad = round(max(0.05, 10 / min(obj.Filter.Cutoff)) * Fs);
+        end
+
+        function [a, z] = readRange(obj, off, n)
+            %readRange  The samples [A, Z) read for the stretch OFF, N: with the filter's margin, inside the recording (none after it when its length is not known).
+            pad = obj.filterMargin();
+            a = max(0, off - pad);
+            z = off + n;
+            if isfinite(obj.NumSamples)
+                z = min(obj.NumSamples, z + pad);
             end
         end
 
-        function X = readStretch(obj)
-            %readStretch  The stretch asked for, read once (ReadFcn) and kept; [] with ReadMessage when it cannot be.
-            X = obj.currentStretch();
+        function [X, rows] = currentStretch(obj)
+            %currentStretch  The read kept when it holds the stretch asked for and its margin, and the stretch's ROWS of it; else [] (nothing is read).
+            X = [];
+            rows = [];
+            [off, n, why] = obj.stretchRange();
+            S = obj.Stretch;
+            if why ~= "" || isempty(S) || S.offset ~= off || S.n ~= n
+                return
+            end
+            [a, z] = obj.readRange(off, n);
+            if S.first <= a && S.first + size(S.X, 1) >= z   % a wider margin than asked for serves too
+                X = S.X;
+                rows = off - S.first + (1:n).';
+            end
+        end
+
+        function [X, rows] = readStretch(obj)
+            %readStretch  The stretch asked for with its filter margin, read once (ReadFcn) and kept; [] with ReadMessage when it cannot be.
+            %   ROWS are the stretch's rows of X (all of them without a Filter).
+            [X, rows] = obj.currentStretch();
             if ~isempty(X)
                 obj.ReadMessage = "";
                 return
@@ -1357,19 +1496,21 @@ classdef ICAComponentsDialog < handle
                 obj.ReadMessage = why;
                 return
             end
+            [a, z] = obj.readRange(off, n);
             try
-                X = obj.ReadFcn(off, n);
+                X = obj.ReadFcn(a, z - a);
             catch ME
                 X = [];
                 obj.ReadMessage = "Could not read the recording: " + string(ME.message);
                 return
             end
-            [X, msg] = obj.checkRead(X, n);
+            [X, msg] = obj.checkRead(X, z - a);
             if msg ~= ""
                 obj.ReadMessage = msg;
                 return
             end
-            obj.Stretch = struct('offset', off, 'n', n, 'X', X);
+            obj.Stretch = struct('offset', off, 'n', n, 'first', a, 'X', X);
+            rows = off - a + (1:n).';
             obj.ReadMessage = "";
         end
 
@@ -1440,8 +1581,61 @@ classdef ICAComponentsDialog < handle
             C = cmap(i, :);
         end
 
+        function [f, why] = usableFilter(f, Fs)
+            %usableFilter  F as the window keeps it: [] (none) or a struct of Type, Cutoff (a row, Hz) and Order; WHY ("" = fine) when it is not one.
+            %   Its cut-offs must be below half the sample rate FS (when FS
+            %   is known), a band-pass's [low high] with low below high.
+            why = "";
+            if isempty(f)
+                f = [];
+                return
+            end
+            bad = "The filter is [] (none) or a struct of Type (""highpass"", ""lowpass"" or ""bandpass""), " + ...
+                "Cutoff (Hz, above 0; [low high] for a band-pass) and Order (optional, 4 by default).";
+            ok = isstruct(f) && isscalar(f) && all(isfield(f, {'Type', 'Cutoff'})) && isnumeric(f.Cutoff) ...
+                && (ischar(f.Type) || isstring(f.Type));
+            if ok
+                type = string(f.Type);
+                c = reshape(double(f.Cutoff), 1, []);
+                order = 4;
+                if isfield(f, 'Order') && ~isempty(f.Order); order = f.Order; end
+                ok = isscalar(type) && any(type == ["highpass", "lowpass", "bandpass"]) && ~isempty(c) ...
+                    && all(isfinite(c) & c > 0) && isnumeric(order) && isscalar(order) && order >= 1 ...
+                    && order == round(order);
+            end
+            if ok
+                if type == "bandpass"
+                    ok = numel(c) == 2 && c(1) < c(2);
+                else
+                    ok = isscalar(c);
+                end
+            end
+            if ~ok
+                f = [];
+                why = bad;
+                return
+            end
+            if Fs > 0 && max(c) >= Fs / 2
+                f = [];
+                why = sprintf("The filter's cut-off (%g Hz) must be below half the sample rate (%g Hz).", max(c), Fs / 2);
+                return
+            end
+            f = struct('Type', type, 'Cutoff', c, 'Order', double(order));
+        end
+
+        function s = filterText(f)
+            %filterText  Filter F in words: "high-passed at 300 Hz", "low-passed at 300 Hz", "band-passed 1-300 Hz".
+            cut = strjoin(compose("%g", f.Cutoff), "-");
+            switch f.Type
+                case "highpass", s = "high-passed at " + cut + " Hz";
+                case "lowpass",  s = "low-passed at " + cut + " Hz";
+                otherwise,       s = "band-passed " + cut + " Hz";
+            end
+        end
+
         function resetAxes(ax)
-            %resetAxes  Axes AX empty, linear and in automatic limits and ticks.
+            %resetAxes  Axes AX empty, linear and in automatic limits and ticks, with no legend.
+            legend(ax, 'off');
             cla(ax);
             title(ax, "");
             xlabel(ax, "");

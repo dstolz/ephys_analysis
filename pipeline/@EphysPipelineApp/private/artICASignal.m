@@ -7,8 +7,9 @@ function Y = artICASignal(d, ica, state, remove)
 %   ICA.TaperUm), (icaProjection: X(:, ch) * P', one matrix product, so
 %   for drawing; the reads' own arithmetic, EphysDataset.applyICA, can
 %   differ in the last digits), then the local and the common reference
-%   (EphysDataset.applyReference), then the filter the preview detected
-%   with (ICA.acfg), and drops the margin (ICA.keep). REMOVE empty (or
+%   (EphysDataset.applyReference), then the plot's filter (ICA.acfg: the
+%   one the preview detected with, unless the plot's Filter says otherwise,
+%   artViewFilter), and drops the margin (ICA.keep). REMOVE empty (or
 %   STATE []) gives the recording without ICA.
 %
 %   See also showArtifactView, refreshArtifactICA, artICAModel, icaProjection.

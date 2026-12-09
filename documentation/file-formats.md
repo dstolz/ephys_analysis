@@ -720,7 +720,7 @@ which holds `H64LP_4x16.json` as a starting point.
   "Parallel":  { "Enabled", "MaxWorkers" },
   "Probe":     { "DefaultProbeFile", "WriteDefaultToManifest", "AutoAssign", "RuleSubjects", "RuleProbes" },
   "Reference": { "Mode", "BadLow", "BadHigh", "Local", "LocalAutoAssign", "LocalDefaultProbes", "LocalDefaultMaps" },
-  "ICA":       { "Enabled", "Method", "Groups", "NumComponents", "FitHighpassHz", "FitSegmentSec", "FitSamples", "Tolerance", "MaxIterations", "KeepUnconverged",
+  "ICA":       { "Enabled", "Method", "Groups", "NumComponents", "FitHighpassHz", "FitLowpassHz", "FitSegmentSec", "FitSamples", "Tolerance", "MaxIterations", "KeepUnconverged",
                  "Device", "TaperUm", "Selection", "LineHz", "Suggest_Breadth", "Suggest_CarCorr", "Suggest_LineRatio", "Suggest_Kurtosis", "Suggest_ArtifactRatio" },
   "Behavior":  { "Enabled", "Search", "SearchDirs", "Match", "MaxStartOffsetMin", "Overwrite", "WriteFile",
                  "PairTrials", "AutoApprove", "TrialLine",
@@ -917,9 +917,9 @@ what `prepareICA` adds:
 | `channelShare` | `[nChannels x nComponents]`: the share of each channel's variance each component carries |
 | `groups`, `channelGroup`, `group`, `groupFits` | only for a model fitted shank by shank (`ICA.Groups` `"shank"`, more than one shank): the shank numbers (`[1 x nGroups]`, ascending; `NaN` last for the channels off the probe), each channel's and each component's shank as an index into `groups`, and each shank's fit (`label`, `channels`, `rank`, `nComponents`, `converged`, `convergence`, `iterations`, `solver`, `rankTolerance`). `U` and `A` are then 0 off each component's shank, and `options` adds `Groups` (each channel's shank) with `RankTolerance` one per shank |
 | `key` | a hash (16 hexadecimal digits) of the fingerprint, how the model was made (`"fit"` or `"given"`), the channels fitted and the unmixing matrix `U`: what names the model itself. The manifest's `ica.model` is this |
-| `fingerprint`, `inputs` | what the model depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the channels fitted, and `Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples` and `Tolerance` (only when it is not `NaN`), and `Groups` with the probe's path (`probe`) only while it is `"shank"`; the fingerprint adds the files' modified times (and, by shank, each channel's shank, `shanks`), and `inputs` is the part without them |
+| `fingerprint`, `inputs` | what the model depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the channels fitted, and `Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples` and `Tolerance` (only when it is not `NaN`), `Groups` with the probe's path (`probe`) only while it is `"shank"`, and `FitLowpassHz` only while it is not 0; the fingerprint adds the files' modified times (and, by shank, each channel's shank, `shanks`), and `inputs` is the part without them |
 | `channels` | the 1-based recording channels fitted: the columns of `U`, the rows of `A` |
-| `fit` | the fit sample: `segments`, `segmentSamples`, `samplesWanted` (rows asked for), `starts` (each segment's first sample, 0-based), `excludedIntervals` (`[k x 2]` seconds: the manual periods in the sample, left out of the fit) and `highpassHz` |
+| `fit` | the fit sample: `segments`, `segmentSamples`, `samplesWanted` (rows asked for), `starts` (each segment's first sample, 0-based), `excludedIntervals` (`[k x 2]` seconds: the manual periods in the sample, left out of the fit), `highpassHz` and `lowpassHz` (the sample's filter, Hz; 0 = none; a model fitted before the low-pass existed has no `lowpassHz`) |
 | `seconds`, `created` | how long the fit took, and when |
 
 The fingerprint alone decides whether the file is reused without a fit. Another

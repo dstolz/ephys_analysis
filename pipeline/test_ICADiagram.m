@@ -11,7 +11,9 @@ function test_ICADiagram()
 %        its target (a convergence tolerance and an iteration limit only
 %        when set, not the method's own; "a fit that did not converge is
 %        kept" only with KeepUnconverged; "each shank fitted on its own"
-%        only with Groups "shank", the taper only above 0); the dataset's state (not reviewed / removed, by hand
+%        only with Groups "shank", the taper only above 0, a fit low-pass
+%        only when set: "fit on 1-300 Hz" with the high-pass, "< 300 Hz"
+%        alone); the dataset's state (not reviewed / removed, by hand
 %        or suggested) from its properties only; each amplifier signal's
 %        head says whether it takes ICA from its <TYPE>_ICA tick, ahead of
 %        the reference; Sorting, Spikes and the .bin say they read denoised
@@ -134,6 +136,13 @@ check(~contains(htmlD, "each shank fitted on its own") && ~contains(htmlD, "tape
     && contains(htmlD, "ICAGroupsDropDown,ICATaperField"), ...
     ['Groups "all" and no taper are not said; "shank" and a taper are, and the box''s controls include Fit and ' ...
      'Distance taper']);
+cfgB = cfg1; cfgB.ICA.FitLowpassHz = 300;
+cfgLo = cfgB; cfgLo.ICA.FitHighpassHz = 0;
+check(contains(string(PipelineDiagram.detail(cfgB, d)), "fit on 1-300 Hz, 2 s segments") ...
+    && contains(string(PipelineDiagram.detail(cfgLo, d)), "fit on &lt; 300 Hz, 2 s segments") ...
+    && contains(htmlD, "ICAHighpassField,ICALowpassField,"), ...
+    ['a fit low-pass is said: a band with the high-pass, "<" alone (none: "> 1 Hz" as before the option); the ' ...
+     'box''s controls include Fit low-pass']);
 check(contains(htmlD, "not reviewed: a run stops until components are picked"), ...
     'the active dataset with no choice: not reviewed');
 d.ICARemove = [1 2 3 7];

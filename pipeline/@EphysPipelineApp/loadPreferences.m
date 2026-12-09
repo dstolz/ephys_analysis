@@ -137,6 +137,10 @@ if AppPrefs.ispref(g, 'ArtifactViewOptions')
         applyIf(v, 'icaFollow',  @(x) set(obj.ArtViewICAFollowCheckBox, 'Value', logical(x)));
         applyIf(v, 'heatmap',    @(x) set(obj.ArtViewHeatDropDown, 'Value', char(x)));   % a value not in the list is skipped
         applyIf(v, 'heatTraces', @(x) set(obj.ArtViewHeatTracesCheckBox, 'Value', logical(x)));
+        applyIf(v, 'filterHighpass', @(x) set(obj.ArtViewHighpassField, 'Value', x));
+        applyIf(v, 'filterLowpass',  @(x) set(obj.ArtViewLowpassField, 'Value', x));
+        applyIf(v, 'filter',     @(x) set(obj.ArtViewFilterDropDown, 'Value', char(x)));   % a value not in the list is skipped
+        applyIf(v, 'events',     @(x) set(obj.ArtViewEventsDropDown, 'Value', char(x)));
         if obj.ArtViewScaleDropDown.Value == "manual" && obj.ArtViewLanesField.Value <= 0
             obj.ArtViewScaleDropDown.Value = 'artifact';
         end

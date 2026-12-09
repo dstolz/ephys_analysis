@@ -76,6 +76,7 @@ switch section
             'Groups',        i.Groups, ...        % "all" (one model of every channel) | "shank" (a model per shank of the probe, kcoords)
             'NumComponents', i.NumComponents, ... % NaN = the rank of the fit sample (one per channel when full rank)
             'FitHighpassHz', i.FitHighpassHz, ... % zero-phase high-pass of the fit sample only (the data are not filtered); 0 = none
+            'FitLowpassHz',  i.FitLowpassHz, ...  % zero-phase low-pass of the fit sample only; 0 = none (default); with the high-pass, a band-pass
             'FitSegmentSec', i.FitSegmentSec, ... % length of each segment of the fit sample, seconds
             'FitSamples',    i.FitSamples, ...    % rows wanted in the fit sample (at least 30 x channels^2 are used)
             'Tolerance',     i.Tolerance, ...     % convergence threshold of the fit; NaN = the method's own (picard 1e-7, rica 1e-6)

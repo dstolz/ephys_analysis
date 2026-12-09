@@ -904,7 +904,7 @@ with its Epsych2 session.
 
 Until a project is scanned, the Project tab shows a card in place of the
 table, "No project is loaded yet.", with **Choose project root...** (browse,
-then scan) and **Try with made-up data** (File → Create synthetic test
+then scan), **Scan** (the project root already set above) and **Try with made-up data** (File → Create synthetic test
 project). A scan with no project root, or with a folder that is not there,
 says so by the one "No project is loaded" message. While the app starts, the
 startup window has a **Skip scan** button for a slow network share: pressed,
@@ -1678,7 +1678,8 @@ and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
 | **Enable ICA denoising** | `ICA.Enabled` (off): fit a model once per dataset, on a sample of its recording, and remove the components chosen for the dataset from every read of the recording, as stored, before the local and the common reference: artifact detection, the sorting `.bin`, spike detection, the signals ticked for it on the Signals tab and the Visualize tab's *As the pipeline*. Which components is each dataset's own, kept in its manifest. The settings below show only while it is ticked |
 | Method: *Picard (maximum likelihood)* / *RICA (MATLAB)* | `ICA.Method` (`"picard"` / `"rica"`). Picard is the default; it is a separate package (github.com/pierreablin/picard) that comes with this repository, in `toolboxes/picard_matlab`, so there is nothing to install (a copy on the MATLAB path, or one `PICARD_DIR` names, is used instead). RICA is MATLAB's `rica`, in the Statistics and Machine Learning Toolbox, with nothing to install. Another method fits another model, and its components are picked again |
 | Components: number, **Automatic** | `ICA.NumComponents`: ticked (the default) is `NaN`, as many components as the rank of the fit sample (one per channel fitted when the channels are all independent); untick it to type a number, at most the channels fitted |
-| Fit high-pass (Hz) | `ICA.FitHighpassHz` (1; 0 = none): a zero-phase high-pass of the sample the model is fitted on, so that slow drifts do not steer the fit. The recording itself is not filtered: the components are removed from the broadband read |
+| Fit high-pass (Hz) | `ICA.FitHighpassHz` (1; 0 = none): a zero-phase high-pass of the sample the model is fitted on, so that slow drifts do not steer the fit. The recording itself is not filtered: the components are removed from the broadband read. Another value fits another model, and its components are picked again |
+| Fit low-pass (Hz) | `ICA.FitLowpassHz` (0, the default: none): a zero-phase low-pass of the sample the model is fitted on, so that the fit is steered by the slower activity only (LFP-band artifacts, movement, line noise) and not by spikes. With **Fit high-pass**, the sample is band-passed between the two, so the low-pass must be above the high-pass (else the tab is signed, and a run stops), and below half the sample rate (else the fit stops and says so). The recording itself is not filtered: the components are removed from the broadband read. The components' measures in the [ICA components window](#ica-components) are taken on the filtered sample, so a low-pass below 6000 Hz lowers their *Spike band (%)* (at 300 Hz or below, no component looks like a neuron). Another value fits another model, and its components are picked again |
 | Convergence tolerance: number, **Method's default** | `ICA.Tolerance`: the fit stops once its convergence measure is below it (Picard: the largest entry of its projected gradient; RICA: its gradient tolerance). Ticked (the default) is `NaN`, the method's own, which the field shows: 1e-7 for Picard, 1e-6 for RICA. Untick it to type a value. When a fit ends with *did not converge*, raise it ten times at a time (Picard: 1e-6, then 1e-5); a smaller value fits more closely and takes longer. Another value fits another model, and its components are picked again; the method's own, unticked and left as shown, is the same as ticked and keeps the model |
 | Max iterations: number, **Method's default** | `ICA.MaxIterations`: the most iterations the fit may take before it ends with *did not converge*. Ticked (the default) is `NaN`, the method's own, which the field shows: 500 for Picard, 1000 for RICA (for each of its fits). Untick it to type a whole number. When a fit ends with *did not converge* while its progress showed the gradient still falling toward the tolerance, raise it (2000, say); when the gradient had stopped falling, raise the tolerance instead. A fit stops where it converges, so changing it keeps the models already fitted, and the components picked on them; it only lets a slow fit run longer (a model kept by the box below is fitted again) |
 | **Keep a fit that did not converge** | `ICA.KeepUnconverged` (off by default). Off: a fit that ends with *did not converge* fails, and nothing is kept. On: its components are kept as the fit left them, with a warning, and reviewed and removed as any others; the **ICA components** window, the status line and **Fit ticked**'s alert say the fit did not converge. They may not be fully separated (one source split over two components, or two mixed in one), so check them before removing any. Such a model is fitted again when **Max iterations** changes or this is unticked; that gives a new model, and the components picked on the old one are picked again. A model that converged is the same either way |
@@ -1747,8 +1748,9 @@ outside the tabs.
 | Order channels by probe layout | display only, not saved: the viewer's lanes and the per-channel table in probe order (below). Needs a probe (the dataset's, else the config's default probe), and is ticked by default when there is one |
 | Dataset (above the tabs) | the active dataset, the same choice as the Dataset menu and the other tabs' Dataset boxes |
 | **Detect / Preview** | `analyzeArtifacts` over the active dataset (streamed, read-only; on the process pool when the Run tab's **Parallel** box is ticked): summary + per-channel table, and the detected artifacts in the viewer. With ICA on, the model is worked out first; if that replaces the model an open **ICA components...** window shows (an ICA setting changed), the window is closed, its unsaved ticks dropped, and the status bar says so |
-| Detected artifacts: ◀ / number / ▶, Go to (s), Context (ms), Channels, **Shanks** (with **All**), Color by shank, Scale, **Shade artifacts**, **Reset view**, **?** | the artifact viewer (display only, below) |
+| Detected artifacts: ◀ / number / ▶, Go to (s), Context (ms), Channels, **Shanks** (with **All**), Color by shank, **Filter** with High-pass (Hz) and Low-pass (Hz), Scale, **Shade artifacts**, **Reset view**, **?** | the artifact viewer (display only, below) |
 | **ICA**, **Follow component**, **Heatmap**, **Traces on top** (the row above the plot, under Channels / Shanks) | the viewer's ICA view and heatmap (display only; the *ICA* list and *Follow component* are kept between sessions, and so are *Heatmap* and *Traces on top*; *ICA and the heatmap*, below) |
+| **Events**, **Lines** (at the right of that row) | display only: the dataset's digital lines on the plot, as on the Visualize tab; **Events** is kept between sessions (*Digital lines*, below) |
 | The strip under the plot | display only: the whole recording, with lines that show where ICA is active; a click shows that time in the plot (*The whole recording*, below) |
 | **Measure**, the **Selection** tab | display only: a stretch dragged over the plot, scored by every detection method (*Measuring a stretch*, below) |
 | **Preview / Selection** | display only, not saved: shows or hides the right column, the **Preview** and **Selection** tabs (hidden when the app opens) |
@@ -1843,6 +1845,23 @@ without random access reads the chunk that holds the artifact once and keeps
 it while you step through that chunk's artifacts. A new active dataset clears
 the viewer.
 
+**The plot's filter.** **Filter**, at the end of the **Channels** row, sets
+how the plot is filtered, for the display only: detection, the ICA fit and
+every run keep their own filters. *As detected* (the default) draws the signal
+the detector saw, as above. *As the ICA fit* takes the ICA panel's **Fit
+high-pass (Hz)** and **Fit low-pass (Hz)** as they are set, to look at the
+band the ICA model is fitted on. *Custom* takes the plot's own **High-pass
+(Hz)** and **Low-pass (Hz)**; typing in either switches to it. Each is a
+4th-order zero-phase Butterworth: a high-pass, a low-pass, a band-pass between
+the two when both are above 0, broadband when both are 0. The two fields
+always show the cut-offs drawn, and the second line of the plot's subtitle
+names them (`low-passed at 300 Hz, display filter`, `band-passed 1-300 Hz, as
+the ICA fit`). A low-pass not above the high-pass, or a cut-off at or above
+half the sample rate, is refused: a typed value goes back, and the status
+line says why. The ICA views, the heatmap and **Measure** take the filter
+drawn too, and so does the time course in the
+[ICA components window](#ica-components) while it is open.
+
 **ICA and the heatmap.** A row of controls above the plot, under the
 **Channels** / **Shanks** row, holds **ICA**, **Follow component**, **Heatmap**
 and **Traces on top**. **ICA** is on while ICA denoising is enabled and the
@@ -1884,6 +1903,26 @@ stays visible over the heatmap. With more than about 40 rows, only some lanes
 are labeled on the y axis. **Heatmap** and **Traces on top** are kept between
 sessions.
 
+**Digital lines.** **Events**, at the right end of the ICA / Heatmap row,
+draws the dataset's digital lines (TTL inputs) on the plot as the
+[Visualize tab](#visualize) does, with the same look: *Over the traces* (a
+solid line at each onset and a dotted one at each offset, across the lanes, in
+the line's color), *Above the traces (TTL)* (each line as a TTL trace in a row
+of its own, about 16 pixels tall, above the top lane and named on the y axis),
+*Both*, or *Off* (the default). The lines come from the same places as
+Visualize's: the Signals step's extract, else `<Name>_events.mat`; they are
+looked for when **Events** is turned on and with the first stretch drawn of
+each dataset, never by reading the recording. **Lines** (on while **Events**
+is not *Off*) says how many lines are drawn (*Lines: 1 of 3*; its tooltip says
+where they came from) and opens a menu: each line with its count of events,
+ticked while it is drawn (a click turns it on or off), *All lines with
+events* and *None*. While none are found, its last item, **Read events**,
+reads the digital inputs from the recording (for some formats the whole
+recording) and keeps them in `<Name>_events.mat`, as Visualize's **Read
+events** does. At first every line with an event is drawn; a line picked
+stays picked on the next dataset that has it. A right-click on a TTL row
+names no channel.
+
 Each stretch the plot reads (a step, a page, **Go to**) uses the dataset's ICA
 model when its components are reviewed. A model held, or kept in
 `<Name>_ica.mat` for the settings in force, is used at once. When there is
@@ -1898,7 +1937,7 @@ model once, after which the plot needs no fit.
 **Go to (s)** shows a stretch of the recording instead of an artifact: from
 the time typed (the field is empty until a stretch is shown, and then holds
 its start), 2 s long (or as wide as the stretch already shown), at most
-10 s and kept inside the recording, drawn as the detector sees it (filtered
+the widest window (below) and kept inside the recording, drawn as the detector sees it (filtered
 as the last preview, else as the detection settings say). No artifact is
 chosen, so there are no dashed bounds; every detected artifact and manual
 period in it is shaded, and the channels drawn are the ones largest in it.
@@ -1984,7 +2023,7 @@ here, through the recording there.
 
 | Input | Does |
 | --- | --- |
-| wheel (or Shift+wheel) | zoom time about the pointer |
+| wheel (or Shift+wheel) | zoom time about the pointer; past the signal shown, it reads more (below) |
 | Ctrl+wheel (or Ctrl+Shift+wheel) | scale the voltage |
 | drag, ← / → | pan time (the arrows a quarter of the view) |
 | Ctrl+← / Ctrl+→ | pan time by a whole view |
@@ -2007,8 +2046,26 @@ here, through the recording there.
 The voltage scale carries over from one artifact to the next until **Reset
 view** or a new **Scale**; with Manual the voltage keys change **Lanes**.
 The time zoom is kept while the same artifact is
-shown, and a long window is redrawn in finer detail as you zoom in. The
-y-axis label gives the lane spacing in µV and says when larger values are
+shown, and a long window is redrawn in finer detail as you zoom in.
+
+**Zooming out past the signal shown** (the wheel, Shift+←) reads more of the
+recording, so the plot is not limited to the **Context** around an artifact or
+to the stretch **Go to (s)** read. The plot reads about twice the view you
+zoomed out to, keeping what was shown, so the next few steps out need no read.
+On an artifact, the artifact stays chosen: its dashed bounds, Ctrl+drag and
+**Restore bounds** work as before. On a stretch, the stretch becomes the wider
+one (PgDn / PgUp then page by its width). A new artifact, or a new
+**Context**, starts again on its **Context**. The window stops at the
+recording's start and end (for readers without random access, such as
+Intan `.rhd` files, at the ends of the file holding it) and at the widest
+window: as many seconds as 2^25 samples × channels make, at least 10 s (about
+17 s of 64 channels at 30 kHz, 35 s of 32 channels). The plot keeps a few
+copies of the window (the ICA view, the drawing), about 1.3 GB at the widest,
+and a redraw (a voltage key, the shading) goes over all of it, so a wide window
+redraws more slowly. The pans (drag, ← / →) stay inside the window read, and
+**Reset view** shows all of it.
+
+The y-axis label gives the lane spacing in µV and says when larger values are
 clipped. On other tabs the wheel and keys work
 as before (on the Visualize tab, its own shortcuts).
 
@@ -2280,6 +2337,14 @@ components: <dataset name>*.
   band, e.g. *Component 3: power spectrum (38% of its power at 300-6000 Hz)*. A
   component with much of its power there and weights on few channels may be a
   neuron rather than noise.
+  The time course is filtered as the Artifacts plot is (its **Filter**: *As
+  detected*, *As the ICA fit* or *Custom*), and its title names the filter
+  (*Component 3: time course, low-passed at 300 Hz*). With a filter, the
+  spectrum draws the filtered component over the unfiltered one (light gray,
+  with a legend), and the spike band share in its title stays the unfiltered
+  one's (*... of its unfiltered power at 300-6000 Hz*): it describes the
+  component, not the display. The average around artifact onsets is not
+  filtered.
 - **The list above the probe picture** picks what the picture shows:
   *Weights of the selected component* (as above) or *Variance removed per
   channel (ticked)*. The second colors each channel by the share of its
@@ -4039,7 +4104,8 @@ data. Purple = manual periods. The artifact status line counts both and says whe
 erases the manual periods: in the `.bin`, and in the signals too while the
 Signals tab's *Erase the artifact periods first* is ticked. **Mark manual
 periods (Artifacts tab)** opens the Artifacts tab's plot on the stretch shown
-here (from its start, at most 10 s; *Go to (s)* there) and its Manual periods
+here (from its start, at most the plot's widest window: 10 s or more, see
+*Zooming out past the signal shown* under [Artifacts](#artifacts); *Go to (s)* there) and its Manual periods
 window with **Mark artifacts** on, where the periods are added, removed and
 cleared; with a plot of another dataset than the active one it just opens the
 tab and the window. Manual periods are written to
@@ -4707,7 +4773,7 @@ of a config lives here:
 | `TrialsParamColumns`, `TrialsColumnOrder` | the trial parameters shown in the Trials table, and its column order (table variable names; a parameter column is `Param_<name>`) |
 | `TrialsLabelParams` | the trial parameters written as trial labels in the Trials plot |
 | `VizOptions` | the Visualize tab's display settings |
-| `ArtifactViewOptions` | the Artifacts tab's viewer options: Context, Channels, Scale (and Lanes when Manual), Color by shank, Shade artifacts, ICA, Follow component, Heatmap, Traces on top. The detection settings and the reference are the config's; Order by probe and the Shanks buttons follow the dataset's probe |
+| `ArtifactViewOptions` | the Artifacts tab's viewer options: Context, Channels, Scale (and Lanes when Manual), Color by shank, Filter (and its High-pass and Low-pass), Shade artifacts, ICA, Follow component, Heatmap, Traces on top, Events. The detection settings and the reference are the config's; Order by probe and the Shanks buttons follow the dataset's probe |
 | `ReviewShankOptions` | the Review tab's shank plot: Spikes (`spikes`), the count of spikes read (`count`), Mean ± (`mean`) and its band (`band`: `SD`, `SEM` or `none`). The Shanks buttons follow the sort's shanks |
 | `CopyOptions` | the Copy tab's subject, roots, pairing and copy options (not the dates) |
 | `SynthOptions` | the Synthetic tab's settings and its design (as `SyntheticDesign` JSON in `design`; a design saved by an older generator is not restored) |
@@ -4794,9 +4860,9 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
 | `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab |
 | `syncArtSettingsTabs.m`, `private/stateGlyph.m` | Artifacts tab: the signs on its settings tabs (Bad channels, ICA, Reference, Detection), from the config's issues about each tab's fields and the tab's red lines; the sign after a tab's name, shared with the tab strip (`stateGlyph`) |
-| `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `onManualArtifacts.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/closeManualArtifactsDialog.m`, `private/artifactColors.m`, `showArtResults.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`) from the Manual periods window (`onManualArtifacts`: built when first opened, its controls the app's `ArtManual*` and `ArtMarkButton`; closed by `closeManualArtifactsDialog`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`); the right column shown or hidden (`showArtResults`) |
+| `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `onManualArtifacts.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/closeManualArtifactsDialog.m`, `private/artifactColors.m`, `private/artViewFilter.m`, `showArtResults.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`), drawn with the plot's **Filter** (`artViewFilter`) from the Manual periods window (`onManualArtifacts`: built when first opened, its controls the app's `ArtManual*` and `ArtMarkButton`; closed by `closeManualArtifactsDialog`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`); the right column shown or hidden (`showArtResults`) |
 | `onLocalReference.m`, `saveLocalReference.m`, `refreshReferencePanel.m`; `pipeline/LocalReferenceDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [local reference](#local-reference) (the window on the active dataset's probe, saving the map on it or on the ticked datasets, the Reference tab's line); the window draws the probe with the analysis app's `ProbePicker` (its `OnClick` hook and `paintGroups` colors) |
-| `onICAComponents.m`, `onICAFitTicked.m`, `refreshICAPanel.m`, `refreshArtifactICA.m`, `private/icaReviewProblems.m`, `private/prepareICAInDialog.m`, `private/vizWithoutICA.m`, `private/icaDialogOn.m`, `private/closeICADialog.m`, `private/artICAModel.m`, `private/artICASignal.m`, `private/artICAKey.m`, `private/icaActivity.m`; `pipeline/ICAComponentsDialog.m`, `pipeline/icaSpikeLike.m`, `analysis/ProbePicker.m` | Artifacts tab: the [ICA denoising](#artifacts) tab and the [ICA components window](#ica-components) on the active dataset (the model fitted under a progress dialog, the choice saved on the dataset and its manifest, the tab's line, what a preview or a run would stop on); the window draws the weights with `ProbePicker`; the Artifacts plot's ICA view follows its ticks and the component it shows (`refreshArtifactICA`, from the window read as stored: `artICASignal`), and goes back to the saved choice when the app closes the window (`closeICADialog`); a model the plot must fit is fitted under a progress dialog with Cancel (`artICAModel`); the heatmap under the plot's lanes is `drawArtifactView`'s; the strip's lines of where ICA is active come from the components' envelope (`drawArtifactOverview`, `icaActivity`, `EphysTraceSource.components`), which **Go to peak** searches (`onICAComponents`); the window's neuron warning is `icaSpikeLike`'s |
+| `onICAComponents.m`, `onICAFitTicked.m`, `refreshICAPanel.m`, `refreshArtifactICA.m`, `private/icaReviewProblems.m`, `private/prepareICAInDialog.m`, `private/vizWithoutICA.m`, `private/icaDialogOn.m`, `private/closeICADialog.m`, `private/artICAModel.m`, `private/artICASignal.m`, `private/artICAKey.m`, `private/artICADialogFilter.m`, `private/icaActivity.m`; `pipeline/ICAComponentsDialog.m`, `pipeline/icaSpikeLike.m`, `analysis/ProbePicker.m` | Artifacts tab: the [ICA denoising](#artifacts) tab and the [ICA components window](#ica-components) on the active dataset (the model fitted under a progress dialog, the choice saved on the dataset and its manifest, the tab's line, what a preview or a run would stop on); the window draws the weights with `ProbePicker`; the Artifacts plot's ICA view follows its ticks and the component it shows (`refreshArtifactICA`, from the window read as stored: `artICASignal`), and goes back to the saved choice when the app closes the window (`closeICADialog`); a model the plot must fit is fitted under a progress dialog with Cancel (`artICAModel`); the heatmap under the plot's lanes is `drawArtifactView`'s; the strip's lines of where ICA is active come from the components' envelope (`drawArtifactOverview`, `icaActivity`, `EphysTraceSource.components`), which **Go to peak** searches (`onICAComponents`); the window's neuron warning is `icaSpikeLike`'s; the window draws its time course filtered as the plot is (`artICADialogFilter`) |
 | `routeFigureInput.m` | shares the figure's wheel, key and button callbacks between the Artifacts tab's plot and the Visualize viewer |
 | `onOptimizeKS4ForProbe.m`, `onResetKS4Params.m`, `onUseSortingFolder.m`, `onUseAutoSorting.m`, `refreshSortingLabel.m`, `pollKSRuns.m`, `onLaunchPhy.m`, `launchPhy.m` | Sorting tab and phy |
 | `queueKSRun.m`, `onStopKSQueue.m`, `onStopKSRuns.m`, `stopKSRuns.m`, `markKSResult.m` | background sorting runs: the queue the monitor starts from, Stop queue, Stop runs..., restating a run's result row |
@@ -4896,7 +4962,10 @@ viewer, analysis app, phy); the Artifacts tab (a preview's detections and
 what a run removes for each use and erase setting, a stale preview, Ctrl+drag
 moving an artifact's bounds into the manifest and Restore bounds, the keys
 that step through the artifacts, the shading, Context, Channels and Lanes,
-the probe order, shanks and colors, the voltage and time keys and wheel,
+the plot's Filter (Custom, As the ICA fit, a refused cut-off),
+the digital lines (Events and Lines: none found, Read events, the onset and
+offset marks and TTL rows, a line picked off and on, found again after a
+dataset change), the probe order, shanks and colors, the voltage and time keys and wheel,
 Reset view, Go to (s), the Manual periods window (its count, Keep on top of
 the app, Esc in it, closing it, where it reopens), marking manual periods on
 the plot, Clear and Measure); the Trials tab (Load, the cut spinners, the table's parameter

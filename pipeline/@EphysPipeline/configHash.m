@@ -35,7 +35,8 @@ function h = configHash(c, step, d)
 %   FitHighpassHz, FitSegmentSec, FitSamples, and Tolerance while it is
 %   set, not NaN and not the method's own - icaSolverDefaults, which fits
 %   the same model as NaN - so that the outputs made before it existed
-%   stay current; Groups while it is "shank"; EphysDataset.icaModelOptions,
+%   stay current; Groups while it is "shank"; FitLowpassHz while it is
+%   not 0; EphysDataset.icaModelOptions,
 %   as the model's fingerprint takes them), D's ICAModelKey and its
 %   ICARemove, the taper while TaperUm is above 0 (with D's probe's site
 %   positions, icaTaperKey) - not Selection, LineHz or the Suggest_* rules, which only
@@ -224,7 +225,8 @@ function p = icaPart(c, d)
 %   only whether a slow fit fails, not which model a fit gives; nor
 %   KeepUnconverged (a fit kept though it did not converge stopped at the
 %   limit, but its model has a key of its own, ModelKey). Only while
-%   ICA.Enabled is on. Groups only while "shank" (icaModelOptions), and
+%   ICA.Enabled is on. Groups only while "shank" and FitLowpassHz only
+%   while not 0 (icaModelOptions), and
 %   Taper (TaperUm and the probe's site positions, D's icaTaperKey) only
 %   while ICA.TaperUm is above 0, so the hashes made before either option
 %   existed stay as they were.

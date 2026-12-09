@@ -35,7 +35,11 @@ function tf = onArtViewInput(obj, kind, evt)
 %   scale is ArtView.gain, a factor on the Scale fit kept from one artifact
 %   to the next until a reset or a new Scale (with Scale: Manual they
 %   change the lane spacing, ArtViewLanesField); the time zoom is the axes'
-%   XLim, kept while the same window is drawn (drawArtifactView). Reset
+%   XLim, kept while the same window is drawn (drawArtifactView). A zoom
+%   out past the window drawn reads a wider one (widenWindow: about twice
+%   the view, holding the window drawn, inside the recording and no wider
+%   than showArtifactView's widestWindow), the artifact still chosen, and
+%   shows the view asked for on it; the pans stay inside the window. Reset
 %   shows the whole window at the Scale fit. Wheel events carry no
 %   modifiers, so the wheel reads ArtView.mods (kept by routeFigureInput).
 %
@@ -267,15 +271,54 @@ end
 
 function zoomTime(obj, f, anchor)
 % The view F times wider, ANCHOR (s; [] = the view's center) staying put.
-% No narrower than 20 samples.
+% No narrower than 20 samples. Wider than the window drawn, a wider window
+% is read (widenWindow), as far as the recording allows; past that, the
+% whole window.
 ax = obj.ArtViewAxes;
 xl = ax.XLim;
 if isempty(anchor) || ~isfinite(anchor); anchor = mean(xl); end
 anchor = min(max(anchor, xl(1)), xl(2));
 span = obj.ArtView.drawn.span;
-wid = min(max(diff(xl) * f, min(20 / obj.ArtView.win.Fs, diff(span))), diff(span));
+wid = max(diff(xl) * f, min(20 / obj.ArtView.win.Fs, diff(span)));
+a = anchor - (anchor - xl(1)) * wid / diff(xl);
+if wid > diff(span) * (1 + 1e-9) && widenWindow(obj, [a, a + wid])
+    return
+end
+wid = min(wid, diff(span));
 a = anchor - (anchor - xl(1)) * wid / diff(xl);
 setTime(obj, [a, a + wid]);
+end
+
+
+function tf = widenWindow(obj, view)
+% A zoom out past the window drawn: read a wider window and show VIEW (s)
+% on it. The window read holds the one drawn and is about twice VIEW, about
+% its center, so the next steps out need no read; it stays inside what the
+% window can take in (win.reach: the recording, or for a reader without
+% random access the chunk read) and no wider than win.widest (or the window
+% drawn, when Context made that wider). On an artifact the artifact stays
+% chosen (ArtView.wide, which showArtifactView joins to its Context); a
+% stretch becomes a wider stretch. False, and nothing read, when the window
+% can grow no wider.
+tf = false;
+w = obj.ArtView.win;
+span = obj.ArtView.drawn.span;
+reach = w.reach;
+wid = min([2 * diff(view), max(w.widest, diff(span)), diff(reach)]);
+if wid <= diff(span) + 1 / w.Fs
+    return
+end
+t0 = mean(view) - wid / 2;
+t0 = min(max(t0, span(2) - wid), span(1));    % holds the window drawn
+t0 = min(max(t0, reach(1)), reach(2) - wid);  % inside the recording (or chunk)
+obj.ArtView.nextView = view;
+if w.k > 0
+    obj.ArtView.wide = [t0, t0 + wid];
+    obj.showArtifactView();
+else
+    obj.showArtifactView([t0, t0 + wid]);
+end
+tf = true;
 end
 
 

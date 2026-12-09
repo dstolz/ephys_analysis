@@ -368,7 +368,9 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   share of a component's power in the spike band, in that spectrum's title and
   as the fit's `spikeBand` measure (`icaFit`, `icaSpikeLike`), with `butter` and
   `filtfilt` (through `EphysDataset.filterContinuous`) for the zero-phase
-  high-pass of the fit sample (`EphysDataset.prepareICA`); `dpss`, the Slepian tapers of a
+  high-pass, low-pass or band-pass of the fit sample (`EphysDataset.prepareICA`),
+  and for the display filters of the Artifacts plot (its **Filter**) and of the
+  time course and spectrum the ICA components window draws; `dpss`, the Slepian tapers of a
   phase coherence (ITPC) panel, `phaseCoherence` (which needs no Chronux).
 - Statistics and Machine Learning Toolbox (`mad` in automatic
   derived-signal bad-channel detection, a robust z of each channel's RMS,

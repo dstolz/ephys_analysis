@@ -58,8 +58,17 @@ function test_ICADataset()
 %        A(:, R) .* T in the window and chunk reads, icaRecord's AR is
 %        tapered and the compact record has taper_um, the hash follows the
 %        probe's sites, DefaultProbeFile gives the sites too
+%     8. ICA.FitLowpassHz: 0 (the default) leaves the fingerprint as before
+%        the option; with the high-pass the fit sample is band-passed
+%        between them, alone it is low-passed (each model the one a fit of
+%        the whole recording so filtered gives, component for component),
+%        another model under another key, reused from <Name>_ica.mat; the
+%        measures are taken on the filtered sample (spikeBand about 0 below
+%        300 Hz); a low-pass at the Nyquist frequency is
+%        EphysDataset:prepareICA:FilterAboveNyquist, one not above the
+%        high-pass or below 0 EphysDataset:ICA:Bad
 %   Sections 1-3, 5, 6 and 7's taper use a model given to prepareICA (its
-%   Model option), so they do not depend on the fit; sections 4 and 7 fit.
+%   Model option), so they do not depend on the fit; sections 4, 7 and 8 fit.
 %   No Intan files or Python are needed (the Signal Processing and the
 %   Statistics and Machine Learning Toolboxes are).
 %
@@ -729,6 +738,58 @@ check(hT2 ~= hT && dsT.icaHash() == hT && isequal(dsT.readWindowUV(0, nS), Yt), 
     'the hash follows the probe''s sites (another pitch: another hash); DefaultProbeFile gives the taper its sites too');
 setICA(dsT, struct('TaperUm', 0));
 check(dsT.icaHash() == h0 && isequal(dsT.readWindowUV(0, nS), Y0), 'TaperUm 0 again: the hash and the read without a taper');
+
+fprintf('\n== 8. ICA.FitLowpassHz ==\n');
+check(~contains(st1.inputs, "FitLowpassHz") && st1.fit.lowpassHz == 0 && st1.fit.highpassHz == 1, ...
+    'FitLowpassHz 0 (the default): no low-pass, and the fingerprint has no FitLowpassHz (as before the option)');
+icaL = struct('Enabled', true, 'Method', "rica", 'FitSamples', 16000, 'FitSegmentSec', 0.5, 'FitLowpassHz', 250);
+dsL = EphysDataset(fitDir);
+dsL.OutputDir = fullfile(root, 'outLowpass');
+setICA(dsL, icaL);
+nFits = 0;
+stL = dsL.prepareICA(ProgressFcn=@countProgress);
+segL = stL.fit.segmentSamples;
+XL = dsL.filterContinuous(XF, Type="bandpass", Cutoff=[1 250], Fs=Fs);   % the whole recording, band-passed
+rowsL = reshape(stL.fit.starts + (1:segL).', [], 1);                     % the segments' rows, 1-based
+mL = icaFit(XL(rowsL, :), Fs=Fs, Method="rica", SegmentSamples=segL, LineHz=60);
+unit = @(V) V ./ vecnorm(V, 2, 2);
+sameL = size(mL.U, 1) == size(stL.U, 1) && all(max(abs(unit(mL.U) * unit(stL.U).'), [], 2) > 0.999);
+check(nFits > 0 && stL.fit.highpassHz == 1 && stL.fit.lowpassHz == 250 && contains(stL.inputs, """FitLowpassHz"":250") ...
+    && stL.key ~= st1.key && sameL, ...
+    ['FitLowpassHz 250 with FitHighpassHz 1: the sample band-passed between them (the model the same, component ' ...
+     'for component, as one fitted on the whole recording band-passed), in the fingerprint, another model']);
+check(min(st1.measures.spikeBand) > 0.5 && max(stL.measures.spikeBand) < 0.05, ...
+    sprintf(['the measures are taken on the filtered sample: spikeBand %.2f at least without the low-pass, at ' ...
+     'most %.3f with it at 250 Hz'], min(st1.measures.spikeBand), max(stL.measures.spikeBand)));
+dsL2 = EphysDataset(fitDir);
+dsL2.OutputDir = dsL.OutputDir;
+setICA(dsL2, icaL);
+nFits = 0;
+stL2 = dsL2.prepareICA(ProgressFcn=@countProgress);
+check(nFits == 0 && stL2.key == stL.key, 'the same low-pass: the model read back from <Name>_ica.mat, no fit');
+dsL0 = EphysDataset(fitDir);
+dsL0.OutputDir = fullfile(root, 'outLowpassOnly');
+setICA(dsL0, icaL);
+setICA(dsL0, struct('FitHighpassHz', 0));
+stL0 = dsL0.prepareICA();
+XL0 = dsL0.filterContinuous(XF, Type="lowpass", Cutoff=250, Fs=Fs);
+mL0 = icaFit(XL0(rowsL, :), Fs=Fs, Method="rica", SegmentSamples=segL, LineHz=60);
+check(stL0.fit.highpassHz == 0 && stL0.fit.lowpassHz == 250 && stL0.key ~= stL.key && isequal(stL0.fit.starts, stL.fit.starts) ...
+    && all(max(abs(unit(mL0.U) * unit(stL0.U).'), [], 2) > 0.999) && max(stL0.measures.spikeBand) < 0.05, ...
+    'FitLowpassHz 250 with FitHighpassHz 0: the sample low-passed only (as the whole recording low-passed), another model');
+dsN = EphysDataset(fitDir);
+dsN.OutputDir = fullfile(root, 'outLowpassNyquist');
+setICA(dsN, icaL);
+setICA(dsN, struct('FitLowpassHz', Fs / 2));
+idN = errorId(@() dsN.prepareICA());
+setICA(dsN, struct('FitLowpassHz', 0.5));                                 % not above FitHighpassHz 1
+idB1 = errorId(@() dsN.prepareICA());
+setICA(dsN, struct('FitLowpassHz', -1));
+idB2 = errorId(@() dsN.prepareICA());
+check(strcmp(idN, 'EphysDataset:prepareICA:FilterAboveNyquist') && strcmp(idB1, 'EphysDataset:ICA:Bad') ...
+    && strcmp(idB2, 'EphysDataset:ICA:Bad') && isempty(dsN.ICAState), ...
+    ['FitLowpassHz at the Nyquist frequency: EphysDataset:prepareICA:FilterAboveNyquist; not above FitHighpassHz, ' ...
+     'or below 0: EphysDataset:ICA:Bad; nothing fitted']);
 
 fprintf('\n%d passed, %d failed\n', nPass, nFail);
 if nFail > 0

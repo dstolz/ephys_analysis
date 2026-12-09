@@ -32,7 +32,9 @@ function onICAComponents(obj)
 %   nothing on the plot (no preview, no Go to), it shows 2 s from the
 %   middle of the recording when the window opens. The
 %   window's time course and spectrum are over the stretch the plot shows
-%   (read from the window the plot holds, else as stored). The window stays
+%   (read from the window the plot holds, else as stored), filtered as the
+%   plot is (its Filter: artICADialogFilter; the spectrum draws the
+%   unfiltered one under it). The window stays
 %   above the app without blocking it, so the plot can be zoomed, panned
 %   and paged without hiding it, and opens where the last one was when it
 %   closed (preference ICADialogPosition; centered on the app the first
@@ -155,7 +157,8 @@ obj.ICADialog = ICAComponentsDialog(st, Remove=d.ICARemove, Source=d.ICARemoveSo
     OnChange=@() obj.refreshArtifactICA(), Time=tSec, Window=wSec, ...
     Position=pos, OnClose=@(p) AppPrefs.setpref(g, 'ICADialogPosition', p), ...
     OnGoTo=@(k) goToICAPeak(obj, d, k), ArtifactsFcn=@() artifactPeriods(obj, d), ...
-    Message=voided, Parent=obj.Fig, Taper=d.icaTaperKey());   % the reads' distance taper ([] = none)
+    Message=voided, Parent=obj.Fig, Taper=d.icaTaperKey(), ...   % the reads' distance taper ([] = none)
+    Filter=artICADialogFilter(obj.ArtView.win));   % the plot's Filter ([] = none: drawn unfiltered or nothing drawn)
 try
     w = obj.ArtView.win;
     if isempty(w) || ~isstruct(w)

@@ -254,7 +254,7 @@ if ~I.Enabled
 end
 G = cfg.Signals;
 target = "ICAEnableCheckBox,ICAMethodDropDown,ICAComponentsAutoCheckBox,ICAComponentsField," + ...
-    "ICAHighpassField,ICAToleranceDefaultCheckBox,ICAToleranceField,ICAMaxIterDefaultCheckBox," + ...
+    "ICAHighpassField,ICALowpassField,ICAToleranceDefaultCheckBox,ICAToleranceField,ICAMaxIterDefaultCheckBox," + ...
     "ICAMaxIterField,ICAKeepUnconvergedCheckBox,ICADeviceDropDown,ICASelectionDropDown," + ...
     "ICAGroupsDropDown,ICATaperField,ICAComponentsButton,ICAFitTickedButton";
 if isnan(I.NumComponents)
@@ -262,8 +262,12 @@ if isnan(I.NumComponents)
 else
     comps = sprintf("components: %d", I.NumComponents);
 end
-if I.FitHighpassHz > 0
+if I.FitHighpassHz > 0 && I.FitLowpassHz > 0
+    hp = sprintf("fit on %g-%g Hz", I.FitHighpassHz, I.FitLowpassHz);
+elseif I.FitHighpassHz > 0   % no low-pass: as before the option
     hp = sprintf("fit on > %g Hz", I.FitHighpassHz);
+elseif I.FitLowpassHz > 0
+    hp = sprintf("fit on < %g Hz", I.FitLowpassHz);
 else
     hp = "fit on the unfiltered data";
 end

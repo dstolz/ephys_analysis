@@ -12,6 +12,7 @@ I = EphysPipelineConfig.normalizeSection("ICA", I);
 obj.ICAEnableCheckBox.Value = logical(I.Enabled);
 obj.setDropIfMember(obj.ICAMethodDropDown, I.Method, "ICA.Method");
 obj.setControlValue(obj.ICAHighpassField, I.FitHighpassHz, "ICA.FitHighpassHz");
+obj.setControlValue(obj.ICALowpassField, I.FitLowpassHz, "ICA.FitLowpassHz");
 obj.setDropIfMember(obj.ICADeviceDropDown, I.Device, "ICA.Device");
 obj.setDropIfMember(obj.ICASelectionDropDown, I.Selection, "ICA.Selection");
 obj.ICAComponentsAutoCheckBox.Value = isnan(I.NumComponents);

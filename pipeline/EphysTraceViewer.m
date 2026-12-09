@@ -1074,6 +1074,53 @@ classdef EphysTraceViewer < handle
             useMin = abs(mn) > abs(mx);
             E(useMin) = mn(useMin);
         end
+
+        function [x, y] = eventMarkXY(t, span, yRange, bin)
+            %eventMarkXY  Event times drawn across the lanes: one line's XData and YData.
+            %   The times T (s) inside SPAN ([t0 t1] s), each a vertical
+            %   segment from YRANGE(1) to YRANGE(2), NaN between them; of the
+            %   times in one bin BIN ([origin width] s: a pixel column) the
+            %   first only. Empty when none. The viewer's EventOverlay, and
+            %   the Artifacts plot's events in the app.
+            t = reshape(t, [], 1);
+            t = t(t >= span(1) & t <= span(2));
+            [~, first] = unique(floor((t - bin(1)) / bin(2)), 'stable');
+            t = t(first);
+            n = numel(t);
+            x = reshape([t, t, NaN(n, 1)].', [], 1);
+            y = repmat([yRange(1); yRange(2); NaN], n, 1);
+        end
+
+        function [x, y] = ttlTraceXY(on, off, span, yRange)
+            %ttlTraceXY  An event line as a TTL trace: its XData and YData.
+            %   Low (YRANGE(1)) across SPAN ([t0 t1] s) and high (YRANGE(2))
+            %   from each onset ON to its offset OFF (s, sorted, as
+            %   eventLines gives them) that reaches into SPAN, cut at SPAN's
+            %   ends. The viewer's EventStrip, and the Artifacts plot's
+            %   events in the app.
+            k0 = bsearch(off, span(1)) + 1;   % the periods that reach into SPAN
+            k1 = bsearch(on, span(2));
+            on = reshape(max(on(k0:k1), span(1)), [], 1);
+            off = reshape(min(off(k0:k1), span(2)), [], 1);
+            n = numel(on);
+            lo = yRange(1);
+            hi = yRange(2);
+            x = [span(1); reshape([on, on, off, off].', [], 1); span(2)];
+            y = [lo; repmat([lo; hi; hi; lo], n, 1); lo];
+        end
+
+        function h = eventRowHeight(n, rowPixels, plotHeight, laneRange)
+            %eventRowHeight  The height of a TTL row above the lanes, in axes units.
+            %   N rows ROWPIXELS tall, together at most 40% of a plot
+            %   PLOTHEIGHT pixels tall (taken as 50 at least) whose lanes
+            %   span LANERANGE axes units. 0 for no rows. The viewer's
+            %   EventStrip, and the Artifacts plot's events in the app.
+            h = 0;
+            if n < 1; return; end
+            P = max(plotHeight, 50);
+            stripPx = min(n * rowPixels, 0.4 * P);
+            h = stripPx / n * laneRange / (P - stripPx);
+        end
     end
 
     methods (Access = private)
@@ -1646,9 +1693,7 @@ classdef EphysTraceViewer < handle
             S.h = 0;
             if n > 0
                 pp = plotPixels(obj.Axes);
-                P = max(pp(4), 50);
-                stripPx = min(n * obj.EventRowPixels, 0.4 * P);
-                S.h = stripPx / n * (S.base - S.bottom) / (P - stripPx);
+                S.h = EphysTraceViewer.eventRowHeight(n, obj.EventRowPixels, pp(4), S.base - S.bottom);
             end
             S.y = S.base + (n - (1:n) + 0.5) * S.h;
             obj.StripBase = S.base;
@@ -1664,40 +1709,29 @@ classdef EphysTraceViewer < handle
             row = zeros(1, numel(E));
             row(S.idx) = 1:numel(S.idx);
             styles = ["-" ":"];
+            bin = [obj.TStart, obj.TWidth / px];   % a pixel column of the view
             for i = 1:numel(E)
                 ev = E(i);
                 t = {ev.on, ev.off};
                 for m = 1:2
-                    tm = zeros(0, 1);
+                    x = zeros(0, 1);
                     if obj.EventOverlay && ev.show
-                        tm = t{m}(t{m} >= span(1) & t{m} <= span(2));
-                        [~, first] = unique(floor((tm - obj.TStart) / obj.TWidth * px), 'stable');
-                        tm = tm(first);
+                        [x, y] = EphysTraceViewer.eventMarkXY(t{m}, span, [S.bottom, S.base], bin);
                     end
                     k = 2 * (i - 1) + m;
-                    if isempty(tm)
+                    if isempty(x)
                         obj.hidePooled("EventMarks", k);
                         continue
                     end
-                    n = numel(tm);
-                    set(obj.poolLine("EventMarks", k), 'XData', reshape([tm, tm, NaN(n, 1)].', [], 1), ...
-                        'YData', repmat([S.bottom; S.base; NaN], n, 1), 'Color', ev.color, ...
+                    set(obj.poolLine("EventMarks", k), 'XData', x, 'YData', y, 'Color', ev.color, ...
                         'LineStyle', styles(m), 'Visible', 'on');
                 end
                 if row(i) == 0
                     obj.hidePooled("EventTraces", i);
                     continue
                 end
-                lo = S.y(row(i)) - 0.3 * S.h;
-                hi = S.y(row(i)) + 0.3 * S.h;
-                k0 = bsearch(ev.off, span(1)) + 1;   % the periods that reach into SPAN
-                k1 = bsearch(ev.on, span(2));
-                on = max(ev.on(k0:k1), span(1));
-                off = min(ev.off(k0:k1), span(2));
-                n = numel(on);
-                set(obj.poolLine("EventTraces", i), ...
-                    'XData', [span(1); reshape([on, on, off, off].', [], 1); span(2)], ...
-                    'YData', [lo; repmat([lo; hi; hi; lo], n, 1); lo], 'Color', ev.color, 'Visible', 'on');
+                [x, y] = EphysTraceViewer.ttlTraceXY(ev.on, ev.off, span, S.y(row(i)) + [-0.3 0.3] * S.h);
+                set(obj.poolLine("EventTraces", i), 'XData', x, 'YData', y, 'Color', ev.color, 'Visible', 'on');
             end
             for k = 2 * numel(E) + 1:numel(obj.EventMarks)
                 obj.hidePooled("EventMarks", k);

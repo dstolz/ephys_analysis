@@ -2010,8 +2010,11 @@ classdef EphysDataset < handle
             %   (icaFit). NumComponents NaN = the fit sample's numerical
             %   rank. The fit sample (prepareICA): segments of FitSegmentSec
             %   seconds spread evenly over the recording, high-passed at
-            %   FitHighpassHz (0 = none), max(FitSamples, 30 x channels^2)
-            %   rows. Tolerance: the fit's convergence threshold (icaFit's
+            %   FitHighpassHz (0 = none) and low-passed at FitLowpassHz (0 =
+            %   none, the default; with both, one band-pass between them),
+            %   max(FitSamples, 30 x channels^2) rows; the components are
+            %   still taken out of the broadband read. Tolerance: the fit's
+            %   convergence threshold (icaFit's
             %   Tolerance; NaN = the method's own, 1e-7 for picard, 1e-6 for
             %   rica). MaxIterations: the most iterations the fit may take
             %   before it is an error (icaFit's MaxIterations; NaN = the
@@ -2042,6 +2045,7 @@ classdef EphysDataset < handle
                 'Groups',        "all", ...      % "all" | "shank": one model, or one per shank of the probe
                 'NumComponents', NaN, ...        % NaN = the numerical rank (per shank under Groups "shank")
                 'FitHighpassHz', 1, ...          % Hz; high-pass of the fit sample (0 = none)
+                'FitLowpassHz',  0, ...          % Hz; low-pass of the fit sample (0 = none)
                 'FitSegmentSec', 2, ...          % s; length of each segment of the fit sample
                 'FitSamples',    2^20, ...       % rows of the fit sample (at least 30 x channels^2)
                 'Tolerance',     NaN, ...        % convergence threshold of the fit; NaN = the method's own
@@ -2179,6 +2183,9 @@ classdef EphysDataset < handle
             %   out of its range is an error (EphysDataset:ICA:Bad): Enabled
             %   true or false, Method "picard" or "rica", NumComponents NaN
             %   or a whole number of 1 or more, FitHighpassHz 0 or more,
+            %   FitLowpassHz 0 or more and, while both are above 0, above
+            %   FitHighpassHz (below the Nyquist frequency is checked where
+            %   the rate is known, prepareICA),
             %   FitSegmentSec more than 0, FitSamples a whole number of 1 or
             %   more, Tolerance NaN (the method's own) or more than 0,
             %   MaxIterations NaN (the method's own) or a whole number of 1
@@ -2215,6 +2222,13 @@ classdef EphysDataset < handle
             end
             if ~(num(c.FitHighpassHz) && isfinite(c.FitHighpassHz) && c.FitHighpassHz >= 0)
                 bad("FitHighpassHz must be 0 (none) or a positive frequency.");
+            end
+            if ~(num(c.FitLowpassHz) && isfinite(c.FitLowpassHz) && c.FitLowpassHz >= 0)
+                bad("FitLowpassHz must be 0 (none) or a positive frequency.");
+            end
+            if c.FitLowpassHz > 0 && c.FitHighpassHz > 0 && c.FitLowpassHz <= c.FitHighpassHz
+                bad(sprintf("FitLowpassHz (%g Hz) must be above FitHighpassHz (%g Hz), or 0 (none).", ...
+                    c.FitLowpassHz, c.FitHighpassHz));
             end
             if ~(num(c.FitSegmentSec) && isfinite(c.FitSegmentSec) && c.FitSegmentSec > 0)
                 bad("FitSegmentSec must be a positive number of seconds.");
@@ -3085,9 +3099,12 @@ classdef EphysDataset < handle
             %   the method's own (icaSolverDefaults; picard's when C has no
             %   Method, as normalizeICA fills it). A Tolerance equal to the
             %   method's own fits the same model as NaN, so both give the S
-            %   made before the option existed. Groups last, when C has it
+            %   made before the option existed. Groups, when C has it
             %   and it is not "all" (one model per shank is another model;
-            %   "all" gives the S made before the option existed). Not
+            %   "all" gives the S made before the option existed).
+            %   FitLowpassHz last, when C has it and it is not 0 (a
+            %   low-passed sample fits another model; 0, no low-pass, gives
+            %   the S made before the option existed). Not
             %   TaperUm: it keeps the model (icaHash and the outputs' hashes
             %   hold it, icaTaperKey). Not MaxIterations (a fit
             %   stops where it converges; a fit kept under KeepUnconverged
@@ -3119,6 +3136,9 @@ classdef EphysDataset < handle
             end
             if isfield(c, 'Groups') && ~isequal(string(c.Groups), "all")   % only then, likewise
                 s.Groups = string(c.Groups);
+            end
+            if isfield(c, 'FitLowpassHz') && ~isequal(c.FitLowpassHz, 0)   % only then, likewise
+                s.FitLowpassHz = c.FitLowpassHz;
             end
         end
     end

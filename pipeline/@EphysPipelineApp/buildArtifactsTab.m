@@ -85,7 +85,10 @@ function buildArtifactsTab(obj)
 %   onArtViewInput). On a row of their own, ICA's views (I over the plot
 %   switches to Original and back) and Heatmap: a colored picture of the
 %   channels under the lanes, or alone with Traces on top unticked
-%   (drawArtifactView).
+%   (drawArtifactView). At that row's right, Events draws the dataset's
+%   digital lines as the Visualize tab does (over the traces, above them as
+%   TTL rows, or both), and Lines opens a menu of them to pick from, with
+%   Read events while none are found (artEventLines; eventLinesMenu).
 %
 %   Under the plot, a strip of the whole recording, as on the Visualize tab
 %   (ArtOverview, an EphysTraceOverview; drawArtifactOverview): its signal,
@@ -199,8 +202,8 @@ obj.ArtViewGotoField = uieditfield(nav, "numeric", "AllowEmpty", "on", "Value", 
 uilabel(nav, "Text", "Context (ms):", "HorizontalAlignment", "right");
 obj.ArtViewContextField = uieditfield(nav, "numeric", "Value", 0, "Limits", [0 60000], ...
     "Tooltip", "Signal shown before and after the artifact. 0 = auto (twice its length, 25 ms to 5 s). " + ...
-    "Not used for a stretch shown with Go to (s).", ...
-    "ValueChangedFcn", @(~,~) obj.showArtifactView());
+    "Zooming out past it reads more. Not used for a stretch shown with Go to (s).", ...
+    "ValueChangedFcn", @(~,~) obj.showArtifactView("artifact"));   % the Context typed, not a zoom out
 % the right column, beside it: hidden until asked for (showArtResults)
 obj.ArtResultsButton = uibutton(nav, "state", "Text", "Preview / Selection", "Value", false, ...
     "Tooltip", "Show or hide the column on the right: the Preview tab (Detect / Preview's summary " + ...
@@ -208,9 +211,9 @@ obj.ArtResultsButton = uibutton(nav, "state", "Text", "Preview / Selection", "Va
     "Hidden, the plot takes its width.", ...
     "ValueChangedFcn", @(src, ~) obj.showArtResults(src.Value));
 
-chans = uigridlayout(mid, [1 6]);
+chans = uigridlayout(mid, [1 12]);
 chans.Padding = [0 0 0 0]; chans.ColumnSpacing = 6;
-chans.ColumnWidth = {'fit', 50, 'fit', 60, 'fit', '1x'};   % 4: the shanks' (setShankButtons)
+chans.ColumnWidth = {'fit', 50, 'fit', 60, 'fit', '1x', 'fit', 120, 'fit', 60, 'fit', 60};   % 4: the shanks' (setShankButtons)
 uilabel(chans, "Text", "Channels:");
 obj.ArtViewChannelsField = uieditfield(chans, "numeric", "Value", 8, "Limits", [1 Inf], ...
     "RoundFractionalValues", "on", "Tooltip", ...
@@ -226,11 +229,35 @@ obj.ArtViewShankColorCheckBox = uicheckbox(chans, "Text", "Color by shank", "Val
     "Draw each shank's kept signal in its own color (needs a probe assigned to the dataset).", ...
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
 uilabel(chans, "Text", "");
+% the plot's filter (artViewFilter): the display only, never what detection, the ICA fit or a run uses
+uilabel(chans, "Text", "Filter:", "HorizontalAlignment", "right");
+obj.ArtViewFilterDropDown = uidropdown(chans, "Items", {'As detected', 'As the ICA fit', 'Custom'}, ...
+    "ItemsData", {'detected', 'icafit', 'custom'}, "Value", 'detected', "Tooltip", ...
+    "The filter the plot draws the signal with. As detected (default): as artifact detection " + ...
+    "filters it (the Detection tab's filter, as the last Detect / Preview ran). As the ICA fit: " + ...
+    "the ICA tab's Fit high-pass and Fit low-pass, the band the ICA model is fitted on (taken " + ...
+    "when the plot reads the recording). Custom: the High-pass and Low-pass beside it. The plot " + ...
+    "only: detection, the ICA fit and every run keep their own filters, and the ICA components " + ...
+    "are still removed from the whole band.", ...
+    "ValueChangedFcn", @(~,~) obj.showArtifactView());
+uilabel(chans, "Text", "High-pass (Hz):", "HorizontalAlignment", "right");
+obj.ArtViewHighpassField = uieditfield(chans, "numeric", "Value", 0, "Limits", [0 Inf], ...
+    "ValueDisplayFormat", "%.10g", "Tooltip", ...
+    "The plot's high-pass (0 = none): shows the one drawn; type one to filter the plot your way " + ...
+    "(Filter: Custom). With a low-pass, the plot is band-passed between the two.", ...
+    "ValueChangedFcn", @(src, evt) viewCutoffChanged(obj, src, evt));
+uilabel(chans, "Text", "Low-pass (Hz):", "HorizontalAlignment", "right");
+obj.ArtViewLowpassField = uieditfield(chans, "numeric", "Value", 0, "Limits", [0 Inf], ...
+    "ValueDisplayFormat", "%.10g", "Tooltip", ...
+    "The plot's low-pass (0 = none): shows the one drawn; type one to filter the plot your way " + ...
+    "(Filter: Custom). It must be above the high-pass and below half the sample rate.", ...
+    "ValueChangedFcn", @(src, evt) viewCutoffChanged(obj, src, evt));
 
-% ICA's views and the heatmap under the lanes, a row of their own
-ir = uigridlayout(mid, [1 7]);
+% ICA's views and the heatmap under the lanes, a row of their own; at its
+% right the digital lines (Events, Lines), as on the Visualize tab
+ir = uigridlayout(mid, [1 10]);
 ir.Padding = [0 0 0 0]; ir.ColumnSpacing = 6;
-ir.ColumnWidth = {'fit', 170, 'fit', 'fit', 170, 'fit', '1x'};
+ir.ColumnWidth = {'fit', 170, 'fit', 'fit', 170, 'fit', '1x', 'fit', 170, 'fit'};
 uilabel(ir, "Text", "ICA:");
 obj.ArtViewICADropDown = uidropdown(ir, ...
     "Items", {'Original (no ICA)', 'ICA removed', 'ICA removed + original', 'What ICA removes'}, ...
@@ -261,6 +288,18 @@ obj.ArtViewHeatTracesCheckBox = uicheckbox(ir, "Text", "Traces on top", "Value",
     "Tooltip", "Draw the lanes over the heatmap. Unticked, the heatmap alone, with every channel on the " + ...
     "shanks shown (Channels and Follow component then do not apply).", ...
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
+uilabel(ir, "Text", "");
+uilabel(ir, "Text", "Events:", "HorizontalAlignment", "right");
+obj.ArtViewEventsDropDown = uidropdown(ir, "Items", {'Off', 'Over the traces', 'Above the traces (TTL)', 'Both'}, ...
+    "ItemsData", {'off', 'overlay', 'strip', 'both'}, "Value", 'off', "Enable", "off", "Tooltip", ...
+    "The dataset's digital lines (TTL inputs), as on the Visualize tab. Over the traces: a solid line " + ...
+    "at each onset and a dotted one at each offset, across the lanes, in the line's color. Above the " + ...
+    "traces: each line as a TTL trace in a row of its own, named at the left. Lines picks them. They " + ...
+    "come from the Signals step's extract or <Name>_events.mat; when there are none, Read events in " + ...
+    "Lines reads them from the recording.", ...
+    "ValueChangedFcn", @(~,~) eventsChanged(obj));
+obj.ArtViewEventLinesButton = uibutton(ir, "Text", "Lines...", "Enable", "off", ...
+    "ButtonPushedFcn", @(src, ~) eventLinesMenu(obj, src));   % its text and tooltip: artEventLines
 
 sc = uigridlayout(mid, [1 9]);
 sc.Padding = [0 0 0 0]; sc.ColumnSpacing = 6;
@@ -374,9 +413,11 @@ s = join([
     "- Gray lanes: bad or excluded channels; their names end in (bad), (bad, left out) or (excluded)."
     "- Light blue: the recording before ICA (ICA: ICA removed + original)."
     "- The heatmap (Heatmap, beside ICA): blue negative, white zero, red positive; the y label gives the microvolts at full color."
+    "- Digital lines (Events, at the right of that row; Lines picks them), each in a color of its own: over the traces, a solid line at each onset and a dotted one at each offset; above the traces, a TTL row per line, named at the left, high while the line is on."
     ""
     "MOUSE AND KEYS (pointer over the plot; as on the Visualize plot)"
-    "- Wheel zooms time; drag or " + la + " / " + ra + " pans (Ctrl+" + la + " / " + ra + ": a whole view); Shift+" + la + " / " + ra + " zooms time."
+    "- Wheel zooms time; drag or " + la + " / " + ra + " pans (Ctrl+" + la + " / " + ra + ": a whole view); Shift+" + la + " / " + ra + " zooms time. " + ...
+        "Zooming out past the signal shown reads more of the recording: up to about 17 s of 64 channels at 30 kHz, longer with fewer (10 s at least)."
     "- Ctrl+wheel, " + ua + " / " + da + " or + / " + char(8722) + " scale the voltage (and the heatmap's colors). A fits it again (auto scale), S shades, R resets."
     "- I switches ICA to Original (no ICA) and back to the view shown before."
     "- PgDn / N and PgUp / P: the next and previous artifact (Shift: ten); End and Home: the last and first. " + ...
@@ -567,6 +608,116 @@ elseif obj.ArtViewScaleDropDown.Value == "manual"
 end
 obj.ArtView.gain = 1;
 obj.drawArtifactView();
+end
+
+
+function eventsChanged(obj)
+% Events picked: the active dataset's digital lines looked for (again,
+% when none were found before) unless Off, then the plot redrawn.
+if string(obj.ArtViewEventsDropDown.Value) ~= "off"
+    artEventLines(obj, "again");
+end
+obj.drawArtifactView();
+end
+
+
+function eventLinesMenu(obj, b)
+% Lines pressed: a menu of the active dataset's digital lines, looked for
+% again first when none were found (a run, the Trials tab or Visualize may
+% have kept them since). Each line with its count of events, ticked while
+% it is drawn: a pick turns it on or off. Then All lines with events and
+% None, and Read events, which reads the recording's digital inputs, while
+% there are none. Kept on the button (appdata "EventLinesMenu") until the
+% next press, so a test can pick an item.
+if isempty(obj.currentDataset()); return; end
+E = artEventLines(obj, "again");
+if isappdata(b, 'EventLinesMenu')
+    old = getappdata(b, 'EventLinesMenu');
+    delete(old(isvalid(old)));
+end
+cm = uicontextmenu(obj.Fig);
+if isempty(E)
+    uimenu(cm, "Text", "No digital lines found", "Enable", "off");
+else
+    for i = 1:numel(E)
+        uimenu(cm, "Text", sprintf("%s (%d)", E(i).name, numel(E(i).on)), "Tag", char(E(i).name), ...
+            "Checked", matlab.lang.OnOffSwitchState(E(i).show), "MenuSelectedFcn", @(~,~) pickLines(obj, i));
+    end
+    uimenu(cm, "Text", "All lines with events", "Separator", "on", "Tag", "all", ...
+        "MenuSelectedFcn", @(~,~) pickLines(obj, "all"));
+    uimenu(cm, "Text", "None", "Tag", "none", "MenuSelectedFcn", @(~,~) pickLines(obj, "none"));
+end
+uimenu(cm, "Text", "Read events (the recording's digital inputs)", "Separator", "on", "Tag", "read", ...
+    "Enable", matlab.lang.OnOffSwitchState(isempty(E)), "MenuSelectedFcn", @(~,~) readEvents(obj));
+setappdata(b, 'EventLinesMenu', cm);
+p = getpixelposition(b, true);      % under the button (the column does not scroll)
+% the new menu reaches the window first: R2025a's open, called in the turn
+% that made the menu, shows nothing (as labelVariableButton in the analysis app)
+drawnow;
+try
+    open(cm, p(1), p(2));
+catch   % (no screen: the menu is built, a test picks from it)
+end
+end
+
+
+function pickLines(obj, which)
+% A pick in the Lines menu: line WHICH (its index) on or off, "all" (the
+% lines with an event) or "none"; the plot redrawn.
+E = artEventLines(obj, "kept");
+if isempty(E); return; end          % another dataset's menu, or none
+if isnumeric(which)
+    E(which).show = ~E(which).show;
+else
+    for i = 1:numel(E)
+        E(i).show = which == "all" && ~isempty(E(i).on);
+    end
+end
+obj.ArtView.events.E = E;
+obj.drawArtifactView();
+end
+
+
+function readEvents(obj)
+% Read events (the Lines menu): the active dataset's digital inputs read
+% from the recording (it can mean reading all of it; kept in
+% <Name>_events.mat), then drawn. The Dataset boxes then say its lines are
+% kept, as after Visualize's Read events.
+d = obj.currentDataset();
+if isempty(d); return; end
+dlg = uiprogressdlg(obj.Fig, "Title", "Artifacts", "Indeterminate", "on", ...
+    "Message", "Reading the digital inputs of " + d.Name + "...");
+closer = onCleanup(@() delete(dlg));
+artEventLines(obj, "read");
+obj.drawArtifactView();
+obj.setStatus("Artifacts plot, " + d.Name + ": " + strtrim(obj.ArtView.events.note));
+obj.refreshDatasetFacts(find(obj.Project.Datasets == d, 1));
+clear closer
+end
+
+
+function viewCutoffChanged(obj, src, evt)
+% A cut-off typed in the plot's High-pass or Low-pass filters the plot that
+% way (Filter: Custom) and reads it again. A low-pass not above the
+% high-pass, or a cut-off at or above half the active dataset's sample
+% rate, is refused: the field goes back, and the status line says why.
+hp = obj.ArtViewHighpassField.Value;
+lp = obj.ArtViewLowpassField.Value;
+why = "";
+if hp > 0 && lp > 0 && lp <= hp
+    why = sprintf("the low-pass (%g Hz) must be above the high-pass (%g Hz), or 0 (none)", lp, hp);
+end
+d = obj.currentDataset();
+if why == "" && ~isempty(d) && isfinite(d.Fs) && src.Value >= d.Fs / 2
+    why = sprintf("%g Hz is not below half the sample rate of %s (%g Hz)", src.Value, d.Name, d.Fs / 2);
+end
+if why ~= ""
+    src.Value = evt.PreviousValue;
+    obj.setStatus("The plot's filter: " + why + ".");
+    return
+end
+obj.ArtViewFilterDropDown.Value = 'custom';
+obj.showArtifactView();
 end
 
 
@@ -767,8 +918,10 @@ function buildICAPanel(obj, parent, changed)
 % (ICA.MaxIterations) show the method's own while their Method's default is
 % ticked (refreshICAPanel), with Keep a fit that did not converge
 % (ICA.KeepUnconverged) under them; Fit on (ICA.Device) is live only for
-% Picard. The last row: Fit (ICA.Groups: all the channels together, or
-% each shank on its own) and Distance taper (ICA.TaperUm).
+% Picard. Fit high-pass (ICA.FitHighpassHz) and, under it, Fit low-pass
+% (ICA.FitLowpassHz) filter the fit sample. The last row: Fit (ICA.Groups:
+% all the channels together, or each shank on its own) and Distance taper
+% (ICA.TaperUm).
 ig = uigridlayout(parent, [3 3]);
 ig.RowHeight   = {'fit', 0, 'fit'};   % the settings' row: no room while ICA is off (refreshICAPanel)
 ig.ColumnWidth = {'1x', 'fit', 'fit'};
@@ -799,11 +952,11 @@ obj.ICAFitTickedButton = uibutton(ig, "Text", "Fit ticked", "Enable", "off", ...
 place(obj.ICAFitTickedButton, 1, 3);
 
 % the settings: two label / field pairs a row
-sg = uigridlayout(ig, [6 5]);
+sg = uigridlayout(ig, [7 5]);
 sg.Layout.Row = 2; sg.Layout.Column = [1 3];
 sg.Visible = "off";
 sg.Padding = [0 0 0 0]; sg.RowSpacing = 4; sg.ColumnSpacing = 6;
-sg.RowHeight = {22, 22, 74, 22, 22, 22};   % row 3: the tolerance, the iteration limit and keeping a fit that did not converge, three rows of their own grid
+sg.RowHeight = {22, 22, 22, 74, 22, 22, 22};   % row 4: the tolerance, the iteration limit and keeping a fit that did not converge, three rows of their own grid
 sg.ColumnWidth = {'fit', 40, 'fit', 'fit', '1x'};
 place(uilabel(sg, "Text", "Method:"), 1, 1);
 obj.ICAMethodDropDown = uidropdown(sg, ...
@@ -832,13 +985,26 @@ place(uilabel(sg, "Text", "Fit high-pass (Hz):", "HorizontalAlignment", "right")
 obj.ICAHighpassField = uieditfield(sg, "numeric", "Value", 1, "Limits", [0 Inf], ...
     "ValueDisplayFormat", "%.10g", "Enable", "off", ...
     "Tooltip", "Fit high-pass (default 1 Hz; 0 = none): zero-phase high-pass of the sample the model is fitted " + ...
-        "on, so slow drifts do not steer the fit. The components are removed from the broadband read." + ...
-        newline + "Script name: ICA.FitHighpassHz", ...
+        "on, so slow drifts do not steer the fit. The components are removed from the broadband read. With " + ...
+        "a Fit low-pass, the sample is band-passed between the two. Another value fits another model, and its " + ...
+        "components are picked again." + newline + "Script name: ICA.FitHighpassHz", ...
     "ValueChangedFcn", changed);
 place(obj.ICAHighpassField, 2, 5);
+place(uilabel(sg, "Text", "Fit low-pass (Hz):", "HorizontalAlignment", "right"), 3, 4);
+obj.ICALowpassField = uieditfield(sg, "numeric", "Value", 0, "Limits", [0 Inf], ...
+    "ValueDisplayFormat", "%.10g", "Enable", "off", ...
+    "Tooltip", "Fit low-pass (default 0 = none): zero-phase low-pass of the sample the model is fitted on, " + ...
+        "so the fit is steered by the slower activity only (LFP-band artifacts, movement, line noise) and " + ...
+        "not by spikes. With a Fit high-pass, the sample is band-passed between the two, so it must be above " + ...
+        "it, and below half the sample rate. The components are still removed from the broadband read. The " + ...
+        "components' measures are taken on the filtered sample: below 6000 Hz it lowers their Spike band " + ...
+        "(at 300 Hz or below, none looks like a neuron). Another value fits another model, and its components are " + ...
+        "picked again." + newline + "Script name: ICA.FitLowpassHz", ...
+    "ValueChangedFcn", changed);
+place(obj.ICALowpassField, 3, 5);
 
 tg = uigridlayout(sg, [3 4]);   % its own label column, as the rows below; one for both, so the fields line up
-tg.Layout.Row = 3; tg.Layout.Column = [1 5];
+tg.Layout.Row = 4; tg.Layout.Column = [1 5];
 tg.Padding = [0 0 0 0]; tg.ColumnSpacing = 6; tg.RowSpacing = 4;
 tg.RowHeight = {22, 22, 22};
 tg.ColumnWidth = {'fit', 70, 'fit', '1x'};
@@ -886,7 +1052,7 @@ obj.ICAKeepUnconvergedCheckBox = uicheckbox(tg, "Text", "Keep a fit that did not
 place(obj.ICAKeepUnconvergedCheckBox, 3, [1 4]);
 
 dg = uigridlayout(sg, [1 3]);   % its own label column, as the rows around it
-dg.Layout.Row = 4; dg.Layout.Column = [1 5];
+dg.Layout.Row = 5; dg.Layout.Column = [1 5];
 dg.Padding = [0 0 0 0]; dg.ColumnSpacing = 6;
 dg.ColumnWidth = {'fit', 210, '1x'};
 uilabel(dg, "Text", "Fit on:");
@@ -901,7 +1067,7 @@ obj.ICADeviceDropDown = uidropdown(dg, ...
     "ValueChangedFcn", changed);
 
 pg = uigridlayout(sg, [1 2]);   % its own label column: the long label would widen the rows above
-pg.Layout.Row = 5; pg.Layout.Column = [1 5];
+pg.Layout.Row = 6; pg.Layout.Column = [1 5];
 pg.Padding = [0 0 0 0]; pg.ColumnSpacing = 6;
 pg.ColumnWidth = {'fit', '1x'};
 uilabel(pg, "Text", "Components picked:");
@@ -917,7 +1083,7 @@ obj.ICASelectionDropDown = uidropdown(pg, ...
 
 % the channels fitted together, and how far from its peak a component is taken out
 wg = uigridlayout(sg, [1 5]);   % its own label column, as the rows above
-wg.Layout.Row = 6; wg.Layout.Column = [1 5];
+wg.Layout.Row = 7; wg.Layout.Column = [1 5];
 wg.Padding = [0 0 0 0]; wg.ColumnSpacing = 6;
 wg.ColumnWidth = {'fit', 190, 'fit', 60, '1x'};
 uilabel(wg, "Text", "Fit:");

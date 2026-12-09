@@ -71,6 +71,7 @@ switch step
             case "ICA.Method";        target = "ICAMethodDropDown";
             case "ICA.NumComponents"; target = "ICAComponentsField";
             case "ICA.FitHighpassHz"; target = "ICAHighpassField";
+            case "ICA.FitLowpassHz";  target = "ICALowpassField";
             case "ICA.Tolerance";     target = "ICAToleranceField";
             case "ICA.MaxIterations"; target = "ICAMaxIterField";
             case "ICA.KeepUnconverged"; target = "ICAKeepUnconvergedCheckBox";

@@ -147,7 +147,9 @@ Three ideas make the rest easy:
    **Manual periods...**, turn on **Mark artifacts** in the window that
    opens, and drag over the plot. The strip under the plot shows the whole recording, with the
    artifacts found in orange and your periods in purple. Click it to look at
-   that part. Press **?** above the plot to see what its colors mean and
+   that part. To see more of the recording around an artifact, zoom out with
+   the mouse wheel: the plot reads more as you go, up to about 17 s with 64
+   channels (longer with fewer). Press **?** above the plot to see what its colors mean and
    which keys move it. With a probe, the colored **Shanks** buttons show or
    hide each shank's channels, in the shank's color; **All** shows them all again.
    The shanks you hid, and **Order channels by probe layout**, stay as you
@@ -294,6 +296,26 @@ picks are kept. Leave it at 0 when you remove noise that is the same on every
 channel, such as line noise: with a taper, that noise stays on the channels far
 from where it is strongest. In the ICA components window, *Variance removed per
 channel (ticked)* shows what the taper leaves.
+
+**Fit on slow activity only?** The fit uses a sample of the recording,
+high-passed at 1 Hz (**Fit high-pass (Hz)**). To fit on the slower activity
+only, such as movement or noise in the LFP band, set **Fit low-pass (Hz)** on
+the ICA tab (300, say). With the high-pass, the sample is then band-passed
+between the two. Only the fit sees the filter: the components are still
+removed from the whole recording. With a low-pass at 300 Hz or below, the *Spike
+band (%)* column of the ICA components window is near 0 for every component, so it
+no longer helps you spot a neuron. The components are fitted again, so you pick
+them again. Leave it at 0 for no low-pass.
+
+**See the plot in the band the fit uses?** The Artifacts plot draws the
+signal as artifact detection sees it, often unfiltered. To draw it otherwise,
+set **Filter** (right of **Channels** above the plot) to *As the ICA fit*, or
+type a **High-pass (Hz)** or **Low-pass (Hz)** next to it. This changes only
+what you see: detection, the ICA fit and the run keep their own filters. The
+plot's subtitle names the filter drawn. The ICA components window filters a
+component's time course the same way. Its spectrum then shows the filtered
+component in blue over the unfiltered one in gray. Set **Filter** back to
+*As detected* to see the signal as before.
 
 **A progress bar while you step through the Artifacts plot?** With ICA on, the
 plot removes the chosen components from every stretch it shows. If the model
@@ -454,6 +476,8 @@ any processing.
 | remove noise that many channels share (movement, the reference electrode) | Artifacts tab, **ICA**: tick **Enable ICA denoising**, press **ICA components...**, tick the noise components and **Save**. [The task](#remove-shared-noise-with-ica) |
 | see what ICA is taking out of the signal | Artifacts tab, with **ICA components...** open: set **Heatmap** to *What ICA removes*, or **ICA** to *What ICA removes*. [The task](#remove-shared-noise-with-ica) |
 | find where a component is active | Artifacts tab, with **ICA components...** open: pick the component. A teal line on the strip under the plot shows where it is active; press **Go to peak** in the window to see where it is largest. [The task](#remove-shared-noise-with-ica) |
+| filter the Artifacts plot another way, such as low-passed to see slow noise | Artifacts tab: set **Filter** above the plot to *As the ICA fit*, or type a **High-pass (Hz)** or **Low-pass (Hz)** next to it (0 = none). Only the plot changes; *As detected* draws it as before. [More](EphysPipelineApp.md#artifacts) |
+| see the digital lines (TTL inputs, such as the stimulus) on the Artifacts plot, to tell an artifact that follows a stimulus | Artifacts tab: set **Events** above the plot to *Above the traces (TTL)*, *Over the traces* or *Both*, as on the Visualize tab. **Lines** picks which lines are drawn. If it says *none*, open it and press **Read events** to read them from the recording; this can take a while, and they are kept for next time. [More](EphysPipelineApp.md#artifacts) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
 | look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button under **Channels** to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. Another recording on the same probe keeps the shanks you hid |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
@@ -530,7 +554,8 @@ See [Lab database](database.md) for the details.
   the Run tab's step list says the Sorting tab's **Dry run** box is ticked.
   Untick it.
 - **The Project tab is empty.** It offers **Choose project root...** (the
-  folder that holds your recordings) and **Try with made-up data**.
+  folder that holds your recordings), **Scan** (if the project root is
+  already set) and **Try with made-up data**.
 - **The app is slow to start.** The first scan of a project on a computer
   reads every recording file. Later scans read only the files that are new
   or changed, so they are much quicker. A **Skip scan** button on the

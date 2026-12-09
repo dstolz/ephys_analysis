@@ -312,20 +312,23 @@ function buildEmptyState(obj, parent)
 p = uipanel(parent, "BorderType", "line", "BackgroundColor", [0.96 0.98 1.00], "Visible", "off");
 p.Layout.Row = 1; p.Layout.Column = 1;
 obj.ProjectEmptyPanel = p;
-cg = uigridlayout(p, [5 3], "RowHeight", {'1x', 'fit', 'fit', 44, '1x'}, "ColumnWidth", {'1x', 250, 250}, ...
+cg = uigridlayout(p, [5 5], "RowHeight", {'1x', 'fit', 'fit', 44, '1x'}, "ColumnWidth", {'1x', 220, 140, 220, '1x'}, ...
     "BackgroundColor", [0.96 0.98 1.00], "Padding", [20 10 20 10], "RowSpacing", 10, "ColumnSpacing", 14);
 l = uilabel(cg, "Text", "No project is loaded yet.", "FontSize", 20, "FontWeight", "bold", "HorizontalAlignment", "center");
-l.Layout.Row = 2; l.Layout.Column = [1 3];
+l.Layout.Row = 2; l.Layout.Column = [1 5];
 l = uilabel(cg, "Text", "Choose the folder that holds your recordings (the project root) and the app lists them here. Or try it first on made-up data.", ...
     "FontSize", 14, "WordWrap", "on", "HorizontalAlignment", "center", "FontColor", [0.25 0.25 0.3]);
-l.Layout.Row = 3; l.Layout.Column = [1 3];
+l.Layout.Row = 3; l.Layout.Column = [1 5];
 b1 = uibutton(cg, "Text", "Choose project root...", "Tooltip", "Pick the folder to scan for recordings, then scan it.", ...
     "ButtonPushedFcn", @(~,~) chooseRootAndScan(obj));
 b1.Layout.Row = 4; b1.Layout.Column = 2;
-b2 = uibutton(cg, "Text", "Try with made-up data", "Tooltip", "File > Create synthetic test project: write four synthetic recordings with sessions and sorted output, open and scan them.", ...
-    "ButtonPushedFcn", @(~,~) obj.onCreateSyntheticProject());
+b2 = uibutton(cg, "Text", "Scan", "Tooltip", "Scan the project root (set above) for recordings.", ...
+    "ButtonPushedFcn", @(~,~) obj.onScan());
 b2.Layout.Row = 4; b2.Layout.Column = 3;
-obj.ProjectEmptyButtons = [b1 b2];
+b3 = uibutton(cg, "Text", "Try with made-up data", "Tooltip", "File > Create synthetic test project: write four synthetic recordings with sessions and sorted output, open and scan them.", ...
+    "ButtonPushedFcn", @(~,~) obj.onCreateSyntheticProject());
+b3.Layout.Row = 4; b3.Layout.Column = 4;
+obj.ProjectEmptyButtons = [b1 b2 b3];
 end
 
 

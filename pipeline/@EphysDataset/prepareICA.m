@@ -30,9 +30,18 @@ function st = prepareICA(obj, opts)
 %   the largest shank under Groups "shank"; the whole
 %   recording, but a last part shorter than a segment, when it is
 %   shorter), each read as stored (the reader's readWindowUV) with
-%   padding on both sides for the zero-phase high-pass at
-%   ICA.FitHighpassHz (filterContinuous; the padding is where the filter's
-%   memory of an edge has fallen to 1e-6) and trimmed back to the segment.
+%   padding on both sides for the zero-phase filter of the sample and
+%   trimmed back to the segment. The filter (filterContinuous, 4th-order
+%   Butterworth; the padding is where its memory of an edge has fallen to
+%   1e-6): a high-pass at ICA.FitHighpassHz, a low-pass at
+%   ICA.FitLowpassHz, a band-pass between them when both are above 0, none
+%   when both are 0. Both must be below the Nyquist frequency
+%   (EphysDataset:prepareICA:FilterAboveNyquist). Only the fit sample is
+%   filtered: the components are taken out of the broadband read. The
+%   model's measures (icaFit) are taken on the filtered sample too, so a
+%   low-pass below 6 kHz lowers spikeBand (at 300 Hz or below it is about 0, and
+%   icaSpikeLike flags nothing), and the line harmonics above it no longer
+%   count in lineRatio.
 %   The rows inside the manual artifact periods (ManualArtifacts) are left
 %   out of the fit (icaFit's Exclude) and used for its artifactRatio
 %   measure. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
@@ -61,12 +70,13 @@ function st = prepareICA(obj, opts)
 %   reused while its fingerprint matches: the reader, the recording files
 %   (names, modified times), the sample count, rate and channel count, the
 %   channels fitted, and ICA.Method, NumComponents, FitHighpassHz,
-%   FitSegmentSec, FitSamples, Tolerance and Groups
+%   FitSegmentSec, FitSamples, Tolerance, Groups and FitLowpassHz
 %   (EphysDataset.icaModelOptions; Tolerance only when set, not NaN and
 %   not the method's own, icaSolverDefaults: the method's own fits the
 %   same model as NaN, so both keep the models fitted before the option
 %   existed, and their keys; Groups only when "shank", with the probe's
-%   path and each channel's shank, icaFingerprint). Not the manual
+%   path and each channel's shank, icaFingerprint; FitLowpassHz only when
+%   not 0, so the models fitted before it existed keep theirs). Not the manual
 %   periods, MaxIterations, KeepUnconverged, Device, TaperUm (it shapes
 %   what is taken out, not the model: icaProjection), Selection, LineHz or
 %   the Suggest_* rules: changing those keeps the model (the measures
@@ -146,8 +156,10 @@ function st = prepareICA(obj, opts)
 %   without the files' times, which a held state is compared with),
 %   channels (the recording channels fitted, U's columns), fit (segments,
 %   segmentSamples, samplesWanted, starts: each segment's first sample,
-%   0-based, excludedIntervals: the manual periods left out, highpassHz),
-%   seconds and created.
+%   0-based, excludedIntervals: the manual periods left out, highpassHz,
+%   lowpassHz: the filter's cut-offs, 0 = none; NaN for a model given; a
+%   model fitted before the low-pass existed has no lowpassHz), seconds
+%   and created.
 %
 %   Needs a reader with random access (supportsRandomAccess) to fit
 %   (EphysDataset:prepareICA:NoRandomAccess), the Signal Processing
@@ -218,7 +230,7 @@ if given
     [~, ~, fp] = icaFingerprint(obj, c, true);
     tag = "given";
     fit = struct('segments', 0, 'segmentSamples', NaN, 'samplesWanted', NaN, 'starts', zeros(1, 0), ...
-        'excludedIntervals', zeros(0, 2), 'highpassHz', NaN);
+        'excludedIntervals', zeros(0, 2), 'highpassHz', NaN, 'lowpassHz', NaN);
     fprintf('ICA of %s: a model given over %d channel(s), %d component(s).\n', obj.Name, nGood, size(model.U, 1));
 else
     if ~obj.supportsRandomAccess()
@@ -244,13 +256,14 @@ else
     end
     nRows = nSeg * segLen;
     checkFitMemory(obj, nRows, nGood, c, want, nWide);
-    pad = highpassPad(c.FitHighpassHz, Fs, 1e-6);
+    [fType, fCut, fText] = fitFilter(c, Fs, obj.Name);
+    pad = filterPad(fType, fCut, Fs, 1e-6);
     total = 4 * nSeg;   % the sample's nSeg segments, then the fit as 3 * nSeg (see ProgressFcn)
-    fprintf(['ICA of %s: fitting (%s%s) on %d channel(s)%s, %d segment(s) of %.4g s (%d rows), ' ...
-        'high-pass %.4g Hz.\n'], obj.Name, c.Method, onGPU(c.Method == "picard" && c.Device == "gpu"), ...
-        nGood, shankText(groups, byShank), nSeg, segLen / Fs, nRows, c.FitHighpassHz);
+    fprintf('ICA of %s: fitting (%s%s) on %d channel(s)%s, %d segment(s) of %.4g s (%d rows), %s.\n', ...
+        obj.Name, c.Method, onGPU(c.Method == "picard" && c.Device == "gpu"), ...
+        nGood, shankText(groups, byShank), nSeg, segLen / Fs, nRows, fText);
 
-    % The fit sample, as stored (no ICA, no reference), high-passed.
+    % The fit sample, as stored (no ICA, no reference), filtered (fitFilter).
     manualRows = EphysDataset.artifactSamples(obj.ManualArtifacts, Fs, N);   % [first last], 1-based
     X = zeros(nRows, nGood);
     exclude = false(nRows, 1);
@@ -266,8 +279,8 @@ else
                 size(R, 1), size(R, 2), r0 + 1, r1, r1 - r0, nCh);
         end
         R = double(R(:, ch));
-        if c.FitHighpassHz > 0
-            R = obj.filterContinuous(R, Type="highpass", Cutoff=c.FitHighpassHz, Fs=Fs);
+        if fType ~= ""
+            R = obj.filterContinuous(R, Type=fType, Cutoff=fCut, Fs=Fs);
         end
         rows = (i - 1) * segLen + (1:segLen);
         X(rows, :) = R(a - r0 + (1:segLen), :);
@@ -286,7 +299,8 @@ else
              'fewer than twice the %d channel(s).'], obj.Name, nnz(~exclude), nRows, nGood);
     end
     fit = struct('segments', nSeg, 'segmentSamples', segLen, 'samplesWanted', want, 'starts', starts, ...
-        'excludedIntervals', periodsIn(obj.ManualArtifacts, starts, segLen, Fs), 'highpassHz', c.FitHighpassHz);
+        'excludedIntervals', periodsIn(obj.ManualArtifacts, starts, segLen, Fs), 'highpassHz', c.FitHighpassHz, ...
+        'lowpassHz', c.FitLowpassHz);
     report(nSeg, total, sprintf('ICA: fitting (%s)', c.Method), "fit", 0);
     fitProgress = [];
     if ~isempty(opts.ProgressFcn)
@@ -345,6 +359,42 @@ st = settleChoice(obj, st, c);
             opts.ProgressFcn(done, total, string(msg));
         end
     end
+end
+
+
+function [type, cutoff, text] = fitFilter(c, Fs, name)
+%fitFilter  The zero-phase filter of the fit sample, as filterContinuous
+%   takes it: TYPE "highpass" at ICA.FitHighpassHz, "lowpass" at
+%   ICA.FitLowpassHz, "bandpass" [FitHighpassHz FitLowpassHz] when both are
+%   above 0, "" (none) when both are 0; CUTOFF in Hz, and TEXT for the
+%   message ("high-pass 1 Hz" as it always said without a low-pass). A
+%   cut-off at or above the Nyquist frequency FS/2 is the error
+%   EphysDataset:prepareICA:FilterAboveNyquist (validateICA checked the
+%   rest: both 0 or more, the low-pass above the high-pass).
+hp = c.FitHighpassHz;
+lp = c.FitLowpassHz;
+nyq = Fs / 2;
+for f = ["FitHighpassHz" "FitLowpassHz"]
+    if c.(f) >= nyq
+        error('EphysDataset:prepareICA:FilterAboveNyquist', ...
+            ['ICA.%s (%g Hz) must be below the Nyquist frequency of %s (%g Hz, half its rate of %g Hz), ' ...
+             'or 0 (none).'], f, c.(f), name, nyq, Fs);
+    end
+end
+if lp == 0
+    type = "";
+    cutoff = hp;
+    if hp > 0; type = "highpass"; end
+    text = sprintf('high-pass %.4g Hz', hp);
+elseif hp == 0
+    type = "lowpass";
+    cutoff = lp;
+    text = sprintf('low-pass %.4g Hz', lp);
+else
+    type = "bandpass";
+    cutoff = [hp lp];
+    text = sprintf('band-pass %.4g-%.4g Hz', hp, lp);
+end
 end
 
 

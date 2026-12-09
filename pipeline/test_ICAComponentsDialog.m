@@ -37,6 +37,14 @@ function test_ICAComponentsDialog()
 %        the probe, the stems without one, following every tick; a model
 %        without channelShare says so; the spike band's share of the
 %        component's power (SpikeBandShare) and the spectrum's title
+%    9c. the Filter (the option, setFilter, setStretch's Filter): the time
+%        course filtered over the stretch read with a margin (10 periods of
+%        the lowest cut-off, none before the start or past the end), its
+%        title; the spectrum filtered over the unfiltered one, the share
+%        the unfiltered one's; a margin kept serves a narrower one, a wider
+%        one reads again, the same filter draws nothing; [] unfiltered
+%        again; a bad filter said (setFilter, setStretch) or an error (at
+%        open)
 %    10. Go to peak: the button with and without OnGoTo, on only while a
 %        component is picked; goToPeak calls OnGoTo, shows its error
 %    11. the time panel's second view, the average around artifact onsets
@@ -102,6 +110,7 @@ probe = struct('chanMap', 0:7, 'xc', [0 0 0 0 20 20 20 20], 'yc', [0 20 40 60 10
     'kcoords', ones(1, 8));
 
 nReads = 0;
+lastRead = [];   % the offset and length readX was last asked for
 saved = {};
 gotPd = {};
 seen = struct('remove', {}, 'selected', {}, 'open', {});   % what OnChange saw (noteChange)
@@ -519,6 +528,80 @@ dlg.setStretch(19.5, 2);
 check(isnan(dlg.SpikeBandShare), 'a stretch that cannot be read: NaN again');
 windows = {};
 
+fprintf('\n== 9c. the Filter: the time course filtered, the spectrum over the unfiltered one ==\n');
+lp = @(c) struct('Type', "lowpass", 'Cutoff', c);
+comp2 = @(a, z) (Xall(a + 1:z, ch) - mu) * U(2, :)';   % component 2 over samples [a, z)
+filt = @(y, type, c) EphysDataset().filterContinuous(y, Type=type, Cutoff=c, Order=4, Fs=Fs);
+nReads = 0;
+dlg = openDlg(st, ReadFcn=@readX, Filter=lp(50));
+check(isequal(dlg.Filter, struct('Type', "lowpass", 'Cutoff', 50, 'Order', 4)), 'the option Filter, its Order filled in (4)');
+dlg.select(2);
+off = 9000; n = 2000; pad = 200;        % 10 periods of 50 Hz each side
+y = comp2(off - pad, off + n + pad);
+sF = filt(y, "lowpass", 50);
+sF = sF(pad + (1:n));
+sRaw = y(pad + (1:n));
+L = dlg.Plots.TimeLine;
+check(nReads == 1 && isequal(lastRead, [off - pad, n + 2 * pad]) && max(abs(L.YData(:) - sF)) <= 1e-9 * max(abs(sF)) ...
+    && max(abs(L.XData(:) - (off + (0:n - 1).') / Fs)) <= 1e-12, ...
+    'the time course: the component over the stretch and 200 samples each side (10 periods of 50 Hz), low-passed, cut to the stretch');
+check(string(dlg.Ctl.TimeAxes.Title.String) == "Component 2: time course, low-passed at 50 Hz", 'its title names the filter');
+[pxx, f] = pwelch(sRaw, [], [], [], Fs);
+keep = f > 0 & pxx > 0;
+[pf, ff] = pwelch(sF, [], [], [], Fs);
+keepF = ff > 0 & pf > 0;
+want = bandpower(pxx, f, [300 500], "psd") / bandpower(pxx, f, [f(2) f(end)], "psd");
+check(max(abs(dlg.Plots.SpectrumLine.YData(:) - pf(keepF))) <= 1e-9 * max(pf) ...
+    && max(abs(dlg.Plots.SpectrumUnfiltered.YData(:) - pxx(keep))) <= 1e-9 * max(pxx) ...
+    && isequal(dlg.Plots.SpectrumUnfiltered.Color, [0.72 0.72 0.72]) && ~isempty(dlg.Ctl.SpectrumAxes.Legend) ...
+    && abs(dlg.SpikeBandShare - want) <= 1e-12 ...
+    && contains(string(dlg.Ctl.SpectrumAxes.Title.String), "of its unfiltered power at 300-500 Hz"), ...
+    'the spectrum: the filtered one over the unfiltered one (light gray, a legend); the spike band share is the unfiltered one''s');
+L = dlg.Plots.TimeLine;
+dlg.setFilter(struct('Type', 'lowpass', 'Cutoff', 50, 'Order', 4));
+check(isvalid(L) && dlg.Plots.TimeLine == L && nReads == 1, 'the same filter again: nothing drawn again');
+dlg.setFilter(struct('Type', "highpass", 'Cutoff', 2));
+pad = 5000;                             % 10 periods of 2 Hz
+yW = comp2(off - pad, off + n + pad);
+sH = filt(yW, "highpass", 2);
+check(nReads == 2 && isequal(lastRead, [off - pad, n + 2 * pad]) ...
+    && max(abs(dlg.Plots.TimeLine.YData(:) - sH(pad + (1:n)))) <= 1e-9 * max(abs(sH)) ...
+    && string(dlg.Ctl.TimeAxes.Title.String) == "Component 2: time course, high-passed at 2 Hz", ...
+    'setFilter: a filter that needs a wider margin reads again (5 s each side)');
+dlg.setFilter(lp(50));
+sL = filt(yW, "lowpass", 50);
+check(nReads == 2 && max(abs(dlg.Plots.TimeLine.YData(:) - sL(pad + (1:n)))) <= 1e-9 * max(abs(sL)), ...
+    'one that needs a narrower margin: the read kept serves (filtered over all of it)');
+dlg.setFilter([]);
+check(isempty(dlg.Filter) && nReads == 2 && max(abs(dlg.Plots.TimeLine.YData(:) - sRaw)) <= 1e-12 * max(abs(sRaw)) ...
+    && string(dlg.Ctl.TimeAxes.Title.String) == "Component 2: time course" && isempty(dlg.Plots.SpectrumUnfiltered) ...
+    && isempty(dlg.Ctl.SpectrumAxes.Legend) && contains(string(dlg.Ctl.SpectrumAxes.Title.String), "of its power at"), ...
+    'setFilter([]): unfiltered again, from the read kept; one spectrum, no legend');
+dlg.setFilter(lp(500));
+check(isempty(dlg.Filter) && contains(dlg.Ctl.Message.Text, "below half the sample rate (500 Hz)"), ...
+    'a cut-off at half the sample rate: said in the window, no filter taken');
+dlg.setFilter(struct('Type', "bandpass", 'Cutoff', [50 10]));
+check(isempty(dlg.Filter) && contains(dlg.Ctl.Message.Text, "[low high] for a band-pass"), 'a band the wrong way round: said');
+nReads = 0;
+dlg.setStretch(1, 2, Filter=struct('Type', "highpass", 'Cutoff', 2));
+check(nReads == 1 && isequal(lastRead, [0, 2000 + 5000]) && dlg.TimeSec == 1 && dlg.Filter.Type == "highpass" ...
+    && dlg.Ctl.Message.Text == "", ...
+    'setStretch(T, W, Filter=F): the stretch and the filter in one read; no margin before the recording''s start');
+dlg.setStretch(19, 2);
+check(nReads == 2 && isequal(lastRead, [13000, 7000]) && dlg.Filter.Type == "highpass", ...
+    'none past its end; setStretch without Filter keeps the filter');
+dlg.setStretch(10, 2, Filter=lp(600));
+check(dlg.TimeSec == 19 && dlg.Filter.Type == "highpass" && contains(dlg.Ctl.Message.Text, "below half"), ...
+    'setStretch with a bad filter: said, nothing changes');
+threw = "";
+try
+    openDlg(st, ReadFcn=@readX, Filter=struct('Type', "notch", 'Cutoff', 60));
+catch ME
+    threw = string(ME.identifier);
+end
+check(threw == "ICAComponentsDialog:BadFilter", 'a Filter that is not one at open: the error ICAComponentsDialog:BadFilter');
+windows = {};
+
 fprintf('\n== 10. Go to peak ==\n');
 wentTo = [];
 dlg = openDlg(st, ReadFcn=@readX);
@@ -794,6 +877,7 @@ end
 
     function X = readX(o, k)
         nReads = nReads + 1;
+        lastRead = [o, k];
         X = Xall(o + (1:k), :);
     end
 

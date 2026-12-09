@@ -100,6 +100,8 @@ obj.ArtView.previewed = false;
 obj.ArtView.chunk = [];
 obj.ArtView.win = [];
 obj.ArtView.free = [];
+obj.ArtView.wide = [];
+obj.ArtView.events.key = "";     % its digital lines looked for again (the lines picked are kept)
 obj.drawArtifactView();          % stops manual marking: no window is drawn
 obj.SpkPreviewTable.Data = cell(0, 5);
 obj.SpkPreviewLabel.Text = "";

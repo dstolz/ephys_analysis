@@ -36,8 +36,9 @@ classdef EphysPipelineConfig
     %     ICA        Enabled, Method ("picard" | "rica"), Groups ("all": one
     %                model; "shank": one per shank of the probe),
     %                NumComponents (per shank under "shank"),
-    %                FitHighpassHz / FitSegmentSec / FitSamples (the sample
-    %                the model is fitted on), Tolerance (the fit's
+    %                FitHighpassHz / FitLowpassHz (0 = none) / FitSegmentSec /
+    %                FitSamples (the sample the model is fitted on, filtered;
+    %                the data themselves are not), Tolerance (the fit's
     %                convergence threshold; NaN = the method's own),
     %                MaxIterations (the fit's iteration limit; NaN = the
     %                method's own), KeepUnconverged (keep a fit that did

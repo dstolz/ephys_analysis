@@ -68,13 +68,24 @@ function drawArtifactView(obj)
 %   picked); ArtView.drawn.heat says which for the marking band
 %   (onArtViewInput).
 %
+%   Events (ArtViewEventsDropDown) draws the dataset's digital lines picked
+%   in Lines (artEventLines: kept, nothing is read here), as on the
+%   Visualize plot and with its geometry (EphysTraceViewer.eventMarkXY,
+%   ttlTraceXY, eventRowHeight): over the traces, a solid line at each
+%   onset and a dotted one at each offset across the lanes, in the line's
+%   color; above the traces, each line as a TTL trace in a row of its own
+%   (about 16 pixels, at most 40% of the plot), named at the left, high
+%   while it is on, over a gray line at the top lanes' edge; or both.
+%
 %   The dataset's bad channels and the Probe tab's exclusions are drawn
 %   light gray, "(bad)" / "(excluded)" after their names, "(bad, left out)"
 %   while Leave out bad channels is ticked. A right-click on a lane marks
 %   its channel bad or not (buildArtifactsTab).
 %
 %   A redraw of the same window keeps the time zoom (the axes' XLim); a new
-%   window starts on its whole span. Long windows are drawn as a min / max
+%   window starts on its whole span, or on the view a zoom out past the
+%   last one asked for when it read this one (ArtView.nextView, used by the
+%   next draw only; onArtViewInput). Long windows are drawn as a min / max
 %   envelope, finer as the zoom narrows (ArtView.drawn). Without a
 %   window it shows why (no preview yet, nothing detected, a read error).
 %   Called on every change to those controls; it never reads data. It also
@@ -89,6 +100,7 @@ ax = obj.ArtViewAxes;
 if isempty(ax) || ~isvalid(ax); return; end
 obj.drawArtifactOverview();
 V = obj.ArtView;
+obj.ArtView.nextView = [];           % for this draw only
 n = size(V.intervals, 1);
 L = V.layout;
 hasProbe = ~isempty(L) && L.hasProbe;
@@ -276,6 +288,8 @@ key = [w.k, w.s0, m];
 xl = span;
 if isequal(V.drawn.key, key)
     xl = clampView(prevX, span);
+elseif ~isempty(V.nextView)          % a zoom out read this window: the view it asked for
+    xl = clampView(V.nextView, span);
 end
 detail = 2 ^ max(0, ceil(log2(diff(span) / diff(xl)) - 1e-9));   % finer envelope when zoomed in
 maxBins = 10000 * detail;
@@ -357,6 +371,9 @@ if ~heatOnly                                 % the lanes, unless the heatmap is 
     drawLanes(ax, t, yRem, repmat(red, nShow, 1), repmat("Removed (replaced)", 1, nShow));
     drawLanes(ax, t, yKept, laneColor, keptName);
 end
+binW = 1 / w.Fs;                             % the event marks: one per sample, per envelope bin when binned
+if m > 2 * maxBins; binW = diff(span) / maxBins; end
+S = drawEvents(obj, ax, span, -0.5 * spacing, (nShow - 0.5) * spacing, binW);
 hold(ax, 'off');
 % Right-click on a lane offers to mark its channel bad (buildArtifactsTab's
 % menu); the lines and shadings carry the axes' menu, as theirs is their own.
@@ -369,8 +386,8 @@ if nShow > 40                                % about 32 labels, evenly spaced, s
     yTick = yTick(labeled);
     yTickLabel = yTickLabel(labeled);
 end
-set(ax, 'XLim', xl, 'YLim', [-0.5, nShow - 0.5] * spacing, 'TickLabelInterpreter', 'none', ...
-    'YTick', yTick, 'YTickLabel', yTickLabel);
+set(ax, 'XLim', xl, 'YLim', [-0.5 * spacing, S.top], 'TickLabelInterpreter', 'none', ...
+    'YTick', [yTick, fliplr(S.y)], 'YTickLabel', [yTickLabel, fliplr(S.names)]);   % the TTL rows above the lanes
 xlabel(ax, "Recording time (s)");
 ax.XAxis.Exponent = 0;                       % whole seconds, not an offset or a power of ten
 if w.k == 0
@@ -514,6 +531,54 @@ if size(E, 1) == 1
 end
 image(ax, 'CData', E.', 'XData', xd, 'YData', yd, 'CDataMapping', 'scaled', ...
     'HitTest', 'off', 'PickableParts', 'none', 'Tag', 'artHeat');
+end
+
+
+function S = drawEvents(obj, ax, span, bottom, base, binW)
+% The digital lines picked in Lines (artEventLines, kept) as Events
+% (ArtViewEventsDropDown) says, over the window's SPAN (s): across the
+% lanes, from BOTTOM to BASE (their edges), a solid line at each onset and
+% a dotted one at each offset, at most one in a bin BINW (s) wide; above
+% BASE a TTL row each, top row first. S: the y of the top (TOP, BASE with
+% no rows), the rows' centers (Y, top first) and their lines' NAMES, for
+% the axes' limits and ticks. They take no clicks, so a right-click
+% reaches the axes' menu (the lane's channel), as the Visualize plot's.
+S = struct('top', base, 'y', zeros(1, 0), 'names', strings(1, 0));
+mode = string(obj.ArtViewEventsDropDown.Value);
+if mode == "off"; return; end
+E = artEventLines(obj, "kept");
+if isempty(E); return; end
+E = E([E.show]);
+if isempty(E); return; end
+overlay = any(mode == ["overlay" "both"]);
+strip = any(mode == ["strip" "both"]);
+n = numel(E);
+h = 0;
+if strip                                     % rows as tall as the Visualize plot's (EventRowPixels)
+    h = EphysTraceViewer.eventRowHeight(n, 16, ax.InnerPosition(4), base - bottom);
+    S.y = base + (n - (1:n) + 0.5) * h;
+    S.names = reshape([E.name], 1, []);
+    S.top = base + n * h;
+    line(ax, span, [base base], 'Color', [0.7 0.7 0.7], 'LineWidth', 0.75, 'Tag', 'artEventStrip', ...
+        'HitTest', 'off', 'PickableParts', 'none');
+end
+styles = ["-" ":"];
+for i = 1:n
+    if overlay
+        t = {E(i).on, E(i).off};
+        for k = 1:2
+            [x, y] = EphysTraceViewer.eventMarkXY(t{k}, span, [bottom base], [span(1) binW]);
+            if isempty(x); continue; end
+            line(ax, x, y, 'Color', E(i).color, 'LineStyle', styles(k), 'LineWidth', 1, ...
+                'Tag', 'artEventMark', 'DisplayName', E(i).name, 'HitTest', 'off', 'PickableParts', 'none');
+        end
+    end
+    if strip
+        [x, y] = EphysTraceViewer.ttlTraceXY(E(i).on, E(i).off, span, S.y(i) + [-0.3 0.3] * h);
+        line(ax, x, y, 'Color', E(i).color, 'LineWidth', 1, 'Tag', 'artEventTTL', ...
+            'DisplayName', E(i).name, 'HitTest', 'off', 'PickableParts', 'none');
+    end
+end
 end
 
 
@@ -667,7 +732,8 @@ function syncControls(obj, n, hasProbe, moved)
 % stretch), Go to while a dataset is active, Mark artifacts while a
 % window is drawn; marking stops when none is. Channels and Follow
 % component do not apply while the heatmap is drawn alone (heatChoice, as
-% the draw that follows decides it), Traces on top while Heatmap is Off.
+% the draw that follows decides it), Traces on top while Heatmap is Off,
+% Lines while Events is Off; the Lines button says how many are drawn.
 has = n > 0;
 w = obj.ArtView.win;
 drawn = isstruct(w) && ~isfield(w, 'error');
@@ -706,6 +772,9 @@ obj.ArtViewICADropDown.Enable = onOff(icaOn);
 obj.ArtViewICAFollowCheckBox.Enable = onOff(icaOn && ~isempty(icaDialogOn(obj, obj.currentDataset())) && ~heatOnly);
 obj.ArtViewHeatDropDown.Enable = onOff(drawn);
 obj.ArtViewHeatTracesCheckBox.Enable = onOff(drawn && string(obj.ArtViewHeatDropDown.Value) ~= "off");
+obj.ArtViewEventsDropDown.Enable = onOff(drawn);
+obj.ArtViewEventLinesButton.Enable = onOff(drawn && string(obj.ArtViewEventsDropDown.Value) ~= "off");
+artEventLines(obj, "kept");                  % the Lines button says how many are drawn
 obj.ArtViewGotoField.Enable = onOff(~isempty(obj.currentDataset()));
 if ~isempty(obj.ArtMarkButton) && isvalid(obj.ArtMarkButton)   % in the Manual periods window, while it is open
     obj.ArtMarkButton.Enable = onOff(drawn);

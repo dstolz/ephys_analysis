@@ -6,8 +6,10 @@ function [inputs, ch, fp, groups] = icaFingerprint(obj, c, ~)
 %   stand) and INPUTS, as JSON text, what the model depends on but the
 %   files' modified times: the reader, the recording files, the sample
 %   count, rate and channel count, CH, and the options Method,
-%   NumComponents, FitHighpassHz, FitSegmentSec, FitSamples and Tolerance
-%   (EphysDataset.icaModelOptions, the one list of them). Tolerance only
+%   NumComponents, FitHighpassHz, FitSegmentSec, FitSamples, Tolerance and
+%   FitLowpassHz (EphysDataset.icaModelOptions, the one list of them).
+%   FitLowpassHz only when it is not 0 (no low-pass: the fingerprint made
+%   before the option existed). Tolerance only
 %   when it is set: not NaN and not the method's own (icaSolverDefaults:
 %   1e-7 for picard, 1e-6 for rica, which fit the same model as NaN). A
 %   fingerprint without it is the one made before the option existed, so

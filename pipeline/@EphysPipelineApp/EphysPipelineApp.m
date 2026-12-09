@@ -314,7 +314,7 @@ classdef EphysPipelineApp < handle
         AutoTagButton         matlab.ui.control.Button     % Choose...: the tag dialog over them (onAutoTags "choose")
         ScanStatusLabel   matlab.ui.control.Label
         ProjectEmptyPanel matlab.ui.container.Panel   % the card shown in place of the datasets table until a project is scanned
-        ProjectEmptyButtons matlab.ui.control.Button  % its two buttons (styled in buildUI)
+        ProjectEmptyButtons matlab.ui.control.Button  % its three buttons (styled in buildUI)
         % Tools panel (beside the table): open datasets in other programs (onOpenTool)
         ToolsScopeDropDown  matlab.ui.control.DropDown   % ItemsData "active" | "ticked" (toolTargets)
         ToolsTargetLabel    matlab.ui.control.Label      % names what the buttons open (syncToolsPanel)
@@ -436,6 +436,7 @@ classdef EphysPipelineApp < handle
         ICAComponentsAutoCheckBox  matlab.ui.control.CheckBox     % ICA.NumComponents NaN = automatic (the rank)
         ICAComponentsField         matlab.ui.control.NumericEditField   % ICA.NumComponents when not automatic
         ICAHighpassField           matlab.ui.control.NumericEditField   % ICA.FitHighpassHz
+        ICALowpassField            matlab.ui.control.NumericEditField   % ICA.FitLowpassHz (0 = none)
         ICAToleranceDefaultCheckBox matlab.ui.control.CheckBox    % ICA.Tolerance NaN = the method's own
         ICAToleranceField          matlab.ui.control.NumericEditField   % ICA.Tolerance when not the method's own
         ICAMaxIterDefaultCheckBox  matlab.ui.control.CheckBox     % ICA.MaxIterations NaN = the method's own
@@ -498,10 +499,15 @@ classdef EphysPipelineApp < handle
         ArtViewShankButtons matlab.ui.control.StateButton        % one per shank, in its color: the shanks drawn (the plot's legend)
         ArtViewShankAllButton matlab.ui.control.Button           % All, after them (two shanks or more): every shank shown
         ArtViewShankColorCheckBox matlab.ui.control.CheckBox
+        ArtViewFilterDropDown matlab.ui.control.DropDown           % the plot's filter: as detected / as the ICA fit / custom (artViewFilter)
+        ArtViewHighpassField matlab.ui.control.NumericEditField    % its high-pass (Hz, 0 = none): shows the one drawn; typed, Custom
+        ArtViewLowpassField matlab.ui.control.NumericEditField     % its low-pass (Hz, 0 = none): likewise
         ArtViewICADropDown  matlab.ui.control.DropDown           % ICA view: original / after / overlay / removed (drawArtifactView); UserData: the view I goes back to
         ArtViewICAFollowCheckBox matlab.ui.control.CheckBox      % lanes follow the ICA component picked in ICA components...
         ArtViewHeatDropDown matlab.ui.control.DropDown           % Heatmap under the lanes: off / component / removed / signal (drawArtifactView)
         ArtViewHeatTracesCheckBox matlab.ui.control.CheckBox     % Traces on top: unticked, the heatmap alone, every channel on the shanks shown
+        ArtViewEventsDropDown matlab.ui.control.DropDown         % the digital lines: off / overlay / strip / both, as on Visualize (drawArtifactView)
+        ArtViewEventLinesButton matlab.ui.control.Button         % Lines: a menu of the lines drawn, and Read events (artEventLines)
         ArtViewShadeButton  matlab.ui.control.StateButton        % shade the artifacts over the signal (S)
         ArtViewResetButton  matlab.ui.control.Button
         ArtViewHelpButton   matlab.ui.control.Button             % "?": the plot's colors, mouse and keys
@@ -1012,8 +1018,17 @@ classdef EphysPipelineApp < handle
         % axes interactions to put back after; kind "mark" or "measure"
         % (Measure: the drag selects a stretch to score instead). sel: the
         % stretch measured ([t0 t1] s, [] when none), on the window drawn.
+        % wide: the window ([t0 t1] s) a zoom out past an artifact's window
+        % widened it to, joined to its Context ([] = Context's alone);
+        % nextView: the view ([t0 t1] s) the next draw of a new window starts
+        % on, set by that zoom out ([] = the whole window; onArtViewInput).
+        % events: the digital lines drawn (artEventLines): key, the dataset
+        % they are of ("" = none looked for yet), E its event lines
+        % (EphysTraceViewer.eventLines, E.show: picked in Lines), note
+        % where they came from (datasetEventLines).
         ArtView struct = struct('intervals', zeros(0, 2), 'previewed', false, ...
             'settings', struct(), 'summary', [], 'chunk', [], 'win', [], 'free', [], ...
+            'wide', [], 'nextView', [], 'events', struct('key', "", 'E', [], 'note', ""), ...
             'drawn', struct('key', [], 'span', [0 1], 'factor', 1, 'decimated', false, ...
                 'ch', zeros(1, 0), 'spacing', 1, 'heat', "off"), 'gain', 1, ...
             'layout', [], 'layoutKey', "", 'layoutProbe', "", 'mods', strings(1, 0), ...

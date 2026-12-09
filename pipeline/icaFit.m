@@ -126,8 +126,11 @@ function model = icaFit(X, opts)
 %
 %   Inputs
 %     X   [nSamples x nChan], single or double (worked on in double), all
-%         finite: the fit sample, high-passed by the caller (the pipeline
-%         high-passes each segment, EphysDataset.prepareICA).
+%         finite: the fit sample, filtered by the caller (the pipeline
+%         high-passes each segment, and low-passes it when ICA.FitLowpassHz
+%         is set, EphysDataset.prepareICA). The measures are taken on X as
+%         given: a low-pass lowers spikeBand and the lineRatio of the
+%         harmonics above it.
 %
 %   Options
 %     Fs              Hz, required: the sample rate of X.

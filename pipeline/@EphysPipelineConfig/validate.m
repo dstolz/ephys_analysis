@@ -168,6 +168,12 @@ end
 if ~(isfinite(I.FitHighpassHz) && I.FitHighpassHz >= 0)
     add("reference", "ICA.FitHighpassHz", "error", "ICA.FitHighpassHz must be 0 (none) or a positive number of Hz.");
 end
+if ~(isfinite(I.FitLowpassHz) && I.FitLowpassHz >= 0)
+    add("reference", "ICA.FitLowpassHz", "error", "ICA.FitLowpassHz must be 0 (none) or a positive number of Hz.");
+elseif I.FitLowpassHz > 0 && I.FitHighpassHz > 0 && I.FitLowpassHz <= I.FitHighpassHz
+    add("reference", "ICA.FitLowpassHz", "error", sprintf("ICA.FitLowpassHz (%g Hz) must be above " + ...
+        "ICA.FitHighpassHz (%g Hz), or 0 (none): the fit sample is band-passed between them.", I.FitLowpassHz, I.FitHighpassHz));
+end
 if ~(isfinite(I.FitSegmentSec) && I.FitSegmentSec > 0)
     add("reference", "ICA.FitSegmentSec", "error", "ICA.FitSegmentSec must be a positive number of seconds.");
 end

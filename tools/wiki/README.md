@@ -121,7 +121,8 @@ git clone https://github.com/dstolz/ephys_analysis.wiki.git C:\temp\wiki
    page the Diagram tab's **Save as HTML...** writes):
 
    - `wikiScreenshots`: every `app-*.png`. That is the Copy, Project,
-     Trials (clean, mismatch, resolved), Probe, Artifacts, Sorting,
+     Trials (clean, mismatch, resolved), Probe, Artifacts (with its ICA
+     settings and the ICA components window), Sorting,
      Signals, Spikes, Export, Analysis, Diagram (both views), Synthetic, Run (plan,
      results), Visualize (traces, heatmap), Review (unit, notes) and Clean
      up tabs.

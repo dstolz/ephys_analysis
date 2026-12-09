@@ -26,6 +26,13 @@ function files = wikiScreenshots(outFolder, opts)
 %                           after the shot)
 %     app-artifacts-tab.png Artifacts tab after Detect / Preview; the first
 %                           dataset has a manual period
+%     app-ica-components.png  the ICA components window on the first
+%                           dataset (ICA enabled, its model fitted): the
+%                           suggested components ticked (the first one when
+%                           none is suggested), the first ticked one shown
+%     app-ica-panel.png     Artifacts tab, its ICA settings tab, once that
+%                           choice is saved (ICA switched off again after
+%                           the shot; the dataset keeps its model and choice)
 %     app-sorting-tab.png   Sorting tab
 %     app-signals-tab.png   Signals tab
 %     app-spikes-tab.png    Spikes tab after its Preview
@@ -91,7 +98,7 @@ arguments
     opts.Source (1,1) string = string(fileparts(fileparts(fileparts(mfilename('fullpath')))))
     opts.Shots (1,:) string = ["app-copy-tab.png" "app-project-empty.png" "app-project-tab.png" "app-trials-clean.png" ...
         "app-trials-mismatch.png" "app-trials-resolved.png" "app-probe-tab.png" "app-artifacts-tab.png" ...
-        "app-sorting-tab.png" "app-signals-tab.png" "app-spikes-tab.png" "app-export-tab.png" ...
+        "app-ica-components.png" "app-ica-panel.png" "app-sorting-tab.png" "app-signals-tab.png" "app-spikes-tab.png" "app-export-tab.png" ...
         "app-analysis-tab.png" "app-diagram-tab.png" "app-diagram-overview.png" "app-synthetic-tab.png" "app-run-plan.png" ...
         "app-run-results.png" "app-visualize-traces.png" "app-visualize-heatmap.png" ...
         "app-review-tab.png" "app-review-notes.png" "app-cleanup-tab.png"]
@@ -260,6 +267,32 @@ if want("app-artifacts-tab.png")
     app.showArtResults(false);
 end
 
+if want("app-ica-components.png") || want("app-ica-panel.png")
+    % ICA enabled for these two shots only: ICA components... fits the
+    % first dataset's model (or reads it back), its suggestion is ticked
+    % and saved as the dataset's choice, then ICA is switched off again so
+    % the run and the other shots are as before.
+    app.selectDataset(1);
+    app.selectTab(app.TabArtifacts);
+    icaTab = app.ICAEnableCheckBox.Parent.Parent;
+    tab0 = app.ArtSettingsTabs.SelectedTab;
+    app.ICAEnableCheckBox.Value = true;
+    app.onArtifactControlsChanged();
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.suggest();
+    if isempty(dlg.remove()); dlg.tick(1); end
+    r = dlg.remove();
+    dlg.select(r(1));
+    shot("app-ica-components.png", 2, dlg.Fig);
+    dlg.save();
+    app.ArtSettingsTabs.SelectedTab = icaTab;
+    shot("app-ica-panel.png", 1.5);
+    app.ArtSettingsTabs.SelectedTab = tab0;
+    app.ICAEnableCheckBox.Value = false;
+    app.onArtifactControlsChanged();
+end
+
 app.selectTab(app.TabSorting);
 shot("app-sorting-tab.png", 1);
 app.selectTab(app.TabSignals);
@@ -395,11 +428,13 @@ fprintf('project: %s\n', proj);
         tf = any(opts.Shots == name);
     end
 
-    function shot(name, waitFactor)
+    function shot(name, waitFactor, fig)
+        %shot  Save FIG (default: the app's window) as NAME.
         if ~want(name); return; end
+        if nargin < 3; fig = app.Fig; end
         drawnow; pause(opts.Wait * waitFactor); drawnow;
         f = fullfile(outFolder, name);
-        exportapp(app.Fig, f);
+        exportapp(fig, f);
         files(end+1) = f;
         fprintf('wrote %s\n', f);
     end

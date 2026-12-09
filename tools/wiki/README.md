@@ -132,7 +132,12 @@ git clone https://github.com/dstolz/ephys_analysis.wiki.git C:\temp\wiki
      the dataset browser after a compute (`dataset-browser`).
 
    Each script's help says what each shot shows. `Shots={...}` takes a
-   subset. A `Project=` folder that already holds a synthetic project is
+   subset. `wikiScreenshots(..., Config='<copy>\<project>_Config.json')`
+   takes the shots on a real project instead of the synthetic one. The
+   script writes to the project as it does to the synthetic one (Review
+   notes, the ICA choice, trial pairings, a Run), so give it a copy: the
+   config's Root, OutputRoot and Sorting.BinDir and the manifests' paths
+   pointing into the copy, with Transfer and AnalysisCopy off. A `Project=` folder that already holds a synthetic project is
    reused, so a subset of Visualize or Review shots needs no new run; the
    Run shots always run it. `wikiToolScreenshots` needs a project that has
    been run.

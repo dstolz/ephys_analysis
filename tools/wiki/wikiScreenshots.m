@@ -75,6 +75,17 @@ function files = wikiScreenshots(outFolder, opts)
 %              when it has them, so a subset of shots needs no new run.
 %              The run shots always run the pipeline. wikiToolScreenshots
 %              takes such a folder too
+%     Config   a pipeline config of a real project to take the shots on,
+%              instead of the synthetic one (Project is then ignored). Its
+%              project is opened as it is and written to as the synthetic
+%              one would be (Review notes, the ICA choice, trial
+%              pairings, a Run), so give it a copy of the data, with the
+%              config's and the manifests' paths pointing into the copy and
+%              Transfer and AnalysisCopy off. Each shot that changes a
+%              setting puts it back (ICA, the probe's excluded channels);
+%              the Trials shots use the second dataset's own pairing, and
+%              the Probe shot the first dataset's own excluded channels
+%              (channel 13 only when it has none)
 %     Wait     seconds to let the page render before each shot (default 2;
 %              the results shot waits 10x as long). On a busy machine
 %              exportapp can capture a stale frame, so run it when no other
@@ -103,8 +114,10 @@ arguments
         "app-run-results.png" "app-visualize-traces.png" "app-visualize-heatmap.png" ...
         "app-review-tab.png" "app-review-notes.png" "app-cleanup-tab.png"]
     opts.Project (1,1) string = ""
+    opts.Config (1,1) string = ""
     opts.Wait (1,1) double {mustBeNonnegative} = 2
 end
+realData = opts.Config ~= "";   % a real project's copy, not the synthetic one
 
 src = opts.Source;
 addpath(src);   % addpath_nogit and the root-level functions
@@ -114,10 +127,17 @@ end
 fprintf('app: %s\n', which('EphysPipelineApp'));
 if ~isfolder(outFolder); mkdir(outFolder); end
 proj = opts.Project;
-if proj == ""
-    proj = string(fullfile(tempdir, "wiki_shots_" + string(datetime('now', 'Format', 'yyyyMMdd_HHmmss')), "proj"));
+if realData
+    assert(isfile(opts.Config), "wikiScreenshots:NoConfig", "No config file %s.", opts.Config);
+    proj = string(fileparts(opts.Config));
+    cfgFile = opts.Config;
+else
+    if proj == ""
+        proj = string(fullfile(tempdir, "wiki_shots_" + string(datetime('now', 'Format', 'yyyyMMdd_HHmmss')), "proj"));
+    end
+    cfgFile = fullfile(proj, 'synthetic_pipeline.json');
 end
-reuse = isfile(fullfile(proj, 'synthetic_pipeline.json'));
+reuse = realData || isfile(cfgFile);
 work = fullfile(fileparts(proj), "wiki_shots_work");   % the Copy tab's source and the probe folder, removed at the end
 if ~isfolder(work); mkdir(work); end
 removeWork = onCleanup(@() rmdir(work, 's'));
@@ -137,7 +157,7 @@ mismatch = 2;   % the late-start dataset: makeSyntheticProject's second scenario
 wantTrials = want("app-trials-mismatch.png") || want("app-trials-resolved.png");
 if reuse
     fprintf('project: %s (reused)\n', proj);
-    app.openConfigFile(fullfile(proj, 'synthetic_pipeline.json'));
+    app.openConfigFile(cfgFile);
     app.onScan();
     app.selectTab(app.TabProject);
 else
@@ -191,7 +211,9 @@ if want("app-copy-tab.png")
     app.CopyEpsychRootField.Value = char(fullfile(work, "nas", "epsych_files"));
     app.CopyRecordingRootsField.Value = char(fullfile(work, "nas", "intan_files"));
     app.CopyDestRootField.Value = char(fullfile(work, "local"));
-    app.CopyMinDurationField.Value = 0.5;   % the synthetic recordings are about a minute long
+    if ~realData
+        app.CopyMinDurationField.Value = 0.5;   % the synthetic recordings are about a minute long
+    end
     app.onCopyFind();
     app.onCopyRun(true);
     scroll(app.CopyLogArea, 'top');   % scrolled to the bottom, the log exported blank
@@ -204,11 +226,24 @@ if wantTrials
     % approved already, so its record is cleared first. This comes before
     % the Prefetch below, which has no pairing left to review then.
     app.selectTab(app.TabTrials);
+    if realData   % the first dataset whose pairing needed cuts, else the second
+        mismatch = min(2, app.Project.NumDatasets);
+        for k = 1:app.Project.NumDatasets
+            rec = app.Project.Datasets(k).TrialPairing;
+            if isstruct(rec) && isfield(rec, 'cut_trials') && (any(rec.cut_trials) || any(rec.cut_intervals))
+                mismatch = k;
+                break
+            end
+        end
+    end
     app.selectDataset(mismatch);
     d = app.currentDataset();
     if reuse
         rec = d.TrialPairing;
-        c = struct('trials', rec.cut_trials, 'intervals', rec.cut_intervals);
+        c = struct('trials', [0 0], 'intervals', [0 0]);   % never approved: no cuts
+        if isstruct(rec) && isfield(rec, 'cut_trials')
+            c = struct('trials', rec.cut_trials, 'intervals', rec.cut_intervals);
+        end
         d.setTrialPairing([]);
         app.saveManifests(d);
     else
@@ -251,11 +286,14 @@ if want("app-probe-tab.png")
     app.refreshProbeList();
     [~, n, e] = fileparts(probe);
     app.selectProbeRow(find(endsWith(app.ProbePaths, n + e), 1));
-    app.ExcludeChannelsField.Value = '13';
-    app.onApplyExclude("selected");
+    ex0 = app.ExcludeChannelsField.Value;   % the dataset's own (syncExcludeField)
+    if strtrim(string(ex0)) == ""
+        app.ExcludeChannelsField.Value = '13';
+        app.onApplyExclude("selected");
+    end
     app.onProbeSelected();
     shot("app-probe-tab.png", 1);
-    app.ExcludeChannelsField.Value = '';
+    app.ExcludeChannelsField.Value = ex0;
     app.onApplyExclude("selected");
 end
 
@@ -276,11 +314,14 @@ if want("app-ica-components.png") || want("app-ica-panel.png")
     app.selectTab(app.TabArtifacts);
     icaTab = app.ICAEnableCheckBox.Parent.Parent;
     tab0 = app.ArtSettingsTabs.SelectedTab;
+    ica0 = app.ICAEnableCheckBox.Value;   % a real project's config may have ICA on: put back after
     app.ICAEnableCheckBox.Value = true;
     app.onArtifactControlsChanged();
     app.onICAComponents();
     dlg = app.ICADialog;
-    dlg.suggest();
+    if ~realData || isempty(dlg.remove())   % a real dataset shows the components picked for it
+        dlg.suggest();
+    end
     if isempty(dlg.remove()); dlg.tick(1); end
     r = dlg.remove();
     dlg.select(r(1));
@@ -289,7 +330,7 @@ if want("app-ica-components.png") || want("app-ica-panel.png")
     app.ArtSettingsTabs.SelectedTab = icaTab;
     shot("app-ica-panel.png", 1.5);
     app.ArtSettingsTabs.SelectedTab = tab0;
-    app.ICAEnableCheckBox.Value = false;
+    app.ICAEnableCheckBox.Value = ica0;
     app.onArtifactControlsChanged();
 end
 
@@ -314,6 +355,7 @@ if want("app-analysis-tab.png")
     % The step is switched off again, so the run does not draw it.
     a = EphysAnalysisConfig();
     a.Name = "Synthetic quick look";
+    if realData; a.Name = "Quick look"; end
     a.Description = "A figure of each kind, grouped by Depth";
     a.Defaults.Selection.groupBy = "Depth";
     a.Export.Formats = "png";
@@ -380,7 +422,15 @@ if want("app-visualize-traces.png") || want("app-visualize-heatmap.png")
     app.selectDataset(1);
     d = app.currentDataset();
     t0 = 0;
-    if ~isempty(d.ManualArtifacts); t0 = max(0, d.ManualArtifacts(1, 1) - 2); end
+    if ~isempty(d.ManualArtifacts)
+        t0 = max(0, d.ManualArtifacts(1, 1) - 2);
+    elseif realData   % no manual period: around the first detected one
+        try
+            A = d.outputs().Artifacts;
+            if ~isempty(A.intervals); t0 = max(0, A.intervals(1, 1) - 1.5); end
+        catch
+        end
+    end
     app.VizStartField.Value = t0;
     app.VizDurField.Value = 3;
     app.VizTraceColorDropDown.Value = 'shank';
@@ -388,6 +438,15 @@ if want("app-visualize-traces.png") || want("app-visualize-heatmap.png")
     if any(strcmp(app.VizSourceDropDown.ItemsData, 'recording'))
         app.VizSourceDropDown.Value = 'recording';
         app.onVizControlsChanged("source");
+    end
+    if realData   % a real recording: from just before its third trial's onset
+        E = app.VizData.events;
+        k = [];
+        if ~isempty(E); k = find([E.name] == "InTrial", 1); end
+        if ~isempty(k) && numel(E(k).on) >= 3
+            app.VizStartField.Value = max(0, E(k).on(3) - 0.5);
+            app.onVizControlsChanged("view");
+        end
     end
     % The automatic scale fits the artifact; a fixed one shows the signal.
     app.VizSpacingField.Value = 400;
@@ -405,8 +464,15 @@ end
 if want("app-review-tab.png") || want("app-review-notes.png")
     app.selectDataset(1);
     app.selectTab(app.TabReview);      % loads its sorted output (syncReviewDataset)
-    app.ReviewUnitsTable.Selection = 2;
-    app.onReviewUnitSelected(struct('Indices', [2 1]));
+    u = 2;
+    if realData   % a real sort: its good unit with the most spikes
+        R = app.ReviewData;
+        n = double(R.nSpikes(:));
+        n(lower(string(R.group(:))) ~= "good") = -1;
+        [~, u] = max(n);
+    end
+    app.ReviewUnitsTable.Selection = u;
+    app.onReviewUnitSelected(struct('Indices', [u 1]));
     shot("app-review-tab.png", 2);
     notes = ["clear refractory period" "check the waveform in phy"];
     for r = 1:2

@@ -661,7 +661,8 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
   subtracted from. While [ICA](EphysDataset.md#ica-denoising) was on, `<ref>` also
   holds `"ica": { "enabled": true, "method", "key", "remove", "channels" }`: the
   model's key and the components taken out before both references (`remove` and
-  `channels` compact lists); it is absent while ICA is off. The `signals`
+  `channels` compact lists), and `"taper_um"` while they were taken out with a
+  [distance taper](EphysDataset.md#ica-denoising) (`ICA.TaperUm` above 0); it is absent while ICA is off. The `signals`
   record's own `ica` has the same fields plus `"signals": [...]`, the signals that
   took it, and is there only when one did. While the local reference was subtracted first
   (`Reference.Local`), `<ref>` also holds `"local": [ { "reference",
@@ -719,8 +720,8 @@ which holds `H64LP_4x16.json` as a starting point.
   "Parallel":  { "Enabled", "MaxWorkers" },
   "Probe":     { "DefaultProbeFile", "WriteDefaultToManifest", "AutoAssign", "RuleSubjects", "RuleProbes" },
   "Reference": { "Mode", "BadLow", "BadHigh", "Local", "LocalAutoAssign", "LocalDefaultProbes", "LocalDefaultMaps" },
-  "ICA":       { "Enabled", "Method", "NumComponents", "FitHighpassHz", "FitSegmentSec", "FitSamples", "Tolerance", "MaxIterations", "KeepUnconverged",
-                 "Device", "Selection", "LineHz", "Suggest_Breadth", "Suggest_CarCorr", "Suggest_LineRatio", "Suggest_Kurtosis", "Suggest_ArtifactRatio" },
+  "ICA":       { "Enabled", "Method", "Groups", "NumComponents", "FitHighpassHz", "FitSegmentSec", "FitSamples", "Tolerance", "MaxIterations", "KeepUnconverged",
+                 "Device", "TaperUm", "Selection", "LineHz", "Suggest_Breadth", "Suggest_CarCorr", "Suggest_LineRatio", "Suggest_Kurtosis", "Suggest_ArtifactRatio" },
   "Behavior":  { "Enabled", "Search", "SearchDirs", "Match", "MaxStartOffsetMin", "Overwrite", "WriteFile",
                  "PairTrials", "AutoApprove", "TrialLine",
                  "DerivedEvents": [ { "Name", "Line", "Conditions", "Combine", "InDataset" }, ... ] },
@@ -914,15 +915,16 @@ what `prepareICA` adds:
 | `converged`, `iterations`, `convergence` | `true`, or `false` for a fit kept though it did not converge (`ICA.KeepUnconverged` on; with it off such a fit is an error and is never saved); the iterations (`NaN` for Picard, which does not report them); `criterion`, `value` and `threshold` of the test applied, and `message`, why the fit did not converge (`""` when it did; a model fitted before the field has none) |
 | `measures` | one `[nComponents x 1]` column each: `varShare`, `breadth`, `kurtosis`, `lineRatio`, `carCorr`, `artifactRatio`, `spikeBand` (a model fitted before `spikeBand` was added lacks it until it is fitted again) ([definitions](EphysDataset.md#the-measures-and-the-suggestion)) |
 | `channelShare` | `[nChannels x nComponents]`: the share of each channel's variance each component carries |
+| `groups`, `channelGroup`, `group`, `groupFits` | only for a model fitted shank by shank (`ICA.Groups` `"shank"`, more than one shank): the shank numbers (`[1 x nGroups]`, ascending; `NaN` last for the channels off the probe), each channel's and each component's shank as an index into `groups`, and each shank's fit (`label`, `channels`, `rank`, `nComponents`, `converged`, `convergence`, `iterations`, `solver`, `rankTolerance`). `U` and `A` are then 0 off each component's shank, and `options` adds `Groups` (each channel's shank) with `RankTolerance` one per shank |
 | `key` | a hash (16 hexadecimal digits) of the fingerprint, how the model was made (`"fit"` or `"given"`), the channels fitted and the unmixing matrix `U`: what names the model itself. The manifest's `ica.model` is this |
-| `fingerprint`, `inputs` | what the model depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the channels fitted, and `Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples` and `Tolerance` (only when it is not `NaN`); the fingerprint adds the files' modified times, and `inputs` is the part without them |
+| `fingerprint`, `inputs` | what the model depends on, as JSON text: the reader, the recording files, sample count, rate and channel count, the channels fitted, and `Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples` and `Tolerance` (only when it is not `NaN`), and `Groups` with the probe's path (`probe`) only while it is `"shank"`; the fingerprint adds the files' modified times (and, by shank, each channel's shank, `shanks`), and `inputs` is the part without them |
 | `channels` | the 1-based recording channels fitted: the columns of `U`, the rows of `A` |
 | `fit` | the fit sample: `segments`, `segmentSamples`, `samplesWanted` (rows asked for), `starts` (each segment's first sample, 0-based), `excludedIntervals` (`[k x 2]` seconds: the manual periods in the sample, left out of the fit) and `highpassHz` |
 | `seconds`, `created` | how long the fit took, and when |
 
 The fingerprint alone decides whether the file is reused without a fit. Another
 method or fit option, other channels fitted, or a recording written again fit
-again. The manual artifact periods, `Selection`, `LineHz` and the suggestion
+again. The manual artifact periods, `TaperUm`, `Selection`, `LineHz` and the suggestion
 rules are not in the fingerprint: changing them keeps the model. Nor are
 `MaxIterations` and `KeepUnconverged`, but a model whose `converged` is `false`
 is reused only while `KeepUnconverged` is on and `MaxIterations` is the limit it
@@ -976,7 +978,7 @@ AUX): the reference, and in the `.bin` the filled artifact periods, are those
 of the full-rate view. `fingerprint` is `jsonencode` of the schema, the
 signal's stamp (`EphysTraceSource.stamp`: the files read with their sizes and
 modified times, rows, channels, rate, the reference and the channels it is
-taken over, the ICA choice while components are, or will be, taken out (a hash of the model's key and the components, with the choice's source, the ICA options that decide the model, as its fingerprint takes them, and the channels fitted; while the first read is still to suggest the components, also `LineHz` and the `Suggest_*` rules. Not `MaxIterations`, `KeepUnconverged`, `Device`, `Selection`, or once a choice is made `LineHz` and the rules: changing them keeps the model and the choice, and so the envelope; a model kept though it did not converge is fitted again when the first two change, and its new key then changes the envelope's), the `.bin`'s
+taken over, the ICA choice while components are, or will be, taken out (a hash of the model's key and the components, with the choice's source, the ICA options that decide the model, as its fingerprint takes them, the distance taper while `TaperUm` is above 0, and the channels fitted; while the first read is still to suggest the components, also `LineHz` and the `Suggest_*` rules. Not `MaxIterations`, `KeepUnconverged`, `Device`, `Selection`, or once a choice is made `LineHz` and the rules: changing them keeps the model and the choice, and so the envelope; a model kept though it did not converge is fitted again when the first two change, and its new key then changes the envelope's), the `.bin`'s
 type / scale / offset) and the block sizes; a file
 whose fingerprint differs, or that is not whole, is never read, and a new one
 is built in its place. A build writes `<file>.<token>.partial` and renames it

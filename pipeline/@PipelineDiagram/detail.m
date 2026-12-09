@@ -256,7 +256,7 @@ G = cfg.Signals;
 target = "ICAEnableCheckBox,ICAMethodDropDown,ICAComponentsAutoCheckBox,ICAComponentsField," + ...
     "ICAHighpassField,ICAToleranceDefaultCheckBox,ICAToleranceField,ICAMaxIterDefaultCheckBox," + ...
     "ICAMaxIterField,ICAKeepUnconvergedCheckBox,ICADeviceDropDown,ICASelectionDropDown," + ...
-    "ICAComponentsButton,ICAFitTickedButton";
+    "ICAGroupsDropDown,ICATaperField,ICAComponentsButton,ICAFitTickedButton";
 if isnan(I.NumComponents)
     comps = "components: automatic";
 else
@@ -270,6 +270,9 @@ end
 lines = [sprintf("%s, %s", I.Method, comps), ...
     hp + sprintf(", %g s segments", I.FitSegmentSec), ...
     sprintf("fit sample about %.0f rows", I.FitSamples)];
+if I.Groups == "shank"   % all the channels together otherwise: not said, as before the option
+    lines(end+1) = "each shank fitted on its own";
+end
 if ~isnan(I.Tolerance)   % the method's own otherwise: not said, as before the option
     lines(end+1) = sprintf("convergence tolerance %.3g", I.Tolerance);
 end
@@ -294,6 +297,9 @@ else
     lines(end+1) = "components picked automatically: " + join(rules, ", ");
 end
 lines(end+1) = "taken out of each read as stored, before the references";
+if I.TaperUm > 0   % no taper otherwise: not said, as before the option
+    lines(end+1) = sprintf("tapered with distance from each component's peak (%g µm)", I.TaperUm);
+end
 types = ["LFP" "MUA" "SPIKE"];
 off = types([G.LFP G.MUA G.SPIKE] & ~[G.LFP_ICA G.MUA_ICA G.SPIKE_ICA]);
 if ~isempty(off)

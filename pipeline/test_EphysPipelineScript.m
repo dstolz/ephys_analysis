@@ -218,6 +218,15 @@ check(contains(txtI, "artifactConfig.ICA.Enabled = true;") && contains(txtI, "ar
     'ICA on: the script carries the section, stops on a dataset a run must not read and settles each model before the steps');
 mI = checkcode(icaFile, '-id');
 check(isempty(mI) || ~any(isErr(mI)), 'the standalone script with ICA has no checkcode errors');
+fallbackLine = "d.DefaultProbeFile = EphysPipeline.fallbackProbe(stepOptions.Probe, d);";
+cfgIg = cfgIon; cfgIg.ICA.Groups = "shank";
+cfgIt = cfgIon; cfgIt.ICA.TaperUm = 40;
+txtIg = EphysPipelineScript.standalone(cfgIg);
+check(~contains(txtI, fallbackLine) && contains(txtIg, fallbackLine) ...
+    && contains(EphysPipelineScript.standalone(cfgIt), fallbackLine) ...
+    && strfind(txtIg, fallbackLine) < strfind(txtIg, "d.prepareICA();"), ...
+    ['ICA by shank or with a taper: each dataset without a probe of its own is laid out on its rule''s or the ' ...
+     'default probe (fallbackProbe) before its model is settled; neither: no such line']);
 d.ICARemove = 1; d.ICARemoveSource = "manual"; d.ICAModelKey = "model-a";   % set by hand: nothing is fitted
 soOff = scriptStepOptions(txtS);
 soOn = scriptStepOptions(txtI);

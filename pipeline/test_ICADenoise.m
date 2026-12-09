@@ -62,6 +62,24 @@ function test_ICADenoise()
 %        NaN) flags nothing and icaSuggest, icaProjection treat it as before;
 %        spikeBand NaN when Nyquist is below 300 Hz, measured with LineHz 0
 %        and in segments
+%     9. Groups (two shanks of 6 and 4 channels, each with its own
+%        sources): one group of every channel is the model without Groups,
+%        bit for bit; U and A are block-diagonal (exact zeros off the
+%        group), U * A = I, and each group's rows of U, breadth and carCorr
+%        are those of a fit of its columns alone; the group fields; ranks
+%        and NumComponents per group (capped at the rank, no error); NaN
+%        labels last; a group of one channel has one component, breadth
+%        and carCorr NaN, never suggested; a flat group has no component
+%        (all flat: icaFit:Rank); a fit that does not converge names its
+%        group; the progress goes 0 to 1 over the groups, naming them;
+%        Groups checked (icaFit:Groups)
+%    10. the distance taper (icaProjection TaperUm, Positions): T is
+%        exp(-d^2 / 2 sigma^2) from each component's peak channel, AR =
+%        A(:, R) .* T, UR untouched; a channel without a position, or a
+%        component whose peak has none, keeps 1; TaperUm 0 is the projection
+%        without it, bit for bit; the taper keeps a local component's
+%        removal local on data; icaProjection:Taper for a bad TaperUm or
+%        Positions
 %   Without Picard its checks are skipped and the suite ends Incomplete
 %   (after the rica checks ran), as test_NeuroGLMExport does without
 %   neuroGLM. Needs the Statistics and Machine Learning and the Signal
@@ -610,6 +628,122 @@ check(all(isnan(m8s.measures.lineRatio)) && all(isfinite(m8s.measures.spikeBand)
 check(all(isnan(m8lo.measures.spikeBand)) && all(isfinite(m8lo.measures.lineRatio)) && isempty(icaSpikeLike(m8lo)), ...
     sprintf('%s: Fs 500 (Nyquist 250 Hz, below the band): spikeBand NaN, the other measures as before, nothing flagged', meth));
 
+fprintf('\n== 9. Groups ==\n');
+skipNote();
+rs9 = RandStream('mt19937ar', 'Seed', 9);
+Fs9 = 1000; n9 = 40000;
+Ma = randn(rs9, 6, 6) + 3 * eye(6);           % shank 1: 6 channels, 6 sources of its own
+Mb = randn(rs9, 4, 4) + 3 * eye(4);           % shank 2: 4 channels, 4 others
+X9 = [laplacian(rs9, n9, 6) * Ma.', laplacian(rs9, n9, 4) * Mb.'] + (1:10);
+G9 = [1 1 1 1 1 1 2 2 2 2];
+for meth = meths
+    m0 = icaFit(X9, Fs=Fs9, Method=meth);
+    m1 = icaFit(X9, Fs=Fs9, Method=meth, Groups=ones(1, 10));
+    check(isequaln(m0, m1), sprintf('%s: Groups of one group of every channel gives the model without Groups, bit for bit', meth));
+    mg = icaFit(X9, Fs=Fs9, Method=meth, Groups=G9, GroupName="shank");
+    ma = icaFit(X9(:, 1:6), Fs=Fs9, Method=meth);
+    mb = icaFit(X9(:, 7:10), Fs=Fs9, Method=meth);
+    in1 = mg.group == 1; in2 = mg.group == 2;
+    block = all(mg.U(in1, 7:10) == 0, 'all') && all(mg.U(in2, 1:6) == 0, 'all') ...
+        && all(mg.A(7:10, in1) == 0, 'all') && all(mg.A(1:6, in2) == 0, 'all');
+    check(block && max(abs(mg.U * mg.A - eye(10)), [], 'all') < 1e-10, ...
+        sprintf('%s: U and A are block-diagonal, exact zeros off each component''s group, and U * A = I', meth));
+    [dA, pa] = rowMatch(mg.U(in1, 1:6), ma.U);
+    [dB, pb] = rowMatch(mg.U(in2, 7:10), mb.U);
+    fprintf('    %s: each group''s rows vs its own fit: largest relative difference %.2g, %.2g\n', meth, dA, dB);
+    check(dA < 1e-10 && dB < 1e-10, sprintf('%s: each group''s unmixing rows are those of a fit of its columns alone', meth));
+    ia = find(in1); ib = find(in2);
+    measOK = max(abs(mg.measures.breadth(ia) - ma.measures.breadth(pa))) < 1e-10 ...
+        && max(abs(mg.measures.breadth(ib) - mb.measures.breadth(pb))) < 1e-10 ...
+        && max(abs(mg.measures.carCorr(ia) - ma.measures.carCorr(pa))) < 1e-8 ...
+        && max(abs(mg.measures.carCorr(ib) - mb.measures.carCorr(pb))) < 1e-8;
+    check(measOK, sprintf('%s: breadth and carCorr are measured within the group: those of its own fit', meth));
+    check(issorted(mg.measures.varShare, 'descend') && abs(sum(mg.measures.varShare) - 1) < 1e-10 ...
+        && isequal(size(mg.channelShare), [10 10]) && all(mg.channelShare(7:10, in1) == 0, 'all'), ...
+        sprintf('%s: the groups'' components are ordered together by variance (shares over all the channels, summing to 1)', meth));
+    gf = mg.groupFits;
+    fieldsOK = isequal(mg.groups, [1 2]) && isequal(mg.channelGroup, G9) && isequal(size(mg.group), [10 1]) ...
+        && nnz(in1) == 6 && numel(gf) == 2 && isequal([gf.label], [1 2]) && isequal(gf(2).channels, 7:10) ...
+        && isequal([gf.rank], [6 4]) && mg.rank == 10 && mg.nComponents == 10 && mg.converged ...
+        && isequal(mg.options.Groups, G9) && isequal(size(mg.options.RankTolerance), [1 2]) ...
+        && ~isfield(m0, 'groups') && ~isfield(m0.options, 'Groups');
+    check(fieldsOK, sprintf(['%s: groups, channelGroup, group, groupFits (label, channels, rank), rank and ' ...
+        'nComponents summed, options.Groups; none of them without Groups'], meth));
+    m5 = icaFit(X9, Fs=Fs9, Method=meth, Groups=G9, NumComponents=5);
+    check(isequal(accumarray(m5.group, 1).', [5 4]), ...
+        sprintf('%s: NumComponents 5 is per group, a group of 4 channels keeping its 4 (no error)', meth));
+end
+meth = meths(1);
+mN = icaFit(X9, Fs=Fs9, Method=meth, Groups=[2 2 2 2 2 2 1 1 1 NaN]);
+one = find(mN.group == 3);
+check(isequaln(mN.groups, [1 2 NaN]) && isscalar(one) && isnan(mN.measures.breadth(one)) && isnan(mN.measures.carCorr(one)) ...
+    && nnz(mN.A(:, one)) == 1 && mN.A(10, one) > 0 && ~ismember(one, icaSuggest(mN, struct('Breadth', 0.8, 'CarCorr', 0.8))), ...
+    sprintf(['%s: groups in ascending order, NaN last; a group of one channel has one component, on that channel, ' ...
+    'its breadth and carCorr NaN, so the global rule never suggests it'], meth));
+Xf = X9; Xf(:, 7:10) = 5;   % shank 2 flat
+mF = icaFit(Xf, Fs=Fs9, Method=meth, Groups=G9);
+check(mF.nComponents == 6 && all(mF.group == 1) && mF.groupFits(2).nComponents == 0 && mF.groupFits(2).rank == 0 ...
+    && all(mF.U(:, 7:10) == 0, 'all'), sprintf('%s: a flat group has no component; the others are fitted', meth));
+check(strcmp(errorId(@() icaFit(repmat(5, 100, 10), Fs=Fs9, Method=meth, Groups=G9)), 'icaFit:Rank'), ...
+    sprintf('%s: every group flat is icaFit:Rank', meth));
+check(strcmp(errorId(@() icaFit(X9, Fs=Fs9, Groups=[1 2])), 'icaFit:Groups') ...
+    && strcmp(errorId(@() icaFit(X9, Fs=Fs9, Groups=[G9(1:9) Inf])), 'icaFit:Groups') ...
+    && strcmp(errorId(@() icaFit(X9, Fs=Fs9, Groups=string(G9))), 'icaFit:Groups'), ...
+    'Groups of the wrong size, with Inf, or not numeric is icaFit:Groups');
+if havePicard
+    msg = '';
+    try
+        icaFit(X9, Fs=Fs9, Method="picard", Groups=G9, GroupName="shank", MaxIterations=2);
+    catch ME
+        msg = ME.message;
+    end
+    check(startsWith(string(msg), "Shank 1 (1 of 2): Picard did not converge"), ...
+        'picard: a fit that does not converge names its group ("Shank 1 (1 of 2): ...")');
+    fr = []; msgs = strings(0, 1);
+    icaFit(X9, Fs=Fs9, Method="picard", Groups=G9, GroupName="shank", ProgressFcn=@hear9);
+    check(~isempty(fr) && all(diff(fr) >= -1e-12) && fr(end) == 1 && any(fr < 0.5) && any(fr >= 0.5 & fr <= 1) ...
+        && any(startsWith(msgs, "ICA, shank 1 (1 of 2), fitting")) && any(startsWith(msgs, "ICA, shank 2 (2 of 2), fitting")), ...
+        'picard: the progress goes from 0 to 1 over the groups, never back, naming each group');
+end
+    function hear9(f, m)
+        fr(end + 1) = f;
+        msgs(end + 1, 1) = string(m);
+    end
+
+fprintf('\n== 10. the distance taper ==\n');
+mt = icaFit(X9, Fs=Fs9, Method=meths(1), Groups=G9);
+xy = [zeros(10, 1), (0:9).' * 20];    % one column of sites, 20 um apart
+R = [1 3];
+[P0, UR0, AR0, T0] = icaProjection(mt, R);
+[Pz, URz, ARz, Tz] = icaProjection(mt, R, TaperUm=0, Positions=xy);
+check(isequal(P0, Pz) && isequal(UR0, URz) && isequal(AR0, ARz) && isequal(T0, ones(10, 2)) && isequal(Tz, T0), ...
+    'TaperUm 0 is the projection without a taper, bit for bit; T is all 1');
+[P1, UR1, AR1, T1] = icaProjection(mt, R, TaperUm=40, Positions=xy);
+[~, pk] = max(abs(AR0), [], 1);
+want = exp(-((0:9).' * 20 - xy(pk, 2).').^2 / (2 * 40^2));
+check(max(abs(T1 - want), [], 'all') < 1e-15 && isequal(UR1, UR0) && isequal(AR1, AR0 .* T1) ...
+    && norm(P1 - (eye(10) - AR1 * UR1)) < 1e-15 && all(T1(sub2ind(size(T1), pk, 1:2)) == 1), ...
+    'T is exp(-d^2 / 2 sigma^2) from each component''s peak channel (1 there), AR = A(:, R) .* T, UR untouched');
+xyN = xy; xyN(2, :) = NaN; xyN(pk(2), :) = NaN;
+[~, ~, ~, TN] = icaProjection(mt, R, TaperUm=40, Positions=xyN);
+check(TN(2, 1) == 1 && all(TN(:, 2) == 1) && TN(pk(1), 1) == 1, ...
+    'a channel without a position keeps its whole share, and so does every channel of a component whose peak has none');
+k1 = find(mt.group == 1, 1);   % a component of shank 1 (channels 1-6): its removal on data, with and without the taper
+[~, URk, ARk] = icaProjection(mt, k1);
+[~, URt, ARt] = icaProjection(mt, k1, TaperUm=20, Positions=xy);
+Y0 = projectRows(X9, URk, ARk);
+Yt = projectRows(X9, URt, ARt);
+[~, p1] = max(abs(mt.A(:, k1)));
+far = abs((1:10) - p1) >= 3;
+check(isequal(Yt(:, p1), Y0(:, p1)) && all(rms(Yt(:, far) - X9(:, far)) <= rms(Y0(:, far) - X9(:, far)) + 1e-12) ...
+    && all(Yt(:, 7:10) == X9(:, 7:10), 'all'), ['on data, the tapered removal is the full one at the peak channel and ' ...
+    'smaller far from it; shank 2 is untouched (its weights are 0)']);
+check(strcmp(errorId(@() icaProjection(mt, R, TaperUm=40)), 'icaProjection:Taper') ...
+    && strcmp(errorId(@() icaProjection(mt, R, TaperUm=40, Positions=xy(1:5, :))), 'icaProjection:Taper') ...
+    && strcmp(errorId(@() icaProjection(mt, R, TaperUm=-1, Positions=xy)), 'icaProjection:Taper') ...
+    && strcmp(errorId(@() icaProjection(mt, R, TaperUm=Inf, Positions=xy)), 'icaProjection:Taper'), ...
+    'TaperUm above 0 without Positions [nChan x 2], negative or Inf is icaProjection:Taper');
+
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0
     error('test_ICADenoise:Failures', '%d checks failed.', nFail);
@@ -636,6 +770,24 @@ function a = amari(G)
 G = abs(G);
 k = size(G, 1);
 a = (sum(sum(G, 2) ./ max(G, [], 2) - 1) + sum(sum(G, 1) ./ max(G, [], 1) - 1)) / (2 * k * (k - 1));
+end
+
+
+function [d, p] = rowMatch(A, B)
+%rowMatch  How closely the rows of A are those of B, in any order: D the
+%   largest relative difference of a row of A from the row of B nearest it,
+%   P those rows (A(i,:) is about B(P(i),:)). D is Inf when the row counts
+%   differ or two rows of A match the same row of B.
+k = size(A, 1);
+p = zeros(1, k);
+d = Inf;
+if size(B, 1) ~= k; return; end
+d = 0;
+for i = 1:k
+    [r, p(i)] = min(vecnorm(B - A(i, :), 2, 2) / norm(A(i, :)));
+    d = max(d, r);
+end
+if numel(unique(p)) < k; d = Inf; end
 end
 
 

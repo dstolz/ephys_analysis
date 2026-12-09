@@ -105,6 +105,17 @@ classdef ICAComponentsDialog < handle
     %     Message      a note shown in red beside the buttons at open (""
     %                  = none), e.g. that the dataset's earlier choice was
     %                  voided by a new model
+    %     Taper        the distance taper the reads give the removed
+    %                  components (EphysDataset.icaTaperKey: um, and x and
+    %                  y, the site of every recording channel; [] = none,
+    %                  the default): the variance removed per channel is
+    %                  then each component's share times its taper squared
+    %                  (icaProjection), and the line under the table says so
+    %
+    %   A model fitted shank by shank (ST.groups, ST.group: ICA.Groups
+    %   "shank", icaFit's Groups) has a Shank column after #, the
+    %   component's shank (NaN: the channels off the probe), and the weights
+    %   panel's title names it; its weights are 0 off that shank.
     %
     %   The window stays above the other windows (WindowStyle
     %   "alwaysontop") but is not modal: the app stays usable beside it, so
@@ -153,7 +164,9 @@ classdef ICAComponentsDialog < handle
     %   Methods, the paths the controls take: tick(K, TF), select(K),
     %   showWeights(MODE), showTime(MODE), goToPeak, suggest, clear, remove
     %   (the ticked numbers), setStretch(TIME, WINDOW), fitAgain, save,
-    %   cancel, isOpen.
+    %   cancel, isOpen; setTaper(TAPER) takes a new distance taper (as the
+    %   option Taper) while the window is open, as the app's Distance taper
+    %   is changed.
     %
     %   See also EphysDataset.prepareICA, icaProjection, icaSuggest, ProbePicker,
     %   LocalReferenceDialog, EphysPipelineApp.
@@ -178,10 +191,11 @@ classdef ICAComponentsDialog < handle
         ArtifactAverage = []                       % the shown component's average around the onsets, as drawn: t, mean, sem, n, total ([] = not drawn)
         SpikeLike (1,:) double = zeros(1, 0)       % components that look like a neuron rather than noise (icaSpikeLike)
         Warnings (1,:) string = string.empty(1, 0) % what to check before saving (does not turn Save off)
+        Taper = []                                 % the reads' distance taper (um, x, y; EphysDataset.icaTaperKey), [] = none
     end
 
     properties (Dependent)
-        RemovedShare                               % the share of the fit sample's variance the ticked components carry
+        RemovedShare                               % the share of the fit sample's variance the ticked components carry (as the taper leaves it)
     end
 
     properties
@@ -246,8 +260,10 @@ classdef ICAComponentsDialog < handle
                 opts.Parent = []
                 opts.Visible (1,1) logical = true
                 opts.Message (1,1) string = ""
+                opts.Taper = []
             end
             ICAComponentsDialog.checkState(st);
+            obj.Taper = ICAComponentsDialog.usableTaper(opts.Taper);
             obj.NumChannels = opts.NumChannels;
             if ~(obj.NumChannels > 0); obj.NumChannels = Inf; end
             obj.NumSamples = opts.NumSamples;
@@ -295,7 +311,13 @@ classdef ICAComponentsDialog < handle
 
         function v = get.RemovedShare(obj)
             m = obj.measures();
-            v = sum(m.varShare(obj.Ticked));
+            if isempty(obj.Taper)
+                v = sum(m.varShare(obj.Ticked));
+                return
+            end
+            A = double(obj.State.A);   % under the taper each component loses sum(A.^2 .* T.^2) of its sum(A.^2)
+            f = reshape(sum(A.^2 .* obj.taperWeights().^2, 1) ./ sum(A.^2, 1), [], 1);
+            v = sum(m.varShare(obj.Ticked) .* f(obj.Ticked));
         end
 
         function tf = isOpen(obj)
@@ -324,6 +346,18 @@ classdef ICAComponentsDialog < handle
             obj.Changed = true;
             obj.refresh();
             obj.notifyChange();
+        end
+
+        function setTaper(obj, tk)
+            %setTaper  Take the reads' distance taper TK (as the option Taper: um, x, y; [] = none) and show what it leaves.
+            %   The variance removed (RemovedShare, the line under the
+            %   table and the removed view of the weights panel) follows;
+            %   the ticks, the model and the component shown are kept.
+            if obj.Done; return; end
+            tk = ICAComponentsDialog.usableTaper(tk);
+            if isequal(tk, obj.Taper); return; end
+            obj.Taper = tk;
+            obj.refresh();
         end
 
         function select(obj, k)
@@ -749,6 +783,48 @@ classdef ICAComponentsDialog < handle
             end
         end
 
+        function s = shankOf(obj)
+            %shankOf  Each component's shank, a column (NaN: the channels off the probe); [] for a model not fitted shank by shank.
+            s = [];
+            st = obj.State;
+            n = obj.numComponents();
+            if ~(isfield(st, 'groups') && isfield(st, 'group') && numel(st.group) == n && numel(st.groups) > 1)
+                return
+            end
+            g = double(st.groups);
+            s = reshape(g(double(st.group)), [], 1);
+        end
+
+        function layoutColumns(obj, withShank)
+            %layoutColumns  The table's column names, widths and editable flags, with the Shank column or without.
+            names = {'Remove', '#', 'Variance (%)', 'Breadth', 'Kurtosis', 'Line ratio', 'CAR corr.', ...
+                'Artifact ratio', 'Spike band (%)', 'Suggested'};
+            widths = {60, 36, 84, 66, 66, 70, 70, 86, 94, 'auto'};
+            if withShank
+                names = [names(1:2), {'Shank'}, names(3:end)];
+                widths = [widths(1:2), {50}, widths(3:end)];
+            end
+            t = obj.Ctl.Table;
+            if isequal(t.ColumnName(:).', names); return; end
+            t.ColumnName = names;
+            t.ColumnWidth = widths;
+            t.ColumnEditable = [true false(1, numel(names) - 1)];
+        end
+
+        function T = taperWeights(obj)
+            %taperWeights  [nFitted x nComp]: the share of each component each channel loses under the reads' taper (all 1 without one).
+            st = obj.State;
+            ch = reshape(double(st.channels), [], 1);
+            n = obj.numComponents();
+            T = ones(numel(ch), n);
+            tk = obj.Taper;
+            if isempty(tk) || n == 0; return; end
+            xy = NaN(numel(ch), 2);
+            in = ch >= 1 & ch <= numel(tk.x);
+            xy(in, :) = [reshape(double(tk.x(ch(in))), [], 1), reshape(double(tk.y(ch(in))), [], 1)];
+            [~, ~, ~, T] = icaProjection(st, 1:n, TaperUm=tk.um, Positions=xy);
+        end
+
         function onTableEdit(obj, e)
             if obj.Done || isempty(e.Indices); return; end
             D = obj.Ctl.Table.Data;
@@ -786,6 +862,11 @@ classdef ICAComponentsDialog < handle
             T = table(obj.Ticked, (1:n).', 100 * m.varShare, m.breadth, m.kurtosis, m.lineRatio, m.carCorr, ...
                 m.artifactRatio, 100 * m.spikeBand, sug, 'VariableNames', {'Remove', 'Component', 'Variance', ...
                 'Breadth', 'Kurtosis', 'LineRatio', 'CARCorr', 'ArtifactRatio', 'SpikeBand', 'Suggested'});
+            shank = obj.shankOf();
+            if ~isempty(shank)   % fitted shank by shank: each component's shank, after its number
+                T = addvars(T, shank, 'After', 'Component', 'NewVariableNames', 'Shank');
+            end
+            obj.layoutColumns(~isempty(shank));
             obj.Ctl.Table.Data = TableSort.apply(T, obj.Sort);
             obj.styleTable();
 
@@ -830,13 +911,14 @@ classdef ICAComponentsDialog < handle
             D = t.Data;
             if ~istable(D) || height(D) == 0; return; end
             amber = uistyle("FontColor", ICAComponentsDialog.Amber);
+            col = @(name) find(strcmp(D.Properties.VariableNames, name), 1);   % a Shank column moves the others
             rows = find(D.Suggested ~= "");
             if ~isempty(rows)
-                addStyle(t, amber, "cell", [rows, repmat(10, numel(rows), 1)]);
+                addStyle(t, amber, "cell", [rows, repmat(col('Suggested'), numel(rows), 1)]);
             end
             rows = find(ismember(D.Component, obj.SpikeLike));
             if ~isempty(rows)
-                addStyle(t, amber, "cell", [rows, repmat(9, numel(rows), 1)]);
+                addStyle(t, amber, "cell", [rows, repmat(col('SpikeBand'), numel(rows), 1)]);
             end
             if ~isempty(obj.Selected)
                 r = find(D.Component == obj.Selected, 1);
@@ -851,6 +933,11 @@ classdef ICAComponentsDialog < handle
             n = obj.numComponents();
             nCh = numel(obj.State.channels);
             t = string(sprintf("%d component(s) fitted on %d channel(s)", n, nCh));
+            shank = obj.shankOf();
+            if ~isempty(shank)
+                t = t + sprintf(", each of %d shank(s) on its own", numel(unique(shank(~isnan(shank)))));
+                if any(isnan(shank)); t = t + " (and the channels off the probe together)"; end
+            end
             rk = NaN;
             if isfield(obj.State, 'rank') && isscalar(obj.State.rank); rk = double(obj.State.rank); end
             if isfinite(rk) && rk < nCh
@@ -863,6 +950,10 @@ classdef ICAComponentsDialog < handle
             r = obj.remove();
             t = t + sprintf(". %d ticked to remove, carrying %.1f%% of the fit sample's variance.", ...
                 numel(r), 100 * obj.RemovedShare);
+            if ~isempty(obj.Taper)
+                t = t + sprintf(" Taken out with a %g µm distance taper: in full at a component's peak site, " + ...
+                    "less with distance from it.", obj.Taper.um);
+            end
             switch obj.How
                 case "suggested"; t = t + " Choice: as the rules suggest.";
                 case "manual";    t = t + " Choice: set by hand.";
@@ -958,14 +1049,17 @@ classdef ICAComponentsDialog < handle
                 obj.paintNone(msg);
                 return
             end
-            v = min(max(sum(double(st.channelShare(:, obj.Ticked)), 2), 0), 1);   % a fixed scale, so tick sets compare
+            T = obj.taperWeights();   % all 1 without a taper
+            v = min(max(sum(double(st.channelShare(:, obj.Ticked)) .* T(:, obj.Ticked).^2, 2), 0), 1);   % a fixed scale, so tick sets compare
             nTick = nnz(obj.Ticked);
             if nTick == 0
                 obj.Ctl.WeightsTitle.Text = "No component ticked: nothing is removed from any channel.";
             else
                 [mx, im] = max(v);
+                tapered = "";
+                if ~isempty(obj.Taper); tapered = sprintf(", with the %g µm taper", obj.Taper.um); end
                 obj.Ctl.WeightsTitle.Text = sprintf("Variance the %d ticked component(s) remove from each channel " + ...
-                    "(white 0%%, red 100%%; largest %.0f%% on ch %d; fit sample)", nTick, 100 * mx, ch(im));
+                    "(white 0%%, red 100%%; largest %.0f%% on ch %d; fit sample%s)", nTick, 100 * mx, ch(im), tapered);
             end
             if ~isempty(obj.Picker)
                 S = obj.Picker.Sites;
@@ -990,8 +1084,15 @@ classdef ICAComponentsDialog < handle
             w = double(st.A(:, k));
             m = max(abs(w));
             if ~(m > 0); m = 1; end
-            obj.Ctl.WeightsTitle.Text = sprintf("Component %d: mixing weight on each channel " + ...
-                "(blue negative, white 0, red positive; largest %.3g)", k, m);
+            shank = obj.shankOf();
+            on = "";
+            if ~isempty(shank) && isnan(shank(k))
+                on = " (the channels off the probe)";
+            elseif ~isempty(shank)
+                on = sprintf(" (shank %g)", shank(k));
+            end
+            obj.Ctl.WeightsTitle.Text = sprintf("Component %d%s: mixing weight on each channel " + ...
+                "(blue negative, white 0, red positive; largest %.3g)", k, on, m);
             ch = reshape(double(st.channels), [], 1);
             if ~isempty(obj.Picker)
                 S = obj.Picker.Sites;
@@ -1309,6 +1410,14 @@ classdef ICAComponentsDialog < handle
     end
 
     methods (Static, Access = private)
+        function tk = usableTaper(tk)
+            %usableTaper  TK when it is a taper (a struct of um > 0, x and y); [] otherwise (none).
+            if ~(isstruct(tk) && isscalar(tk) && all(isfield(tk, {'um', 'x', 'y'})) ...
+                    && isnumeric(tk.um) && isscalar(tk.um) && tk.um > 0)
+                tk = [];
+            end
+        end
+
         function checkState(st)
             %checkState  ST is an ICA state the window can show: U, A, mean, channels and Fs that agree.
             ok = isstruct(st) && isscalar(st) && all(isfield(st, {'U', 'A', 'mean', 'channels', 'Fs'}));

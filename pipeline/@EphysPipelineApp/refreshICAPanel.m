@@ -6,8 +6,8 @@ function refreshICAPanel(obj)
 %   Convergence tolerance only while Method's default is unticked (ticked,
 %   it shows the method's own, icaFit's (icaSolverDefaults): 1e-7 for
 %   Picard, 1e-6 for RICA), Max iterations likewise (its method's own: 500
-%   for Picard, 1000 for RICA), Keep a fit that did not converge whenever
-%   ICA is on,
+%   for Picard, 1000 for RICA), Keep a fit that did not converge, Fit and
+%   Distance taper whenever ICA is on,
 %   Fit on only for Picard (RICA always fits on the CPU; the value is kept);
 %   ICA components... only with a dataset, Fit ticked only with a scanned
 %   project. The line below says the active
@@ -33,7 +33,7 @@ onOff = @(tf) matlab.lang.OnOffSwitchState(logical(tf));
 on = logical(obj.ICAEnableCheckBox.Value);
 set([obj.ICAMethodDropDown, obj.ICAComponentsAutoCheckBox, obj.ICAHighpassField, ...
     obj.ICAToleranceDefaultCheckBox, obj.ICAMaxIterDefaultCheckBox, obj.ICAKeepUnconvergedCheckBox, ...
-    obj.ICASelectionDropDown], 'Enable', onOff(on));
+    obj.ICASelectionDropDown, obj.ICAGroupsDropDown, obj.ICATaperField], 'Enable', onOff(on));
 obj.ICAComponentsField.Enable = onOff(on && ~obj.ICAComponentsAutoCheckBox.Value);
 obj.ICAToleranceField.Enable = onOff(on && ~obj.ICAToleranceDefaultCheckBox.Value);
 obj.ICAMaxIterField.Enable = onOff(on && ~obj.ICAMaxIterDefaultCheckBox.Value);
@@ -94,6 +94,9 @@ if how == "" && ~isempty(d.ICARemove)
 end
 if ~isnan(nComp)
     txt = sprintf("%s: %d components", d.Name, nComp);
+    if isfield(st, 'groups') && numel(st.groups) > 1   % fitted shank by shank (ICA.Groups "shank")
+        txt = txt + sprintf(" (%d shanks, each fitted on its own)", nnz(~isnan(st.groups)));
+    end
     if unconverged
         txt = txt + " (kept though the fit did not converge)";
     end

@@ -5,7 +5,7 @@ function I = gatherICASection(obj)
 %   their values. Automatic (components) is NumComponents NaN; Method's
 %   default (convergence tolerance) is Tolerance NaN, and Method's default
 %   (max iterations) is MaxIterations NaN. Keep a fit that did not converge
-%   is KeepUnconverged.
+%   is KeepUnconverged, Fit is Groups and Distance taper is TaperUm.
 %
 %   See also applyICASection, refreshICAPanel, buildArtifactsTab.
 I = obj.Config.ICA;
@@ -30,4 +30,6 @@ if ~obj.ICAMaxIterDefaultCheckBox.Value
     I.MaxIterations = obj.ICAMaxIterField.Value;
 end
 I.KeepUnconverged = logical(obj.ICAKeepUnconvergedCheckBox.Value);
+I.Groups = string(obj.ICAGroupsDropDown.Value);
+I.TaperUm = obj.ICATaperField.Value;
 end

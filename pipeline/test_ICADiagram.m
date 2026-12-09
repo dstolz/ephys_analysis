@@ -10,7 +10,8 @@ function test_ICADiagram()
 %        components, fit, picking rule and the controls that set them as
 %        its target (a convergence tolerance and an iteration limit only
 %        when set, not the method's own; "a fit that did not converge is
-%        kept" only with KeepUnconverged); the dataset's state (not reviewed / removed, by hand
+%        kept" only with KeepUnconverged; "each shank fitted on its own"
+%        only with Groups "shank", the taper only above 0); the dataset's state (not reviewed / removed, by hand
 %        or suggested) from its properties only; each amplifier signal's
 %        head says whether it takes ICA from its <TYPE>_ICA tick, ahead of
 %        the reference; Sorting, Spikes and the .bin say they read denoised
@@ -24,11 +25,14 @@ function test_ICADiagram()
 %        KeepUnconverged, Selection,
 %        LineHz, the Suggest_* rules or a Tolerance that is the method's
 %        own, but with LineHz and the rules while the first read is still
-%        to suggest (Selection "auto", never reviewed); the envelope's
+%        to suggest (Selection "auto", never reviewed); Groups changes it
+%        (another model), TaperUm too (what is taken out) but keeps the
+%        model and the choice; the envelope's
 %        cache file and header say ICA first ("ICA (2 removed)")
 %     5. EphysTraceSource.components: each component's activity is the
 %        recording as stored less the mean times U.' .* g, the same read in
-%        pieces; its envelope <Name>_envelope_components.dat (one level) is
+%        pieces; a model fitted shank by shank takes g over each
+%        component's own shank; its envelope <Name>_envelope_components.dat (one level) is
 %        the min / max of what it reads; another model changes its key and
 %        stamp; the recording's key is unchanged and forDataset leaves it out
 %   Needs the Signal Processing and the Statistics and Machine Learning
@@ -123,6 +127,13 @@ check(~contains(htmlD, "convergence tolerance") && ~contains(htmlD, "iterations"
     && contains(htmlD, "ICAKeepUnconvergedCheckBox"), ...
     ['the method''s own tolerance and iteration limit, and KeepUnconverged off, are not said; a value set is, ' ...
      'and the box''s controls include their fields']);
+cfgG = cfg1; cfgG.ICA.Groups = "shank"; cfgG.ICA.TaperUm = 40;
+htmlG = string(PipelineDiagram.detail(cfgG, d));
+check(~contains(htmlD, "each shank fitted on its own") && ~contains(htmlD, "tapered") ...
+    && contains(htmlG, "each shank fitted on its own") && contains(htmlG, "tapered with distance from each component's peak (40 ") ...
+    && contains(htmlD, "ICAGroupsDropDown,ICATaperField"), ...
+    ['Groups "all" and no taper are not said; "shank" and a taper are, and the box''s controls include Fit and ' ...
+     'Distance taper']);
 check(contains(htmlD, "not reviewed: a run stops until components are picked"), ...
     'the active dataset with no choice: not reviewed');
 d.ICARemove = [1 2 3 7];
@@ -209,8 +220,12 @@ end
 check(kept, ['components chosen: what keeps the model and the choice keeps the ICA hash (so the envelope): ' ...
     'Device, MaxIterations, KeepUnconverged, Selection, LineHz, the Suggest_* rules, a Tolerance that is the ' ...
     'method''s own']);
+heldT = d.ICAState;
+check(appliedICAWith(srcP, 'TaperUm', 30) ~= h2 && srcP.appliedICA() == h2 && isequal(d.ICARemove, [1 2]) ...
+    && isequaln(d.ICAState, heldT), ...
+    'TaperUm changes the ICA hash (what is taken out), and keeps the model and the choice');
 fits = {'Method', "picard"; 'NumComponents', 3; 'FitHighpassHz', 2; 'FitSegmentSec', 2; 'FitSamples', 5000; ...
-    'Tolerance', 1e-4};
+    'Tolerance', 1e-4; 'Groups', "shank"};
 moved = h1 ~= h2;
 for k = 1:size(fits, 1)
     moved = moved && appliedICAWith(srcP, fits{k, 1}, fits{k, 2}) ~= h2;
@@ -261,6 +276,16 @@ check(isequal(size(Y1), [300 nComp]) && tol(Y1, E1), ...
 srcC.ReadValues = 64 * d.NumChannels;   % pieces of 64 rows: a read of 300 spans five
 Y2 = double(srcC.read(100, 300));
 check(tol(Y2, E1), 'a read longer than its pieces of the recording is the same product, piece by piece');
+stG = st;                            % as if fitted shank by shank: components alternating between two shanks
+stG.groups = [1 2];
+stG.group = 1 + mod((0:nComp - 1).', 2);
+stG.channelGroup = 1 + (1:numel(chF) > 4);
+stG.key = "a_shank_model";
+nIn = [nnz(stG.channelGroup == 1); nnz(stG.channelGroup == 2)];
+gG = sqrt(sum(A .^ 2, 1) ./ nIn(stG.group).');
+YG = double(EphysTraceSource.components(d, stG).read(100, 300));
+check(tol(YG, (Xs(:, chF) - mu) * (U.' .* gG)), ...
+    'a model fitted shank by shank: each component''s RMS weight is taken over its own shank''s channels');
 srcC.ReadValues = 2^23;
 check(endsWith(EphysTraceEnvelope.fileFor(srcC), d.Name + "_envelope_components.dat") ...
     && isequal(EphysTraceEnvelope.blocksFor(srcC), max(1, floor(nS / EphysTraceEnvelope.StripBlocks))), ...

@@ -7,7 +7,10 @@ function X = applyICA(obj, X)
 %   share, sample by sample:
 %       Y(:, ch) = X(:, ch) - (X(:, ch) * UR') * AR'
 %   with UR = U(ICARemove, :) and AR = A(:, ICARemove) of the model
-%   (icaProjection), the same as X(:, ch) * P' with P = I - AR * UR. The
+%   (icaProjection), the same as X(:, ch) * P' with P = I - AR * UR. While
+%   ICA.TaperUm is above 0, AR is tapered by each channel's distance from
+%   the component's peak site (icaTaper: the probe's site positions;
+%   icaProjection's TaperUm), so a channel far from it loses less. The
 %   other channels (ExcludeChannels and the bad channels in force when the
 %   model was fitted) are returned unchanged. No mean is subtracted: the
 %   projection is linear and memoryless, so the result does not depend on
@@ -69,7 +72,8 @@ if ~isfloat(X)
     error('EphysDataset:applyICA:NotFloat', ...
         'applyICA takes double or single data (microvolts), not %s: the result would be rounded.', class(X));
 end
-[~, UR, AR] = icaProjection(st, R);   % UR [r x g], AR [g x r]
+t = obj.icaTaper(st);
+[~, UR, AR] = icaProjection(st, R, TaperUm=t.um, Positions=t.xy);   % UR [r x g], AR [g x r] (tapered)
 cls = class(X);
 Xg = double(X(:, ch));                % [n x g], the fitted channels
 S = zeros(size(Xg, 1), numel(R));     % the removed components' time courses, [n x r]

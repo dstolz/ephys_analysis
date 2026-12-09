@@ -27,5 +27,7 @@ if ~isnan(I.MaxIterations)
     obj.setControlValue(obj.ICAMaxIterField, I.MaxIterations, "ICA.MaxIterations");
 end
 obj.ICAKeepUnconvergedCheckBox.Value = logical(I.KeepUnconverged);
+obj.setDropIfMember(obj.ICAGroupsDropDown, I.Groups, "ICA.Groups");
+obj.setControlValue(obj.ICATaperField, I.TaperUm, "ICA.TaperUm");
 obj.refreshICAPanel();
 end

@@ -45,6 +45,15 @@ function test_ICAComponentsDialog()
 %        50 onsets, the notes when there is nothing to draw
 %    12. the Spike band (%) column before Suggested; a neuron-like component
 %        (icaSpikeLike) ticked: a warning, its cell amber, Save still on
+%    13. a model fitted shank by shank (groups, group): the Shank column
+%        after #, the summary and the weights' title name the shank (or the
+%        channels off the probe), the amber cell follows its column; one
+%        group, no column. Taper: the removed share per channel is
+%        channelShare times the taper squared (colors, title),
+%        RemovedShare each ticked varShare times what its taper leaves,
+%        the summary names it; um 0 is no taper; setTaper on an open
+%        window: all of these follow, the ticks and the component shown
+%        kept, and [] takes the taper away
 %   Every window is built hidden (Visible=false), never waiting on a person
 %   (no uiwait, no alert), and deleted when its section ends.
 %   Needs the Signal Processing Toolbox (pwelch) and icaSuggest /
@@ -687,6 +696,88 @@ dlg.tick(2, false);
 check(isempty(dlg.Warnings) && string(dlg.Ctl.Warnings.Text) == "", 'unticked: the warning goes');
 dlg.save();
 check(numel(saved) == 1, 'Save works with a warning shown or not');
+windows = {};
+
+fprintf('\n== 13. a model fitted shank by shank; the distance taper ==\n');
+stG = stB;                                     % components 1 and 3 on shank 1, 2 and 4 on shank 2
+stG.groups = [1 2];
+stG.group = [1; 2; 1; 2];
+stG.channelGroup = [1 1 1 2 2 2];
+dlg = openDlg(stG, ReadFcn=@readX, Rules=rules);
+names = string(dlg.Ctl.Table.ColumnName);
+vars = string(dlg.Ctl.Table.Data.Properties.VariableNames);
+D = sortrows(dlg.Ctl.Table.Data, 'Component');
+check(numel(names) == 11 && names(3) == "Shank" && vars(3) == "Shank" && isequal(D.Shank, [1; 2; 1; 2]) ...
+    && names(10) == "Spike band (%)" && names(11) == "Suggested" && numel(dlg.Ctl.Table.ColumnWidth) == 11, ...
+    'a Shank column after #, each component''s shank; the other columns after it');
+check(contains(string(dlg.Ctl.Summary.Text), "4 component(s) fitted on 6 channel(s), each of 2 shank(s) on its own"), ...
+    'the summary: each shank fitted on its own');
+dlg.select(2);
+check(contains(string(dlg.Ctl.WeightsTitle.Text), "Component 2 (shank 2): mixing weight"), 'the weights'' title names the shank');
+dlg.tick(2);
+Dt = dlg.Ctl.Table.Data;
+r = find(Dt.Component == 2);
+SC = dlg.Ctl.Table.StyleConfigurations;
+amber = false;
+for i = 1:height(SC)
+    if string(SC.Target(i)) == "cell" && any(ismember(SC.TargetIndex{i}, [r 10], 'rows'))
+        amber = true;
+    end
+end
+check(amber, 'the amber Spike band cell moves with its column (10th, after Shank)');
+windows = {};
+stG.groups = [1 NaN];
+dlg = openDlg(stG, ReadFcn=@readX);
+dlg.select(2);
+D = sortrows(dlg.Ctl.Table.Data, 'Component');
+check(isequaln(D.Shank, [1; NaN; 1; NaN]) && contains(string(dlg.Ctl.Summary.Text), "(and the channels off the probe together)") ...
+    && contains(string(dlg.Ctl.WeightsTitle.Text), "Component 2 (the channels off the probe)"), ...
+    'the channels off the probe: Shank NaN, the summary and the title say so');
+windows = {};
+stG.groups = 1;
+stG.group = ones(nC, 1);
+dlg = openDlg(stG, ReadFcn=@readX);
+check(~ismember("Shank", string(dlg.Ctl.Table.Data.Properties.VariableNames)) && numel(dlg.Ctl.Table.ColumnName) == 10, ...
+    'one group: no Shank column');
+windows = {};
+
+tk = struct('um', 30, 'x', probe.xc, 'y', probe.yc);   % EphysDataset.icaTaperKey: every recording channel's site
+[~, ~, ~, Tk] = icaProjection(stS, 1:nC, TaperUm=30, Positions=[probe.xc(ch).', probe.yc(ch).']);
+vT = sum(cs(:, [1 3]) .* Tk(:, [1 3]).^2, 2);
+[vmax, imax] = max(vT);
+f = sum(A.^2 .* Tk.^2, 1) ./ sum(A.^2, 1);
+dlg = openDlg(stS, Probe=probe, ReadFcn=@readX, Taper=tk);
+dlg.tick([1 3]);
+dlg.showWeights("removed");
+t = string(dlg.Ctl.WeightsTitle.Text);
+Sx = dlg.Picker.Sites;
+C = dlg.Picker.siteColors();
+want = cmap(round((vT + 1) / 2 * 255) + 1, :);
+[~, j] = ismember(ch, Sx.channel);
+check(isequal(dlg.Taper, tk) && any(Tk(:, [1 3]) < 0.5, 'all') && max(abs(C(j, :) - want), [], 'all') <= 1e-12 ...
+    && contains(t, sprintf("largest %.0f%% on ch %d", 100 * vmax, ch(imax))) && contains(t, "with the 30 ") && contains(t, "m taper"), ...
+    'Taper: the removed share per channel is channelShare times the taper squared (icaProjection), the title says so');
+check(abs(dlg.RemovedShare - sum(M.varShare([1 3]) .* f([1 3]).')) <= 1e-15 && dlg.RemovedShare < sum(M.varShare([1 3])) ...
+    && contains(string(dlg.Ctl.Summary.Text), "m distance taper: in full at a component's peak site"), ...
+    'RemovedShare: each ticked component''s varShare times the share its taper leaves; the summary names the taper');
+windows = {};
+dlg = openDlg(stS, Probe=probe, ReadFcn=@readX, Taper=struct('um', 0, 'x', probe.xc, 'y', probe.yc));
+dlg.tick([1 3]);
+check(isempty(dlg.Taper) && abs(dlg.RemovedShare - sum(M.varShare([1 3]))) <= 1e-15 ...
+    && ~contains(string(dlg.Ctl.Summary.Text), "taper"), 'Taper with um 0: no taper');
+dlg.showWeights("removed");
+dlg.select(2);
+dlg.setTaper(tk);   % the app's Distance taper changed while the window is open
+t = string(dlg.Ctl.WeightsTitle.Text);
+C = dlg.Picker.siteColors();
+check(isequal(dlg.Taper, tk) && abs(dlg.RemovedShare - sum(M.varShare([1 3]) .* f([1 3]).')) <= 1e-15 ...
+    && contains(string(dlg.Ctl.Summary.Text), "m distance taper") && contains(t, "with the 30 ") ...
+    && max(abs(C(j, :) - want), [], 'all') <= 1e-12 && isequal(dlg.remove(), [1 3]) && isequal(dlg.Selected, 2), ...
+    'setTaper: the removed share, the summary and the removed view follow the new taper; the ticks and the component shown are kept');
+dlg.setTaper([]);
+check(isempty(dlg.Taper) && abs(dlg.RemovedShare - sum(M.varShare([1 3]))) <= 1e-15 ...
+    && ~contains(string(dlg.Ctl.Summary.Text), "taper") && ~contains(string(dlg.Ctl.WeightsTitle.Text), "taper"), ...
+    'setTaper([]): no taper again');
 windows = {};
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);

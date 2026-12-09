@@ -12,6 +12,15 @@ function model = icaFit(X, opts)
 %   subtracted, so it does not depend on how the rows are cut into chunks).
 %   icaSuggest picks components by the measures below.
 %
+%   MODEL = icaFit(X, Fs=..., Groups=G) fits each group of channels on its
+%   own (G [1 x nChan], a label per channel: the shanks of a probe, say):
+%   steps 2 to 4 below run on each group's columns alone, and the model is
+%   the groups' models side by side. U and A are block-diagonal: a
+%   component's row of U and column of A are 0 off its group's channels, so
+%   its time course is made from, and removed from, its group's channels
+%   only, and U * A = I still holds. The components of all the groups are
+%   then ordered together (step 5). See Groups below.
+%
 %   Method
 %     1. Center: the mean of the fit rows (those not in Exclude) is
 %        subtracted (MODEL.mean).
@@ -94,6 +103,27 @@ function model = icaFit(X, opts)
 %     and the null directions are left out of the fit: U maps them to 0,
 %     so every projection leaves them as they are. It is not an error.
 %
+%   Groups
+%     G holds a number per channel; the channels with the same number are
+%     fitted together, and those with NaN together as one more group. The
+%     groups go in ascending order of their numbers, NaN last. Each group
+%     has its own rank (its RankTolerance from its own channel count) and
+%     its own whitening and rotation, from the identity as above, so a
+%     group's components are those a fit of its columns alone gives (to
+%     rounding: the time courses are taken through the whole U). Under
+%     Groups, NumComponents is per group: a group keeps at most that many,
+%     and its rank when that is lower (no error); a group without variance
+%     above rounding has no component (an error only when no group has
+%     any). A group of one channel has one component, the channel itself
+%     (nothing to rotate), whose breadth and carCorr are NaN. breadth and
+%     carCorr are measured within the component's group (its channel
+%     count, its channels' mean), so the rules of icaSuggest and
+%     icaSpikeLike mean what they mean without groups; varShare and
+%     channelShare are over all the channels, as without groups. A fit
+%     that does not converge names its group. Without Groups (or with one
+%     group of all the channels) the model is the one icaFit always gave,
+%     bit for bit, without the group fields below.
+%
 %   Inputs
 %     X   [nSamples x nChan], single or double (worked on in double), all
 %         finite: the fit sample, high-passed by the caller (the pipeline
@@ -103,7 +133,14 @@ function model = icaFit(X, opts)
 %     Fs              Hz, required: the sample rate of X.
 %     Method          "picard" (default) | "rica".
 %     NumComponents   NaN (default) = the numerical rank; else an integer
-%                     from 1 to the rank.
+%                     from 1 to the rank (under Groups: per group, at most
+%                     each group's rank).
+%     Groups          [] (default) = all the channels together; else a
+%                     number per channel ([1 x nChan], NaN allowed): the
+%                     groups fitted each on its own (see Groups above).
+%     GroupName       "group" (default): what a group is called in the
+%                     messages ("shank 2 (2 of 4): ..."); the pipeline
+%                     passes "shank".
 %     Exclude         logical [nSamples x 1] (default none): rows left out
 %                     of the fit (manual artifact periods), but measured by
 %                     artifactRatio and included in the spectra.
@@ -220,8 +257,22 @@ function model = icaFit(X, opts)
 %                    on the fit rows each component carries,
 %                    A(i,k)^2 * var(S(:,k)) / var(X(:,i)) (rows sum to at
 %                    most 1; NaN for a channel without variance).
+%     Under Groups (more than one group), also:
+%       groups        [1 x nGroups] the group numbers, ascending (NaN last)
+%       channelGroup  [1 x nChan] each channel's group, an index into groups
+%       group         [nComp x 1] each component's group, an index into groups
+%       groupFits     struct array, one per group: label (its number),
+%                     channels (its columns of X), rank, nComponents,
+%                     converged, convergence, iterations, solver,
+%                     rankTolerance
+%     and options.Groups (G as given), options.RankTolerance [1 x nGroups],
+%     options.Solver the first group's (each group's in groupFits); rank
+%     and nComponents are the groups' sums, converged is true when every
+%     group converged, convergence.value the largest of the groups' and
+%     convergence.message the groups' that did not converge, each named,
+%     iterations the groups' sum (NaN for picard, as without groups).
 %
-%   Errors: icaFit:Fs, :Method, :NumComponents, :Exclude, :SegmentSamples,
+%   Errors: icaFit:Fs, :Method, :NumComponents, :Groups, :Exclude, :SegmentSamples,
 %   :LineHz, :MaxIterations, :Tolerance, :Device, :NonFinite,
 %   :TooFewSamples, :Rank (no variance), :NoPicard, :NoRica,
 %   :NotConverged, :Rica (rica's weights not Z * TransformWeights, as its
@@ -245,6 +296,8 @@ arguments
     opts.Fs (1,1) double = NaN
     opts.Method (1,1) string = "picard"
     opts.NumComponents (1,1) double = NaN
+    opts.Groups = []
+    opts.GroupName (1,1) string = "group"
     opts.Exclude = []
     opts.SegmentSamples (1,1) double = NaN
     opts.LineHz (1,1) double = 60
@@ -260,6 +313,9 @@ if ~ismatrix(X)
 end
 [nS, nCh] = size(X);
 checkOptions(opts, nCh);
+[gi, labels] = channelGroups(opts.Groups, nCh);   % gi [1 x nCh]: each channel's group, an index into labels
+nG = numel(labels);
+grouped = nG > 1;                     % one group of all the channels is the fit without groups
 if ~all(isfinite(X), 'all')
     error('icaFit:NonFinite', 'X must be finite: NaN or Inf samples cannot be fitted.');
 end
@@ -271,9 +327,12 @@ device = fitDevice(opts.Device, opts.Method);
 
 fitRows = ~excl;
 nFit = nnz(fitRows);
-if nFit <= nCh
+nIn = accumarray(gi(:), 1).';         % [1 x nG]: each group's channel count
+if nFit <= max(nIn)
+    largest = '';
+    if grouped; largest = sprintf(' (the largest %s)', opts.GroupName); end
     error('icaFit:TooFewSamples', ['The fit needs more rows than channels: %d row(s) ' ...
-        '(Exclude left out %d) for %d channel(s).'], nFit, nnz(excl), nCh);
+        '(Exclude left out %d) for %d channel(s)%s.'], nFit, nnz(excl), max(nIn), largest);
 end
 
 % 1. Center on the fit rows.
@@ -282,51 +341,44 @@ mu = mean(Xf, 1);
 Xf = Xf - mu;
 varCh = mean(Xf.^2, 1);               % each channel's variance (1/nFit)
 totVar = sum(varCh);
+peak = double(max(abs(X(fitRows, :)), [], 1));   % [1 x nCh]: each channel's largest |X| on the fit rows
 
-% 2. Whiten (PCA). sqrt(latent) is each principal direction's RMS; a
-%    direction counts when its RMS is above rankTol times the size of the
-%    samples (the largest |X| of the fit rows, or the largest direction's
-%    RMS when that is larger): the rounding a sum over the channels leaves
-%    in data of that size. Relative to the largest direction alone is not
-%    enough: channel offsets make the rounding of a null direction (an
-%    average-referenced recording) larger than eps times the signal.
-[coeff, ~, latent] = pca(Xf, 'Centered', false, 'Economy', true, 'Algorithm', 'svd');
-rankTol = 30 * nCh * double(eps(class(X)));
-if isempty(latent) || ~(latent(1) > 0)
-    error('icaFit:Rank', 'The fit sample has no variance: there is nothing to fit.');
-end
-rmsDir = sqrt(max(latent, 0));
-rankAbs = rankTol * max(double(max(abs(X(fitRows, :)), [], 'all')), rmsDir(1));
-r = nnz(rmsDir > rankAbs);
-if r == 0
-    error('icaFit:Rank', 'The fit sample has no variance above rounding: there is nothing to fit.');
-end
-k = r;
-if ~isnan(opts.NumComponents)
-    k = opts.NumComponents;
-    if k > r
-        error('icaFit:NumComponents', ['NumComponents (%d) is above the numerical rank of the ' ...
-            'fit sample (%d of %d channels): a null direction cannot be unmixed.'], k, r, nCh);
+% 2.-4. Whiten, rotate, unmix: once, or each group on its own columns.
+U = zeros(0, nCh);
+A = zeros(nCh, 0);
+compGroup = zeros(1, 0);              % each component's group
+rankAbs = zeros(1, nG);
+for g = 1:nG
+    cols = find(gi == g);
+    if grouped
+        name = groupText(opts.GroupName, labels(g));
+        where = sprintf('%s (%d of %d): ', upperFirst(name), g, nG);
+        prog = groupProgress(opts.ProgressFcn, g, nG, sprintf('%s (%d of %d), ', name, g, nG));
+        [Ug, f, rankAbs(g), device] = unmixGroup(Xf(:, cols), peak(cols), class(X), opts, maxIter, tol, ...
+            device, prog, where, true);
+    else                              % all the channels: no copy of Xf
+        [Ug, f, rankAbs(g), device] = unmixGroup(Xf, peak, class(X), opts, maxIter, tol, ...
+            device, opts.ProgressFcn, '', false);
     end
+    f.label = labels(g);
+    f.channels = cols;
+    fits(g) = f; %#ok<AGROW> one per group
+    kg = size(Ug, 1);
+    if kg == 0; continue; end
+    if grouped
+        U(end + (1:kg), cols) = Ug;
+        A(cols, end + (1:kg)) = pinv(Ug);   % the pseudo-inverse of a block-diagonal U is that of each block
+    else
+        U = Ug;                       % [k x nCh]
+        A = pinv(U);                  % [nCh x k]
+    end
+    compGroup(end + (1:kg)) = g;
 end
-C = coeff(:, 1:k);                    % [nCh x k], orthonormal columns
-Z = Xf * C;                           % [nFit x k]
-sd = sqrt(mean(Z.^2, 1));             % [1 x k]
-Z = Z ./ sd;                          % covariance (1/nFit) exactly I
-Wh = (C ./ sd).';                     % [k x nCh]: Z = Xf * Wh'
-
-% 3. Rotate.
-switch opts.Method
-    case "picard"
-        [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, opts.ProgressFcn, device, opts.KeepUnconverged);
-    case "rica"
-        [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, opts.ProgressFcn, opts.KeepUnconverged);
+k = size(U, 1);
+if k == 0
+    error('icaFit:Rank', ['No %s of the fit sample has variance above rounding: there is nothing ' ...
+        'to fit.'], opts.GroupName);
 end
-clear Z
-
-% 4. Unmixing and mixing.
-U = W * Wh;                           % [k x nCh]
-A = pinv(U);                          % [nCh x k]
 S = Xf * U.';                         % [nFit x k], centered
 
 % 5. Order by variance explained, then the sign of the largest weight.
@@ -336,6 +388,7 @@ share = sum(A.^2, 1) .* varS / totVar;
 U = U(ord, :);
 A = A(:, ord);
 S = S(:, ord);
+compGroup = compGroup(ord);
 [~, im] = max(abs(A), [], 1);
 sg = sign(A(sub2ind(size(A), im, 1:k)));
 sg(sg == 0) = 1;
@@ -350,25 +403,200 @@ if ~isempty(opts.ProgressFcn)
 end
 m = struct();
 m.varShare = (sum(A.^2, 1) .* varS / totVar).';
-m.breadth = (sum(A.^2, 1).^2 ./ (nCh * sum(A.^4, 1))).';
+m.breadth = (sum(A.^2, 1).^2 ./ (nIn(compGroup) .* sum(A.^4, 1))).';   % over the component's group's channels
 m.kurtosis = kurtosis(S).';
-car = mean(Xf, 2);
-if sqrt(mean(car.^2)) > rankAbs
-    m.carCorr = corr(S, car);
+if ~grouped
+    car = mean(Xf, 2);
+    if sqrt(mean(car.^2)) > rankAbs
+        m.carCorr = corr(S, car);
+    else
+        m.carCorr = NaN(k, 1);        % no common average to correlate with
+    end
 else
-    m.carCorr = NaN(k, 1);            % no common average to correlate with
+    m.breadth(nIn(compGroup) == 1) = NaN;   % a group of one channel: no spread to measure
+    m.carCorr = NaN(k, 1);
+    for g = 1:nG                      % each group's components with its own channels' mean
+        comps = find(compGroup == g);
+        if nIn(g) < 2 || isempty(comps); continue; end
+        car = mean(Xf(:, gi == g), 2);
+        if sqrt(mean(car.^2)) > rankAbs(g)
+            m.carCorr(comps) = corr(S(:, comps), car);
+        end
+    end
 end
 clear Xf
 [m.lineRatio, m.artifactRatio, m.spikeBand] = segmentMeasures(X, mu, U, excl, segLen, opts.Fs, opts.LineHz);
 channelShare = A.^2 .* varS ./ varCh.';
 
+[conv, iters, rnk] = groupsTogether(fits);
 options = struct('Method', opts.Method, 'NumComponents', opts.NumComponents, ...
     'SegmentSamples', opts.SegmentSamples, 'LineHz', opts.LineHz, 'MaxIterations', maxIter, ...
-    'Tolerance', tol, 'Device', device, 'RankTolerance', rankTol, 'nExcluded', nnz(excl), 'Solver', solver);
+    'Tolerance', tol, 'Device', device, 'RankTolerance', [fits.rankTolerance], 'nExcluded', nnz(excl), ...
+    'Solver', fits(find([fits.nComponents] > 0, 1)).solver);
+if grouped
+    options.Groups = reshape(double(opts.Groups), 1, []);
+end
 model = struct('schema', 1, 'method', opts.Method, 'options', options, 'Fs', opts.Fs, ...
-    'nSamples', nFit, 'nChannels', nCh, 'nComponents', k, 'rank', r, 'mean', mu, ...
+    'nSamples', nFit, 'nChannels', nCh, 'nComponents', k, 'rank', rnk, 'mean', mu, ...
     'U', U, 'A', A, 'converged', conv.message == "", 'iterations', iters, 'convergence', conv, ...
     'measures', m, 'channelShare', channelShare);
+if grouped
+    model.groups = labels;
+    model.channelGroup = gi;
+    model.group = compGroup(:);
+    model.groupFits = fits;
+end
+end
+
+
+function [gi, labels] = channelGroups(G, nCh)
+%channelGroups  The Groups option as an index per channel GI [1 x nCh] into
+%   LABELS [1 x nGroups], the group numbers ascending, NaN last (the
+%   channels with NaN, together). [] gives one group of all the channels,
+%   labeled NaN.
+if isempty(G)
+    gi = ones(1, nCh);
+    labels = NaN;
+    return
+end
+if ~(isnumeric(G) && isreal(G) && isvector(G) && numel(G) == nCh && ~any(isinf(G)))
+    error('icaFit:Groups', ['Groups must be [] or a number per channel of X (%d of them; NaN allowed, ' ...
+        'not Inf), not %s %s.'], nCh, mat2str(size(G)), class(G));
+end
+G = reshape(double(G), 1, []);
+labels = unique(G(~isnan(G)));
+[~, gi] = ismember(G, labels);
+if any(isnan(G))
+    labels(end + 1) = NaN;
+    gi(isnan(G)) = numel(labels);
+end
+end
+
+
+function t = groupText(name, label)
+%groupText  A group as the messages name it: "shank 2", or "the channels without a shank" for NaN.
+if isnan(label)
+    t = sprintf('the channels without a %s', name);
+else
+    t = sprintf('%s %g', name, label);
+end
+end
+
+
+function t = upperFirst(t)
+%upperFirst  T with its first letter a capital.
+if ~isempty(t); t(1) = upper(t(1)); end
+end
+
+
+function f = groupProgress(progressFcn, g, nG, name)
+%groupProgress  The ProgressFcn of group G of NG: its fraction mapped into
+%   the G-th of NG equal parts of the whole, and NAME ("shank 2 (2 of 4), ")
+%   after the messages' "ICA: ". [] without a ProgressFcn.
+f = [];
+if isempty(progressFcn); return; end
+f = @(frac, msg) progressFcn(((g - 1) + frac) / nG, regexprep(string(msg), '^ICA: ', "ICA, " + name));
+end
+
+
+function [U, f, rankAbs, device] = unmixGroup(Xg, peak, cls, opts, maxIter, tol, device, progressFcn, where, grouped)
+%unmixGroup  Steps 2 to 4 of the help on the centered fit rows XG [nFit x c]
+%   of one group (all the channels without Groups): U [k x c], the group's
+%   unmixing rows; F its fit (a groupFits element, label and channels left
+%   for the caller); RANKABS the RMS below which a principal direction is
+%   rounding. PEAK [1 x c] is each channel's largest |X|, CLS the class of
+%   X. WHERE ("Shank 2 (2 of 4): ", '' without Groups) starts the messages
+%   of a fit that does not converge. GROUPED: a group without variance has
+%   no component and NumComponents above its rank keeps its rank, where
+%   without Groups both are errors.
+c = size(Xg, 2);
+% Whiten (PCA). sqrt(latent) is each principal direction's RMS; a
+% direction counts when its RMS is above rankTol times the size of the
+% samples (the largest |X| of the fit rows, or the largest direction's
+% RMS when that is larger): the rounding a sum over the channels leaves
+% in data of that size. Relative to the largest direction alone is not
+% enough: channel offsets make the rounding of a null direction (an
+% average-referenced recording) larger than eps times the signal.
+[coeff, ~, latent] = pca(Xg, 'Centered', false, 'Economy', true, 'Algorithm', 'svd');
+rankTol = 30 * c * double(eps(cls));
+f = struct('label', NaN, 'channels', zeros(1, 0), 'rank', 0, 'nComponents', 0, 'converged', true, ...
+    'convergence', struct('criterion', "no variance above rounding: nothing to fit", 'value', NaN, ...
+    'threshold', tol, 'message', ""), 'iterations', NaN, 'solver', struct(), 'rankTolerance', rankTol);
+U = zeros(0, c);
+rankAbs = Inf;
+if isempty(latent) || ~(latent(1) > 0)
+    if ~grouped
+        error('icaFit:Rank', 'The fit sample has no variance: there is nothing to fit.');
+    end
+    return
+end
+rmsDir = sqrt(max(latent, 0));
+rankAbs = rankTol * max(max(peak), rmsDir(1));
+r = nnz(rmsDir > rankAbs);
+if r == 0
+    if ~grouped
+        error('icaFit:Rank', 'The fit sample has no variance above rounding: there is nothing to fit.');
+    end
+    return
+end
+k = r;
+if ~isnan(opts.NumComponents)
+    k = opts.NumComponents;
+    if k > r && grouped
+        k = r;                        % per group: at most its rank
+    elseif k > r
+        error('icaFit:NumComponents', ['NumComponents (%d) is above the numerical rank of the ' ...
+            'fit sample (%d of %d channels): a null direction cannot be unmixed.'], k, r, c);
+    end
+end
+C = coeff(:, 1:k);                    % [c x k], orthonormal columns
+Z = Xg * C;                           % [nFit x k]
+sd = sqrt(mean(Z.^2, 1));             % [1 x k]
+Z = Z ./ sd;                          % covariance (1/nFit) exactly I
+Wh = (C ./ sd).';                     % [k x c]: Z = Xg * Wh'
+
+% Rotate.
+switch opts.Method
+    case "picard"
+        [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, progressFcn, device, ...
+            opts.KeepUnconverged, where);
+    case "rica"
+        [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, progressFcn, opts.KeepUnconverged, where);
+end
+clear Z
+U = W * Wh;                           % [k x c]
+f.rank = r;
+f.nComponents = k;
+f.converged = conv.message == "";
+f.convergence = conv;
+f.iterations = iters;
+f.solver = solver;
+end
+
+
+function [conv, iters, rnk] = groupsTogether(fits)
+%groupsTogether  The model's convergence, iterations and rank from its
+%   groups' fits FITS (one without Groups: its own): the criterion and
+%   threshold of the first group with components, the largest value, the
+%   messages of the groups that did not converge (each starts with its
+%   group), the iterations summed (NaN when no group reports any) and the
+%   ranks summed.
+if isscalar(fits)
+    conv = fits.convergence;
+    iters = fits.iterations;
+    rnk = fits.rank;
+    return
+end
+first = find([fits.nComponents] > 0, 1);
+conv = fits(first).convergence;
+c = [fits.convergence];
+conv.value = max([c.value], [], 'omitnan');
+msg = [c.message];
+conv.message = strjoin(msg(msg ~= ""), " ");
+it = [fits.iterations];
+iters = NaN;
+if any(~isnan(it)); iters = sum(it, 'omitnan'); end
+rnk = sum([fits.rank]);
 end
 
 
@@ -476,8 +704,11 @@ end
 end
 
 
-function [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, progressFcn, device, keep)
+function [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, progressFcn, device, keep, where)
 %rotatePicard  Picard-O on the whitened sample Z [nFit x k]; W [k x k], S = Z * W'.
+%   WHERE ('' without Groups) starts the message of a fit that does not
+%   converge (its group). One component (k = 1) has nothing to rotate: W =
+%   1, converged, without a call to Picard.
 %   What picard(Z', 'mode', 'ortho', 'whiten', false, 'w_init', eye(k),
 %   'maxiter', maxIter, 'tol', tol) does, step for step: no centering
 %   (picard's default), eye(k) * Z' (= Z'), picardo with picard's defaults
@@ -492,6 +723,13 @@ function [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, progre
 %   notConverged's: the error, or with KEEP the warning and W as it is.
 solver = struct('function', "picard", 'mode', "ortho", 'whiten', false, 'w_init', "eye", ...
     'maxiter', maxIter, 'tol', tol);
+if size(Z, 2) == 1
+    W = 1;
+    conv = struct('criterion', "max |projected relative gradient| of Picard-O (tanh score)", ...
+        'value', 0, 'threshold', tol, 'message', "");
+    iters = NaN;
+    return
+end
 first = NaN;    % the first iteration's gradient
 best = Inf;     % the smallest so far (kept over a fall-back: the fraction never goes back)
 iterFcn = [];
@@ -519,8 +757,8 @@ conv = struct('criterion', "max |projected relative gradient| of Picard-O (tanh 
     'value', g, 'threshold', tol, 'message', "");
 iters = NaN;
 if ~(g < tol)
-    conv.message = string(sprintf(['Picard did not converge in %d iterations: the largest projected ' ...
-        'gradient is %.3g, above Tolerance %.3g.'], maxIter, g, tol));
+    conv.message = string(sprintf(['%sPicard did not converge in %d iterations: the largest projected ' ...
+        'gradient is %.3g, above Tolerance %.3g.'], where, maxIter, g, tol));
     notConverged(conv.message, sprintf('Raise Tolerance or MaxIterations%s, or fit on more samples.', ...
         limitsWhere()), keep);
 end
@@ -558,16 +796,28 @@ end
 end
 
 
-function [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, progressFcn, keep)
+function [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, progressFcn, keep, where)
 %rotateRica  rica on the whitened sample Z [nFit x k], sign-adaptive, made
 %   orthonormal; W [k x k], S = Z * W'. PROGRESSFCN(FRACTION, MESSAGE)
 %   before each fit (rica has no hook within one). A fit that did not
 %   converge, or signs that did not settle, are notConverged's: the error
 %   at once, or with KEEP noted (the first fit's reason, then the signs')
 %   while the fits go on from the weights reached, and the warning at the
-%   end. Singular weights are an error either way.
+%   end. Singular weights are an error either way. WHERE ('' without
+%   Groups) starts those messages (its group). One component (k = 1) has
+%   nothing to rotate: W = 1, converged, without a call to rica.
 k = size(Z, 2);
 lambda = 10;
+if k == 1
+    W = 1;
+    conv = struct('criterion', "rica: no convergence warning, fewer than MaxIterations iterations in each fit", ...
+        'value', NaN, 'threshold', maxIter, 'message', "");
+    iters = NaN;
+    solver = struct('function', "rica", 'ContrastFcn', "logcosh", 'Lambda', lambda, 'Standardize', false, ...
+        'InitialTransformWeights', "eye", 'IterationLimit', maxIter, 'GradientTolerance', tol, ...
+        'NonGaussianityIndicator', 1, 'fits', 0, 'orthonormalized', true);
+    return
+end
 sigma = ones(k, 1);
 Wt = eye(k);                          % TransformWeights [k x k]: features = Z * Wt
 iters = 0;
@@ -594,7 +844,7 @@ while ~settled && rounds < 5
     iters = iters + n;
     perFit = max(perFit, n);
     if (hitLimit || contains(lower(string(wmsg) + " " + string(wid)), ["converge" "iteration"])) && isempty(why)
-        what = string(sprintf('rica did not converge in %d iterations (fit %d)%s.', maxIter, rounds, warnText(wmsg)));
+        what = string(sprintf('%srica did not converge in %d iterations (fit %d)%s.', where, maxIter, rounds, warnText(wmsg)));
         if ~keep
             notConverged(what, sprintf(['Raise Tolerance (now %.3g) or MaxIterations (now %d)%s, or fit on ' ...
                 'more samples.'], tol, maxIter, limitsWhere()), false);
@@ -608,7 +858,7 @@ while ~settled && rounds < 5
     sigma = newSigma;
 end
 if ~settled
-    what = string(sprintf('rica did not settle which components are sub-Gaussian in %d fits.', rounds));
+    what = string(sprintf('%srica did not settle which components are sub-Gaussian in %d fits.', where, rounds));
     if ~keep
         notConverged(what, 'Use Method "picard".', false);
     end
@@ -617,7 +867,7 @@ end
 R = Wt.';                             % [k x k]: S = Z * R'
 [u, sv, v] = svd(R);
 if ~(min(diag(sv)) > 1e-8 * max(diag(sv)))
-    error('icaFit:NotConverged', 'rica''s weights are singular: two features learned the same direction.');
+    error('icaFit:NotConverged', '%srica''s weights are singular: two features learned the same direction.', where);
 end
 W = u * v';                           % the nearest orthonormal matrix (polar factor)
 conv = struct('criterion', "rica: no convergence warning, fewer than MaxIterations iterations in each fit", ...

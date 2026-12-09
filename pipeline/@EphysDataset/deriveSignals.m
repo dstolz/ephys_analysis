@@ -652,7 +652,7 @@ setup.progressFcn = progressFcn;
 setup.M = M;
 ica = [];
 if icaActive
-    ica = icaParts(icaState, obj.ICARemove, nAll, obj.Name);
+    ica = icaParts(icaState, obj.ICARemove, nAll, obj.Name, obj.icaTaper(icaState));
     clear icaState
     nDone = reportProgress(progressFcn, nDone, nSteps, sprintf( ...
         'ICA: the time courses of %d removed component(s) over %d fitted channel(s), for %s', ...
@@ -1151,14 +1151,15 @@ end
 end
 
 
-function ica = icaParts(st, remove, nAll, name)
+function ica = icaParts(st, remove, nAll, name, taper)
 %icaParts  What deriveSignals takes of the ICA projection: the fitted
 %   recording channels (st.channels, ascending), UR = U(remove, :) [r x
-%   nGood] and AR = A(:, remove) [nGood x r] from icaProjection, in double,
+%   nGood] and AR = A(:, remove) [nGood x r] from icaProjection, in double
+%   (AR tapered by TAPER, the dataset's icaTaper, as applyICA takes it),
 %   rowOf ([1 x nAll]: the row of AR of each recording channel, 0 for one
 %   not fitted) and SR, the removed components' time courses, filled later
 %   (icaSources; [] until then).
-[~, UR, AR] = icaProjection(st, remove);
+[~, UR, AR] = icaProjection(st, remove, TaperUm=taper.um, Positions=taper.xy);
 ch = double(st.channels(:).');
 if isempty(ch) || any(ch > nAll) || any(ch < 1)
     error('EphysDataset:deriveSignals:ICAChannels', ...

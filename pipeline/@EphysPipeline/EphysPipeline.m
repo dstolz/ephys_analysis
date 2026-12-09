@@ -1210,7 +1210,10 @@ classdef EphysPipeline < handle
         function applyConfigToDatasets(cfg, P)
             %applyConfigToDatasets  Push the config's shared settings onto every dataset.
             %   Sets PythonExe, CondaEnv, Sorter (Sorting.Sorter: whose run
-            %   folder is the dataset's sorted output), ArtifactConfig (the Artifacts,
+            %   folder is the dataset's sorted output), DefaultProbeFile
+            %   (fallbackProbe: the probe a dataset without its own is used
+            %   with, its subject's probe rule or Probe.DefaultProbeFile,
+            %   which the ICA's shanks and taper read), ArtifactConfig (the Artifacts,
             %   Reference and ICA sections, EphysPipelineConfig.artifactConfig), TrialConfig,
             %   ReaderOptions (Acquisition), OutputDir (<OutputRoot>/<Name>, or
             %   "" - outputs next to the recording - without an output root or
@@ -1240,6 +1243,8 @@ classdef EphysPipeline < handle
             acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA);
             tcfg = EphysPipelineConfig.trialConfig(cfg);
             handling = EphysPipelineConfig.artifactHandling(cfg);
+            quiet = warning('off', 'EphysPipeline:probeFor:BadPattern');   % on every config change: the run's probe check says it
+            restore = onCleanup(@() warning(quiet));
             for k = 1:P.NumDatasets
                 d = P.Datasets(k);
                 d.ArtifactHandling = handling;
@@ -1251,6 +1256,7 @@ classdef EphysPipeline < handle
                 d.TrialConfig    = tcfg;
                 d.ReaderOptions  = cfg.Acquisition;
                 d.NamePattern    = cfg.Project.NamePattern;
+                d.DefaultProbeFile = EphysPipeline.fallbackProbe(cfg.Probe, d);   % a rule's probe, else the default: the ICA's shanks and taper
                 d.DatasetKey     = EphysProject.relativeKey(P.Root, d.Folder);
                 if cfg.Project.OutputRoot ~= "" && d.hasRecording()
                     d.OutputDir = fullfile(cfg.Project.OutputRoot, d.Name);
@@ -1282,8 +1288,10 @@ classdef EphysPipeline < handle
             %   the sample count, while ArtifactConfig.LocalReference is on
             %   D's local reference map (LocalReferenceMap), and while
             %   ArtifactConfig.ICA.Enabled is on and D takes components out
-            %   (ICARemove) the model's key and those components (the ICA
-            %   options themselves only decide the model, whose key holds
+            %   (ICARemove) the model's key and those components, and the
+            %   taper while ICA.TaperUm is above 0 (icaTaperKey: TaperUm and
+            %   the probe's site positions; the other ICA
+            %   options only decide the model, whose key holds
             %   them; with ICA off, or nothing taken out, the reads and so the
             %   fingerprint are what they were without it). <Name>_artifacts.json is used while its
             %   fingerprint is FP (artifactIntervalsFor, cachedDetection).
@@ -1309,7 +1317,12 @@ classdef EphysPipeline < handle
                 s = struct('fingerprint', {s}, 'local', {EphysDataset.localReferenceRecord(d.LocalReferenceMap)});
             end
             if acfg.ICA.Enabled && ~isempty(d.ICARemove)   % likewise: only while components are taken out
-                s = struct('fingerprint', {s}, 'ica', {struct('model', d.ICAModelKey, 'remove', d.ICARemove)});
+                ica = struct('model', d.ICAModelKey, 'remove', d.ICARemove);
+                taper = d.icaTaperKey(acfg.ICA);
+                if ~isempty(taper)   % likewise: only while the removal is tapered (ICA.TaperUm)
+                    ica.taper = taper;
+                end
+                s = struct('fingerprint', {s}, 'ica', {ica});
             end
             fp = string(jsonencode(s));
         end
@@ -1503,7 +1516,23 @@ classdef EphysPipeline < handle
             %   "default" or "" for none. The app's previews use it.
             f = d.ProbeFile;
             source = "own";
-            if f == "" && c.AutoAssign
+            if f == ""
+                [f, source] = EphysPipeline.fallbackProbe(c, d);
+            end
+        end
+
+        function [f, source] = fallbackProbe(c, d)
+            %fallbackProbe  The probe dataset D is used with while it has none of its own.
+            %   [F, SOURCE] = EphysPipeline.fallbackProbe(cfg.Probe, D): with
+            %   Probe.AutoAssign the first probe rule matching D's subject
+            %   (probeRule; SOURCE "rule"), else Probe.DefaultProbeFile
+            %   ("default"); "" (SOURCE "") for none. resolveProbe's choice
+            %   for a dataset without a ProbeFile, whatever ProbeFile D has;
+            %   applyConfigToDatasets gives it to each dataset as its
+            %   DefaultProbeFile (the ICA's shanks and taper).
+            f = "";
+            source = "";
+            if c.AutoAssign
                 f = EphysPipeline.probeRule(d, c.RuleSubjects, c.RuleProbes);
                 source = "rule";
             end

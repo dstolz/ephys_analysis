@@ -442,6 +442,8 @@ classdef EphysPipelineApp < handle
         ICAMaxIterField            matlab.ui.control.NumericEditField   % ICA.MaxIterations when not the method's own
         ICAKeepUnconvergedCheckBox matlab.ui.control.CheckBox     % ICA.KeepUnconverged: keep a fit that did not converge
         ICADeviceDropDown          matlab.ui.control.DropDown     % ICA.Device: cpu / gpu (Picard only)
+        ICAGroupsDropDown          matlab.ui.control.DropDown     % ICA.Groups: all / shank (one model, or one per shank)
+        ICATaperField              matlab.ui.control.NumericEditField   % ICA.TaperUm: distance taper of the removal (um, 0 = none)
         ICASelectionDropDown       matlab.ui.control.DropDown     % ICA.Selection: manual / auto
         ICAStatusLabel             matlab.ui.control.Label        % the active dataset's components, or what a run would stop on
         ICAComponentsButton        matlab.ui.control.Button       % ICA components...: the active dataset's components (onICAComponents)

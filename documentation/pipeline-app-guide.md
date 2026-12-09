@@ -278,6 +278,22 @@ are the components you picked on them. If MATLAB cannot use a graphics card
 on that computer, the fit runs on the processor as before, and a warning says
 so.
 
+**A probe with several shanks?** By default one fit covers every channel, so a
+component can mix noise from all the shanks. To keep the shanks apart, set
+**Fit** to *Each shank on its own* on the ICA tab. Each shank then gets its own
+fit, and a component is removed only from the shank it came from. The ICA
+components window lists them all, with a **Shank** column. The recording needs
+a probe (its own or the default one); the components are fitted again, so you
+pick them again.
+
+**Want a removal to stay local?** Set **Distance taper (µm)** above 0 (try the
+spacing of a few sites, say 100). Each removed component is then taken out in
+full where it is strongest and less and less farther away. The fit and your
+picks are kept. Leave it at 0 when you remove noise that is the same on every
+channel, such as line noise: with a taper, that noise stays on the channels far
+from where it is strongest. In the ICA components window, *Variance removed per
+channel (ticked)* shows what the taper leaves.
+
 **A progress bar while you step through the Artifacts plot?** With ICA on, the
 plot removes the chosen components from every stretch it shows. If the model
 is missing for the current settings (you changed one, or deleted the model

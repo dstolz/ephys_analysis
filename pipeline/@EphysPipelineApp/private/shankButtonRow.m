@@ -14,8 +14,9 @@ function [btns, allBtn] = shankButtonRow(g, shanks, onChange, opts)
 %     EmptyText the label without shanks ("no probe")
 %     EmptyTip  its tooltip
 %
-%   Used by the Artifacts plot (setShankButtons) and the Review tab
-%   (syncReviewShanks), so both rows work alike. styleShankRow colors them.
+%   Used by the Artifacts plot (setShankButtons), the Visualize tab
+%   (syncVizShanks) and the Review tab (syncReviewShanks), so the rows
+%   work alike. styleShankRow colors them.
 %
 %   See also styleShankRow, shankPalette.
 

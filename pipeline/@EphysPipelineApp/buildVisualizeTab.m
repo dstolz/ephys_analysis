@@ -29,7 +29,7 @@ g.Padding     = [10 10 10 10];
 ctrl = uipanel(g, "Title", "Display options (never change the data)");
 ctrl.Layout.Column = 1;
 
-nRows = 30;
+nRows = 32;
 cg = uigridlayout(ctrl, [nRows 4]);
 cg.RowHeight   = [repmat({'fit'}, 1, nRows - 1), {'1x'}];
 cg.ColumnWidth = {84, 80, 66, 80};   % fixed: wrapped labels never widen the panel
@@ -71,6 +71,26 @@ obj.VizLanesField = uieditfield(cg, "numeric", "Value", 16, "Limits", [1 512], .
     "RoundFractionalValues", "on", "Tooltip", "Lanes shown at once; scroll for the others (Shift+wheel, or drag up / down).", ...
     "ValueChangedFcn", changed("lanes"));
 obj.VizLanesField.Layout.Row = row; obj.VizLanesField.Layout.Column = 4;
+
+% The probe's shanks and order, as on the Artifacts plot: a toggle per shank
+% in its color (syncVizShanks builds them, kept on the same probe).
+row = row + 1;
+lab(cg, "Shanks:", row);
+sr = uigridlayout(cg, [1 2], "Padding", [0 0 0 0], "ColumnSpacing", 0);
+sr.Layout.Row = row; sr.Layout.Column = [2 4];
+sr.ColumnWidth = {60, '1x'};   % 1: the shanks' (shankButtonRow sizes it)
+obj.VizShankGrid = uigridlayout(sr, [1 1], "Padding", [0 0 0 0], "ColumnSpacing", 3);
+obj.VizShankGrid.Layout.Column = 1;
+
+row = row + 1;
+obj.VizSortByProbeCheckBox = uicheckbox(cg, "Text", "Order channels by probe layout", "Value", false, ...
+    "Enable", "off", "Tooltip", ...
+    "Lanes as they sit on the probe: by shank, then from the top of each shank down (the dataset's " + ...
+    "probe, else the default probe). On by default when there is a probe; another dataset on the " + ...
+    "same probe keeps your choice, as on the Artifacts plot.", ...
+    "ValueChangedFcn", changed("channels"));
+obj.VizSortByProbeCheckBox.Layout.Row = row; obj.VizSortByProbeCheckBox.Layout.Column = [1 4];
+syncVizShanks(obj, []);   % no probe yet: "no probe", probe order off
 
 row = row + 1;
 lab(cg, "Reference:", row);
@@ -214,29 +234,26 @@ obj.VizModeDropDown = uidropdown(cg, "Items", {'Traces', 'Heatmap'}, "ItemsData"
 obj.VizModeDropDown.Layout.Row = row; obj.VizModeDropDown.Layout.Column = 4;
 
 row = row + 1;
-obj.VizSortByProbeCheckBox = uicheckbox(cg, "Text", "Order by probe", "Value", true, ...
-    "Tooltip", "Lanes in probe order: by shank, top of the shank first (the dataset's probe, else the default probe).", ...
-    "ValueChangedFcn", changed("channels"));
-obj.VizSortByProbeCheckBox.Layout.Row = row; obj.VizSortByProbeCheckBox.Layout.Column = [1 2];
-lab(cg, "Traces:", row, 3);
+lab(cg, "Traces:", row);
 obj.VizTraceColorDropDown = uidropdown(cg, ...
     "Items", {'Black', 'Blue', 'Red', 'Green', 'Magenta', 'Orange', 'Gray', 'By shank', 'By depth', 'By channel'}, ...
     "ItemsData", {'black', 'blue', 'red', 'green', 'magenta', 'orange', 'gray', 'shank', 'depth', 'channel'}, ...
-    "Value", 'black', ...
-    "Tooltip", "Trace color: one color, one per shank, or a colormap (the Colors box) by depth on the probe or by lane.", ...
+    "Value", 'shank', ...
+    "Tooltip", "Trace color: one color, one per shank (the colors of the Shanks buttons and of the " + ...
+        "Artifacts plot), or a colormap (the Colors box) by depth on the probe or by lane.", ...
     "ValueChangedFcn", changed("channels"));
-obj.VizTraceColorDropDown.Layout.Row = row; obj.VizTraceColorDropDown.Layout.Column = 4;
-
-row = row + 1;
-obj.VizShadingCheckBox = uicheckbox(cg, "Text", "Shade artifact periods", "Value", true, ...
-    "Tooltip", "Shade the detected artifacts (orange) and the manual periods (purple); S over the plot, as on the Artifacts tab's plot.", ...
-    "ValueChangedFcn", changed("shading"));
-obj.VizShadingCheckBox.Layout.Row = row; obj.VizShadingCheckBox.Layout.Column = [1 2];
+obj.VizTraceColorDropDown.Layout.Row = row; obj.VizTraceColorDropDown.Layout.Column = 2;
 lab(cg, "Colors:", row, 3);
 obj.VizColormapDropDown = uidropdown(cg, "Items", {'turbo', 'parula', 'hot', 'gray', 'jet'}, ...
     "Value", 'turbo', "Tooltip", "Colormap: the heatmap, and traces colored by depth or channel", ...
     "ValueChangedFcn", @(~, ~) cellfun(@(w) obj.onVizControlsChanged(w), {"channels", "mode"}));
 obj.VizColormapDropDown.Layout.Row = row; obj.VizColormapDropDown.Layout.Column = 4;
+
+row = row + 1;
+obj.VizShadingCheckBox = uicheckbox(cg, "Text", "Shade artifact periods", "Value", true, ...
+    "Tooltip", "Shade the detected artifacts (orange) and the manual periods (purple); S over the plot, as on the Artifacts tab's plot.", ...
+    "ValueChangedFcn", changed("shading"));
+obj.VizShadingCheckBox.Layout.Row = row; obj.VizShadingCheckBox.Layout.Column = [1 4];
 
 row = row + 1;
 obj.VizSaveSVGButton = uibutton(cg, "Text", "Save view as SVG...", ...

@@ -431,6 +431,7 @@ any processing.
 | see what ICA is taking out of the signal | Artifacts tab, with **ICA components...** open: set **Heatmap** to *What ICA removes*, or **ICA** to *What ICA removes*. [The task](#remove-shared-noise-with-ica) |
 | find where a component is active | Artifacts tab, with **ICA components...** open: pick the component. A teal line on the strip under the plot shows where it is active; press **Go to peak** in the window to see where it is largest. [The task](#remove-shared-noise-with-ica) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
+| look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button under **Channels** to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. Another recording on the same probe keeps the shanks you hid |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |
 | see units side by side on their shanks, in a figure of their own | Review tab: select the units in the table (Ctrl+click for more), set Spikes, Mean and the band above the shank plot, then **Plot in new figure** |

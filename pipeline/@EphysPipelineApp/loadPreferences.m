@@ -116,7 +116,7 @@ if AppPrefs.ispref(g, 'VizOptions')
         applyIf(v, 'placement', @(x) set(obj.VizPlacementDropDown, 'Value', char(x)));
         applyIf(v, 'mode',      @(x) set(obj.VizModeDropDown, 'Value', char(x)));
         applyIf(v, 'colormap',  @(x) set(obj.VizColormapDropDown, 'Value', char(x)));
-        applyIf(v, 'probeOrder', @(x) set(obj.VizSortByProbeCheckBox, 'Value', logical(x)));
+        % (probeOrder, saved before 2026-12: probe order now follows the probe, as on the Artifacts plot)
         applyIf(v, 'traceColor', @(x) set(obj.VizTraceColorDropDown, 'Value', char(x)));
         applyIf(v, 'shading',   @(x) set(obj.VizShadingCheckBox, 'Value', logical(x)));
         applyIf(v, 'events',    @(x) set(obj.VizEventsDropDown, 'Value', char(x)));

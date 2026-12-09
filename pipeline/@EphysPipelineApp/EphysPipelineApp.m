@@ -390,7 +390,10 @@ classdef EphysPipelineApp < handle
         VizSpacingField    matlab.ui.control.NumericEditField
         VizModeDropDown    matlab.ui.control.DropDown
         VizColormapDropDown matlab.ui.control.DropDown
-        VizSortByProbeCheckBox matlab.ui.control.CheckBox
+        VizSortByProbeCheckBox matlab.ui.control.CheckBox % lanes in probe order (syncVizShanks: per probe)
+        VizShankGrid       matlab.ui.container.GridLayout % holds the Shanks toggles (syncVizShanks)
+        VizShankButtons    matlab.ui.control.StateButton  % one per shank of the probe: the lanes shown
+        VizShankAllButton  matlab.ui.control.Button       % All, after them (two shanks or more): every shank shown
         VizTraceColorDropDown matlab.ui.control.DropDown
         VizShadingCheckBox matlab.ui.control.CheckBox
         VizSaveSVGButton   matlab.ui.control.Button       % save the view as an SVG (onVizSaveSVG)
@@ -970,6 +973,7 @@ classdef EphysPipelineApp < handle
         VizData = []
         VizHelpFig = []            % the "?" window (showVizHelp)
         VizSourceKind (1,1) string = "recording"   % the kind shown, kept across datasets
+        VizShankKey (1,1) string = ""              % the probe file the Shanks row and probe order are for: the same keeps them (syncVizShanks)
         VizGesture (1,1) string = ""               % "pan" | "seek" while a button is held
         VizSVGFolder (1,1) string = ""             % where the last SVG of the view was saved
 

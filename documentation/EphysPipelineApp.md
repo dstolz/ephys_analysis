@@ -3763,6 +3763,8 @@ datasets.
 | --- | --- |
 | Show | the continuous signal drawn, from the files this dataset has: *Recording* (as every step reads it), *Sorting .bin* (what Kilosort4 sorted: artifact periods filled, the common reference subtracted when one was on, from its JSON sidecar), *LFP* / *MUA* / *SPIKE* / *AUX* (the extract files), or *None (spikes only)*. The line under it says what the signal is (its band, its reference, the periods erased). The kind shown is kept from one dataset to the next |
 | Channels, Lanes | recording channels to draw (`all`, or e.g. `1:16`, `1 3 5`; for a signal whose columns were kept or reordered, its columns are matched to recording channels through its `importOptions`); lanes shown at once |
+| Shanks | as on the [Artifacts](#artifacts) plot: a toggle per shank of the probe (the dataset's probe, else the config's default probe), filled in its shank's color with *Traces: By shank* (the plot's legend), else dark. A click hides or shows that shank's lanes, and the units and channels of the spikes' own lanes on it (by the unit's peak channel); one shank at least stays shown, and **All** shows every shank again. Channels off the probe (an AUX input) are always drawn. Without a probe the row says *no probe* |
+| Order channels by probe layout | lanes by shank, top of the shank first, with a dotted line between shanks (`channelLayout`); the units' and channels' own lanes follow the same order. Off and grayed out without a probe, on by default with one |
 | Reference | the recording only: *As the pipeline (Artifacts tab)* (the config's common reference, `Reference.Mode`, over its good channels, as every step reads the recording, and with ICA denoising on the dataset's chosen components taken out first, before it) / *None (as recorded)* (as stored: no ICA either) / *Common average (mean)* / *Common median* across the channels shown, taken on the recording as stored, so one reference at most is ever applied. The other signals carry their own |
 | High-pass / Low-pass, Filter order | a display filter on any signal (`filterContinuous`, zero phase); blank = off, both = band-pass. Each window is read with a margin so the filter settles. A new filter or reference rescales the traces |
 | Remove offset | center each lane on its median in the window drawn |
@@ -3772,14 +3774,16 @@ datasets.
 | Events: Draw, Lines | the digital-input events: *Over the traces* (a solid line at each onset, a dotted one at each offset, across the lanes), *Above the traces (TTL)* (each line as a TTL trace in a 16-pixel row of its own above the top lane), *Both* or *Off*; *Lines* picks the lines drawn (at first every line with an event). **Read events** reads them from the recording when nothing else has them, see below |
 | Start, Window, Spacing | the view, which follows every pan and zoom; type to jump. Spacing is the voltage between neighboring lanes (the scale bar at the top right) |
 | Plot, Colors | traces, or a heatmap of each bin's extreme per lane (color range ± Spacing) |
-| Order by probe | lanes by shank, top of the shank first, with a dotted line between shanks (`channelLayout` on the dataset's probe, else the config's default probe); the units' and channels' own lanes follow the same order |
-| Traces | trace color: a solid color (black, blue, red, green, magenta, orange, gray), **By shank** (needs a probe), or **By depth** (position on the probe, top first) / **By channel** (lane order) in the Colors colormap |
+| Traces | trace color: **By shank** (the default: the Shanks buttons' and the Artifacts plot's colors; needs a probe, else black), a solid color (black, blue, red, green, magenta, orange, gray), or **By depth** (position on the probe, top first) / **By channel** (lane order) in the Colors colormap |
 | Shade artifact periods | orange (detected) and purple (manual), see below |
 | Save view as SVG... | saves what the plot shows as an SVG of vectors, see below |
 
 The display settings are kept between sessions (the `VizOptions`
-preference), all but the dataset, **Start**, **Spacing** and the event
-**Lines**.
+preference), all but the dataset, **Start**, **Spacing**, the event
+**Lines**, the **Shanks** and **Order channels by probe layout**. Those two
+follow the probe, as on the Artifacts plot: another dataset on the same probe
+file keeps the shanks hidden and the order chosen; a dataset on another probe
+starts with every shank shown, in probe order.
 
 **ICA denoising.** With ICA on, the *Recording* drawn *As the pipeline* has the
 dataset's chosen components taken out of every window first, before the

@@ -151,6 +151,13 @@ says how to cut a release.
   shortcuts** list them alike.
 - EphysPipelineApp, Artifacts tab: a change to a dataset on the same probe file keeps **Order channels by probe
   layout** and the **Shanks** buttons as they were (`ArtView.layoutProbe`); a different probe resets them as before.
+- EphysPipelineApp, Visualize tab: its shank and plotting controls match the Artifacts plot's. A new **Shanks**
+  row under Channels (the same toggles and **All**, private `shankButtonRow` / `styleShankRow`, through new
+  `syncVizShanks`) hides a shank's lanes and the units and channels on it in the spikes' own lanes. **Order by
+  probe** is now **Order channels by probe layout**, grayed out without a probe and on by default with one. Both are
+  kept from one dataset to the next on the same probe file (`VizShankKey`) instead of probe order being a saved
+  preference (`VizOptions.probeOrder` is no longer written or read). **Traces** starts at *By shank* (black
+  without a probe), as the Artifacts plot's **Color by shank** starts ticked, and sits beside **Colors**.
 - EphysPipelineApp, Review tab: the firing-rate bars and the units-per-shank plot's shank labels take the app's
   shank colors (the Artifacts plot's and Visualize's *By shank*, now one palette: private `shankPalette`,
   `shankColors`) instead of `lines()`.

@@ -4,12 +4,15 @@ function applyVizSettings(obj, what)
 %   for the dataset loaded (VizDataset, VizData):
 %     "source"      the signal in the Show box; then its channels and
 %                   processing as well
-%     "channels"    Channels (recording channels, "all" = every one), in
-%                   probe order when "Order by probe" is ticked (the
+%     "channels"    Channels (recording channels, "all" = every one) on
+%                   the shanks the Shanks buttons show, in probe order
+%                   when "Order channels by probe layout" is ticked (the
 %                   dataset's probe, else the config's default probe:
 %                   by shank, top of the shank first, a dotted line between
 %                   shanks), colored by shank when asked; the units' and
-%                   channels' own lanes follow the same order
+%                   channels' own lanes follow the same shanks and order.
+%                   Both controls fit the probe first (syncVizShanks: kept
+%                   while the probe file is the same, as on the Artifacts plot)
 %     "processing"  Reference, High-pass / Low-pass / Filter order, Remove offset
 %     "spikes"      the Sorted units / Detected spikes layers: shown or
 %                   not, ticks or waveforms, where they are drawn, which
@@ -44,8 +47,9 @@ if every || what == "source"
     isRec = ~isempty(src) && src.Kind == "recording";
     obj.VizRefDropDown.Enable = matlab.lang.OnOffSwitchState(isRec);
     set([obj.VizHighpassField, obj.VizLowpassField, obj.VizOrderField, obj.VizOffsetCheckBox, ...
-        obj.VizChannelsField, obj.VizSpacingField, obj.VizModeDropDown, obj.VizSortByProbeCheckBox, ...
+        obj.VizChannelsField, obj.VizSpacingField, obj.VizModeDropDown, ...
         obj.VizTraceColorDropDown], 'Enable', matlab.lang.OnOffSwitchState(~isempty(src)));
+    % (Shanks and probe order also order the spikes' own lanes: syncVizShanks, on the probe)
     if isempty(src)
         obj.VizSourceNoteLabel.Text = "Spikes only: one lane per unit or channel.";
     else
@@ -89,7 +93,8 @@ if every || what == "source" || what == "processing"
 end
 
 if every || what == "source" || what == "channels"
-    [layout, ok] = probeLayout(obj, d);
+    [layout, ok, pf] = probeLayout(obj, d);
+    syncVizShanks(obj, layout, pf);   % the Shanks row and probe order, kept on the same probe
     rank = [];
     if ok && logical(obj.VizSortByProbeCheckBox.Value)
         rank(layout.order) = 1:numel(layout.order);
@@ -101,6 +106,10 @@ if every || what == "source" || what == "channels"
         shank = NaN(size(cols));
         onMap = isfinite(rc) & rc >= 1 & rc <= numel(layout.shank);
         shank(onMap) = layout.shank(rc(onMap));
+        keep = onShownShank(obj, shank);   % the Shanks buttons (channels off the probe stay)
+        if any(keep)
+            cols = cols(keep); rc = rc(keep); shank = shank(keep);
+        end
         breaks = double.empty(1, 0);
         if ~isempty(rank)
             r = inf(size(cols));
@@ -125,27 +134,34 @@ if every || what == "source" || what == "channels"
             chanRank(inRank) = rank(L.channels(inRank));
         end
         [~, order] = sortrows([chanRank(:), (1:numel(L.channels)).']);
-        v.setLayerGroups(L.name, L.show, order(:).');
+        v.setLayerGroups(L.name, layerShow(obj, D, L, layout), order(:).');
     end
+    shankButtonColors(obj, layout, ok);
 end
 
 if every || what == "spikes"
     placement = string(obj.VizPlacementDropDown.Value);
+    layout = probeLayout(obj, d);
     txt = strings(1, 0);
     for L = v.Layers
+        show = layerShow(obj, D, L, layout);
+        v.setLayerGroups(L.name, show);
         switch L.kind
             case "units"
                 on = logical(obj.VizUnitsCheckBox.Value);
                 style = string(obj.VizUnitStyleDropDown.Value);
-                show = unitGroups(D.units, string(obj.VizUnitGroupsDropDown.Value));
-                v.setLayerGroups(L.name, show);
                 txt(end+1) = sprintf("%d of %d units, %s spikes", nnz(show), numel(show), ...
                     thousands(nnz(show(L.g)))); %#ok<AGROW>
             otherwise
                 on = logical(obj.VizDetectedCheckBox.Value);
                 style = string(obj.VizDetectedStyleDropDown.Value);
-                txt(end+1) = sprintf("detected on %d channels, %s spikes", numel(L.labels), ...
-                    thousands(numel(L.t))); %#ok<AGROW>
+                if all(show)
+                    txt(end+1) = sprintf("detected on %d channels, %s spikes", numel(L.labels), ...
+                        thousands(numel(L.t))); %#ok<AGROW>
+                else
+                    txt(end+1) = sprintf("detected on %d of %d channels, %s spikes", nnz(show), ...
+                        numel(L.labels), thousands(nnz(show(L.g)))); %#ok<AGROW>
+                end
         end
         if ~on; style = "off"; end
         v.setLayerStyle(L.name, style, placement);
@@ -281,12 +297,52 @@ if ~isempty(pick); cols = pick; end
 end
 
 
-function [L, ok] = probeLayout(obj, d)
-% The dataset's channelLayout on its probe, else on the config's default probe.
-pf = d.ProbeFile;
-if pf == ""; pf = obj.Config.Probe.DefaultProbeFile; end
+function [L, ok, pf] = probeLayout(obj, d)
+% The dataset's channelLayout on its probe, else on the config's default
+% probe (PF, the file used: activeProbeFile).
+pf = activeProbeFile(obj, d);
 L = d.channelLayout(ProbeFile=pf);
 ok = L.hasProbe;
+end
+
+
+function keep = onShownShank(obj, shank)
+% Which of the channels on shanks SHANK (NaN: off the probe) the Shanks
+% buttons show: all while every shank is shown; a channel off the probe
+% (an AUX input) always.
+keep = true(size(shank));
+b = obj.VizShankButtons(isvalid(obj.VizShankButtons));
+if isempty(b) || all([b.Value]); return; end
+keep = isnan(shank) | ismember(shank, [b([b.Value]).UserData]);
+end
+
+
+function show = layerShow(obj, D, L, layout)
+% The units / channels of spike layer L drawn: the units by the Units box's
+% labels, and both on the shanks shown (by the unit's peak channel).
+show = true(1, numel(L.labels));
+if L.kind == "units" && ~isempty(D.units)
+    g = unitGroups(D.units, string(obj.VizUnitGroupsDropDown.Value));
+    if numel(g) == numel(show); show = g; end
+end
+if numel(L.channels) ~= numel(show); return; end
+shank = NaN(size(L.channels));
+onMap = isfinite(L.channels) & L.channels >= 1 & L.channels <= numel(layout.shank);
+shank(onMap) = layout.shank(L.channels(onMap));
+show = show & onShownShank(obj, shank);
+end
+
+
+function shankButtonColors(obj, layout, ok)
+% The Shanks buttons in their shanks' colors when the traces are drawn by
+% shank (the plot's legend, as on the Artifacts plot), else dark.
+b = obj.VizShankButtons(isvalid(obj.VizShankButtons));
+if isempty(b); return; end
+c = [0.1 0.1 0.1];
+if ok && string(obj.VizTraceColorDropDown.Value) == "shank"
+    c = shankColors([b.UserData], layout.shanks);
+end
+styleShankRow(b, obj.VizShankAllButton, c, ok);
 end
 
 

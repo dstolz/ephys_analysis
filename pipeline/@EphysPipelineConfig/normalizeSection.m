@@ -23,6 +23,11 @@ function [s, unknown] = normalizeSection(section, in)
 %   (and dropped either way), so a saved config, or a script setting
 %   cfg.Signals.Overwrite = true, still overwrites.
 %
+%   Reference.WCAR_* (Order, Alpha1k, DriftPerSec, Q, HighpassHz,
+%   Estimate), the options of the adaptive weighted CAR, which was removed,
+%   are dropped without a word: every config saved while it existed has
+%   them. A Reference.Mode "wcar" is kept, so validate names it.
+%
 %   See also EphysPipelineConfig.defaults, writeJsonFile.
 
 arguments
@@ -33,8 +38,18 @@ end
 def = EphysPipelineConfig.defaults(section);
 if section == "Signals"
     in = legacySignalsOverwrite(in);
+elseif section == "Reference"
+    in = removedWCAROptions(in);
 end
 [s, unknown] = coerceStruct(def, in, section);
+end
+
+
+function in = removedWCAROptions(in)
+%removedWCAROptions  Reference without the removed weighted CAR's WCAR_* fields.
+if ~(isstruct(in) && isscalar(in)); return; end
+f = fieldnames(in);
+in = rmfield(in, f(startsWith(f, 'WCAR_')));
 end
 
 

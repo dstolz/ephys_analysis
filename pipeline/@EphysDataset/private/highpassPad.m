@@ -5,11 +5,10 @@ function n = highpassPad(hpHz, Fs, tol)
 %   largest pole radius per sample, to TOL of an edge after N samples. 0
 %   without a high-pass (HPHZ 0). A read padded by N samples on both sides
 %   and trimmed after the filter agrees with the filter over the whole
-%   recording to about TOL of the signal's size. prepareWCAR pads with TOL
-%   1e-12 (23 s at 0.5 Hz, whatever FS); prepareICA's fit sample with 1e-6.
+%   recording to about TOL of the signal's size. prepareICA pads its fit
+%   sample with TOL 1e-6.
 %
-%   See also EphysDataset.prepareWCAR, EphysDataset.prepareICA,
-%   EphysDataset.filterContinuous.
+%   See also EphysDataset.prepareICA, EphysDataset.filterContinuous.
 
 n = 0;
 if hpHz > 0

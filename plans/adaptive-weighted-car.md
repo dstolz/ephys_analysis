@@ -1,5 +1,9 @@
 # Plan: adaptive weighted CAR (Khorasani et al. 2019) as an optional derived-signal step
 
+Status: **implemented, then removed on 2026-12-08.** `weightedCAR`, `prepareWCAR`,
+`Reference.Mode` `"wcar"` and its settings are gone; the common reference is `"none"`, `"car"`
+or `"cmr"` (CHANGELOG, Unreleased, Removed). Kept as a record of the design.
+
 ## Context
 
 The owner asked whether the artifact removal in Khorasani, Shalchyan & Daliri 2019, "Adaptive

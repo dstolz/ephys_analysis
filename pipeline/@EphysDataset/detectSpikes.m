@@ -463,12 +463,11 @@ if isnan(obj.Fs) || isempty(obj.PerFile)
     obj.refreshMetadata();
 end
 % Settle the common reference's channels, the ICA model and its
-% components, and the weighted CAR's state before any chunk is read.
+% components before any chunk is read.
 obj.prepareReference();
 requireICA(obj, "detectSpikes");   % before a fit: what prepareICA cannot settle (never fits)
 obj.prepareICA();
 requireICA(obj, "detectSpikes");   % after: a model fitted again may void the choice
-obj.prepareWCAR();
 Fs = obj.Fs;
 if isnan(Fs) || Fs <= 0
     error('EphysDataset:detectSpikes:NoFs', ...
@@ -546,7 +545,7 @@ pool = [];
 nWorkers = 1;
 if opts.UseParallel && nChunks > 1
     [pool, nWorkers] = parallelChunkPool(plan, obj.NumChannels, opts.MaxWorkers, ...
-        chunkCopies(max([plan.nSamples]), obj.NumChannels, opts.GroupChannels) + wcarCopies(obj, plan) + icaCopies(obj), "detectSpikes");
+        chunkCopies(max([plan.nSamples]), obj.NumChannels, opts.GroupChannels) + icaCopies(obj), "detectSpikes");
 end
 
 % One result per chunk (empty for chunks that held no amplifier data), in

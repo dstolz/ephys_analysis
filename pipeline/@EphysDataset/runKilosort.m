@@ -86,9 +86,9 @@ function result = runKilosort(obj, opts)
 %   background run (EphysDataset.sortRunState).
 %
 %   The recording is referenced once: when the .bin carries a reference
-%   (ArtifactConfig.Reference "car" / "cmr", or the weighted CAR "wcar",
-%   which toBin subtracts; for a BinFile given, the reference its sidecar
-%   records), settings.json sets do_CAR = false, so Kilosort4 does not
+%   (ArtifactConfig.Reference "car" / "cmr", which toBin subtracts; for a
+%   BinFile given, the reference its sidecar records, whatever it is but
+%   "none"), settings.json sets do_CAR = false, so Kilosort4 does not
 %   subtract its own (the median across the probe's channels) on top of it,
 %   whatever ExtraSettings says. With Reference "none" Kilosort4's do_CAR is
 %   the one reference, as ExtraSettings leaves it (on by default).
@@ -301,10 +301,10 @@ extraNames = fieldnames(extra);
 for k = 1:numel(extraNames)
     settings.(extraNames{k}) = extra.(extraNames{k});
 end
-% A .bin that carries a reference (CAR, CMR or the weighted CAR) is not
-% referenced again: Kilosort4's do_CAR would subtract the median across the
-% probe's channels on top of it.
-if ismember(binRef, ["car" "cmr" "wcar"])
+% A .bin that carries a reference (CAR, CMR, or any other its sidecar names,
+% such as an older version wrote) is not referenced again: Kilosort4's
+% do_CAR would subtract the median across the probe's channels on top of it.
+if ~ismember(binRef, ["" "none"])
     if isfield(settings, 'do_CAR') && ~isequal(settings.do_CAR, false)
         fprintf('do_CAR turned off: the .bin already carries the %s reference.\n', referenceName(binRef));
     end
@@ -393,12 +393,8 @@ end
 
 
 function s = referenceName(mode)
-%referenceName  "common CAR", "common CMR" or "weighted CAR" (adaptive) for the log.
-if mode == "wcar"
-    s = "adaptive weighted CAR";
-else
-    s = "common " + upper(mode);
-end
+%referenceName  "common CAR" or "common CMR" for the log.
+s = "common " + upper(mode);
 end
 
 

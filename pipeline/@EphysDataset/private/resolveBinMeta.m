@@ -1,6 +1,7 @@
 function [nChanBin, fsVal, binScale, binRef, binLocal] = resolveBinMeta(binFile, opts, obj, who)
 %resolveBinMeta  n_chan_bin, fs, units per uV and the common reference
-%   ("none" | "car" | "cmr" | "wcar"; "" = not recorded) of a .bin, from its sidecar.
+%   ("none" | "car" | "cmr", or another mode an older .bin's sidecar
+%   names; "" = not recorded) of a .bin, from its sidecar.
 %   BINLOCAL is true when the sidecar records a local reference subtracted
 %   before it (EphysDataset.applyLocalReference).
 %   OPTS.NChanBin / OPTS.Fs (NaN = not given) win; the dataset's metadata

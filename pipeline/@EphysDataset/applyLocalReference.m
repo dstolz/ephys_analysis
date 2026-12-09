@@ -16,9 +16,9 @@ function X = applyLocalReference(obj, X)
 %   on how the recording is cut into chunks or windows.
 %
 %   applyReference calls it before the common reference, so readChunkUV
-%   and readWindowUV subtract it first, and the weighted CAR (wcarRows,
-%   prepareWCAR) and deriveSignals do the same: the common reference
-%   (CAR / CMR / WCAR) is taken over the locally referenced channels.
+%   and readWindowUV subtract it first, and deriveSignals does the same:
+%   the common reference (CAR / CMR) is taken over the locally referenced
+%   channels.
 %
 %   With LocalReference on and no group, it is an error
 %   (EphysDataset:LocalReference:NotSet), and so is a group channel past

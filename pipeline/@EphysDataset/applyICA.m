@@ -34,7 +34,7 @@ function X = applyICA(obj, X)
 %
 %   readChunkUV and readWindowUV call it on the recording as stored, before
 %   the local and the common reference (applyReference), unless Denoise is
-%   false; wcarRows and prepareWCAR do the same with the rows they read.
+%   false.
 %
 %   A component ICARemove names that the model does not have is an error
 %   (EphysDataset:applyICA:BadComponents), and so is an X without the

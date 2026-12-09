@@ -417,7 +417,7 @@ classdef EphysPipelineApp < handle
         ArtBadSuggestButton matlab.ui.control.Button
         ArtBadTickedButton  matlab.ui.control.Button       % Apply to ticked datasets: the Bad list on every ticked dataset
         ArtBadStatusLabel   matlab.ui.control.Label
-        ArtRefDropDown      matlab.ui.control.DropDown           % common reference (Reference.Mode): none / car / cmr / wcar
+        ArtRefDropDown      matlab.ui.control.DropDown           % common reference (Reference.Mode): none / car / cmr
         ArtRefLowField      matlab.ui.control.NumericEditField   % good-noise band (x median) of the suggestion (Reference.BadLow / BadHigh)
         ArtRefHighField     matlab.ui.control.NumericEditField
         ArtRefExcludeField  matlab.ui.control.EditField          % active dataset's channels left out of the reference
@@ -428,13 +428,6 @@ classdef EphysPipelineApp < handle
         ArtRefLocalButton   matlab.ui.control.Button             % Local reference...: the active dataset's map (LocalReferenceDialog)
         ArtRefLocalLabel    matlab.ui.control.Label              % the active dataset's map in words, and what a run would say of it
         ArtRefLocalDialog = []                                   % the open LocalReferenceDialog ([] when none)
-        ArtRefWCAREstimateDropDown matlab.ui.control.DropDown    % Reference.WCAR_Estimate (Mode "wcar")
-        ArtRefWCAROrderField       matlab.ui.control.NumericEditField
-        ArtRefWCARAlphaField       matlab.ui.control.NumericEditField
-        ArtRefWCARDriftField       matlab.ui.control.NumericEditField
-        ArtRefWCARHighpassField    matlab.ui.control.NumericEditField
-        ArtRefWCARQField           matlab.ui.control.NumericEditField
-        ArtRefWCARQAutoCheckBox    matlab.ui.control.CheckBox     % WCAR_Q NaN = automatic
         ICAEnableCheckBox          matlab.ui.control.CheckBox     % ICA.Enabled: ICA denoising of every read
         ICAMethodDropDown          matlab.ui.control.DropDown     % ICA.Method: picard / rica
         ICAComponentsAutoCheckBox  matlab.ui.control.CheckBox     % ICA.NumComponents NaN = automatic (the rank)
@@ -442,6 +435,8 @@ classdef EphysPipelineApp < handle
         ICAHighpassField           matlab.ui.control.NumericEditField   % ICA.FitHighpassHz
         ICAToleranceDefaultCheckBox matlab.ui.control.CheckBox    % ICA.Tolerance NaN = the method's own
         ICAToleranceField          matlab.ui.control.NumericEditField   % ICA.Tolerance when not the method's own
+        ICAMaxIterDefaultCheckBox  matlab.ui.control.CheckBox     % ICA.MaxIterations NaN = the method's own
+        ICAMaxIterField            matlab.ui.control.NumericEditField   % ICA.MaxIterations when not the method's own
         ICADeviceDropDown          matlab.ui.control.DropDown     % ICA.Device: cpu / gpu (Picard only)
         ICASelectionDropDown       matlab.ui.control.DropDown     % ICA.Selection: manual / auto
         ICAStatusLabel             matlab.ui.control.Label        % the active dataset's components, or what a run would stop on

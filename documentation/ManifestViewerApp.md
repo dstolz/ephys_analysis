@@ -73,8 +73,9 @@ for a warning:
   detection, the sorting `.bin`, the sort, the signals, the spikes, the
   behavior file and each export, its file checked on disk now, when and in
   which pipeline run it was written, the common reference applied in words
-  (CAR, CMR or the weighted CAR, the channels it was taken over, the
-  weighted CAR's order and Q, the signals it was subtracted from), then
+  (CAR or CMR, the channels it was taken over, the signals it was
+  subtracted from; an older record's weighted CAR with its order and Q),
+  then
   every option it was made with and every other field of the record, a row
   each (*Signals options.LFP_Fs*). A sort whose sorter added its own
   reference (Kilosort4's `do_CAR`) on top of a referenced `.bin` is a

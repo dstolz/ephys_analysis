@@ -150,7 +150,6 @@ end
 switch cfg.Reference.Mode
     case "car"; ref = "common reference: average (CAR)";
     case "cmr"; ref = "common reference: median (CMR)";
-    case "wcar"; ref = "common reference: weighted CAR";   % fits one line of the box
     otherwise;  ref = "no common reference";
 end
 if cfg.ICA.Enabled   % ICA comes first: it is taken out before the references
@@ -256,11 +255,6 @@ ica = ["LFP" "MUA" "SPIKE"];
 ica = ica([G.LFP G.MUA G.SPIKE] & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA]);
 if cfg.ICA.Enabled && ~isempty(ica)
     lines(end+1) = "ICA: " + join(ica, " + ");
-end
-wcar = ["LFP" "MUA" "SPIKE"];
-wcar = wcar([G.LFP G.MUA G.SPIKE] & [G.LFP_Reference G.MUA_Reference G.SPIKE_Reference]);
-if cfg.Reference.Mode == "wcar" && ~isempty(wcar)
-    lines(end+1) = "weighted CAR: " + join(wcar, " + ");
 end
 signals = step("signals", 2, 1, "Signals", G.Enabled, lines, ...
     "SigEnableCheckBox,ConvLFPCheckBox,ConvMUACheckBox,ConvSPIKECheckBox,ConvAUXCheckBox");

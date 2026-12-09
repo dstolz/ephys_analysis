@@ -56,17 +56,10 @@ switch section
         % The common reference every step subtracts once from its read of the
         % recording (carried onto the datasets' ArtifactConfig).
         a = EphysDataset.defaultArtifactConfig();
-        w = a.ReferenceWCAR;
         s = struct( ...
-            'Mode',    a.Reference, ...         % "none" | "car" | "cmr" | "wcar" (adaptive weighted CAR, weightedCAR)
+            'Mode',    a.Reference, ...         % "none" | "car" | "cmr"
             'BadLow',  a.ReferenceBadLow, ...   % suggested out of the reference below this x median noise
             'BadHigh', a.ReferenceBadHigh, ...  % ... and above this
-            'WCAR_Order',       w.Order, ...       % "wcar": weights per channel, the CAR and its previous Order-1 samples
-            'WCAR_Alpha1k',     w.Alpha1k, ...     % state transition at 1 kHz, (0, 1]; 1 = random walk
-            'WCAR_DriftPerSec', w.DriftPerSec, ... % process variance per second (larger adapts faster)
-            'WCAR_Q',           w.Q, ...           % observation variance uV^2; NaN = automatic
-            'WCAR_HighpassHz',  w.HighpassHz, ...  % high-pass of the estimation inputs; 0 = none
-            'WCAR_Estimate',    w.Estimate, ...    % "prior" | "posterior" weights subtracted
             'Local',            a.LocalReference, ... % subtract each dataset's local reference (a channel per shank or probe, its manifest) before Mode
             'LocalAutoAssign',    false, ...             % a dataset without a local reference takes its probe's default (on Scan, and as a run starts)
             'LocalDefaultProbes', string.empty(1,0), ... % the probe files that have a default local reference (matched by file name)
@@ -85,6 +78,7 @@ switch section
             'FitSegmentSec', i.FitSegmentSec, ... % length of each segment of the fit sample, seconds
             'FitSamples',    i.FitSamples, ...    % rows wanted in the fit sample (at least 30 x channels^2 are used)
             'Tolerance',     i.Tolerance, ...     % convergence threshold of the fit; NaN = the method's own (picard 1e-7, rica 1e-6)
+            'MaxIterations', i.MaxIterations, ... % iterations the fit may take before it fails; NaN = the method's own (picard 500, rica 1000)
             'Device',        i.Device, ...        % "cpu" | "gpu": where picard's fit runs (gpu: Parallel Computing Toolbox, an NVIDIA GPU; rica always on the CPU)
             'Selection',     i.Selection, ...     % "manual" (pick the components in the app) | "auto" (take the suggestion)
             'LineHz',        i.LineHz, ...        % mains frequency the line-noise measure looks at (Hz)
@@ -181,7 +175,7 @@ switch section
             'SPIKE_Overwrite',    false, ...   % ... the SPIKE file
             'AUX_Overwrite',      false, ...   % ... the AUX file
             'BlankArtifacts',     true, ...    % erase the artifact periods before deriving; recorded in every file
-            'LFP_Reference',      false, ...   % subtract the reference (the Reference section, the weighted CAR too) from the LFP
+            'LFP_Reference',      false, ...   % subtract the reference (the Reference section) from the LFP
             'MUA_Reference',      true, ...    % ... from the MUA
             'SPIKE_Reference',    true, ...    % ... from the SPIKE band
             'LFP_ICA',            true, ...    % remove the ICA components (the ICA section, when on) from the LFP

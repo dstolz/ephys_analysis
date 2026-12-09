@@ -121,7 +121,7 @@ function [X, info] = removeLineNoise(X, opts)
 %
 %   Needs no toolbox.
 %
-%   See also EphysDataset.deriveSignals, weightedCAR.
+%   See also EphysDataset.deriveSignals.
 
 arguments
     X {mustBeFloat, mustBeReal}

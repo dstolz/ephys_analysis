@@ -9,7 +9,11 @@ function st = prepareICA(obj, opts)
 %   the app's views - reads the denoised signal. The streaming entry points
 %   (toBin, artifactIntervals, analyzeArtifacts, noiseLevels, detectSpikes)
 %   call it before any chunk is read, so a process-pool worker gets the
-%   state with the dataset (ICAState) and never fits it again.
+%   state with the dataset (ICAState) and never fits it again. analyzeArtifacts
+%   and noiseLevels call it only while the reads may take
+%   a projection (nothing chosen under Selection "manual" reads as without
+%   ICA, so they fit nothing); the others stop on such a dataset first
+%   (icaProblems).
 %
 %   The model (icaFit) is fitted on the channels every step keeps: all but
 %   ExcludeChannels and the bad channels in force (excludedChannels; the
@@ -26,7 +30,9 @@ function st = prepareICA(obj, opts)
 %   out of the fit (icaFit's Exclude) and used for its artifactRatio
 %   measure. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
 %   threshold (NaN = the method's own); a fit that does not reach it is
-%   the error icaFit:NotConverged. ICA.Device is icaFit's Device: "gpu"
+%   the error icaFit:NotConverged. ICA.MaxIterations is icaFit's
+%   MaxIterations, the most iterations the fit may take before it is that
+%   error (NaN = the method's own). ICA.Device is icaFit's Device: "gpu"
 %   runs picard's fit on the GPU when MATLAB has one it can use (else on
 %   the CPU, with a warning); the model records where it ran
 %   (options.Device). The sample must fit in memory: on Windows, its rows x
@@ -41,12 +47,16 @@ function st = prepareICA(obj, opts)
 %   reused while its fingerprint matches: the reader, the recording files
 %   (names, modified times), the sample count, rate and channel count, the
 %   channels fitted, and ICA.Method, NumComponents, FitHighpassHz,
-%   FitSegmentSec, FitSamples and Tolerance (only when not NaN, so the
-%   models fitted before it existed keep their keys). Not the manual
-%   periods, Device, Selection, LineHz or the Suggest_* rules: changing
-%   those keeps the model (the measures icaSuggest reads were taken at the
-%   LineHz of the fit; the CPU and the GPU fit the same model up to
-%   rounding). ST.key names the
+%   FitSegmentSec, FitSamples and Tolerance (EphysDataset.icaModelOptions;
+%   Tolerance only when set, not NaN and not the method's own,
+%   icaSolverDefaults: the method's own fits the same model as NaN, so
+%   both keep the models fitted before the option existed, and their
+%   keys). Not the manual
+%   periods, MaxIterations, Device, Selection, LineHz or the Suggest_*
+%   rules: changing those keeps the model (the measures icaSuggest reads
+%   were taken at the LineHz of the fit; a fit stops where it converges,
+%   so the iteration limit only decides whether a slow one fails; the CPU
+%   and the GPU fit the same model up to rounding). ST.key names the
 %   model itself: optionsHash of the fingerprint, how it was made ("fit" or
 %   "given"), the channels fitted and U (a chain of optionsHash over U's
 %   rows, so to jsonencode's digits). A model fitted again (a deleted
@@ -126,7 +136,7 @@ function st = prepareICA(obj, opts)
 %   Toolbox (BUTTER, FILTFILT) and what icaFit needs for ICA.Method.
 %
 %   See also icaFit, icaSuggest, icaProjection, EphysDataset.applyICA,
-%   EphysDataset.icaProblems, EphysDataset.icaRecord, EphysDataset.prepareWCAR.
+%   EphysDataset.icaProblems, EphysDataset.icaRecord.
 
 arguments
     obj (1,1) EphysDataset
@@ -264,8 +274,8 @@ else
         fitProgress = @(f, msg) report(nSeg + 3 * nSeg * f, total, msg, "fit", f);
     end
     model = icaFit(X, Fs=Fs, Method=c.Method, NumComponents=c.NumComponents, Exclude=exclude, ...
-        SegmentSamples=segLen, LineHz=c.LineHz, Tolerance=c.Tolerance, Device=c.Device, ...
-        ProgressFcn=fitProgress);
+        SegmentSamples=segLen, LineHz=c.LineHz, Tolerance=c.Tolerance, MaxIterations=c.MaxIterations, ...
+        Device=c.Device, ProgressFcn=fitProgress);
     X = []; %#ok<NASGU> frees the sample
 end
 

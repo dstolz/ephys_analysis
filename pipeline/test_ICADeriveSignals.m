@@ -14,20 +14,18 @@ function test_ICADeriveSignals()
 %        events and INFO are identical to a run on the dataset without ICA,
 %        and toMat's record (its options hash) too; nothing says ICA
 %     2. each state of the spike band equals the same derivation of the
-%        projected recording: ICA alone; ICA then CAR, CMR, the weighted
-%        CAR (automatic Q, taken over the cleaned channels); the local
-%        reference (alone and then CAR) on a two-shank probe; the reference
+%        projected recording: ICA alone; ICA then CAR, CMR (taken over the
+%        cleaned channels); the local reference (alone and then CAR) on a
+%        two-shank probe; the reference
 %        without ICA equals the run without ICA. The ICA-only LFP at the
 %        recording's rate is readWindowUV's denoised read, to the bit
 %     3. the 16 combinations of the four states (as recorded, ICA, ICA and
 %        the reference, the reference alone) over LFP and SPIKE, for CAR
-%        (with artifact periods to erase) and the weighted CAR (with them
-%        and without: the samples of the periods kept for it): each
-%        signal is, to the bit, its single-state run; the recording is read
-%        twice exactly when a signal takes the reference without ICA next
-%        to one that takes ICA; the progress ends at its total;
-%        info.<TYPE>.ica / reference, info.ica.signals and, for the weighted
-%        CAR, wcar / wcarNoICA
+%        with artifact periods to erase: each signal is, to the bit, its
+%        single-state run; the recording is read twice exactly when a
+%        signal takes the reference without ICA next to one that takes ICA;
+%        the progress ends at its total; info.<TYPE>.ica / reference and
+%        info.ica.signals
 %     4. keepAmpChannels, out of order, with ICA (one read and two): the
 %        kept columns are the full run's; channel 8, not fitted, is as
 %        recorded in the ICA-only LFP
@@ -49,7 +47,7 @@ function test_ICADeriveSignals()
 %   (the reference settings are not in its fingerprint), and the choice
 %   made after it as prepareICA's help says (ICARemove, ICARemoveSource
 %   "manual", ICAModelKey the state's key) is kept.
-%   Needs the Signal Processing Toolbox (and MAD for the weighted CAR);
+%   Needs the Signal Processing Toolbox;
 %   no Intan files, no Picard (nothing is fitted).
 %
 %   Usage:  test_ICADeriveSignals
@@ -181,16 +179,12 @@ check(near(Yi.SPIKE, Yp.SPIKE, 1e-2) && Ii.SPIKE.ica && Ii.SPIKE.reference == "n
 W = dsI.readWindowUV(0, nS, Reference=false, Denoise=true);   % the streamed reads' projection
 check(isequal(Yl.LFP, single(W)) && near(Yl.LFP, Xp, 1e-3) && isequal(Yl.LFP(:, 8), xs(:, 8)) && Il.LFP.ica, ...
     'the ICA-only LFP at the recording rate: readWindowUV''s denoised read to the bit; channel 8 (not fitted) as stored');
-for mode = ["car" "cmr" "wcar"]
+for mode = ["car" "cmr"]
     setRef(dsI, mode); setRef(dsP, mode); setRef(dsO, mode);
     [Yi, ~, Ii] = dsI.deriveSignals(spk{:}, icaSignals="SPIKE", referenceSignals="SPIKE");
     [Yp, ~, Ip] = dsP.deriveSignals(spk{:}, referenceSignals="SPIKE");
     ok = near(Yi.SPIKE, Yp.SPIKE, 1e-2) && Ii.SPIKE.ica && Ii.SPIKE.reference == mode ...
         && isequal(Ii.reference.channels, Ip.reference.channels) && isequal(Ii.ica.signals, "SPIKE");
-    if mode == "wcar"
-        ok = ok && Ii.reference.wcar.QAuto && abs(Ii.reference.wcar.Q - Ip.reference.wcar.Q) < 1e-4 * Ip.reference.wcar.Q ...
-            && ~isfield(Ii.reference, 'wcarNoICA');
-    end
     check(ok, sprintf('ICA then %s: the spike band of the projected recording, %s', upper(mode), ...
         'the reference taken over the cleaned channels'));
     [Yr, ~, Ir] = dsI.deriveSignals(spk{:}, icaSignals=none, referenceSignals="SPIKE");
@@ -229,71 +223,52 @@ end
 fprintf('\n== 3. the 16 combinations over LFP and SPIKE ==\n');
 states = logical([0 0; 1 0; 1 1; 0 1]);          % [ica ref]: as recorded, ICA, ICA + reference, reference
 names = ["as recorded" "ICA" "ICA+ref" "ref"];
-for mode = ["car" "wcar"]
-    setRef(dsI, mode);
-    for withArt = [false true]
-        if mode == "car" && ~withArt
-            continue   % the CAR's path without periods is the one with them, less the erase
+setRef(dsI, "car");
+extra = {'artifactIntervals', art};             % the path without periods is the one with them, less the erase
+L = cell(1, 4); S = cell(1, 4);
+for s = 1:4
+    Ya = dsI.deriveSignals(lfpA{:}, extra{:}, 'icaSignals', sel("LFP", states(s, 1)), ...
+        'referenceSignals', sel("LFP", states(s, 2)));
+    L{s} = Ya.LFP;
+    Ya = dsI.deriveSignals(spk{:}, extra{:}, 'icaSignals', sel("SPIKE", states(s, 1)), ...
+        'referenceSignals', sel("SPIKE", states(s, 2)));
+    S{s} = Ya.SPIKE;
+end
+okAll = true; okFlags = true; okReads = true; okSteps = true; nTwice = 0;
+for a = 1:4
+    for b = 1:4
+        ica = [sel("LFP", states(a, 1)), sel("SPIKE", states(b, 1))];
+        ref = [sel("LFP", states(a, 2)), sel("SPIKE", states(b, 2))];
+        heardDone = zeros(0, 1); heardTotal = zeros(0, 1); heardMsg = strings(0, 1);
+        [Y, ~, I] = dsI.deriveSignals(both{:}, extra{:}, 'icaSignals', ica, 'referenceSignals', ref, ...
+            'ProgressFcn', @hear);
+        same = isequal(Y.LFP, L{a}) && isequal(Y.SPIKE, S{b});
+        if ~same
+            fprintf(2, '    LFP %s / SPIKE %s differs from its single-state run\n', names(a), names(b));
         end
-        extra = {};
-        if withArt; extra = {'artifactIntervals', art}; end
-        L = cell(1, 4); S = cell(1, 4);
-        for s = 1:4
-            Ya = dsI.deriveSignals(lfpA{:}, extra{:}, 'icaSignals', sel("LFP", states(s, 1)), ...
-                'referenceSignals', sel("LFP", states(s, 2)));
-            L{s} = Ya.LFP;
-            Ya = dsI.deriveSignals(spk{:}, extra{:}, 'icaSignals', sel("SPIKE", states(s, 1)), ...
-                'referenceSignals', sel("SPIKE", states(s, 2)));
-            S{s} = Ya.SPIKE;
+        okAll = okAll && same;
+        anyIca = ~isempty(ica);
+        flags = isfield(I, 'ica') == anyIca && tookICA(I, "LFP") == states(a, 1) ...
+            && tookICA(I, "SPIKE") == states(b, 1) ...
+            && (I.LFP.reference ~= "none") == states(a, 2) && (I.SPIKE.reference ~= "none") == states(b, 2);
+        if anyIca
+            flags = flags && isequal(I.ica.signals, ica) && isequal(I.ica.remove, remove);
+        else
+            flags = flags && ~isfield(I.LFP, 'ica') && ~isfield(I.SPIKE, 'ica');
         end
-        okAll = true; okFlags = true; okReads = true; okSteps = true; okWcar = true; nTwice = 0;
-        for a = 1:4
-            for b = 1:4
-                ica = [sel("LFP", states(a, 1)), sel("SPIKE", states(b, 1))];
-                ref = [sel("LFP", states(a, 2)), sel("SPIKE", states(b, 2))];
-                heardDone = zeros(0, 1); heardTotal = zeros(0, 1); heardMsg = strings(0, 1);
-                [Y, ~, I] = dsI.deriveSignals(both{:}, extra{:}, 'icaSignals', ica, 'referenceSignals', ref, ...
-                    'ProgressFcn', @hear);
-                same = isequal(Y.LFP, L{a}) && isequal(Y.SPIKE, S{b});
-                if ~same
-                    fprintf(2, '    %s, artifacts %d: LFP %s / SPIKE %s differs from its single-state run\n', ...
-                        mode, withArt, names(a), names(b));
-                end
-                okAll = okAll && same;
-                anyIca = ~isempty(ica);
-                flags = isfield(I, 'ica') == anyIca && tookICA(I, "LFP") == states(a, 1) ...
-                    && tookICA(I, "SPIKE") == states(b, 1) ...
-                    && (I.LFP.reference ~= "none") == states(a, 2) && (I.SPIKE.reference ~= "none") == states(b, 2);
-                if anyIca
-                    flags = flags && isequal(I.ica.signals, ica) && isequal(I.ica.remove, remove);
-                else
-                    flags = flags && ~isfield(I.LFP, 'ica') && ~isfield(I.SPIKE, 'ica');
-                end
-                okFlags = okFlags && flags;
-                twice = anyIca && any(states([a b], 2) & ~states([a b], 1));
-                nTwice = nTwice + twice;
-                okReads = okReads && any(contains(heardMsg, "again")) == twice;
-                okSteps = okSteps && ~isempty(heardDone) && heardDone(end) == heardTotal(end) ...
-                    && all(heardTotal == heardTotal(1)) && all(diff(heardDone) >= 0) && heardMsg(end) == "Done";
-                if mode == "wcar" && ~isempty(ref)
-                    c = any(states([a b], 1) & states([a b], 2));      % a signal takes ICA and the weighted CAR
-                    d = any(~states([a b], 1) & states([a b], 2));     % one takes it without ICA
-                    okWcar = okWcar && isfield(I.reference, 'wcar') && isfield(I.reference, 'wcarNoICA') == (c && d);
-                end
-            end
-        end
-        tag = upper(mode) + ", no artifact periods";
-        if withArt; tag = upper(mode) + ", artifact periods erased"; end
-        check(okAll, ['every combination: each signal is its single-state run, to the bit (' char(tag) ')']);
-        check(okFlags, ['info.<TYPE>.ica, info.<TYPE>.reference and info.ica.signals say which took what (' char(tag) ')']);
-        check(okReads && nTwice == 4, sprintf(['the recording is read twice exactly when a signal takes the reference ' ...
-            'without ICA next to one that takes ICA (%d of 16; %s)'], nTwice, tag));
-        check(okSteps, ['the progress counts every step, the second read included, and ends at its total (' char(tag) ')']);
-        if mode == "wcar"
-            check(okWcar, ['the weighted CAR''s info: wcar, and wcarNoICA when signals take it with and without ICA (' char(tag) ')']);
-        end
+        okFlags = okFlags && flags;
+        twice = anyIca && any(states([a b], 2) & ~states([a b], 1));
+        nTwice = nTwice + twice;
+        okReads = okReads && any(contains(heardMsg, "again")) == twice;
+        okSteps = okSteps && ~isempty(heardDone) && heardDone(end) == heardTotal(end) ...
+            && all(heardTotal == heardTotal(1)) && all(diff(heardDone) >= 0) && heardMsg(end) == "Done";
     end
 end
+check(okAll, 'every combination: each signal is its single-state run, to the bit (CAR, artifact periods erased)');
+check(okFlags, 'info.<TYPE>.ica, info.<TYPE>.reference and info.ica.signals say which took what (CAR, artifact periods erased)');
+check(okReads && nTwice == 4, sprintf(['the recording is read twice exactly when a signal takes the reference ' ...
+    'without ICA next to one that takes ICA (%d of 16; CAR, artifact periods erased)'], nTwice));
+check(okSteps, 'the progress counts every step, the second read included, and ends at its total (CAR, artifact periods erased)');
 
 fprintf('\n== 4. keepAmpChannels with ICA ==\n');
 setRef(dsI, "car");
@@ -420,7 +395,7 @@ end
 
 
 function setRef(ds, mode)
-%setRef  DS's common reference MODE ("none" | "car" | "cmr" | "wcar").
+%setRef  DS's common reference MODE ("none" | "car" | "cmr").
 a = ds.ArtifactConfig;
 a.Reference = mode;
 ds.ArtifactConfig = a;

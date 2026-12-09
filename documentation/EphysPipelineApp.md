@@ -1632,7 +1632,8 @@ and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
 | Method: *Picard (maximum likelihood)* / *RICA (MATLAB)* | `ICA.Method` (`"picard"` / `"rica"`). Picard is the default; it is a separate package (github.com/pierreablin/picard) that comes with this repository, in `toolboxes/picard_matlab`, so there is nothing to install (a copy on the MATLAB path, or one `PICARD_DIR` names, is used instead). RICA is MATLAB's `rica`, in the Statistics and Machine Learning Toolbox, with nothing to install. Another method fits another model, and its components are picked again |
 | Components: number, **Automatic** | `ICA.NumComponents`: ticked (the default) is `NaN`, as many components as the rank of the fit sample (one per channel fitted when the channels are all independent); untick it to type a number, at most the channels fitted |
 | Fit high-pass (Hz) | `ICA.FitHighpassHz` (1; 0 = none): a zero-phase high-pass of the sample the model is fitted on, so that slow drifts do not steer the fit. The recording itself is not filtered: the components are removed from the broadband read |
-| Convergence tolerance: number, **Method's default** | `ICA.Tolerance`: the fit stops once its convergence measure is below it (Picard: the largest entry of its projected gradient; RICA: its gradient tolerance). Ticked (the default) is `NaN`, the method's own, which the field shows: 1e-7 for Picard, 1e-6 for RICA. Untick it to type a value. When a fit ends with *did not converge*, raise it ten times at a time (Picard: 1e-6, then 1e-5); a smaller value fits more closely and takes longer. Another value fits another model, and its components are picked again |
+| Convergence tolerance: number, **Method's default** | `ICA.Tolerance`: the fit stops once its convergence measure is below it (Picard: the largest entry of its projected gradient; RICA: its gradient tolerance). Ticked (the default) is `NaN`, the method's own, which the field shows: 1e-7 for Picard, 1e-6 for RICA. Untick it to type a value. When a fit ends with *did not converge*, raise it ten times at a time (Picard: 1e-6, then 1e-5); a smaller value fits more closely and takes longer. Another value fits another model, and its components are picked again; the method's own, unticked and left as shown, is the same as ticked and keeps the model |
+| Max iterations: number, **Method's default** | `ICA.MaxIterations`: the most iterations the fit may take before it ends with *did not converge*. Ticked (the default) is `NaN`, the method's own, which the field shows: 500 for Picard, 1000 for RICA (for each of its fits). Untick it to type a whole number. When a fit ends with *did not converge* while its progress showed the gradient still falling toward the tolerance, raise it (2000, say); when the gradient had stopped falling, raise the tolerance instead. A fit stops where it converges, so changing it keeps the models already fitted, and the components picked on them; it only lets a slow fit run longer |
 | Fit on: *CPU* / *GPU (NVIDIA graphics card)* | `ICA.Device` (`"cpu"` / `"gpu"`): where the Picard fit runs. CPU is the default. GPU runs it on the computer's NVIDIA graphics card through the Parallel Computing Toolbox, many times faster (a fit of minutes takes seconds). Where MATLAB finds no GPU it can use, the fit runs on the CPU and a warning says so. Off for RICA, which always fits on the CPU (the choice is kept). Changing it keeps the models already fitted: the CPU and the GPU fit the same model, to rounding ([On the GPU](EphysDataset.md#on-the-gpu)) |
 | Components picked: *By hand (a run stops until reviewed)* / *Automatically (suggestion rules)* | `ICA.Selection` (`"manual"` / `"auto"`). By hand: a run stops on a dataset whose components were never reviewed; open **ICA components...**, tick the ones to remove and **Save**. Automatically: a dataset never reviewed takes the components the suggestion rules pick (broad components that follow the average of the channels, and line noise, with the starting thresholds of the config's `ICA.Suggest_*` fields), saved in its manifest; a choice made by hand is kept. A model fitted again as another model (other settings, channels or recording) voids a choice made on the old one: with *By hand* the dataset is then not reviewed; with *Automatically* a voided suggestion is suggested again, but a voided choice made by hand is never replaced by a suggestion, and the dataset waits for you |
 | **ICA components...** | opens the [ICA components window](#ica-components) on the active dataset (on while ICA is enabled and a dataset is active) |
@@ -1676,8 +1677,7 @@ referenced signal. The Signals tab picks which derived signals take it.
 | **Local reference first** | `Reference.Local`, a setting for the whole pipeline: before the common reference, subtract from each channel its dataset's local reference channel, as recorded: one per shank, or one for the whole probe ([Local reference](#local-reference)). The line under it gives the active dataset's references and, while it is ticked, what a run would stop on, in red |
 | **Give new datasets their probe's default** | `Reference.LocalAutoAssign`: a dataset without a local reference of its own takes its probe's default, on its own channels, and keeps it in its manifest, on Scan and when a run starts ([A probe's default](#a-probes-default)). **Save and use for new datasets** in the window makes a probe's default and ticks it |
 | **Local reference...** | opens the [Local reference window](#local-reference) on the active dataset's probe |
-| Reference: *None (as recorded)* / *CAR: common average* / *CMR: common median* / *WCAR: adaptive weighted CAR* | `Reference.Mode` (`"none"` / `"car"` / `"cmr"` / `"wcar"`), a setting for the whole pipeline: subtract, sample by sample, the mean or median of the good channels from every channel, or each channel's own Kalman-tracked share of their mean (the [adaptive weighted CAR](EphysDataset.md#adaptive-weighted-car), Khorasani et al. 2019), once, as each step reads the recording - artifact detection, the noise level of the fill, the sorting `.bin` (Kilosort4's own `do_CAR`, or a SpikeInterface sorter's own common reference, is then turned off, so it is not referenced twice), spike detection, the derived signals ticked on the Signals tab (MUA and SPIKE by default, not the LFP), and the Visualize tab's *As the pipeline*. The preview and the viewer show the referenced signal. With WCAR the first read of a recording (a preview, the viewer, a run) first works out its state, once (`EphysDataset.prepareWCAR`: a pass over every channel, about 8 s per channel-hour at 30 kHz, and one before it for an automatic Q; the app waits, and **Detect / Preview** and the Visualize tab's dialog say which window it is on and the time left, *Weighted CAR: state, window 12/80 · about 40 s left*), kept in `<Name>_wcar.mat`. See [Common reference](EphysDataset.md#common-reference-car--cmr) |
-| WCAR order, Alpha at 1 kHz, Drift (/s), High-pass (Hz), Q (uV^2), Automatic Q, Estimate | `Reference.WCAR_Order` (1), `WCAR_Alpha1k` (1), `WCAR_DriftPerSec` (1), `WCAR_HighpassHz` (0.5; each read is padded by the filter's memory, 23 s on either side at 0.5 Hz, 0 = none), `WCAR_Q` (Q, used when *Automatic Q* is off; ticked = `NaN`, the robust variance of the high-passed plain-CAR residual per dataset) and `WCAR_Estimate` (*prior* / *posterior*): the weighted CAR's parameters, on while the reference is WCAR (Q while *Automatic Q* is off). The tooltips say where each default comes from |
+| Reference: *None (as recorded)* / *CAR: common average* / *CMR: common median* | `Reference.Mode` (`"none"` / `"car"` / `"cmr"`), a setting for the whole pipeline: subtract, sample by sample, the mean or median of the good channels from every channel, once, as each step reads the recording - artifact detection, the noise level of the fill, the sorting `.bin` (Kilosort4's own `do_CAR`, or a SpikeInterface sorter's own common reference, is then turned off, so it is not referenced twice), spike detection, the derived signals ticked on the Signals tab (MUA and SPIKE by default, not the LFP), and the Visualize tab's *As the pipeline*. The preview and the viewer show the referenced signal. A config saved with the adaptive weighted CAR (`"wcar"`, since removed) keeps the reference shown and says so when it is opened. See [Common reference](EphysDataset.md#common-reference-car--cmr) |
 | Good noise (x median): *low* to *high* | `Reference.BadLow`, `BadHigh` (0.3 and 2, Ludwig et al. 2009): a channel whose noise floor lies outside this band, relative to the median across channels, is suggested to stay out of the reference, and is suggested as bad while *Leave out bad channels* is ticked |
 | Left out, **Suggest** | the active dataset's `ReferenceExclude` (written to its manifest): channels kept out of the average, though still referenced. **Suggest** measures each channel's noise floor on a sample of the recording and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). A dataset whose list was never set gets the suggestion on its first referenced run or preview. Channels excluded on the Probe tab, and the bad channels in force, stay out of the reference too |
 
@@ -2248,8 +2248,7 @@ components: <dataset name>*.
   Artifacts tab's viewer), and **Go to peak** (below) goes to where the picked
   one is largest. The plot is filtered as the preview
   detected, after the components are taken out and the reference subtracted,
-  as every step reads it; under the weighted CAR (WCAR), which a window
-  cannot take on its own, it is drawn without the reference. The subtitle
+  as every step reads it. The subtitle
   says which components are out, and *(ticked, not saved)* while they are
   the window's; with none ticked, *no ICA component ticked*, and once a
   choice of none is saved, *no ICA component removed*. **ICA** is on
@@ -2257,8 +2256,11 @@ components: <dataset name>*.
   compare with and without ICA with the window closed. When the window is
   closed by the app rather than by you (another dataset picked, a config
   loaded, **ICA components...** pressed again, or **Fit ticked**, **Detect /
-  Preview** or the Visualize tab fitting the model again), its unsaved
-  ticks are dropped and the plot goes back to the saved choice too.
+  Preview**, the Visualize tab or the Spikes tab's **Preview** fitting the
+  model again), its unsaved ticks are dropped and the plot goes back to the
+  saved choice too. When a fit closes it, the status line says so (nothing
+  saved); it says nothing of a window you had already closed yourself
+  (**Save** or **Cancel**).
 - **The window stays in front of the app**, but does not block it: you can
   zoom, pan, step and page the Artifacts plot with the usual keys and the
   mouse while the window is open (click the plot first, so the app has the
@@ -2486,7 +2488,7 @@ The run (`EphysDataset.runSpikeInterface`, `run_si.py`):
 
 1. the same `.bin` Kilosort4 would sort: the artifact periods erased and the
    common reference applied once. When the `.bin` carries the common
-   reference (CAR, CMR or the weighted CAR), the sorter's own is kept out: SpikeInterface's internal sorters
+   reference (CAR or CMR), the sorter's own is kept out: SpikeInterface's internal sorters
    (`spykingcircus2`, `tridesclous2`, `lupin`) subtract a median reference on
    32 channels or more, which is skipped, and a `do_CAR` / `car` parameter is
    set false, as Kilosort4's `do_CAR` is. The sorter's other preprocessing
@@ -2822,9 +2824,8 @@ are on only while it is ([Processing](#processing)).
   - **Common reference: Subtract it from the &lt;TYPE&gt;**:
     `Signals.LFP_Reference` / `MUA_Reference` / `SPIKE_Reference` (off / on /
     on by default), whether the common reference (the config's `Reference`
-    section, set on the Artifacts tab's **Reference** tab: CAR, CMR or the
-    adaptive weighted CAR, which runs here over the whole recording in
-    memory) is subtracted from this signal, once, before it is derived. It
+    section, set on the Artifacts tab's **Reference** tab: CAR or CMR) is
+    subtracted from this signal, once, before it is derived. It
     suits MUA and SPIKE, which it rids of the noise every channel shares; the
     LFP is usually kept as recorded, since the reference would take out the
     LFP the channels share. Nothing is subtracted while the reference is
@@ -2873,7 +2874,7 @@ are on only while it is ([Processing](#processing)).
     or *interpolate* them as bad channels). Lists keep order and repeats;
     anything unparseable stops the run with a message naming the field.
   - The tab's note gives the order: ICA denoising (the signals ticked for
-    it, while it is on) → keep channels → common reference, CAR / CMR / WCAR
+    it, while it is on) → keep channels → common reference, CAR / CMR
     (the signals ticked for it; taken over every channel) → erase artifact
     periods → LFP (resample, then filters) / MUA / SPIKE → interpolate bad
     channels → remap.
@@ -3030,7 +3031,17 @@ detection boundaries, so no event is lost or counted twice at a join.
   tagged and still counted in Events), to tune the threshold before a run. It writes
   nothing, and neither rejects nor erases the artifact periods, whatever
   *Artifact periods* says. The preview's thresholds are always its window's own; with *the
-  whole recording* its label says so.
+  whole recording* its label says so. With [ICA denoising](#ica-components)
+  on, it reads the recording with the dataset's chosen components taken
+  out, as the step does. A model missing for the ICA settings in force is
+  fitted first, under a progress bar (*Spikes preview: ICA model*) whose
+  **Cancel** keeps nothing and previews nothing; a model already kept is
+  read back without one. When a run would stop on the dataset's ICA (its
+  components never reviewed with *By hand*, or a choice voided because the
+  model was fitted again after an ICA setting changed), an alert says why,
+  the label says *Not previewed*, and nothing is previewed. An open ICA
+  components window on the model this fit replaced is closed, its unsaved
+  ticks dropped, and the status line says so.
 - **Run this step** runs `EphysPipeline.runSpikeDetection`.
 
 ## Export
@@ -3217,9 +3228,7 @@ top-down from its own colored step box to the files it writes:
   reference*.
 - **Common reference** (`Reference.Mode`, set on the Artifacts tab): the one box for the
   whole pipeline, since every step subtracts it once from its own read of the
-  recording; for `"wcar"` an *Adaptive weighted CAR* box with its order,
-  alpha, drift, Q, estimate and high-pass, which opens the WCAR controls. It
-  lists what leaves it out: the Signals not ticked for it (*not Signals' LFP*
+  recording. It lists what leaves it out: the Signals not ticked for it (*not Signals' LFP*
   by default), the common-mode artifact detector, which looks for the very
   mean it subtracts, the channels left out above, and the active dataset's own
   **Left out** list, with the number of channels it is taken over (*over 61
@@ -3250,8 +3259,7 @@ top-down from its own colored step box to the files it writes:
   when `Signals.BlankArtifacts` is off) over the LFP (resample, band filter,
   notch), MUA (bandpass, rectify, resample, integrate) and SPIKE (resample,
   bandpass) branches, each of whose first box says whether it takes the
-  common reference (*common CMR referenced*, *adaptive weighted CAR
-  referenced*) or not (*as recorded (no common reference)*); the AUX and digital-event branches hang from the read
+  common reference (*common CMR referenced*) or not (*as recorded (no common reference)*); the AUX and digital-event branches hang from the read
   beside the channel selection, since neither is referenced or
   channel-selected. The amplifier branches end with bad-channel
   interpolation, the channel remap and the output file. Export and Analysis
@@ -3517,11 +3525,7 @@ During a run:
   tells how long they will take. No time left is shown until 1% of the step
   is done and 5 s have passed. The artifact detection a Sorting, Signals or
   Spikes step needs reports as that step, and the NWB export as the
-  `export` step. With the weighted CAR (Reference WCAR) the windows of its
-  state's passes move the **Current** bar too: in the first half of the
-  artifact detection when it is worked out there, else in the next quarter
-  of a Sorting dataset (after its artifact intervals) or half of what is
-  left of a Spikes dataset.
+  `export` step.
 - The **Log** gets one timestamped line per event.
 - The results table fills as the Run goes, one row per step and dataset:
   **Step**, **Dataset**, **Subject**, **Date**, **Status**, **Message**, **Output**,
@@ -3831,8 +3835,11 @@ samples as stored, so a view wider than one read needs the display filter off
 and the reference *As the pipeline* or *None*; with either set, the view stays
 within one read and the status line says why. The cache is used only while its
 fingerprint matches: the files read (sizes and modified times), the rows,
-channels and rate, the reference and its channels, the `.bin`'s scale, and the
-block sizes. A `.bin` or extract written again is noticed within a second and
+channels and rate, the reference and its channels, the ICA components taken out
+*As the pipeline* (the choice, the ICA settings that decide the model, and the
+channels fitted; not **Fit on**, **Max iterations** or, once components are
+chosen, the suggestion rules, which keep the model and the choice), the
+`.bin`'s scale, and the block sizes ([format](file-formats.md#signal-envelope-name_envelope_whatdat)). A `.bin` or extract written again is noticed within a second and
 its envelope built again; a stale file is never shown. For 2 h of 64 channels at
 30 kHz the file is about 140 MB (level 1: blocks of 1,024 samples; 2^24 blocks ×
 channels at most, so no file passes about 170 MB), and its build reads the

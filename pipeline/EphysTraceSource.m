@@ -179,11 +179,8 @@ classdef EphysTraceSource < handle
                 if ica ~= ""   % only then, so the keys of reads without ICA stay as they were
                     k = k + "|ica:" + ica;
                 end
-                [mode, ch, wcar, local] = obj.appliedReference();
+                [mode, ch, local] = obj.appliedReference();
                 k = k + "|" + obj.Dataset.Folder + "|" + mode + "|" + strjoin(string(ch), ",");
-                if mode == "wcar"
-                    k = k + "|" + string(jsonencode(wcar));
-                end
                 if ~isempty(local)
                     k = k + "|local:" + string(jsonencode(EphysDataset.localReferenceRecord(local)));
                 end
@@ -204,17 +201,30 @@ classdef EphysTraceSource < handle
             %   suggests for); the other kinds carry the recording as stored
             %   or already denoised in their samples. Otherwise H hashes
             %   icaHash (the model the choice was made on and ICARemove),
-            %   ICARemoveSource, the dataset's ICA section and the channels
-            %   fitted (all but excludedChannels): what decides the model and
-            %   the choice, so a settings or channel change changes H at once,
-            %   before read() fits again and settles the choice
-            %   (EphysDataset.prepareICA). The fit is deterministic, so the
-            %   same H means the same projection, and a cache keyed on it
-            %   (key, stamp; the stamp also has the files' times) is never
-            %   served after the model or the choice changes. Nothing is
-            %   fitted, read or written here: a key is built on every redraw.
-            %   NREMOVED is numel(ICARemove): 0 with H not "" while the first
-            %   read is still to suggest them.
+            %   ICARemoveSource, the ICA options that decide the model
+            %   (EphysDataset.icaModelOptions, as the model's fingerprint
+            %   takes them) and the channels fitted (all but
+            %   excludedChannels), and while the first read is still to
+            %   suggest, ICA.LineHz and the Suggest_* rules too (the rules
+            %   pick from the measures a model fitted at that read takes at
+            %   LineHz). That is what decides the model and the choice, so a
+            %   fit option or channel change changes H at once, before
+            %   read() fits again and settles the choice
+            %   (EphysDataset.prepareICA). What keeps the model and the
+            %   choice does not change H: ICA.MaxIterations, Device,
+            %   Selection (it is "auto" whenever the first read suggests),
+            %   a Tolerance equal to the method's own, and LineHz and the
+            %   rules once a choice is made. The fit is deterministic, so
+            %   the same H means the same projection, and a cache keyed on
+            %   it (key, stamp; the stamp also has the files' times) is not
+            %   served after the model or the choice changes. (A suggested
+            %   choice whose model a fit option replaced is suggested again
+            %   at the next read, under the rules then in force, which H
+            %   does not hold; that read settles the new choice, and H
+            %   changes with it.) Nothing is fitted, read or written here: a
+            %   key is built on every redraw. NREMOVED is numel(ICARemove):
+            %   0 with H not "" while the first read is still to suggest
+            %   them.
             %
             %   See also appliedReference, EphysDataset.icaHash, EphysDataset.prepareICA.
             h = "";
@@ -234,24 +244,26 @@ classdef EphysTraceSource < handle
                 return   % nothing removed and nothing to suggest: read() takes nothing out (and fits nothing)
             end
             ch = reshape(setdiff(1:d.NumChannels, d.excludedChannels()), 1, []);
-            h = EphysDataset.optionsHash(struct('choice', choice, 'source', d.ICARemoveSource, ...
-                'ica', c, 'channels', ch));
+            s = struct('choice', choice, 'source', d.ICARemoveSource, ...
+                'model', EphysDataset.icaModelOptions(c), 'channels', ch);
+            if pending   % what the first read suggests: the rules, on measures taken at LineHz
+                f = fieldnames(c);
+                s.suggest = rmfield(c, f(~(startsWith(f, 'Suggest_') | strcmp(f, 'LineHz'))));
+            end
+            h = EphysDataset.optionsHash(s);
             nRemoved = numel(d.ICARemove);
         end
 
-        function [mode, ch, wcar, local] = appliedReference(obj)
-            %appliedReference  The common reference read() subtracts: "car" | "cmr" | "wcar" over channels CH, or "none".
+        function [mode, ch, local] = appliedReference(obj)
+            %appliedReference  The common reference read() subtracts: "car" | "cmr" over channels CH, or "none".
             %   The recording read "pipeline" takes the dataset's own
             %   (ArtifactConfig.Reference over referenceChannels, as every
             %   step reads it); the other kinds carry theirs in their
-            %   samples, so read() subtracts none. WCAR is the weighted
-            %   CAR's options (ArtifactConfig.ReferenceWCAR) for "wcar",
-            %   else []. LOCAL is the dataset's LocalReferenceMap while
-            %   ArtifactConfig.LocalReference is on (subtracted first,
-            %   EphysDataset.applyLocalReference), else [].
+            %   samples, so read() subtracts none. LOCAL is the dataset's
+            %   LocalReferenceMap while ArtifactConfig.LocalReference is on
+            %   (subtracted first, EphysDataset.applyLocalReference), else [].
             mode = "none";
             ch = double.empty(1, 0);
-            wcar = [];
             local = [];
             if obj.Kind ~= "recording" || obj.Reference ~= "pipeline" || isempty(obj.Dataset)
                 return
@@ -264,9 +276,6 @@ classdef EphysTraceSource < handle
             if string(acfg.Reference) == "none"; return; end
             mode = string(acfg.Reference);
             ch = d.referenceChannels();
-            if mode == "wcar"
-                wcar = acfg.ReferenceWCAR;
-            end
         end
 
         function S = stamp(obj)
@@ -283,13 +292,10 @@ classdef EphysTraceSource < handle
                 case "recording"
                     d = obj.Dataset;
                     S.files = fileStamps(fullfile(d.Folder, d.Files));
-                    [S.reference, S.referenceChannels, wcar, local] = obj.appliedReference();
+                    [S.reference, S.referenceChannels, local] = obj.appliedReference();
                     ica = obj.appliedICA();
                     if ica ~= ""               % the same: only while components are removed
                         S.ica = ica;
-                    end
-                    if S.reference == "wcar"   % only then, so the stamps of the other references stay as they were
-                        S.referenceWCAR = wcar;
                     end
                     if ~isempty(local)         % the same: only while the local reference is on
                         S.referenceLocal = EphysDataset.localReferenceRecord(local);

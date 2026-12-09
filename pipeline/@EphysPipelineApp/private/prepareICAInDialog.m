@@ -31,7 +31,7 @@ function [st, fitted] = prepareICAInDialog(d, dlg, opts)
 %   closed during its Fit again), since nobody is left to see or cancel
 %   the fit.
 %
-%   See also EphysDataset.prepareICA, onICAComponents, onICAFitTicked, prepareWCARInDialog.
+%   See also EphysDataset.prepareICA, onICAComponents, onICAFitTicked.
 arguments
     d (1,1) EphysDataset
     dlg = []

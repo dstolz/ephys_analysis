@@ -1,7 +1,9 @@
 # Plan: ICA denoising as an optional setting for every read of the recording
 
 Status: **implemented on 2026-12-07 (PR #66); not yet run in MATLAB by a person.** What was built
-differs from this plan in the places listed under "As built" at the end.
+differs from this plan in the places listed under "As built" at the end. The adaptive weighted
+CAR (`"wcar"`, `prepareWCAR`) it mentions was removed on 2026-12-08; what it says about it is
+history.
 
 ## Context
 

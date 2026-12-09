@@ -1,21 +1,14 @@
-function tf = prepareReference(obj, opts)
+function tf = prepareReference(obj)
 %prepareReference  Settle the channels of the common reference before a read.
 %   TF = ds.prepareReference() is called by every streaming entry point
 %   (toBin, artifactIntervals, analyzeArtifacts, noiseLevels, detectSpikes)
 %   and by deriveSignals
 %   before it reads, so a reference is never taken over a channel list that
 %   changes mid-run or is worked out again on every parallel worker. When
-%   ArtifactConfig.Reference is "car" / "cmr" / "wcar" (whose plain CAR is
-%   taken over the same channels) and ReferenceExclude was never
-%   set (ReferenceExcludeSource ""), it takes suggestReferenceExclude's
+%   ArtifactConfig.Reference is "car" / "cmr" and ReferenceExclude was
+%   never set (ReferenceExcludeSource ""), it takes suggestReferenceExclude's
 %   channels, marks them "suggested" and writes the manifest so the choice
 %   can be reviewed (Artifacts tab). TF is true when it did so.
-%
-%   TF = ds.prepareReference(Mode="car") settles them for that reference
-%   whatever ArtifactConfig.Reference says (deriveSignals' weighted CAR,
-%   which weighs the plain CAR, does so when the Reference is "none").
-%   It settles the channels only: the weighted CAR's state is worked out
-%   by prepareWCAR, which the streaming entry points call after it.
 %
 %   A suggestion that would leave fewer than MinReferenceChannels (5)
 %   channels in the reference is not applied: it warns
@@ -32,6 +25,9 @@ function tf = prepareReference(obj, opts)
 %
 %   It first settles the bad channels (prepareBadChannels), whatever the
 %   reference, so they are out of the reference and of every read's step.
+%   A reference other than "none", "car" or "cmr" is an error
+%   (EphysDataset:applyReference:BadMode) before anything is suggested;
+%   for "wcar", the adaptive weighted CAR, it says that it was removed.
 %
 %   While ArtifactConfig.LocalReference is on, whatever the reference mode,
 %   it then checks the local reference (localReferenceProblems) and stops
@@ -46,7 +42,6 @@ function tf = prepareReference(obj, opts)
 
 arguments
     obj (1,1) EphysDataset
-    opts.Mode (1,1) string {mustBeMember(opts.Mode, ["" "none" "car" "cmr" "wcar"])} = ""   % "" = ArtifactConfig.Reference
 end
 
 tf = false;
@@ -61,12 +56,11 @@ if obj.localReferenceOn()
         warning('EphysDataset:prepareReference:LocalNotChecked', 'Local reference of %s: %s', obj.Name, notes(k));
     end
 end
-mode = opts.Mode;
-if mode == ""
-    mode = string(EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).Reference);
-end
+mode = obj.referenceMode();
 if mode == "none"
     return
+elseif ~ismember(mode, ["car" "cmr"])
+    badReferenceMode(obj, mode);   % before anything is suggested or written ("wcar" was removed)
 end
 if obj.ReferenceExcludeSource == ""
     [bad, info] = obj.suggestReferenceExclude();

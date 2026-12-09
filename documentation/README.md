@@ -346,10 +346,8 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
 
 - Signal Processing Toolbox (required for filtering, resampling and derived
   signals; also the high-pass on sorted spikes cut from the `.bin` for the
-  Review tab and the analysis figures' unit waveforms, `readPhyWaveforms`, and
-  the high-pass of the adaptive weighted CAR's estimation inputs,
-  `weightedCAR` and `EphysDataset.prepareWCAR`; `butter`'s poles also size
-  the streamed weighted CAR's padding; `resample` for a coherence panel's
+  Review tab and the analysis figures' unit waveforms, `readPhyWaveforms`;
+  `resample` for a coherence panel's
   two signals at different rates, e.g. AUX and LFP, `computeCoherencePanel`,
   and for a continuous covariate brought to the neuroGLM bin rate,
   `NeuroGLMExport.experiment`; `resample`, `envelope` and `hilbert` in the
@@ -376,11 +374,7 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   derived-signal bad-channel detection, a robust z of each channel's RMS,
   made before the common reference so the channels it flags are left out of
   it (`deriveSignals`); `median` and `mad` of the artifact detector's
-  baselines, `artifactScore`, `artifactBaseline`;
-  `mad` for the adaptive weighted CAR's
-  automatic `Q` and `prctile` for its weight summary, `weightedCAR`,
-  `deriveSignals` and the streamed weighted CAR of `Reference.Mode` `"wcar"`,
-  `prepareWCAR`; `pca` (the whitening), `kurtosis`, `corr` (a component's
+  baselines, `artifactScore`, `artifactBaseline`; `pca` (the whitening), `kurtosis`, `corr` (a component's
   correlation with the common average) and `rica` (`ICA.Method` `"rica"`) in
   ICA denoising, `icaFit`; `signrank` and `kruskalwallis` in
   the analysis module's response statistics, `responseStats` and the
@@ -422,9 +416,7 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   Statistics and Machine Learning Toolbox).
 - Parallel Computing Toolbox (optional; `Parallel.Enabled` in a pipeline
   config, or `UseParallel=true` on `detectSpikes`, `artifactIntervals` and
-  `analyzeArtifacts`; `parfor` on the `backgroundPool` (a thread pool) over
-  the columns of a large `weightedCAR`, which gives the numbers of one column
-  at a time; in the analysis module, `EphysAnalysisRunner.Workers`
+  `analyzeArtifacts`; in the analysis module, `EphysAnalysisRunner.Workers`
   -- the analysis app's **Workers**, 4 by default -- draws and writes a
   run's figure pages and report pages on a process pool, `parfeval`; and
   `Workers` of `DatasetRuns.run`, `epochMatrix` and `DatasetBrowser` -- the
@@ -694,7 +686,7 @@ suite's temporary preferences, so close it before the run ends.
 | `test_UnitLabels` | unit labels: `parseNameTokens` formats, `nameIdentity`, class and id padding, identity and location columns, notes, `readSortedUnits` identity errors, `EphysProject` pattern push and collisions, `unitTable` |
 | `test_RemoveLineNoise` | mains interference removed by sliding sinusoid fits (`removeLineNoise`): a steady line to 50 dB at 1 kHz, 30 kHz and TDT's rate; a drifting line tracked; line-free channels kept by each gate; transients and `Exclude`; `NaN`; pieces against one run; `PerChannel`; class, `info`, input checks; a timing |
 | `test_DeriveSignals` | derived signals: bad channels as columns (the config's recording channels mapped to them), interpolated from the probe geometry or, without one, across columns; automatic detection; the MUA / SPIKE filters in double; non-integer rates; `info.<type>.nSamples`; line naming and polarity from `TrialConfig`; artifact periods erased before deriving (the line fill, whose edge levels keep off the artifact's skirt, `info.artifacts`, no filter ringing outside the period, AUX untouched); the memory pre-flight (`memoryLimit`), a NaN sample, 16-channel blocks; bad channels left out of the reference and of the donors, found before the reference; `lineNoise` |
-| `test_CommonReference` | the common reference: none by default, the suggested channels (floating ones; none left out when too few would remain), `prepareReference` and the manifest, CAR and CMR over the good channels, exclusions, `toBin`, the `Artifacts` settings and the microvolt-threshold warning, the common-mode detector under a reference, the derived signals that take it (`referenceSignals`), a reference over one channel or beyond the data's columns refused; artifact detection that does not depend on the chunking (recording-wide baselines, context, one stitch and pad), the unreferenced common-mode test, stitching and padding by runs; the local reference (a channel per shank: chunk and window reads, local then CAR / CMR / weighted CAR, the zeroed references left out, the problems that stop a run, the manifest, `deriveSignals`, hashes unchanged while it is off) |
+| `test_CommonReference` | the common reference: none by default, the suggested channels (floating ones; none left out when too few would remain), `prepareReference` and the manifest, CAR and CMR over the good channels, exclusions, `toBin`, the `Artifacts` settings and the microvolt-threshold warning, the common-mode detector under a reference, the derived signals that take it (`referenceSignals`), a reference over one channel or beyond the data's columns refused; artifact detection that does not depend on the chunking (recording-wide baselines, context, one stitch and pad), the unreferenced common-mode test, stitching and padding by runs; the local reference (a channel per shank: chunk and window reads, local then CAR / CMR, the zeroed references left out, the problems that stop a run, the manifest, `deriveSignals`, hashes unchanged while it is off); the adaptive weighted CAR's removal (a dataset still set to `"wcar"` stops with a clear error, an older record is still described, a config with its old fields hashes as it did) |
 | `test_LocalReferenceDialog` | the **Local reference** window, hidden: the probe colored by reference, a site click per shank, shanks picked first, one reference for the whole probe, the table (a reference off the probe, clearing), a map that does not follow the shanks kept, Save, Save to ticked refused with a reason, Cancel, no probe; `ProbePicker`'s click hook and group colors with its selection unchanged |
 | `test_OpenEphysReader` | Open Ephys sessions (Binary, Open Ephys format, NWB): metadata, samples across recordings and gaps, TTL lines, AUX / ADC, discovery, record node / stream, the recording modes, line names, the pipeline on a synthetic Open Ephys project, TTL lines on another stream (`EventStream`), recordings whose layouts differ |
 | `test_TDTReader` | TDT Synapse blocks (TSQ / TEV / Tbk / SEV): discovery, metadata, exact samples from TEV chunks and SEV files, stream choice and gain, epocs as TDT's readers return them and their rows on the stream grid (late stream start, gaps), disabled stores, line names, `Acquisition.TDT`; trials from the epocs of a block without an Epsych2 session (paired, written, the behavior step); synthetic TDT recordings and projects through the pipeline |

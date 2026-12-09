@@ -6,8 +6,7 @@ function s = signalOptions(cfg, opts)
 %
 %   referenceSignals is always set: the ticked signals among LFP / MUA /
 %   SPIKE whose <TYPE>_Reference is on (the reference of the Reference
-%   section, which the datasets' ArtifactConfig carries: CAR, CMR or, for
-%   Mode "wcar", the adaptive weighted CAR with the WCAR_* options).
+%   section, which the datasets' ArtifactConfig carries: CAR or CMR).
 %
 %   icaSignals is always set too: the ticked signals among LFP / MUA /
 %   SPIKE whose <TYPE>_ICA is on, the ones that take the ICA projection of

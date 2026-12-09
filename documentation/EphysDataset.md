@@ -903,10 +903,8 @@ sample by sample, once, as each step reads the recording:
 | `"none"` (default) | none: the recording as stored |
 | `"car"` | common average reference: the mean across the reference channels (Ludwig et al. 2009, *J Neurophysiol* 101:1679) |
 | `"cmr"` | common median reference: their median, which a large spike or artifact on a few channels cannot drag along |
-| `"wcar"` | the [adaptive weighted CAR](#adaptive-weighted-car) (Khorasani et al. 2019): each channel minus its own Kalman-tracked share of their mean, with the options `ArtifactConfig.ReferenceWCAR` (`Order`, `Alpha1k`, `DriftPerSec`, `Q`, `HighpassHz`, `Estimate`; `defaultWCAR()`) |
 
-It is applied in `readChunkUV` and `readWindowUV` (**`X = applyReference(X)`**;
-for `"wcar"` from the weighted CAR's state, [below](#streamed-preparewcar)),
+It is applied in `readChunkUV` and `readWindowUV` (**`X = applyReference(X)`**),
 so artifact detection, `noiseLevels` (the artifact fill), `toBin` (the
 Kilosort4 `.bin`), `detectSpikes` and the app's views all see the referenced
 signal, except the `"commonmode"` artifact detector, which looks for the very
@@ -922,7 +920,7 @@ reads, a block of rows at a time, and subtracts it from the derived signals its
 recorded, since the reference would take out the LFP every channel shares.
 `toBin` writes the reference into the `.bin`, so `runKilosort` turns Kilosort4's
 own `do_CAR` off (and `runSpikeInterface` keeps a sorter's own common reference
-out), for `"car"`, `"cmr"` and `"wcar"` alike, and the recording is never
+out), for `"car"` and `"cmr"` alike, and the recording is never
 referenced twice. `readData` itself
 returns the recording as stored.
 
@@ -1001,21 +999,20 @@ channel (`EphysDataset:applyReference:TooFewChannels`): that channel would be
 subtracted from itself (zeros) and mirrored, inverted, onto every other.
 
 **`r = referenceInfo()`** is the reference the streamed reads subtract:
-`mode`, `channels`, and for `"wcar"` `wcar` (its options, `Q` and `QAuto`);
-`local` while the local reference is on, and `ica` (`icaRecord`) while ICA is on.
+`mode`, `channels`, `local` while the local reference is on, and `ica`
+(`icaRecord`) while ICA is on.
 `toBin` records it in `info.reference` and in the sidecar's `reference`,
 `spikesToMat` in `detected.reference`, and both, with `toMat` and the sorters,
 in the manifest's [processing block](#dataset-manifest). The pipeline's
 artifact-interval cache is keyed on the reference channels as well as the
 config.
 
-`prepareReference(Mode=)` and `referenceTrace(X, Mode=)` take a reference
-(`"none"`, `"car"`, `"cmr"`) in place of `ArtifactConfig.Reference`; the
-weighted CAR below uses `Mode="car"`. `prepareReference` settles the channels
-for `"wcar"` as for `"car"`; `applyReference` and `referenceTrace` refuse
-`"wcar"` (`EphysDataset:applyReference:Positional`): its weights depend on all
-the recording before the samples, so only `readChunkUV` and `readWindowUV`
-take it.
+The adaptive weighted CAR (`Reference` `"wcar"`) was removed. A dataset still
+set to it stops in `prepareReference`, before anything is suggested or
+written, and in any referenced read, with an error that says so
+(`EphysDataset:applyReference:BadMode`); choose `"none"`, `"car"` or `"cmr"`.
+Records made with it (a `.bin` sidecar, a manifest's processing block) still
+read.
 
 ### Local reference (a channel per shank or probe)
 
@@ -1027,7 +1024,7 @@ A group is normally a shank of the probe (one reference per shank) or the
 whole probe (one reference for every shank); the reference channel can sit on
 the shank, on another shank, or off the probe (a separate reference wire
 recorded on an amplifier channel). The common reference of
-`ArtifactConfig.Reference` (CAR, CMR or the weighted CAR) is then taken over
+`ArtifactConfig.Reference` (CAR or CMR) is then taken over
 the locally referenced channels and subtracted after it; with `Reference`
 `"none"` the local reference is the only one. A channel in no group (a site
 that is not connected, a channel off the probe) keeps the recording's own
@@ -1049,8 +1046,7 @@ X = ds.readChunkUV(plan(1));   % each shank minus its reference, then the common
 in recording order. The reference columns are taken before any column is
 changed, so a reference channel that is itself in another group is subtracted
 as recorded. `applyReference` calls it first, so `readChunkUV`,
-`readWindowUV`, the [streamed weighted CAR](#streamed-preparewcar) (its state
-is keyed by the map) and `deriveSignals` (for the signals `referenceSignals`
+`readWindowUV` and `deriveSignals` (for the signals `referenceSignals`
 names) all take it the same way. Each sample is referenced on its own, so
 chunk and window reads agree exactly.
 
@@ -1088,197 +1084,10 @@ it.
 (`referenceRecord`) the groups as compact lists, so the `.bin` sidecar, the
 spikes file, the derived signals' files and the manifest's processing block
 say what was subtracted; `deriveSignals` writes `info.<TYPE>.reference` as
-`"local"` or `"local+car"` (`"local+cmr"`, `"local+wcar"`). The sorting
+`"local"` or `"local+car"` (`"local+cmr"`). The sorting
 record notes `bin_local_reference`. Kilosort4's `do_CAR` is turned off only
 for a common reference in the `.bin`; with the local reference alone it stays
 as configured.
-
-### Adaptive weighted CAR
-
-**`[S, info] = weightedCAR(Z, n, Fs=, Q=, Name=Value)`** (a function in
-`pipeline/`, not a method) is the "weighted CAR" of Khorasani, Shalchyan &
-Daliri 2019, "Adaptive Artifact Removal From Intracortical Channels for
-Accurate Decoding of a Force Signal in Freely Moving Rats", *Front. Neurosci.*
-13:350 ([doi:10.3389/fnins.2019.00350](https://doi.org/10.3389/fnins.2019.00350)).
-With `ArtifactConfig.Reference` `"wcar"` it is the reference every read
-takes - artifact detection, the noise level of the fill, the sorting `.bin`,
-spike detection, the viewer - [streamed](#streamed-preparewcar) from its
-state, and `deriveSignals` runs it over the whole recording in memory for the
-signals `referenceSignals` names. `deriveSignals(referenceMethod="weighted")`
-applies it to those signals alone, whatever `ArtifactConfig.Reference` says.
-
-**Model.** Each channel is `z_i(t) = s_i(t) + w_i(t)' * n(t)`, where `n(t)`
-holds the plain CAR `c(t)` (the mean over `referenceChannels`) and its
-previous `Order - 1` values, `[c(t); c(t-1); ...]`. A Kalman filter tracks
-each channel's weights (the paper's eqs. 6-8):
-
-| | |
-| --- | --- |
-| state | `w(t+1) = alpha * w(t) + lambda`, `lambda ~ N(0, V)` |
-| observation | `z(t) = n(t)' * w(t) + s(t)`, `s ~ N(0, q)` |
-| gain | `K(t) = P⁻(t) n(t) / (n(t)' P⁻(t) n(t) + q)` |
-| update | `w_hat(t) = w⁻(t) + K(t) (z(t) - n(t)' w⁻(t))`, `P(t) = (I - K(t) n(t)') P⁻(t)` |
-| predict | `w⁻(t+1) = alpha * w_hat(t)`, `P⁻(t+1) = alpha² P(t) + V` |
-
-and the output is `s_hat_i = z_i - n' * w_i`. Plain CAR is `w_i = [1; 0 ...]`
-held fixed.
-
-**Shared gain.** With `V`, `q` and `P0` the same for every channel (as in the
-paper: "Parameters V and q were assumed constant for all intracortical
-channels"), `P(t)` and `K(t)` depend on `n` only. They are computed once, and
-each channel then needs only `w <- alpha * (w + K(t) * (z(t) - n(t)' * w))`:
-the per-channel Kalman filter exactly (the test checks it against one written
-out per channel, to 1e-9 of the signal scale), at a fraction of its cost.
-Each column is run as a scalar loop in double, one column at a time, written
-back into `Z` in place; about 8 s per channel-hour at 30 kHz with `Order` 1
-on the workstation.
-
-| Option | Default | Where the default comes from |
-| --- | --- | --- |
-| `Fs` | required | the rate of `Z` and `n` |
-| `Q` | required | the observation variance `q` (µV²), the paper's `q = E[s_i²]`. `deriveSignals` works it out when `wcarOptions.Q` is `NaN` (below) |
-| `Order` | 1 | `M`, 1-16: the weights per channel. The paper does not state it for its recordings; 1 is plain CAR's shape |
-| `Alpha1k` | 1 | `alpha` at 1 kHz, (0, 1]; per sample `alpha = Alpha1k^(1000/Fs)`, so the decay per second does not depend on the rate. The paper's 0.99 was fitted to simulated ground truth, which real data lack; below 1 pulls the weights toward 0 (no reference), and 1 (a random walk) was the more robust in our simulations |
-| `DriftPerSec` | 1 | the process variance per second; `V = DriftPerSec/Fs * I` per sample. The paper gives no value. Larger adapts faster, and absorbs more of the signal the channels share |
-| `HighpassHz` | 0.5 | the paper's lower band edge: a zero-phase 4th-order Butterworth high-pass (second-order sections) of `Z` and `n` before the weights are estimated; 0 = none |
-| `Estimate` | `"prior"` | the weights subtracted at sample `t`: `"prior"`, the prediction `alpha * w_hat(t-1)` made before `z(t)` is seen, or `"posterior"`, the paper's `w_hat(t)` (its Fig. 1 / eq. 8) |
-| `W0` | 1 | the first sample's lag-0 weight (the other lags 0): it starts as plain CAR. Not in the paper |
-| `P0` | 1 | the first sample's weight covariance `P0 * I`. Not in the paper |
-| `Rows` | all | `[first last]`: the rows of `Z` run (weights tracked, output written); the others only pad the high-pass and are returned as given |
-| `Initial` | `struct()` | the prior state at `Rows(1)`: `P` (`[Order x Order]`), `W` (`[Order x nCol]`) and `NLag` (the high-passed `n` of the `Order-1` rows before), in place of `W0` / `P0` |
-| `StateRows` | none | increasing rows within `Rows` whose prior state `info.states` returns |
-| `Output` | `true` | `false` leaves `Z` as given (the state alone is wanted), so it is not copied |
-
-With `Rows`, `Initial` and `StateRows` a recording runs in pieces: a piece
-started from `info.final` of the one before, or from a state `info.states`
-gave, gives exactly what one run over the whole gives (the recursion is the
-same; the test checks it to 1e-12). Only the high-pass depends on the rows
-given, which is why `prepareWCAR` pads every piece.
-
-The subtracted term uses the high-passed `n` too, so nothing below
-`HighpassHz` is removed and a channel's DC offset never leaks into another
-through time-varying weights.
-
-**Posterior identity.** `z - n' * w_hat(t)` = (innovation) ×
-`q / (n' P⁻ n + q)`. The posterior output therefore scales the whole sample
-down, neural signal included, when the common signal is large: a soft
-blanking that distorts amplitudes. That is why the a-priori estimate is the
-default.
-
-`info`: `Fs`, `Order`, `Alpha1k`, `DriftPerSec`, `Q`, `HighpassHz`,
-`Estimate`, `W0`, `P0`, `alpha` and `V` (per sample) and `weights`, a summary
-per column over time (sampled every 0.1 s): `p5`, `median`, `p95` and
-`final`, each `[Order x nCol]` (row m = lag m-1); `final` (struct `P`, `W`,
-`NLag`: the prior state of the row after the last one run) and `states`
-(struct `rows`, `P` `[Order x Order x k]`, `W` `[Order x nCol x k]`, `NLag`
-`[Order-1 x k]`: the prior state at each of `StateRows`). Errors:
-`weightedCAR:Fs`, `Q`, `Order`, `Alpha1k`, `DriftPerSec`, `HighpassHz`,
-`Estimate`, `Initial` (also a bad `Initial` struct), `Rows`, `StateRows`,
-`Size`.
-
-**In `deriveSignals`.** `ArtifactConfig.Reference` `"wcar"`, or
-`referenceMethod="weighted"`, gives `info.reference.mode`
-`"wcar"` (and `info.<TYPE>.reference` `"wcar"`); the latter even when
-`ArtifactConfig.Reference` is `"none"`: `prepareReference(Mode="car")` settles
-the channels (the `ReferenceExclude` suggestion runs as for `"car"`), and
-`n` is `referenceTrace(X, Mode="car")` over every channel, before
-`keepAmpChannels` picks the kept ones. The options are the dataset's
-`ArtifactConfig.ReferenceWCAR`, the ones the streamed reads take, with
-`wcarOptions` (a struct of any of the options above but `Fs`) over them; they
-are checked against the header rate before the read.
-With `Q` `NaN`, `Q` is automatic: the median over the
-reference channels of `(1.4826 * MAD(z_i - c))²`, the residual high-passed at
-`HighpassHz`, the MAD over at most 2^22 evenly spaced samples; the robust
-variance of the plain-CAR residual, the paper's `q = E[s_i²]`.
-`info.reference.wcar` holds `weightedCAR`'s `info`, with the `Q` used and
-`QAuto`. A signal that takes [ICA](#ica-denoising) takes the weighted CAR over the
-ICA-cleaned channels, the automatic `Q` too; when other signals take the
-weighted CAR without ICA, their run is `info.reference.wcarNoICA`. The order is as for CAR: reference first, then the artifact-period
-erase. The weights are tracked through the periods before they are erased, so
-a large artifact can leave a weight transient that outlasts its erased period
-by the adaptation time.
-
-#### Streamed (prepareWCAR)
-
-**`st = prepareWCAR(Name=Value)`** readies the weighted CAR for the streamed
-reads when `ArtifactConfig.Reference` is `"wcar"` (`[]` otherwise).
-`readChunkUV` and `readWindowUV` call it, and the streaming entry points
-(`toBin`, `artifactIntervals`, `analyzeArtifacts`, `noiseLevels`,
-`detectSpikes`) call it after `prepareReference`, before any chunk is read,
-so a process-pool worker gets the state with the dataset (`WCARState` is not
-transient) and never works it out again.
-
-The filter runs through the recording, so a chunk read on its own needs its
-state where the chunk starts. `prepareWCAR` runs it once over the whole
-recording, in order, and keeps the state every `st.grid` samples (1 s; more
-apart when the state of many channels at a high `Order` would pass 8 MB):
-the covariance `P`, every channel's predicted weights `W`, and the
-high-passed CAR of the `Order-1` samples before (`NLag`). A read then runs
-`weightedCAR` from the checkpoint at or before its first sample (`Rows`,
-`Initial`) to its last, so it gives what one run over the whole recording
-gives, whatever the chunks, their order or the workers:
-
-- the recursion is the same, sample for sample;
-- the zero-phase high-pass of the estimation inputs (`HighpassHz`) is taken
-  over the read padded by `st.pad` samples on each side (clipped to the
-  recording): the samples after which the filter's memory has fallen to
-  1e-12, `ceil(ln(1e-12) / ln(r))` for its largest pole radius `r` - 23 s
-  at 0.5 Hz, at any rate. A read therefore agrees with the whole-recording
-  high-pass, and with one run of `weightedCAR` over the whole recording, to
-  about 1e-12 of the signal's size (the test asks 1e-9), far below one ADC
-  step. With `HighpassHz` 0 there is no padding and the agreement is exact.
-
-The cost: every read is padded (a chunk is read with `2 * pad` more samples)
-and runs from its checkpoint (up to one grid step more), and once per
-recording, with `Q` `NaN` (automatic), a first pass works out `Q` as
-`deriveSignals` does (the same samples: the median over the reference
-channels of `(1.4826 * MAD)²` of the high-passed plain-CAR residual, over at
-most 2^22 evenly spaced samples; the two agree to the single precision
-`deriveSignals` reads in), then a second runs the filter over every channel
-(about 8 s per channel-hour at 30 kHz). Each pass reads every sample once: a
-window's padding before it is the end of the last window. The state is kept
-in `WCARState` and saved as `<outputFolder>/<Name>_wcar.mat`, reused while its
-fingerprint holds: the reader, the recording files (names, modified times),
-sample count, rate and channel count, the reference channels, the [ICA
-projection](#with-the-weighted-car) while one is taken, and the options
-but `Estimate` (which only picks what is subtracted, so changing it keeps the
-state). The process pools of the streaming methods count the padded read in
-their memory cap (`parallelChunkPool`).
-
-Options: `Refresh` (work it out again), `Cache` (`true`: read and write
-`<Name>_wcar.mat`), `ProgressFcn(done, total, message)` before each window of
-each pass (it may throw to abort), `WindowSamples` (a pass's window, default
-about 250 MB of double; on the grid and at least twice the padding). `st`:
-`schema`, `key`, `fingerprint`, `Fs`, `nSamples`, `nChannels`, `channels`,
-`grid`, `pad`, `window`, `options` (`Order`, `Alpha1k`, `DriftPerSec`,
-`HighpassHz`, `Estimate`), `Q`, `QAuto`, `P`, `W`, `NLag` (checkpoint `j` is
-the state of 0-based sample `(j-1)*grid`), `seconds` and `created`. It needs
-a reader with random access (`EphysDataset:prepareWCAR:NoRandomAccess`
-otherwise) and the sample count of every file: a `streamPlan` chunk of a file
-the header parse did not see cannot be placed
-(`EphysDataset:readChunkUV:WCARPosition`).
-
-The order is as for CAR: the weights are tracked through the recording
-before the artifact periods are erased (the `.bin`, spike detection's
-`"erase"`, `deriveSignals`), and artifact detection itself runs on the
-weighted-CAR referenced signal, so a large artifact can leave a weight
-transient that outlasts its erased period by the adaptation time.
-
-**Caveats.**
-
-- The observation model treats `s_i` as white. LFP is not, so neural signal
-  the channels share with the CAR can be absorbed into the weights. This is
-  one more reason the LFP is taken as recorded by default.
-- The paper's rates are inconsistent: recorded at 10 kHz, but a "4 sample
-  delay (4 ms considering 1 Khz sampling rate)".
-- Evidence base: 3 rats with 16-channel microwire arrays; force-decoding R²
-  rose from 0.33 to 0.44 (LFP + MUA). It was not tested for spike sorting.
-- Results depend strongly on `Alpha1k` and `DriftPerSec`. In our own
-  simulations (16 channels at 1 kHz, mixing U(-1, 1) drifting every 0.5-2 s,
-  motion or burst artifacts, -20 to 0 dB) the weighted CAR beat CAR in every
-  case. With `alpha` 0.99 at 1 kHz and a low `V` it fell behind. The posterior
-  estimate beat the prior on bursts, which is the attenuation above, and R²
-  rewards it.
 
 ### ICA denoising
 
@@ -1310,8 +1119,7 @@ was not fitted on (an excluded or bad channel) passes through unchanged.
 2. ICA (`applyICA`): the components `ICARemove` taken out of the fitted
    channels;
 3. the [local reference](#local-reference-a-channel-per-shank-or-probe), when on;
-4. the common reference of `ArtifactConfig.Reference` (CAR, CMR or the weighted
-   CAR).
+4. the common reference of `ArtifactConfig.Reference` (CAR or CMR).
 
 `readChunkUV` and `readWindowUV` do this by default, so artifact detection, the
 noise level of the artifact fill, the sorting `.bin`, spike detection and the
@@ -1326,9 +1134,7 @@ app's views all see the denoised signal. Three kinds of read do not:
 
 The option `Denoise` of `readChunkUV` and `readWindowUV` (default: the value of
 `Reference`) sets the projection on its own: `Reference=false, Denoise=true` is
-the denoised recording with no reference. With `Reference` `"wcar"`, whose state
-is worked out over the denoised rows, a referenced read with `Denoise=false` is
-refused (`EphysDataset:readChunkUV:WCARWithoutICA`) while ICA may apply.
+the denoised recording with no reference.
 
 `applyICA` applies the projection with separate element-wise multiply and
 subtract operations, never a matrix product, whose rounding can depend on the
@@ -1375,9 +1181,15 @@ with the dataset (`ICAState`) and never fits it again.
   sample gives the same model.
 - **Convergence.** `ICA.Tolerance` is the fit's convergence threshold, `icaFit`'s
   `Tolerance` (`NaN`, the default: the method's own, 1e-7 for Picard and 1e-6
-  for RICA). A fit that does not get below it is the error
+  for RICA, `icaSolverDefaults`). The method's own typed in, as the app stores
+  it when **Method's default** is unticked and the number left as shown, is the
+  same fit as `NaN`, so it keeps the model. A fit that does not get below it is the error
   `icaFit:NotConverged` ([below](#the-two-methods)); a larger value stops the
-  fit sooner.
+  fit sooner. `ICA.MaxIterations` is how many iterations the fit may take
+  before it is that error, `icaFit`'s `MaxIterations` (`NaN`, the default: the
+  method's own, 500 for Picard and 1000 for each of RICA's fits). A fit stops
+  where it converges, so the limit changes no model that converged: it is not
+  in the fingerprint, and changing it keeps the models already fitted.
 - **CPU or GPU.** `ICA.Device` (`"cpu"`, the default, or `"gpu"`) is where
   Picard's fit runs, `icaFit`'s `Device` ([below](#on-the-gpu)). RICA always
   runs on the CPU. The model records where it ran (`options.Device`), and the
@@ -1448,10 +1260,14 @@ stopping quantity (the largest entry of the projected relative gradient) from th
 returned solution and compares it with the tolerance; `model.convergence` holds
 the value. For `rica` a convergence warning, the iteration limit, singular weights
 or signs that did not settle are not converged. The iteration limit and tolerance
-are options of `icaFit` (`MaxIterations`, `Tolerance`). The pipeline passes
-`ICA.Tolerance` (`NaN`: the method's own), not the iteration limit, so a fit that
-does not converge is fixed there by a larger tolerance (ten times at a time:
-Picard 1e-6, then 1e-5) or a larger fit sample.
+are options of `icaFit` (`MaxIterations`, `Tolerance`; `icaSolverDefaults(method)`
+gives each method's own). The pipeline passes
+`ICA.MaxIterations` and `ICA.Tolerance` (`NaN`: the method's own), so a fit
+that does not converge is fixed there by a larger iteration limit (2000, say,
+for a fit that was still getting closer), a larger tolerance (ten times at a
+time: Picard 1e-6, then 1e-5) or a larger fit sample. Picard's progress names
+the iteration and how close it is (*iteration 480 (at most 500), gradient
+3.1e-07 (done below 1e-07)*), which tells the two apart.
 
 **Rank.** The numerical rank is the number of principal directions of the
 centered sample whose RMS is above `RankTolerance` = `30 * nChan * eps` times the
@@ -1624,9 +1440,11 @@ component numbers in the manifest mean, so keep it with the manifest. It is
 reused while its fingerprint matches: the reader, the recording files (names,
 modified times), sample count, rate and channel count, the channels fitted, and
 `ICA.Method`, `NumComponents`, `FitHighpassHz`, `FitSegmentSec`, `FitSamples`
-and `Tolerance` (only when it is not `NaN`, so a model fitted before the option
-existed is reused and keeps its key). Changing the manual artifact periods,
-`Device`, `Selection`, `LineHz` or the `Suggest_*` rules keeps the model.
+and `Tolerance` (only when it is set: not `NaN` and not the method's own, which
+fits the same model, so a model fitted before the option existed, with `NaN` or
+with the method's own typed in, is reused and keeps its key). Changing the manual artifact periods,
+`MaxIterations`, `Device`, `Selection`, `LineHz` or the `Suggest_*` rules keeps
+the model.
 
 The fingerprint alone decides whether the file is reused without a fit. The
 model's **key** names the model itself: a hash of the fingerprint, how the model
@@ -1638,14 +1456,6 @@ another key, and that **voids the choice**: `ICARemove` goes back to none and
 `EphysDataset:prepareICA:ChoiceVoided`. Under `"manual"` the dataset is then not
 reviewed; under `"auto"` see above. Choices are never carried from one model to
 another, and the app does not offer to copy them to other datasets.
-
-#### With the weighted CAR
-
-ICA comes first, so the plain CAR that the weighted CAR weighs is taken over the
-ICA-denoised channels. `prepareWCAR` and the streamed reads apply the projection
-to every row they read, and the state's key holds `icaHash()`, only while a
-projection is taken, so a weighted-CAR state made without ICA stays valid. A new
-choice of components works the state out again.
 
 #### Records
 
@@ -1873,7 +1683,7 @@ serially or on a pool (`artifactRun`, which `artifactIntervals` shares).
 - **A reference some signal does not take.** `deriveSignals` leaves the LFP
   unreferenced by default, and a broad artifact that the common reference
   cancels (the same on every channel) never shows in the referenced signal the
-  detection reads. So under a reference (CAR, CMR, weighted CAR, or the
+  detection reads. So under a reference (CAR, CMR, or the
   [local reference](#local-reference-a-channel-per-shank-or-probe), which
   cancels an artifact that a whole shank shares) the chunk is
   also read as recorded and scored with the `"commonmode"` test (|mean across
@@ -1975,7 +1785,7 @@ the rule:
 | `ReferenceBadLow`, `ReferenceBadHigh` | `0.3`, `2` | noise-floor band, as a multiple of the median across channels, outside which `suggestReferenceExclude` leaves a channel out of the reference, and `prepareBadChannels` marks it bad |
 | `LocalReference` | `false` | subtract the dataset's `LocalReferenceMap` before `Reference` ([local reference](#local-reference-a-channel-per-shank-or-probe)) |
 | `ExcludeBadChannels` | `false` | leave the [bad channels](#bad-channels) out of every step (`excludedChannels`) |
-| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `Device` (`"cpu"`; `"gpu"`: Picard's fit [on the GPU](#on-the-gpu)), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
+| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `MaxIterations` (`NaN`: the method's own iteration limit, 500 for Picard, 1000 for RICA), `Device` (`"cpu"`; `"gpu"`: Picard's fit [on the GPU](#on-the-gpu)), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
 | `Enabled` | `false` | `toBin` blanks, and `artifactIntervals` includes auto detections, only when true |
 | `Method` | `"rms"` | detector method |
 | `Threshold` | `9` | robust SDs (µV for microvolts/commonmode) |
@@ -2950,11 +2760,8 @@ more copy of the recording only for a SPIKE band taken as recorded next to a
 referenced signal). `info.reference` reports it: `mode`, `channels` (the
 channels it was taken over) and `signals` (the signals it was subtracted
 from; `mode` is `"none"` when there are none), and each signal's
-`info.<TYPE>.reference` says `"none"`, `"car"`, `"cmr"` or `"wcar"`, so a
-per-type file carries its own. With `ArtifactConfig.Reference` `"wcar"`, or
-`referenceMethod="weighted"`, those signals take the
-[adaptive weighted CAR](#adaptive-weighted-car) instead (`ReferenceWCAR`, with
-`wcarOptions` over it). While `ArtifactConfig.ICA` is on and the dataset removes
+`info.<TYPE>.reference` says `"none"`, `"car"` or `"cmr"`, so a
+per-type file carries its own. While `ArtifactConfig.ICA` is on and the dataset removes
 components (`ICARemove`), the signals `icaSignals` names (default
 `["LFP" "MUA" "SPIKE"]`; the pipeline sets it from `Signals.LFP_ICA`, `MUA_ICA`
 and `SPIKE_ICA`) take [ICA denoising](#ica-denoising) first, on the recording as
@@ -2986,10 +2793,7 @@ up), so an unpadded period's levels are not taken from the artifact's skirt.
 AUX and the digital events
 are not touched. `info.artifacts` reports it: `intervals` (merged; `zeros(0,2)`
 for none), `fill` (`"line"`) and `nSamples` (recording samples replaced).
-The weighted CAR is the exception to "erased first": it tracks its weights
-through the recording as recorded, the periods included, so when the signals
-taken as recorded are derived first the samples of the periods are kept and
-put back before it. The recording is held whole in memory, so before the read
+The recording is held whole in memory, so before the read
 the need (samples × channels × 4 bytes × the copies at the peak) is compared
 with the `memoryLimit` option (default 80% of MATLAB's largest array, Windows
 only) and `EphysDataset:deriveSignals:Memory` says what it is and how to
@@ -3773,36 +3577,16 @@ pulse across a chunk boundary one period), the unreferenced common-mode test,
 and stitching and padding by runs against the sample-by-sample rule; and, in
 §13, the local reference: each shank minus its own reference in chunk and
 window reads, a reference on another shank subtracted as recorded, the zeroed
-references left out of every step, local then CAR / CMR / the streamed
-weighted CAR, the problems that stop a run (no map, a shank without a
+references left out of every step, local then CAR / CMR, the problems that
+stop a run (no map, a shank without a
 reference, an excluded reference, another probe, a site not connected), the
 manifest round trip, the records and their text, `deriveSignals` (the LFP as
 recorded by default, `"local"` and `"local+car"`, `keepAmpChannels`, a
 reference the Signals step lists bad refused), and `configHash` and the
-artifact cache's fingerprint unchanged while it is off.
-
-[`test_WeightedCAR.m`](../pipeline/test_WeightedCAR.m) covers `weightedCAR`
-against a Kalman filter written out per channel (Order 1 and 3, both
-estimates), the posterior identity, a paper-style simulation (weighted CAR
-beats CAR, which beats no reference), the weights under uniform mixing, input
-checks, the `HighpassHz` = 0 path and the output class; `deriveSignals` with
-`referenceMethod="weighted"` (the MUA and SPIKE against `weightedCAR` and the
-band filters, the LFP untouched, `keepAmpChannels`, `Reference` `"none"`, the
-automatic `Q`) and with `Reference` `"wcar"` (`ReferenceWCAR`, `wcarOptions`
-over it); the `Reference` section's `"wcar"` and `WCAR_*` fields (defaults,
-`artifactConfig`, `validate`, a save / load round trip) and the dry-run and log text; `weightedCAR` run in pieces
-(`Rows`, `Initial`, `StateRows`, `Output`) against one run; the streamed weighted
-CAR (`prepareWCAR`: chunks off the checkpoint grid and any window against one
-run over the whole recording, to 1e-9; Order 3 posterior; `HighpassHz` 0 exact;
-the state kept for a new `Estimate`, cached for a new dataset object, worked out
-again for other channels; the automatic `Q` against `deriveSignals`';
-`applyReference` refused; `artifactIntervals` on the referenced signal; the
-`.bin` and its sidecar; `do_CAR` off in Kilosort4's settings and the reference
-in SpikeInterface's; the artifact-cache fingerprint); `deriveSignals` with the
-artifact periods and the weighted CAR (the signals taken as recorded derived
-and erased first: the SPIKE band is the one the weighted CAR alone gives); the
-columns of a large `weightedCAR` on the thread pool against one at a time; and
-prints a timing (seconds per channel-hour at 30 kHz).
+artifact cache's fingerprint unchanged while it is off. `configHash` is also
+unchanged by the adaptive weighted CAR's removal (a config hashes as it did
+with the `Reference` section's `WCAR_*` fields at their defaults), and a
+dataset still set to `"wcar"` stops before anything is suggested (§7).
 
 [`test_RemoveLineNoise.m`](../pipeline/test_RemoveLineNoise.m) covers
 `removeLineNoise`:

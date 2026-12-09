@@ -86,10 +86,11 @@ if isnan(obj.Fs) || isempty(obj.PerFile)
     obj.refreshMetadata();
 end
 % Settle the common reference's channels, the ICA model and its
-% components, and the weighted CAR's state before any chunk is read.
+% components before any chunk is read.
 obj.prepareReference();
-obj.prepareICA();
-obj.prepareWCAR();
+if icaMayApply(obj)
+    obj.prepareICA();   % no fit while no read would take the model (nothing chosen, Selection "manual")
+end
 
 % Resolve detection params (per-call overrides ds.ArtifactConfig).
 cfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);

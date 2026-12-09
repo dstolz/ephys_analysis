@@ -634,9 +634,6 @@ end
 if ~isempty(ica.dropped)
     note = note + ", component(s) " + strjoin(string(ica.dropped), ", ") + " not in the model left out";
 end
-if ~ica.referenced
-    note = note + ", not referenced (the weighted CAR is not taken on a window)";
-end
 dlg = icaDialogOn(obj, d);
 if ~isempty(dlg) && logical(obj.ArtViewICAFollowCheckBox.Value) && ~isempty(dlg.Selected)
     comp.k = dlg.Selected;

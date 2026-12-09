@@ -10,6 +10,43 @@ says how to cut a release.
 
 ### Fixed
 
+- The Spikes tab's **Preview** with ICA denoising on fitted a missing ICA model inside its read: the app froze for
+  the whole fit under *Reading...*, with no progress and no way to cancel. When an ICA setting had changed since
+  the components were reviewed by hand, that fit also voided the choice (a Command Window warning only) and the
+  preview was computed without ICA, unsaid. The preview now works out the model first, under a progress dialog
+  with **Cancel** (`prepareICAInDialog`, as **Detect / Preview** does), asks again what a run would stop on, and
+  says so in an alert instead of previewing; an ICA components window left open on the old model is closed
+  (`closeICADialog`).
+
+- The ICA-denoised recording's envelope (Visualize, and the Artifacts strip) was built again, reading the whole
+  recording, whenever any ICA setting changed: **Fit on**, **Max iterations**, the line frequency or a suggestion
+  rule, although these keep the model and the components picked. `EphysTraceSource.appliedICA` now hashes only
+  what decides the projection: the options that decide the model (the model fingerprint's,
+  `EphysDataset.icaModelOptions`), the choice and its source, and the channels fitted, plus the line frequency
+  and the suggestion rules only while the first read is still to suggest the components. Existing denoised
+  envelopes are built again once.
+
+- Unticking **Method's default** next to **Convergence tolerance** without changing the number stored the
+  method's own (1e-7 for Picard, 1e-6 for RICA) as a value. The recording was fitted again, the components picked
+  on it were voided, and the Sorting, Signals and Spikes outputs turned stale, all for the same fit. A tolerance
+  equal to the method's own now counts as `NaN` in the model's fingerprint and the outputs' `options_hash`. New
+  `icaSolverDefaults` is the one place `icaFit` and the app take the methods' defaults from. A model fitted
+  under the old rule with the default typed in is fitted again once.
+
+- After the ICA components window was closed by **Save** or **Cancel**, a later fit of another model (**Fit
+  ticked**, **Detect / Preview**, the Visualize tab) still said on the status line that the window on the old
+  model had been closed and nothing saved: the window's object outlives its window, and `closeICADialog` counted
+  any valid object as an open window. It now says so only when a window was open, and still deletes the stale
+  object.
+
+- `analyzeArtifacts` and `noiseLevels(Reference=true)` no longer fit an ICA model that no read would use (ICA on,
+  Selection "manual", no components chosen): they call `prepareICA` only while a read may take a projection.
+
+- `SessionPrecompute.poll` reads the job's status file again when its MATLAB has ended, so a job that finished
+  just as its process exited is "done" and its results are applied, not "failed".
+
+- `SessionPrecompute` had no entry in the wiki's API generator (`gen_api.py`), so no API page was made for it.
+
 - **ICA components...** printed a warning in the Command Window every time it worked out a model (*Attempt to
   read from or write to already-destroyed variable 'madeHere'*), and the progress dialog the Artifacts plot shows
   for its own ICA fit stayed open when the fit ended. `prepareICAInDialog` closed the dialog from a nested
@@ -186,7 +223,7 @@ says how to cut a release.
   *ICA removed* or *ICA removed + original* (the original in light blue under it), whenever ICA is enabled and the
   dataset has a model. **Follow component** draws the channels that carry most of the component selected in the
   window. The plot is read as stored and has the components taken out, the reference subtracted and the detection
-  filter applied, in that order; under the weighted CAR it is drawn without the reference. The window's time course
+  filter applied, in that order. The window's time course
   and spectrum are over the stretch the plot shows. The window is no longer modal by default, so the plot keeps its
   keys and mouse while it is open; its **Modal** box makes it modal again, and the choice is remembered
   (`ICADialogModal`). `ICAComponentsDialog` takes `OnChange`, `Modal`, `OnModalChanged`, `Time` and `Window`, and
@@ -256,6 +293,27 @@ says how to cut a release.
 - `test_LabDB` now tests `LabBridge`; the client's own tests (bundles, the golden bundle
   `bundle_event_v1.json`, the outbox, the hashes, the window, the lamp, sending) are in the CarasLabDB repository,
   `tests/matlab/LabClientTests.m`.
+
+### Removed
+
+- The adaptive weighted CAR (Khorasani, Shalchyan & Daliri 2019). The common reference is now `"none"`, `"car"` or
+  `"cmr"`, after the optional local reference and ICA. Gone: `weightedCAR` and `test_WeightedCAR`,
+  `EphysDataset.prepareWCAR` and its `<Name>_wcar.mat` state (old files can be deleted), `EphysDataset.defaultWCAR`
+  and `ArtifactConfig.ReferenceWCAR`, `deriveSignals`' (and `toMat`'s, `intan2matlab`'s) `referenceMethod` and
+  `wcarOptions`, the config's `Reference.WCAR_*` fields and `EphysPipelineConfig.wcarOptions`, and in the app *WCAR*
+  in the Artifacts tab's reference list with its parameters, the Diagram tab's *Adaptive weighted CAR* box and the
+  dialog that worked the state out before a run or a plot.
+  - A config saved with the weighted CAR loads without a word about its `Reference.WCAR_*` fields (they are
+    dropped). `Reference.Mode` `"wcar"` loads as it is: `validate` refuses it and says it was removed, and the app
+    keeps the reference shown and reports the value it could not show. A dataset still set to `"wcar"`
+    (`ArtifactConfig.Reference`) stops before anything is written, with `EphysDataset:applyReference:BadMode`,
+    which says the same.
+  - `configHash` hashes the `Reference` section with the removed fields at their defaults, so outputs made with
+    CAR, CMR or no reference stay current. The sorting `.bin`'s fingerprint no longer holds the weighted CAR's
+    options, so the next sort that reuses a `.bin` writes it again, once.
+  - Records made with it still read: a `.bin` sidecar or manifest that says `"wcar"` is described (with its order
+    and Q) by `ManifestText` and the manifest viewer, and such a `.bin` still keeps the sorter's own common
+    reference out (`runKilosort`, `runSpikeInterface`, `run_si.py` now do so for any reference but `"none"`).
 
 ### Added
 
@@ -346,6 +404,15 @@ says how to cut a release.
   model's fingerprint and the outputs' `options_hash` hold it only while it is set, so the models fitted before
   keep their keys (and the components picked on them) and no output turns stale. `EphysDataset.validateICA` and
   the config's `validate` refuse a value that is not `NaN` or above 0.
+- ICA denoising: the fit's iteration limit is a setting, `ICA.MaxIterations` (`NaN`, the default: the method's
+  own, 500 for Picard, 1000 for each of RICA's fits), passed to `icaFit`'s `MaxIterations`. Raise it for a fit
+  that ends with *did not converge* while its gradient was still falling. On the Artifacts tab's ICA settings:
+  **Max iterations** with **Method's default** (ticked, the field shows the method's own), under **Convergence
+  tolerance**. A fit stops where it converges, so the limit changes no model that converged: it is in neither
+  the model's fingerprint nor the outputs' `options_hash`, and changing it keeps the models already fitted (and
+  the components picked on them). `icaFit`'s *did not converge* messages name both settings.
+  `EphysDataset.validateICA` and the config's `validate` refuse a value that is not `NaN` or a whole number of 1
+  or more; the pipeline diagram says *at most N iterations* for a limit set.
 
 - Precompute for curation: after a copy, the slow work curation waits for is done ahead of time. New class
   `SessionPrecompute` runs four steps on copied session folders with a pipeline config: **trial pairing** (the
@@ -393,8 +460,7 @@ says how to cut a release.
   the manual artifact periods left out) and kept in `<Name>_ica.mat`; the components chosen are then taken out of the
   recording as stored, before the local and the common reference (`X_clean = X - X * U_R' * A_R'`), in every read:
   artifact detection, the noise level of the fill, the sorting `.bin`, spike detection, the viewers, and the derived
-  signals ticked for it. The weighted CAR is worked out over the denoised channels, and its state's key holds the
-  projection. The choice of components is per dataset and is reviewed by hand by default: it is kept in the manifest's
+  signals ticked for it. The choice of components is per dataset and is reviewed by hand by default: it is kept in the manifest's
   new `ica` block (`EphysDataset.ICARemove`, `ICARemoveSource`, `ICAModelKey`), and with `ICA.Selection` `"manual"` a
   dataset whose components were never chosen reads without ICA, and `toBin`, `artifactIntervals`, `detectSpikes` and
   `deriveSignals` stop on it, before the fit and again after it, before they write anything
@@ -461,8 +527,8 @@ says how to cut a release.
   turns it on for the pipeline, and each dataset keeps its own map, `EphysDataset.LocalReferenceMap` (groups of
   `reference` and `channels`) with the probe it was picked on (`LocalReferenceProbe`), in its manifest
   (`local_reference`). Every referenced read subtracts each group's reference channel, as recorded, from the group's
-  channels, sample by sample (`applyLocalReference`), then the common reference (CAR, CMR or the weighted CAR, whose
-  state is keyed by the map) over the locally referenced channels: artifact detection, the noise fill, the sorting
+  channels, sample by sample (`applyLocalReference`), then the common reference (CAR or CMR) over the locally
+  referenced channels: artifact detection, the noise fill, the sorting
   `.bin`, spike detection, the derived signals that take the reference (`deriveSignals`; their files say `"local"`
   or `"local+car"`, ...) and Visualize's *As the pipeline*. A reference on its own shank is zeros after it, so every
   step leaves it out (`localReferenceZeroed`, a bad channel in force in `excludedChannels`). A run stops before any

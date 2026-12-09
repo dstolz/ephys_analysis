@@ -31,9 +31,8 @@ function showArtifactView(obj, span)
 %   (before); win.X is the window with the components taken out (the
 %   window's ticks while it is open, else the dataset's choice).
 %   drawArtifactView draws one, the other or both (ArtViewICADropDown).
-%   Under the weighted CAR, which a window cannot take on its own, the ICA
-%   view is not referenced. An open ICA components window is then told the
-%   stretch drawn, for its time course and spectrum.
+%   An open ICA components window is then told the stretch drawn, for its
+%   time course and spectrum.
 %
 %   Settling the model may fit it (the model missing, or kept for other
 %   ICA settings or bad channels): never unseen. The fit runs under a
@@ -137,8 +136,7 @@ try
         error('EphysPipelineApp:ArtifactView:Empty', 'No samples around the artifact.');
     end
     if asStored
-        ica = struct('raw', single(X), 'raw0', s0, 'keep', keep, 'Fs', Fs, 'acfg', acfg, ...
-            'referenced', d.referenceMode() ~= "wcar", 'before', [], 'key', "", ...
+        ica = struct('raw', single(X), 'raw0', s0, 'keep', keep, 'Fs', Fs, 'acfg', acfg, 'before', [], 'key', "", ...
             'remove', zeros(1, 0), 'live', false, 'reviewed', im.reviewed, 'dropped', im.dropped, 'why', im.why);
         ica.before = single(artICASignal(d, ica, [], []));
         X = artICASignal(d, ica, im.state, im.remove);

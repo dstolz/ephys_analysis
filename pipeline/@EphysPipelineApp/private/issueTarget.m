@@ -66,18 +66,13 @@ switch step
             case "Local";             target = "ArtRefLocalCheckBox";
             case "BadLow";            target = "ArtRefLowField";
             case "BadHigh";           target = "ArtRefHighField";
-            case "WCAR_Order";        target = "ArtRefWCAROrderField";
-            case "WCAR_Alpha1k";      target = "ArtRefWCARAlphaField";
-            case "WCAR_DriftPerSec";  target = "ArtRefWCARDriftField";
-            case "WCAR_Q";            target = "ArtRefWCARQField";
-            case "WCAR_HighpassHz";   target = "ArtRefWCARHighpassField";
-            case "WCAR_Estimate";     target = "ArtRefWCAREstimateDropDown";
             % the ICA section's issues come under "reference" too (its panel is on the same tab)
             case "ICA.Enabled";       target = "ICAEnableCheckBox";
             case "ICA.Method";        target = "ICAMethodDropDown";
             case "ICA.NumComponents"; target = "ICAComponentsField";
             case "ICA.FitHighpassHz"; target = "ICAHighpassField";
             case "ICA.Tolerance";     target = "ICAToleranceField";
+            case "ICA.MaxIterations"; target = "ICAMaxIterField";
             case "ICA.Device";        target = "ICADeviceDropDown";
             case "ICA.Selection";     target = "ICASelectionDropDown";
             otherwise

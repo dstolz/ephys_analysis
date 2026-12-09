@@ -13,8 +13,7 @@ function runSorting(obj, opts)
 %   Artifacts.ApplyToSorting) blanked in the .bin. The manifest is rewritten
 %   after each launch / completion. With ICA.Enabled the .bin is written
 %   denoised: the dataset's ICA model and components are settled first
-%   (prepareICAFor, before the weighted CAR's state; a dataset whose
-%   components a run must not take, EphysDataset.icaProblems, is an
+%   (prepareICAFor; a dataset whose components a run must not take, EphysDataset.icaProblems, is an
 %   "error" row). Kilosort4's own CAR (do_CAR) is decided by the
 %   reference alone, as without ICA (runKilosort).
 %
@@ -175,16 +174,11 @@ for k = 1:n
                 @(done, total, msg) obj.progress("sorting", d.Name, k, n, done / max(total, 1), 2, "artifact intervals, " + msg));
         end
         % Of 2: the artifact intervals fill the first half; then the ICA
-        % model, when it is fitted here, an eighth ([1 1.25]), and the
-        % weighted CAR's state, worked out over the denoised channels, the
-        % rest of the next quarter (up to 1.5; [1 1.5] without a fit).
+        % model, when it is fitted here, an eighth ([1 1.25]).
         lo = 1;
         if ~dry
             report = @(done, total, msg) obj.progress("sorting", d.Name, k, n, 1 + done / max(total, 1), 2, msg);
             lo = 1 + 0.25 * obj.prepareICAFor(d, report, [0 0.25]);
-            if obj.prepareWCARFor(d, report, [lo - 1, 0.5])
-                lo = 1.5;
-            end
         end
         if ~dry; d.prepareBadChannels(); end   % settled first: the options hash (and the .bin's fingerprint) holds the channels left out
         if asyncBin && submitBin(d, k, iv, t0)

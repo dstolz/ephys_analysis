@@ -114,8 +114,7 @@ classdef EphysDataset < handle
         Tags = {}
 
         % Channels left out of the common reference (ArtifactConfig.Reference
-        % "car" / "cmr", and the plain CAR the weighted CAR "wcar" weighs),
-        % 1-based like ExcludeChannels, which are left out
+        % "car" / "cmr"), 1-based like ExcludeChannels, which are left out
         % too. The reference is still subtracted from them. Filled by
         % suggestReferenceExclude (the noise-floor rule of Ludwig et al.
         % 2009) or set by hand; saved in the manifest. See
@@ -348,16 +347,10 @@ classdef EphysDataset < handle
         % discoverFiles. [] when no registered reader recognizes the folder.
         Reader = []
 
-        % The streamed weighted CAR's state checkpoints (prepareWCAR), [] until
-        % a read with ArtifactConfig.Reference "wcar" needs them. Not
-        % transient: a process-pool worker gets them with the dataset, so no
-        % worker works them out again.
-        WCARState = []
-
         % The ICA model and how it was fitted (prepareICA), [] until a read
-        % with ArtifactConfig.ICA.Enabled needs it. Not transient, as
-        % WCARState: a process-pool worker gets it with the dataset, so no
-        % worker fits it again.
+        % with ArtifactConfig.ICA.Enabled needs it. Not transient: a
+        % process-pool worker gets it with the dataset, so no worker fits it
+        % again.
         ICAState = []
     end
 
@@ -457,9 +450,8 @@ classdef EphysDataset < handle
         ch     = localReferenceZeroed(obj)
         r      = referenceTrace(obj, X, opts)
         [bad, info] = suggestReferenceExclude(obj, opts)
-        tf     = prepareReference(obj, opts)
+        tf     = prepareReference(obj)
         [tf, info] = prepareBadChannels(obj)
-        st     = prepareWCAR(obj, opts)
         st     = prepareICA(obj, opts)
         X      = applyICA(obj, X)
         r      = icaRecord(obj)
@@ -668,9 +660,8 @@ classdef EphysDataset < handle
             %readChunkUV  One streamPlan chunk as [nSamp x nChan] double microvolts.
             %   The local reference (ArtifactConfig.LocalReference, see
             %   applyLocalReference), then the reference of
-            %   ArtifactConfig.Reference (CAR / CMR, see applyReference; the
-            %   weighted CAR "wcar", see prepareWCAR) are subtracted, so every
-            %   streaming consumer - the .bin, artifact detection, noise
+            %   ArtifactConfig.Reference (CAR / CMR, see applyReference) are
+            %   subtracted, so every streaming consumer - the .bin, artifact detection, noise
             %   levels, spike detection and the app's views - sees the
             %   referenced signal. While ArtifactConfig.ICA.Enabled is on, the
             %   ICA components ICARemove are taken out of the recording as
@@ -678,10 +669,7 @@ classdef EphysDataset < handle
             %   readChunkUV(CHUNK, Reference=false) returns it as recorded.
             %   Denoise (default: the value of Reference) takes the ICA
             %   projection on its own: Reference=false, Denoise=true is the
-            %   denoised recording without any reference. Under the weighted
-            %   CAR, whose state is worked out over the denoised rows, a
-            %   referenced read without the projection is refused
-            %   (EphysDataset:readChunkUV:WCARWithoutICA).
+            %   denoised recording without any reference.
             arguments
                 obj (1,1) EphysDataset
                 chunk (1,1) struct
@@ -690,19 +678,6 @@ classdef EphysDataset < handle
             end
             obj.requireReader('readChunkUV');
             denoise = denoiseOption(opts);
-            if opts.Reference && obj.referenceMode() == "wcar"
-                if ~(isfinite(chunk.sampleOffset) && isfinite(chunk.nSamples))
-                    error('EphysDataset:readChunkUV:WCARPosition', ...
-                        ['%s: the weighted CAR needs the chunk''s place in the recording, which the ' ...
-                         'header parse did not give for %s.'], obj.Name, chunk.name);
-                end
-                requireWCARDenoise(obj, denoise);
-                X = zeros(0, 0);
-                if chunk.nSamples > 0
-                    X = wcarRows(obj, obj.prepareWCAR(), chunk.sampleOffset, chunk.nSamples);
-                end
-                return
-            end
             X = obj.Reader.readChunkUV(chunk);
             if denoise
                 X = obj.applyICA(X);
@@ -726,11 +701,6 @@ classdef EphysDataset < handle
             end
             obj.requireReader('readWindowUV');
             denoise = denoiseOption(opts);
-            if opts.Reference && obj.referenceMode() == "wcar"
-                requireWCARDenoise(obj, denoise);
-                X = wcarRows(obj, obj.prepareWCAR(), sampleOffset, nSamp);
-                return
-            end
             X = obj.Reader.readWindowUV(sampleOffset, nSamp);
             if denoise
                 X = obj.applyICA(X);
@@ -741,7 +711,7 @@ classdef EphysDataset < handle
         end
 
         function mode = referenceMode(obj)
-            %referenceMode  ArtifactConfig.Reference: "none" | "car" | "cmr" | "wcar".
+            %referenceMode  ArtifactConfig.Reference: "none" | "car" | "cmr".
             mode = string(EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).Reference);
         end
 
@@ -764,9 +734,7 @@ classdef EphysDataset < handle
             %   projection the reads take only once prepareICA has settled
             %   the choice (it voids a choice made on another model and
             %   suggests under Selection "auto"); call prepareICA first
-            %   where that matters. prepareWCAR does, and its state key
-            %   holds the hash (only when it is not "", so the states
-            %   worked out without ICA stay valid).
+            %   where that matters.
             h = "";
             if ~obj.icaOn() || isempty(obj.ICARemove); return; end
             h = EphysDataset.optionsHash(struct('key', obj.ICAModelKey, 'remove', obj.ICARemove));
@@ -1541,12 +1509,10 @@ classdef EphysDataset < handle
 
         function r = referenceInfo(obj)
             %referenceInfo  The common reference the dataset's streamed reads subtract.
-            %   R = ds.referenceInfo(): mode ("none" | "car" | "cmr" | "wcar",
-            %   ArtifactConfig.Reference), channels (the 1-based channels it
-            %   is taken over, referenceChannels; none for "none") and, for
-            %   "wcar", wcar: the weighted CAR's options with Q (the value
-            %   used) and QAuto (true when it was worked out), from
-            %   prepareWCAR. While ArtifactConfig.LocalReference is on, also
+            %   R = ds.referenceInfo(): mode ("none" | "car" | "cmr",
+            %   ArtifactConfig.Reference) and channels (the 1-based channels
+            %   it is taken over, referenceChannels; none for "none"). While
+            %   ArtifactConfig.LocalReference is on, also
             %   local: the LocalReferenceMap subtracted first (absent while it
             %   is off, so the records of the other references stay as they
             %   were). What readChunkUV and readWindowUV subtract, so what
@@ -1563,13 +1529,6 @@ classdef EphysDataset < handle
             end
             if obj.localReferenceOn()
                 r.local = obj.LocalReferenceMap;
-            end
-            if mode == "wcar"
-                st = obj.prepareWCAR();
-                w = st.options;
-                w.Q = st.Q;
-                w.QAuto = st.QAuto;
-                r.wcar = w;
             end
             if obj.icaOn()
                 r.ica = obj.icaRecord();
@@ -1908,13 +1867,10 @@ classdef EphysDataset < handle
             %   reference subtracted from every read before anything else
             %   (applyReference): "none", "car" (mean) or "cmr" (median) of
             %   the channels whose noise floor lies within [Low High] times
-            %   the median across channels (suggestReferenceExclude), or
-            %   "wcar", the adaptive weighted CAR of that mean (weightedCAR,
-            %   Khorasani et al. 2019; streamed with prepareWCAR), with the
-            %   options ReferenceWCAR (Order, Alpha1k, DriftPerSec, Q - NaN =
-            %   automatic -, HighpassHz, Estimate). The pipeline sets them
-            %   from its config's Reference section (Mode, BadLow, BadHigh,
-            %   WCAR_*; EphysPipelineConfig.artifactConfig). LocalReference
+            %   the median across channels (suggestReferenceExclude). The
+            %   pipeline sets them from its config's Reference section
+            %   (Mode, BadLow, BadHigh; EphysPipelineConfig.artifactConfig).
+            %   LocalReference
             %   (Reference.Local) subtracts the dataset's LocalReferenceMap
             %   first, a reference channel per shank or per probe
             %   (applyLocalReference); the common reference is then taken
@@ -1923,10 +1879,9 @@ classdef EphysDataset < handle
             %   ICARemove out of the recording as stored before both
             %   references (prepareICA, applyICA).
             cfg = struct( ...
-                'Reference',    "none", ...  % "none" | "car" (mean) | "cmr" (median) | "wcar" (weighted CAR)
+                'Reference',    "none", ...  % "none" | "car" (mean) | "cmr" (median)
                 'ReferenceBadLow',  0.3, ... % x median noise: quieter channels are left out of the reference
                 'ReferenceBadHigh', 2, ...   % x median noise: noisier channels are left out of the reference
-                'ReferenceWCAR', EphysDataset.defaultWCAR(), ...  % weightedCAR options for "wcar"
                 'LocalReference', false, ... % subtract LocalReferenceMap (a channel per shank / probe) before Reference
                 'ExcludeBadChannels', false, ... % leave BadChannels (noise floor outside [ReferenceBadLow ReferenceBadHigh]) out of every step
                 'Enabled',      false, ...   % toBin blanks only when true
@@ -1958,7 +1913,10 @@ classdef EphysDataset < handle
             %   FitHighpassHz (0 = none), max(FitSamples, 30 x channels^2)
             %   rows. Tolerance: the fit's convergence threshold (icaFit's
             %   Tolerance; NaN = the method's own, 1e-7 for picard, 1e-6 for
-            %   rica). Device "cpu" | "gpu": where picard's fit runs
+            %   rica). MaxIterations: the most iterations the fit may take
+            %   before it is an error (icaFit's MaxIterations; NaN = the
+            %   method's own, 500 for picard, 1000 for each of rica's
+            %   fits). Device "cpu" | "gpu": where picard's fit runs
             %   (icaFit's Device; rica always on the CPU). Selection
             %   "manual" (a run stops on a dataset whose components were
             %   not chosen, icaProblems) | "auto" (icaSuggest chooses for a
@@ -1974,6 +1932,7 @@ classdef EphysDataset < handle
                 'FitSegmentSec', 2, ...          % s; length of each segment of the fit sample
                 'FitSamples',    2^20, ...       % rows of the fit sample (at least 30 x channels^2)
                 'Tolerance',     NaN, ...        % convergence threshold of the fit; NaN = the method's own
+                'MaxIterations', NaN, ...        % iteration limit of the fit; NaN = the method's own
                 'Device',        "cpu", ...      % "cpu" | "gpu": where picard's fit runs
                 'Selection',     "manual", ...   % "manual" | "auto"
                 'LineHz',        60, ...         % line frequency of the lineRatio measure
@@ -1982,15 +1941,6 @@ classdef EphysDataset < handle
                 'Suggest_LineRatio',     10, ...
                 'Suggest_Kurtosis',      NaN, ...
                 'Suggest_ArtifactRatio', NaN);
-        end
-
-        function w = defaultWCAR()
-            %defaultWCAR  The weighted CAR's options for Reference "wcar" (ArtifactConfig.ReferenceWCAR).
-            %   weightedCAR's defaults: Order 1, Alpha1k 1, DriftPerSec 1,
-            %   HighpassHz 0.5, Estimate "prior"; Q NaN = automatic (see
-            %   prepareWCAR and deriveSignals).
-            w = struct('Order', 1, 'Alpha1k', 1, 'DriftPerSec', 1, 'Q', NaN, ...
-                'HighpassHz', 0.5, 'Estimate', "prior");
         end
 
         function cfg = defaultTrialConfig()
@@ -2073,16 +2023,6 @@ classdef EphysDataset < handle
                     def.(fn{k}) = cfg.(fn{k});
                 end
             end
-            % ReferenceWCAR field by field, so a partial struct keeps the defaults
-            w = EphysDataset.defaultWCAR();
-            if isstruct(def.ReferenceWCAR) && isscalar(def.ReferenceWCAR)
-                for f = string(fieldnames(w)).'
-                    if isfield(def.ReferenceWCAR, f)
-                        w.(f) = def.ReferenceWCAR.(f);
-                    end
-                end
-            end
-            def.ReferenceWCAR = w;
             def.ICA = EphysDataset.normalizeICA(def.ICA);
             cfg = def;
         end
@@ -2122,7 +2062,8 @@ classdef EphysDataset < handle
             %   or a whole number of 1 or more, FitHighpassHz 0 or more,
             %   FitSegmentSec more than 0, FitSamples a whole number of 1 or
             %   more, Tolerance NaN (the method's own) or more than 0,
-            %   Device "cpu" or "gpu", Selection "manual" or "auto", LineHz
+            %   MaxIterations NaN (the method's own) or a whole number of 1
+            %   or more, Device "cpu" or "gpu", Selection "manual" or "auto", LineHz
             %   more than 0, each Suggest_* a number (NaN = rule off).
             c = EphysDataset.normalizeICA(c);
             bad = @(what) error('EphysDataset:ICA:Bad', 'ArtifactConfig.ICA.%s', what);
@@ -2153,6 +2094,10 @@ classdef EphysDataset < handle
             end
             if ~(num(c.Tolerance) && (isnan(c.Tolerance) || (isfinite(c.Tolerance) && c.Tolerance > 0)))
                 bad("Tolerance must be NaN (the method's default) or a positive number.");
+            end
+            if ~(num(c.MaxIterations) && (isnan(c.MaxIterations) || (isfinite(c.MaxIterations) ...
+                    && c.MaxIterations >= 1 && c.MaxIterations == round(c.MaxIterations))))
+                bad("MaxIterations must be NaN (the method's default) or a whole number of 1 or more.");
             end
             if ~(num(c.LineHz) && isfinite(c.LineHz) && c.LineHz > 0)
                 bad("LineHz must be a positive frequency.");
@@ -2956,11 +2901,8 @@ classdef EphysDataset < handle
             %referenceRecord  A common reference as the manifest's processing block gives it.
             %   R = EphysDataset.referenceRecord(REF), REF as referenceInfo or
             %   deriveSignals' INFO.reference: mode, channels as a compact
-            %   list (formatChannelList), signals when REF names them (the
-            %   derived signals it was subtracted from) and, for "wcar",
-            %   wcar: Order, Alpha1k, DriftPerSec, HighpassHz, Estimate, Q
-            %   (the value used) and QAuto (true when it was worked out).
-            %   When REF has local (the local reference subtracted first,
+            %   list (formatChannelList) and signals when REF names them (the
+            %   derived signals it was subtracted from). When REF has local (the local reference subtracted first,
             %   referenceInfo), local: its groups as localReferenceRecord
             %   gives them. When REF has ica (the ICA projection taken out
             %   first, icaRecord), ica: icaCompactRecord's (enabled, and
@@ -2973,13 +2915,6 @@ classdef EphysDataset < handle
             end
             if isfield(ref, 'local')
                 r.local = EphysDataset.localReferenceRecord(ref.local);
-            end
-            if r.mode == "wcar" && isfield(ref, 'wcar')
-                r.wcar = struct();
-                for f = ["Order" "Alpha1k" "DriftPerSec" "HighpassHz" "Estimate" "Q" "QAuto"]
-                    if isfield(ref.wcar, f); r.wcar.(f) = ref.wcar.(f); end
-                end
-                r.wcar = stringifyNonFinite(r.wcar);   % Q "NaN": automatic, not worked out
             end
             if isfield(ref, 'ica') && isstruct(ref.ica) && isscalar(ref.ica)
                 r.ica = EphysDataset.icaCompactRecord(ref.ica);
@@ -3001,6 +2936,43 @@ classdef EphysDataset < handle
             c.key = string(rec.key);
             c.remove = EphysDataset.formatChannelList(rec.remove);
             c.channels = EphysDataset.formatChannelList(rec.channels);
+        end
+    end
+
+    methods (Static, Hidden)
+        function s = icaModelOptions(c)
+            %icaModelOptions  The ICA options that decide which model a fit gives, as fingerprints and hashes take them.
+            %   S = EphysDataset.icaModelOptions(C), C an ICA section
+            %   (ArtifactConfig.ICA, or a pipeline config's ICA section,
+            %   whole or not): those of its fields Method, NumComponents,
+            %   FitHighpassHz, FitSegmentSec and FitSamples that C has, in
+            %   that order, and Tolerance when it is set: not NaN and not
+            %   the method's own (icaSolverDefaults; picard's when C has no
+            %   Method, as normalizeICA fills it). A Tolerance equal to the
+            %   method's own fits the same model as NaN, so both give the S
+            %   made before the option existed. Not MaxIterations (a fit
+            %   stops where it converges), Device (the CPU and the GPU fit
+            %   the same model up to rounding), Selection, LineHz or the
+            %   Suggest_* rules (they decide only which components a
+            %   dataset never reviewed is suggested): changing those keeps
+            %   the model. The one list of them: the model's fingerprint
+            %   (prepareICA), the outputs' hashes (EphysPipeline.configHash)
+            %   and the key of the denoised recording's envelope
+            %   (EphysTraceSource.appliedICA) take S, so they agree on what
+            %   fits another model.
+            s = struct();
+            for f = ["Method" "NumComponents" "FitHighpassHz" "FitSegmentSec" "FitSamples"]
+                if isfield(c, f); s.(f) = c.(f); end
+            end
+            if ~isfield(c, 'Tolerance'); return; end
+            t = c.Tolerance;
+            method = EphysDataset.defaultICA().Method;
+            if isfield(c, 'Method'); method = c.Method; end
+            known = ((ischar(method) && isrow(method)) || isStringScalar(method)) && ismember(string(method), ["picard" "rica"]);
+            own = isnumeric(t) && isscalar(t) && (isnan(t) || (known && t == icaSolverDefaults(method).Tolerance));
+            if ~own   % only then, so the method's own typed in, NaN and a section from before the option agree
+                s.Tolerance = t;
+            end
         end
     end
 
@@ -3058,17 +3030,6 @@ function tf = denoiseOption(opts)
 %   of Reference when it is not given.
 tf = opts.Reference;
 if ~isempty(opts.Denoise); tf = opts.Denoise; end
-end
-
-
-function requireWCARDenoise(obj, denoise)
-%requireWCARDenoise  Refuse a weighted-CAR read without the ICA projection
-%   the state was worked out with (wcarRows applies it to every row).
-if ~denoise && icaMayApply(obj)
-    error('EphysDataset:readChunkUV:WCARWithoutICA', ...
-        ['The weighted CAR of %s is worked out over the ICA-denoised recording, so it cannot be ' ...
-         'read without the ICA projection (Denoise=false). Read with Reference=false, or with Denoise=true.'], obj.Name);
-end
 end
 
 

@@ -23,7 +23,7 @@ function out = spikesToMat(obj, opts)
 %                 recording channels, in order), channelNames, reference
 %                 (the common reference detection ran on, as
 %                 EphysDataset.referenceInfo gives it: mode, channels,
-%                 wcar for the weighted CAR, and ica, the ICA projection
+%                 and ica, the ICA projection
 %                 taken out first, while ArtifactConfig.ICA is on) and
 %                 detection (the options
 %                 used, artifactMode, the artifact intervals applied and

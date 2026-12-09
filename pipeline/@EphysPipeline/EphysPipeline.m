@@ -998,10 +998,6 @@ classdef EphysPipeline < handle
                     % configured (its channels settled above).
                     ref = struct('mode', char(acfg.Reference), 'channels', double.empty(1, 0));
                     if string(acfg.Reference) ~= "none"; ref.channels = d.referenceChannels(); end
-                    if string(acfg.Reference) == "wcar"
-                        ref.wcar = acfg.ReferenceWCAR;
-                        ref.wcar.QAuto = isnan(acfg.ReferenceWCAR.Q);
-                    end
                     if acfg.LocalReference
                         ref.local = d.LocalReferenceMap;   % subtracted first, as referenceInfo records it
                     end
@@ -1016,15 +1012,7 @@ classdef EphysPipeline < handle
                 end
             end
             if source == ""
-                % The weighted CAR's state first (Reference "wcar"), worked
-                % out over the denoised channels, so after the ICA model: in
-                % the first half of the detection's progress when it is
-                % worked out (what the ICA fit left of it: [0.25 0.5] after
-                % a fit, else [0 0.5]).
-                lo = icaLo;
-                if obj.prepareWCARFor(d, report, [icaLo 0.5])
-                    lo = 0.5;
-                end
+                lo = icaLo;   % after an ICA fit, the detection's progress takes the rest
                 cb = @(i, nChunks, name) report(lo + (1 - lo) * (i - 1) / max(nChunks, 1), 1, "detecting: " + string(name));
                 popt = namedargs2cell(EphysPipelineConfig.parallelOptions(obj.Config.Parallel));
                 detectStarted = datetime('now', 'TimeZone', 'local');
@@ -1067,46 +1055,14 @@ classdef EphysPipeline < handle
                 movedNote, size(d.ManualArtifacts, 1), coverageNote(iv, d));
         end
 
-        function worked = prepareWCARFor(obj, d, report, span)
-            %prepareWCARFor  Dataset D's weighted CAR state (Reference.Mode "wcar") before a step reads it.
-            %   WORKED = pipe.prepareWCARFor(D, REPORT, SPAN) is
-            %   EphysDataset.prepareWCAR, with REPORT(fraction, 1, message)
-            %   hearing each window of its passes, FRACTION going through
-            %   SPAN ([lo hi], default [0 1]) of the caller's share, so the
-            %   step that reads the recording next shows them as its own
-            %   progress, its bar moving; logged when it is worked out or
-            %   read from <Name>_wcar.mat. WORKED is true when the state was
-            %   worked out here (its windows reported), so the caller's next
-            %   progress starts after SPAN; false when nothing was done: any
-            %   other reference, D held the state or it was read.
-            if nargin < 4; span = [0 1]; end
-            worked = false;
-            if d.referenceMode() ~= "wcar"
-                return
-            end
-            before = d.WCARState;
-            t0 = tic;
-            st = d.prepareWCAR(ProgressFcn=@(done, total, msg) ...
-                report(span(1) + (span(2) - span(1)) * done / max(total, 1), 1, msg));
-            if ~isequal(before, d.WCARState)
-                worked = toc(t0) >= st.seconds;   % a state read from <Name>_wcar.mat took longer once, when it was worked out
-                obj.log("[reference] %s: adaptive weighted CAR state over %d channel(s), every %.3g s " + ...
-                    "(Q %.4g uV^2%s; worked out in %.1f s, kept in %s_wcar.mat)", d.Name, numel(st.channels), ...
-                    st.grid / st.Fs, st.Q, autoNote(st.QAuto), st.seconds, d.Name);
-            end
-        end
-
         function worked = prepareICAFor(obj, d, report, span)
             %prepareICAFor  Dataset D's ICA model and components (ICA.Enabled) before a step reads it.
             %   WORKED = pipe.prepareICAFor(D, REPORT, SPAN) is
             %   EphysDataset.prepareICA, with REPORT(fraction, 1, message)
             %   hearing the fit, FRACTION going through SPAN ([lo hi],
-            %   default [0 1]) of the caller's share, as prepareWCARFor
-            %   reports the weighted CAR's state: the fit is the progress
-            %   of the step that reads the dataset first. Called before
-            %   prepareWCARFor, wherever that is called: the weighted CAR's
-            %   state is worked out over the denoised channels. D's bad
-            %   channels are settled first (prepareBadChannels): the model
+            %   default [0 1]) of the caller's share: the fit is the
+            %   progress of the step that reads the dataset first, its bar
+            %   moving. D's bad channels are settled first (prepareBadChannels): the model
             %   is fitted on the channels they leave. A model
             %   fitted or read from <Name>_ica.mat is logged, with the
             %   components taken out and whether they were chosen by hand
@@ -1122,7 +1078,7 @@ classdef EphysPipeline < handle
             %   "error: ICA").
             %
             %   See also EphysDataset.prepareICA, EphysDataset.icaProblems,
-            %   EphysPipeline.requireICA, EphysPipeline.prepareWCARFor.
+            %   EphysPipeline.requireICA.
             if nargin < 4; span = [0 1]; end
             worked = false;
             if ~d.icaOn()
@@ -1338,9 +1294,6 @@ classdef EphysPipeline < handle
             %   components (EphysPipeline.prepareICAFor).
             acfg = EphysDataset.normalizeArtifactConfig(acfg);
             det = rmfield(acfg, intersect(fieldnames(acfg), {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA'}));
-            if string(acfg.Reference) ~= "wcar"   % the weighted CAR's options decide only its own detections
-                det = rmfield(det, 'ReferenceWCAR');
-            end
             if ~acfg.LocalReference   % only while on, so the fingerprints without it stay as they were
                 det = rmfield(det, 'LocalReference');
             end
@@ -1864,13 +1817,6 @@ if share > EphysDataset.MaxSilencedFraction
     s = s + sprintf(" - WARNING: sorting refuses to silence more than %.0f%%; check the artifact settings", ...
         100 * EphysDataset.MaxSilencedFraction);
 end
-end
-
-
-function s = autoNote(tf)
-%autoNote  ", automatic" when TF (an automatic weighted-CAR Q), else "".
-s = "";
-if tf; s = ", automatic"; end
 end
 
 

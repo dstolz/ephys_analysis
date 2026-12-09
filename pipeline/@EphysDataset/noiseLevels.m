@@ -75,8 +75,9 @@ end
 
 if opts.Reference
     obj.prepareReference();
-    obj.prepareICA();
-    obj.prepareWCAR();
+    if icaMayApply(obj)
+        obj.prepareICA();   % no fit while no read would take the model (nothing chosen, Selection "manual")
+    end
 end
 
 plan = obj.streamPlan(Files=opts.Files, MaxChunkSamples=opts.MaxChunkSamples);
@@ -96,7 +97,7 @@ chanOrder = opts.ChannelOrder;
 pool = [];
 nWorkers = 1;
 if opts.UseParallel && nChunks > 1
-    [pool, nWorkers] = parallelChunkPool(plan, obj.NumChannels, opts.MaxWorkers, 5 + (wcarCopies(obj, plan) + icaCopies(obj)) * opts.Reference, "noiseLevels");
+    [pool, nWorkers] = parallelChunkPool(plan, obj.NumChannels, opts.MaxWorkers, 5 + icaCopies(obj) * opts.Reference, "noiseLevels");
 end
 reference = opts.Reference;
 R = mapChunks(@(i) noiseChunk(obj, plan(i), chanOrder, filt, Fs, reference), ...

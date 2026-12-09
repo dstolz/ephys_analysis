@@ -254,7 +254,8 @@ if ~I.Enabled
 end
 G = cfg.Signals;
 target = "ICAEnableCheckBox,ICAMethodDropDown,ICAComponentsAutoCheckBox,ICAComponentsField," + ...
-    "ICAHighpassField,ICAToleranceDefaultCheckBox,ICAToleranceField,ICADeviceDropDown,ICASelectionDropDown," + ...
+    "ICAHighpassField,ICAToleranceDefaultCheckBox,ICAToleranceField,ICAMaxIterDefaultCheckBox," + ...
+    "ICAMaxIterField,ICADeviceDropDown,ICASelectionDropDown," + ...
     "ICAComponentsButton,ICAFitTickedButton";
 if isnan(I.NumComponents)
     comps = "components: automatic";
@@ -271,6 +272,9 @@ lines = [sprintf("%s, %s", I.Method, comps), ...
     sprintf("fit sample about %.0f rows", I.FitSamples)];
 if ~isnan(I.Tolerance)   % the method's own otherwise: not said, as before the option
     lines(end+1) = sprintf("convergence tolerance %.3g", I.Tolerance);
+end
+if ~isnan(I.MaxIterations)   % the method's own otherwise: not said, as before the option
+    lines(end+1) = sprintf("at most %d iterations", I.MaxIterations);
 end
 if I.Device == "gpu" && I.Method == "picard"   % the CPU otherwise: not said, as before the option
     lines(end+1) = "fitted on the GPU";
@@ -317,8 +321,7 @@ function n = referenceNode(cfg, d, L)
 %   sample by sample, from its own read of the recording - artifact
 %   detection, the sorting .bin (the sorter's own reference then kept out), spike
 %   detection and the Signals ticked for it (EphysDataset.applyReference /
-%   referenceTrace; for the adaptive weighted CAR, Mode "wcar", the state
-%   prepareWCAR works out). What leaves it out is listed: the channels left
+%   referenceTrace). What leaves it out is listed: the channels left
 %   out above (L, channelsLeftOut) and the dataset D's own Left out list
 %   (ReferenceExclude), with the count it is taken over once both are known.
 %   With Reference.Local on, the local reference comes first (a reference
@@ -331,7 +334,6 @@ target = "ArtRefDropDown,ArtRefLowField,ArtRefHighField,ArtRefExcludeField";
 switch R.Mode
     case "car"; n = node("op", "Common average reference", "mean of the good channels, subtracted once from each", target);
     case "cmr"; n = node("op", "Common median reference", "median of the good channels, subtracted once from each", target);
-    case "wcar"; n = wcarNode(R, target);
     otherwise;  n = node("off", "Common reference", "none (as recorded)", target);
 end
 if R.Local
@@ -521,9 +523,8 @@ function n = signalsTree(cfg, dsName, downstream)
 %   The channel selection comes first, and the artifact periods are erased
 %   in the amplifier data LFP / MUA / SPIKE derive from. Each of those says
 %   whether it takes the common reference drawn above the steps (taken over
-%   every channel, before the selection; the adaptive weighted CAR too, run
-%   here over the whole recording); AUX and the digital inputs come from
-%   the read as they are.
+%   every channel, before the selection); AUX and the digital inputs come
+%   from the read as they are.
 G = cfg.Signals;
 A = cfg.Artifacts;
 types = ["LFP" "MUA" "SPIKE" "AUX"];
@@ -621,9 +622,7 @@ if nargin < 5; ica = false; icaOn = false; end
 target = "Conv" + type + "CheckBox,SigRef" + type + "CheckBox";
 pre = "";
 if on && local; pre = "local, then "; end
-if on && ref == "wcar"
-    lines = ["amplifier", pre + "adaptive weighted CAR referenced"];
-elseif on && ref ~= "none"
+if on && ref ~= "none"
     lines = ["amplifier", pre + "common " + upper(ref) + " referenced"];
 elseif on && local
     lines = ["amplifier", "local referenced (no common reference)"];
@@ -638,25 +637,6 @@ if ica   % ICA comes first, before what it says about the reference
     lines = [lines(1), ternary(icaOn, "ICA denoised", "no ICA (not ticked)"), lines(2)];
 end
 head = {node("stage", type, lines, target)};
-end
-
-
-function n = wcarNode(R, target)
-%wcarNode  The adaptive weighted CAR (Reference.Mode "wcar", weightedCAR) and its parameters.
-if isnan(R.WCAR_Q)
-    q = "Q automatic";
-else
-    q = sprintf("Q %g uV^2", R.WCAR_Q);
-end
-hp = "no high-pass";
-if R.WCAR_HighpassHz > 0
-    hp = sprintf("weights from > %g Hz", R.WCAR_HighpassHz);
-end
-n = node("op", "Adaptive weighted CAR", ["each channel minus its own Kalman-", "tracked share of the good channels' CAR", ...
-    sprintf("order %d, alpha %g at 1 kHz, drift %g /s", R.WCAR_Order, R.WCAR_Alpha1k, R.WCAR_DriftPerSec), ...
-    q + ", " + R.WCAR_Estimate + " estimate, " + hp], ...
-    target + ",ArtRefWCAROrderField,ArtRefWCARAlphaField,ArtRefWCARDriftField,ArtRefWCARQField," + ...
-    "ArtRefWCARQAutoCheckBox,ArtRefWCARHighpassField,ArtRefWCAREstimateDropDown");
 end
 
 

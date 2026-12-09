@@ -110,8 +110,11 @@ end
 % --- Reference (always) ----------------------------------------------------------
 % Every step that reads the recording takes it, whichever steps are on.
 R = obj.Reference;
-if ~ismember(R.Mode, ["none" "car" "cmr" "wcar"])
-    add("reference", "Mode", "error", "Reference.Mode must be ""none"", ""car"", ""cmr"" or ""wcar"".");
+if R.Mode == "wcar"   % a config saved while the adaptive weighted CAR existed
+    add("reference", "Mode", "error", "Reference.Mode ""wcar"" (the adaptive weighted CAR) was removed; " + ...
+        "choose ""none"", ""car"" or ""cmr"".");
+elseif ~ismember(R.Mode, ["none" "car" "cmr"])
+    add("reference", "Mode", "error", "Reference.Mode must be ""none"", ""car"" or ""cmr"".");
 end
 if ~(R.BadLow >= 0 && R.BadHigh > R.BadLow)
     add("reference", "BadLow", "error", ...
@@ -151,26 +154,6 @@ if R.LocalAutoAssign && isempty(R.LocalDefaultProbes)
     add("reference", "LocalAutoAssign", "warning", ...
         "LocalAutoAssign is on but no probe has a default local reference; no dataset is given one.");
 end
-if R.Mode == "wcar"   % the weighted CAR's options (weightedCAR's checks)
-    if ~(R.WCAR_Order >= 1 && R.WCAR_Order <= 16 && R.WCAR_Order == round(R.WCAR_Order))
-        add("reference", "WCAR_Order", "error", "WCAR_Order must be an integer in 1..16.");
-    end
-    if ~(R.WCAR_Alpha1k > 0 && R.WCAR_Alpha1k <= 1)
-        add("reference", "WCAR_Alpha1k", "error", "WCAR_Alpha1k must lie in (0, 1].");
-    end
-    if ~(isfinite(R.WCAR_DriftPerSec) && R.WCAR_DriftPerSec > 0)
-        add("reference", "WCAR_DriftPerSec", "error", "WCAR_DriftPerSec must be finite and positive.");
-    end
-    if ~(isnan(R.WCAR_Q) || (isfinite(R.WCAR_Q) && R.WCAR_Q > 0))
-        add("reference", "WCAR_Q", "error", "WCAR_Q must be NaN (automatic) or a positive number (uV^2).");
-    end
-    if ~(isfinite(R.WCAR_HighpassHz) && R.WCAR_HighpassHz >= 0)
-        add("reference", "WCAR_HighpassHz", "error", "WCAR_HighpassHz must be 0 (none) or positive.");
-    end
-    if ~ismember(R.WCAR_Estimate, ["prior" "posterior"])
-        add("reference", "WCAR_Estimate", "error", "WCAR_Estimate must be ""prior"" or ""posterior"".");
-    end
-end
 
 % --- ICA (always) ----------------------------------------------------------------
 % Every step that reads the recording takes it when it is on; the settings are
@@ -193,6 +176,9 @@ if ~(isfinite(I.FitSamples) && I.FitSamples >= 1 && I.FitSamples == round(I.FitS
 end
 if ~(isnan(I.Tolerance) || (isfinite(I.Tolerance) && I.Tolerance > 0))
     add("reference", "ICA.Tolerance", "error", "ICA.Tolerance must be NaN (the method's default) or a positive number.");
+end
+if ~(isnan(I.MaxIterations) || (isfinite(I.MaxIterations) && I.MaxIterations >= 1 && I.MaxIterations == round(I.MaxIterations)))
+    add("reference", "ICA.MaxIterations", "error", "ICA.MaxIterations must be NaN (the method's default) or a positive whole number.");
 end
 if ~ismember(I.Device, ["cpu" "gpu"])
     add("reference", "ICA.Device", "error", "ICA.Device must be ""cpu"" or ""gpu"".");

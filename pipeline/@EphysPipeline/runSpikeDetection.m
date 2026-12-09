@@ -76,15 +76,10 @@ for k = 1:n
             args = {'ArtifactIntervals', iv};
         end
         % The ICA model (ICA.Enabled), when it is fitted here, takes a
-        % quarter of what is left; then the weighted CAR's state, worked out
-        % over the denoised channels, half of what is left after it.
+        % quarter of what is left.
         report = @(done, total, msg) obj.progress("spikes", d.Name, k, n, done / max(total, 1), 1, msg);
         span = [lo, lo + (1 - lo) / 4];
         if obj.prepareICAFor(d, report, span)
-            lo = span(2);
-        end
-        span = [lo, (1 + lo) / 2];
-        if obj.prepareWCARFor(d, report, span)
             lo = span(2);
         end
         cb =@(done, total, msg) obj.progress("spikes", d.Name, k, n, lo + (1 - lo) * done / max(total, 1), 1, msg);

@@ -13,8 +13,11 @@ function test_CommonReference()
 %     5. ExcludeChannels stay out of the reference too; too few channels warn,
 %        none is an error
 %     6. toBin records the reference in its info, its sidecar and the
-%        manifest's processing block, which applyManifest restores
-%     7. the Reference config section carries and validates the settings
+%        manifest's processing block, which applyManifest restores; an
+%        older record's weighted CAR still reads in words
+%     7. the Reference config section carries and validates the settings;
+%        a dataset still set to the removed weighted CAR ("wcar") stops
+%        before anything is suggested, saying so
 %     8. a few floating channels do not get every channel suggested, and a
 %        suggestion that would leave too few channels is not applied
 %     9. the common-mode detector still finds artifacts under a common
@@ -37,13 +40,14 @@ function test_CommonReference()
 %        or beyond the data's columns, is refused (section 5)
 %    13. the local reference (ArtifactConfig.LocalReference): each group's
 %        reference channel, as recorded, from its channels, before the
-%        common reference (CAR / CMR / weighted CAR over the locally
+%        common reference (CAR / CMR over the locally
 %        referenced channels), in chunk and window reads and in
 %        deriveSignals; a reference on its own shank zeroed and left out of
 %        every step; the problems that stop a run (no map, a shank without
 %        a reference, an excluded reference, another probe); the manifest
 %        round trip; the records and texts; configHash and the artifact
-%        cache's fingerprint unchanged while it is off; a channel in no
+%        cache's fingerprint unchanged while it is off, and configHash
+%        unchanged by the adaptive weighted CAR's removal; a channel in no
 %        group out of the common average; the unreferenced common-mode test
 %        under the local reference alone
 %    14. a probe's default local reference (Reference.LocalDefaultProbes /
@@ -231,18 +235,19 @@ ds3 = EphysDataset(recDir);
 ds3.applyManifest();
 check(isstruct(ds3.Processing.bin) && string(ds3.Processing.bin.reference.mode) == "car" ...
     && ~isfield(ds3.Processing.bin, 'exists') && isempty(ds3.Processing.spikes), 'applyManifest restores the records');
-rr = EphysDataset.referenceRecord(struct('mode', 'wcar', 'channels', [1 2 3 5], 'signals', "SPIKE", ...
-    'wcar', struct('Fs', Fs, 'Order', 2, 'Alpha1k', 0.5, 'DriftPerSec', 1, 'Q', 9, 'HighpassHz', 0.5, ...
-    'Estimate', "prior", 'W0', zeros(2, 1), 'QAuto', false)));
-check(rr.mode == "wcar" && rr.channels == "1-3,5" && isequal(rr.signals, {'SPIKE'}) && rr.wcar.Q == 9 ...
-    && isequal(string(fieldnames(rr.wcar)).', ["Order" "Alpha1k" "DriftPerSec" "HighpassHz" "Estimate" "Q" "QAuto"]), ...
-    'referenceRecord: a compact channel list, the signals as a list, the weighted CAR''s settings without its state');
+rr = EphysDataset.referenceRecord(struct('mode', 'cmr', 'channels', [1 2 3 5], 'signals', "SPIKE"));
+check(rr.mode == "cmr" && rr.channels == "1-3,5" && isequal(rr.signals, {'SPIKE'}) ...
+    && isequal(string(fieldnames(rr)).', ["mode" "channels" "signals"]), ...
+    'referenceRecord: a compact channel list, the signals as a list');
+old = struct('mode', "wcar", 'channels', "1-3,5", 'wcar', struct('Order', 2, 'Q', 12.5, 'QAuto', true));
+check(ManifestText.reference(old) == "weighted CAR over channels 1-3,5 (Order 2, Q 12.5 µV², automatic)", ...
+    'a record made before the adaptive weighted CAR was removed still reads in words');
 
 fprintf('\n== 7. config ==\n');
 r = EphysPipelineConfig.defaults("Reference");
 a = EphysPipelineConfig.defaults("Artifacts");
-check(isequal(string(fieldnames(r)).', ["Mode" "BadLow" "BadHigh" "WCAR_Order" "WCAR_Alpha1k" "WCAR_DriftPerSec" ...
-    "WCAR_Q" "WCAR_HighpassHz" "WCAR_Estimate" "Local" "LocalAutoAssign" "LocalDefaultProbes" "LocalDefaultMaps"]) ...
+check(isequal(string(fieldnames(r)).', ["Mode" "BadLow" "BadHigh" ...
+    "Local" "LocalAutoAssign" "LocalDefaultProbes" "LocalDefaultMaps"]) ...
     && r.Mode == "none" && r.BadLow == 0.3 && r.BadHigh == 2 ...
     && r.Local == false ...
     && ~any(isfield(a, {'Reference', 'ReferenceBadLow', 'ReferenceBadHigh'})), ...
@@ -261,6 +266,18 @@ cfg.Reference.Mode = "average";
 iss = cfg.validate();
 check(any(iss.Step == "reference" & iss.Field == "Mode" & iss.Severity == "error") && ~cfg.Artifacts.Enabled, ...
     'an unknown Reference.Mode is an error, with every step off');
+dsW = EphysDataset(recDir);   % a dataset still set to the removed weighted CAR
+dsW.OutputDir = fullfile(root, 'wcarout');
+setArtifactRef(dsW, "wcar", false);
+try
+    dsW.prepareReference();
+    meW = [];
+catch meW
+end
+check(~isempty(meW) && strcmp(meW.identifier, 'EphysDataset:applyReference:BadMode') && contains(meW.message, "removed") ...
+    && dsW.ReferenceExcludeSource == "" && isempty(dsW.ReferenceExclude) ...
+    && strcmp(errorId(@() dsW.readWindowUV(0, 10)), 'EphysDataset:applyReference:BadMode'), ...
+    'Reference "wcar" (the removed weighted CAR) stops before anything is suggested or written, saying it was removed');
 cfg.Reference.Mode = "car";
 cfg.Reference.BadLow = 2;
 iss = cfg.validate();
@@ -710,19 +727,6 @@ dsL.LocalReferenceMap = M2;
 setArtifactRef(dsL, "cmr", true);
 check(max(abs(readL() - (L2 - median(L2(:, chL), 2))), [], 'all') < 1e-9, 'local, then CMR');
 dsL.OutputDir = fullfile(root, 'localout');
-setArtifactRef(dsL, "wcar", true);
-aL = dsL.ArtifactConfig;
-aL.ReferenceWCAR.Q = 30;
-aL.ReferenceWCAR.HighpassHz = 0;
-dsL.ArtifactConfig = aL;
-stL = dsL.prepareWCAR();
-Sl = weightedCAR(L2, mean(L2(:, chL), 2), Fs=Fs, Q=30, HighpassHz=0);
-check(contains(stL.key, '"local"') && isequal(stL.channels, chL) ...
-    && max(abs(readL() - Sl), [], 'all') < 1e-9 * max(abs(L2), [], 'all'), ...
-    'local, then the weighted CAR: streamed as one run over the locally referenced recording; its state keyed by the map');
-dsL.LocalReferenceMap = struct('reference', {5, 7}, 'channels', {1:4, 5:8});
-check(dsL.prepareWCAR().key ~= stL.key, 'another map, another weighted CAR state');
-dsL.LocalReferenceMap = M2;
 
 setArtifactRef(dsL, "none", true);
 dsL.LocalReferenceMap = struct('reference', 2, 'channels', 1:4);
@@ -797,6 +801,27 @@ cfgL = EphysPipelineConfig();
 before = struct('Signals', cfgL.Signals, 'Reference', rmfield(cfgL.Reference, 'Local'), 'Artifacts', cfgL.Artifacts);
 check(EphysPipeline.configHash(cfgL, "signals", dsL) == EphysPipeline.configHash(before, "signals", dsL), ...
     'configHash: a config with the local reference off hashes as one from before it existed (no output turns stale)');
+% The Reference section as it was while the adaptive weighted CAR existed:
+% its WCAR_* options, at their defaults, after BadHigh.
+w = struct('WCAR_Order', 1, 'WCAR_Alpha1k', 1, 'WCAR_DriftPerSec', 1, 'WCAR_Q', NaN, ...
+    'WCAR_HighpassHz', 0.5, 'WCAR_Estimate', "prior");
+fR = fieldnames(cfgL.Reference);
+vR = struct2cell(cfgL.Reference);
+kR = find(strcmp(fR, 'BadHigh'));
+withW = cell2struct([vR(1:kR); struct2cell(w); vR(kR+1:end)], [fR(1:kR); fieldnames(w); fR(kR+1:end)], 1);
+oldShape = struct();
+for sec = ["Signals" "Spikes" "Sorting" "Probe" "Artifacts" "ICA"]
+    oldShape.(sec) = cfgL.(sec);
+end
+oldShape.Reference = withW;
+same = true;
+for st = ["signals" "sorting" "spikes"]
+    same = same && EphysPipeline.configHash(cfgL, st, dsL) == EphysPipeline.configHash(oldShape, st, dsL);
+end
+oldShape.Reference.WCAR_Order = 2;
+check(same && EphysPipeline.configHash(cfgL, "signals", dsL) ~= EphysPipeline.configHash(oldShape, "signals", dsL), ...
+    ['configHash: a config hashes as it did while the weighted CAR''s options were in the Reference section ' ...
+     '(at their defaults), so no output turns stale for its removal']);
 cfgL.Reference.Local = true;
 h1 = EphysPipeline.configHash(cfgL, "signals", dsL);
 dsL.LocalReferenceMap = struct('reference', {5, 7}, 'channels', {1:4, 5:8});

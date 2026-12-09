@@ -111,11 +111,6 @@ if isempty(types)
     w(5) = "no signal ticked";
 else
     w(5) = join(types, " + ") + " .mat";
-    wcar = ["LFP" "MUA" "SPIKE"];
-    wcar = wcar([G.LFP G.MUA G.SPIKE] & [G.LFP_Reference G.MUA_Reference G.SPIKE_Reference]);
-    if cfg.Reference.Mode == "wcar" && ~isempty(wcar)
-        w(5) = w(5) + ", " + join(wcar, " + ") + " weighted CAR";
-    end
     ica = ["LFP" "MUA" "SPIKE"];
     ica = ica([G.LFP G.MUA G.SPIKE] & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA]);
     if cfg.ICA.Enabled && ~isempty(ica)   % named only while on: the line reads as before otherwise

@@ -359,26 +359,6 @@ if S.sec("1a", "Diagram: boxes open their settings")
     check(numel(sigAt) == 9 && issorted(sigAt) && contains(full, "a line across each, before any filter"), ...
         ['Signals hangs from the artifact periods too: the channel selection, then the periods ' ...
          'erased before LFP / MUA / SPIKE (AUX after)']);
-    wc = allOn;
-    wc.Reference.Mode = "wcar";
-    wc.Reference.WCAR_Order = 2;
-    app.applyConfig(wc);
-    wfull = string(app.FlowHTML.HTMLSource);
-    wTargets = unique(strip(split(join(string(regexp(wfull, '(?<=data-nav=")[^"]+', 'match')), ","), ",")));
-    [ovW, ~, ~] = app.flowOverviewHTML();
-    app.resetRunDiagram();
-    check(contains(wfull, ">MUA</div><div class=""d"">amplifier<br>adaptive weighted CAR referenced</div>") ...
-        && contains(wfull, ">SPIKE</div><div class=""d"">amplifier<br>adaptive weighted CAR referenced</div>") ...
-        && count(wfull, ">Adaptive weighted CAR</div>") == 1 && contains(wfull, "order 2, alpha 1 at 1 kHz, drift 1 /s") ...
-        && contains(wfull, ">LFP</div><div class=""d"">amplifier<br>as recorded (no common reference)</div>") ...
-        && contains(wfull, ">KS4 CAR</div><div class=""d"">off (do_CAR = false): the .bin<br>already carries the common reference</div>") ...
-        && isscalar(strfind(wfull, "data-nav=""ArtRefDropDown,")) && contains(wfull, "ArtRefWCAROrderField") ...
-        && ~any(arrayfun(@(t) isempty(app.flowNavControls(t)), wTargets)), ...
-        ['Reference "wcar": one box between the recording and the steps (to the WCAR controls), MUA and SPIKE say ' ...
-         'they take it, the LFP stays as recorded, Kilosort4''s own CAR is off']);
-    check(contains(string(ovW), "weighted CAR: MUA + SPIKE") && contains(string(ovW), "common reference: weighted CAR") ...
-        && endsWith(app.RunDiagram.steps(5).what, ", MUA + SPIKE weighted CAR"), ...
-        'the overview''s recording and Signals boxes and the Run diagram name it');
     noErase = allOn;
     noErase.Signals.BlankArtifacts = false;
     app.applyConfig(noErase);
@@ -938,24 +918,18 @@ if S.sec("2", "edits and the unsaved marker")
     check(string(artTab("reference").Title) == "Reference x" && contains(string(artTab("reference").Tooltip), "BadLow") ...
         && string(artTab("detection").Title) == "Detection" && string(artTab("badchannels").Title) == "Bad channels", ...
         'the error signs the Reference settings tab alone, its tooltip says why (syncArtSettingsTabs)');
-    check(strcmp(app.ArtRefWCAROrderField.Enable, 'off') && strcmp(app.ArtRefWCAREstimateDropDown.Enable, 'off'), ...
-        'the WCAR options are off while the reference is not the weighted CAR');
-    R3 = R0; R3.Mode = "wcar"; R3.WCAR_Order = 3; R3.WCAR_Alpha1k = 0.99; R3.WCAR_DriftPerSec = 2;
-    R3.WCAR_Q = 50; R3.WCAR_HighpassHz = 1; R3.WCAR_Estimate = "posterior";
+    % A config saved while the adaptive weighted CAR existed: its mode is
+    % not offered, so it is reported and the panel keeps what it showed.
+    app.ApplyRejected = string.empty(1, 0);
+    R3 = R0; R3.Mode = "wcar";
     app.applyReferenceSection(R3);
-    app.onArtifactControlsChanged();
-    check(isequaln(app.gatherReferenceSection(), R3) && isequaln(app.Config.Reference, R3) ...
-        && strcmp(app.ArtRefWCAROrderField.Enable, 'on') && strcmp(app.ArtRefWCARQField.Enable, 'on') ...
-        && ~app.ArtRefWCARQAutoCheckBox.Value, ...
-        'Reference "wcar": the WCAR options round-trip the panel (Q given: the field is on) and reach the config');
-    app.ArtRefWCARQAutoCheckBox.Value = true;
-    app.onArtifactControlsChanged();
-    check(isnan(app.Config.Reference.WCAR_Q) && strcmp(app.ArtRefWCARQField.Enable, 'off'), ...
-        'Automatic Q: WCAR_Q NaN, the Q field off');
+    check(isequal(app.ArtRefDropDown.ItemsData, {'none', 'car', 'cmr'}) && string(app.ArtRefDropDown.Value) == "cmr" ...
+        && isscalar(app.ApplyRejected) && contains(app.ApplyRejected, "Reference.Mode = ""wcar"""), ...
+        'the removed weighted CAR is not offered: a saved Reference.Mode "wcar" is reported, the reference shown is kept');
+    app.ApplyRejected = string.empty(1, 0);
     app.applyReferenceSection(R0);
     app.onArtifactControlsChanged();
     check(isequaln(app.Config.Reference, R0) && strcmp(app.ArtRefLowField.Enable, 'off') ...
-        && strcmp(app.ArtRefWCAROrderField.Enable, 'off') ...
         && tabTip(app, app.TabArtifacts) == "Step disabled." && string(artTab("reference").Title) == "Reference", ...
         'back to no reference: the bounds are off again, and the Reference tab unsigned');
     thr = app.ArtThresholdField.Value;
@@ -2019,15 +1993,18 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
         && strcmp(app.ICAHighpassField.Enable, 'off') && strcmp(app.ICASelectionDropDown.Enable, 'off') ...
         && strcmp(app.ICAToleranceDefaultCheckBox.Enable, 'off') && strcmp(app.ICAToleranceField.Enable, 'off') ...
         && app.ICAToleranceDefaultCheckBox.Value && isnan(I0.Tolerance) && app.ICAToleranceField.Value == 1e-7 ...
+        && strcmp(app.ICAMaxIterDefaultCheckBox.Enable, 'off') && strcmp(app.ICAMaxIterField.Enable, 'off') ...
+        && app.ICAMaxIterDefaultCheckBox.Value && isnan(I0.MaxIterations) && app.ICAMaxIterField.Value == 500 ...
         && strcmp(app.ICADeviceDropDown.Enable, 'off') && string(app.ICADeviceDropDown.Value) == "cpu" && I0.Device == "cpu" ...
         && strcmp(app.ICAComponentsButton.Enable, 'off') && ~logical(app.ICAMethodDropDown.Parent.Visible) ...
         && contains(app.ICAStatusLabel.Text, "as stored") && strcmp(app.SigICALFPCheckBox.Enable, 'off'), ...
         ['off by default: every control but Enable off, the settings out of view, the line neutral, the Signals ICA ' ...
-         'ticks off; Method''s default ticked, the tolerance field showing Picard''s 1e-7; Fit on: CPU']);
+         'ticks off; Method''s default ticked, the tolerance field showing Picard''s 1e-7 and the iteration ' ...
+         'limit Picard''s 500; Fit on: CPU']);
 
     % gather / apply: the panel's fields; those without a control keep the config's values
     I2 = I0; I2.Enabled = true; I2.Method = "rica"; I2.NumComponents = 3; I2.FitHighpassHz = 2.5; I2.Selection = "auto";
-    I2.Tolerance = 1e-5; I2.Device = "gpu";
+    I2.Tolerance = 1e-5; I2.MaxIterations = 3000; I2.Device = "gpu";
     I2.FitSegmentSec = 3; I2.LineHz = 50; I2.Suggest_Kurtosis = 8;
     c2 = c0; c2.ICA = I2;
     c2.Signals.LFP = true; c2.Signals.MUA = true; c2.Signals.LFP_ICA = false; c2.Signals.MUA_ICA = true;
@@ -2036,6 +2013,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     Ig = g2.ICA;
     check(Ig.Enabled && Ig.Method == "rica" && Ig.NumComponents == 3 && Ig.FitHighpassHz == 2.5 && Ig.Selection == "auto" ...
         && Ig.Tolerance == 1e-5 && ~app.ICAToleranceDefaultCheckBox.Value && strcmp(app.ICAToleranceField.Enable, 'on') ...
+        && Ig.MaxIterations == 3000 && ~app.ICAMaxIterDefaultCheckBox.Value && strcmp(app.ICAMaxIterField.Enable, 'on') ...
         && Ig.Device == "gpu" && Ig.FitSegmentSec == 3 && Ig.LineHz == 50 && Ig.Suggest_Kurtosis == 8 && isequaln(Ig, app.Config.ICA) ...
         && isempty(app.ApplyRejected), ...
         'a config''s ICA section round-trips the panel (applyConfig / gatherConfig); the fields without a control keep their values');
@@ -2065,6 +2043,18 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     check(app.Config.ICA.Tolerance == 2e-6 && strcmp(app.ICAToleranceField.Enable, 'on'), ...
         'Method''s default unticked: the value typed is ICA.Tolerance');
     app.ICAToleranceDefaultCheckBox.Value = true;   % the method's own again, for the fits below
+    app.onArtifactControlsChanged();
+    app.ICAMaxIterDefaultCheckBox.Value = true;
+    app.onArtifactControlsChanged();
+    check(isnan(app.Config.ICA.MaxIterations) && strcmp(app.ICAMaxIterField.Enable, 'off') ...
+        && app.ICAMaxIterField.Value == 1000, ...
+        'Method''s default (max iterations): MaxIterations NaN, the field off, showing the method''s own (RICA: 1000)');
+    app.ICAMaxIterDefaultCheckBox.Value = false;
+    app.ICAMaxIterField.Value = 2500;
+    app.onArtifactControlsChanged();
+    check(app.Config.ICA.MaxIterations == 2500 && strcmp(app.ICAMaxIterField.Enable, 'on'), ...
+        'Method''s default (max iterations) unticked: the number typed is ICA.MaxIterations');
+    app.ICAMaxIterDefaultCheckBox.Value = true;     % the method's own again, for the fits below
     app.onArtifactControlsChanged();
     check(app.Config.ICA.Device == "gpu" && string(app.ICADeviceDropDown.Value) == "gpu" ...
         && strcmp(app.ICADeviceDropDown.Enable, 'off'), ...
@@ -2233,7 +2223,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     st = dlg.State;
     Y = double(w2.ica.raw);
     Y(:, st.channels) = Y(:, st.channels) * icaProjection(st, 1).';
-    if w2.ica.referenced; Y = dA.applyReference(Y); end
+    Y = dA.applyReference(Y);
     a2 = w2.acfg;
     if a2.Filter && size(Y, 1) > 6 * a2.FilterOrder
         Y = dA.filterContinuous(Y, Type=a2.FilterType, Cutoff=a2.FilterCutoff, Order=a2.FilterOrder, Fs=w2.Fs);
@@ -2273,7 +2263,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     hmCentered = @(H) H - median(H(hmKept, :), 1);           % as the lanes are centered
     hmY = double(hmW.ica.raw);                                % the window with component kk alone taken out, as above
     hmY(:, st.channels) = hmY(:, st.channels) * icaProjection(st, kk).';
-    if hmW.ica.referenced; hmY = dA.applyReference(hmY); end
+    hmY = dA.applyReference(hmY);
     hmA = hmW.acfg;
     if hmA.Filter && size(hmY, 1) > 6 * hmA.FilterOrder
         hmY = dA.filterContinuous(hmY, Type=hmA.FilterType, Cutoff=hmA.FilterCutoff, Order=hmA.FilterOrder, Fs=hmW.Fs);
@@ -2613,6 +2603,126 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     check(~app.Config.ICA.Enabled && ~dA.icaOn() && ~logical(app.ICAMethodDropDown.Parent.Visible), ...
         'off again: the config, the datasets and the panel');
     app.selectTab(app.TabProject);
+end
+
+if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed by Save or Cancel")
+    % The Spikes preview works out the ICA model before its read, as Detect / Preview does: a fit under its
+    % own progress dialog, never unseen inside the read, and what a run would stop on asked again after it
+    % (a choice the new fit voided). closeICADialog says a window was closed only when one was open: Save
+    % and Cancel close the window but leave its object in app.ICADialog.
+    scanned();
+    app.selectDataset(1, Reset=true);
+    app.selectTab(app.TabArtifacts);
+    c0 = app.Config;
+    ticked0 = app.tickedDatasetIndices();
+    app.onSelectDatasets("all");                              % Fit ticked fits dA (below)
+    icaFile = fullfile(dA.outputFolder(), dA.Name + "_ica.mat");
+    if isfile(icaFile); delete(icaFile); end
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
+    app.saveManifests(dA);
+    app.ICAEnableCheckBox.Value = true;
+    app.ICAMethodDropDown.Value = 'rica';
+    app.ICAHighpassField.Value = 0;                           % the fixture's recording is 17 ms long: no high-pass of the fit sample
+    app.ICAComponentsAutoCheckBox.Value = true;
+    app.ICASelectionDropDown.Value = 'auto';
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    app.selectTab(app.TabProject);                            % off the Artifacts tab: no envelope of the components is built
+    pre = dA.icaProblems();
+
+    % no model kept for these settings: fitted before the read, under the dialog made for the fit, then previewed
+    app.SpkPreviewLabel.Text = "";
+    lastwarn('');
+    app.onSpikesPreview();
+    [~, wid] = lastwarn();
+    stP = dA.ICAState;
+    check(isempty(pre) && isfile(icaFile) && isstruct(stP) && dA.ICARemoveSource == "suggested" ...
+        && dA.ICAModelKey == string(stP.key) && startsWith(string(app.SpkPreviewLabel.Text), dA.Name + ":") ...
+        && ~strcmp(wid, 'MATLAB:class:DestructorError') && strcmp(app.SpkPreviewButton.Enable, 'on'), ...
+        ['Spikes preview, ICA on and no model kept: the model fitted first (its progress dialog closed without a ' ...
+         'cleanup warning) and kept, the rules'' choice settled, then the block previewed']);
+
+    % Selection by hand, components chosen on that model, the ICA components window open on it with a tick not
+    % saved; then a fit setting changed. The preview's fit voids the choice: the preview stops and says so,
+    % rather than previewing without ICA unsaid, and the window on the old model is closed (said).
+    app.ICASelectionDropDown.Value = 'manual';
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    kOld = string(dA.ICAState.key);
+    dA.ICARemove = 1; dA.ICARemoveSource = "manual"; dA.ICAModelKey = kOld;
+    app.saveManifests(dA);
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    dlg.tick(2);
+    app.ICAComponentsAutoCheckBox.Value = false;
+    app.ICAComponentsField.Value = 2;                         % another model
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    pre = dA.icaProblems();                                   % the new model's key is not known before its fit: nothing to say yet
+    app.SpkPreviewTable.Data = cell(0, 6);
+    capWas = AppDialog.capture(true);                         % the alert read here, not shown
+    AppDialog.captured(Clear=true);
+    app.onSpikesPreview();
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    sV = string(app.StatusBar.Text);
+    check(isempty(pre) && string(dA.ICAState.key) ~= kOld && isempty(dA.ICARemove) && dA.ICARemoveSource == "" ...
+        && isscalar(A) && A.Title == "Spikes preview" && contains(A.Message, "not chosen") ...
+        && startsWith(string(app.SpkPreviewLabel.Text), "Not previewed") && isempty(app.SpkPreviewTable.Data) ...
+        && contains(sV, "need a look first"), ...
+        ['Spikes preview after an ICA setting changed under a choice made by hand: the new fit voids the choice, ' ...
+         'so an alert says the components are not chosen and nothing is previewed (not a preview without ICA)']);
+    check(~isvalid(dlg) && contains(sV, "window on the old model was closed"), ...
+        'the ICA components window open on the old model: closed by the preview''s fit, said on the status line');
+
+    % the window closed by Save: its object stays in app.ICADialog. A fit of another model after that says
+    % nothing of a window closed (none was open), and the old model's object is deleted all the same
+    app.onICAComponents();                                    % on the new model, nothing chosen on it
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    dlg.tick(1);
+    dlg.save();
+    kept = isvalid(dlg) && ~dlg.isOpen() && ~isempty(app.ICADialog) && app.ICADialog == dlg && isequal(dA.ICARemove, 1);
+    app.ICAComponentsAutoCheckBox.Value = true;               % another model again
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    capWas = AppDialog.capture(true);
+    app.onSpikesPreview();
+    AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    sV = string(app.StatusBar.Text);
+    check(kept && ~isvalid(dlg) && contains(sV, "need a look first") && ~contains(sV, "was closed"), ...
+        ['the window closed by Save, then the preview fits another model: the status line says the choice needs ' ...
+         'a look, not that a window was closed; the window''s object deleted (closeICADialog)']);
+
+    % the window closed by Cancel, then Fit ticked fits another model: not said to close a window either
+    app.onICAComponents();
+    dlg = app.ICADialog;
+    dlg.Fig.Visible = 'off';
+    dlg.cancel();
+    kept = isvalid(dlg) && ~dlg.isOpen();
+    app.ICAComponentsAutoCheckBox.Value = false;              % 2 components: the model kept is the automatic one
+    app.ICAComponentsField.Value = 2;
+    app.onArtifactControlsChanged();
+    app.onICAFitTicked();                                     % the ICA section goes onto the datasets first
+    sF = string(app.StatusBar.Text);
+    check(kept && ~isvalid(dlg) && contains(sF, "1 fitted") && ~contains(sF, "window was closed"), ...
+        'the window closed by Cancel, then Fit ticked fits another model: no window said to be closed; the object deleted');
+
+    % put back
+    if ~isempty(app.ICADialog) && isvalid(app.ICADialog); delete(app.ICADialog); end
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
+    app.saveManifests(dA);
+    if AppPrefs.ispref(app.PrefGroup, 'ICADialogPosition'); AppPrefs.rmpref(app.PrefGroup, 'ICADialogPosition'); end
+    app.onSelectDatasets("none");
+    if ~isempty(ticked0); app.onSelectDatasets("all"); end
+    if isfile(icaFile); delete(icaFile); end
+    app.SpkPreviewTable.Data = cell(0, 6);
+    app.SpkPreviewLabel.Text = "";
+    app.applyConfig(c0);
+    app.applyArtifactConfigToProject();
+    check(~app.Config.ICA.Enabled && ~dA.icaOn(), 'off again: the config and the datasets');
 end
 
 if S.sec("3a0f", "Artifacts tab: the strip of the whole recording under the plot")

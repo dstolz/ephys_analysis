@@ -321,7 +321,7 @@ classdef EphysTraceEnvelope < handle
             switch src.Kind
                 case "recording"
                     what = "recording";
-                    [mode, ~, ~, local] = src.appliedReference();
+                    [mode, ~, local] = src.appliedReference();
                     if src.appliedICA() ~= ""; what = what + "_ica"; end
                     if ~isempty(local); what = what + "_local"; end
                     if mode ~= "none"; what = what + "_" + mode; end
@@ -501,7 +501,7 @@ classdef EphysTraceEnvelope < handle
             d = src.Dataset;
             dsName = "";
             if ~isempty(d); dsName = d.Name; end
-            [refText, ~, ~, local] = src.appliedReference();
+            [refText, ~, local] = src.appliedReference();
             if ~isempty(local) && refText == "none"   % the local reference first: "local", or "local+car" and so on
                 refText = "local";
             elseif ~isempty(local)

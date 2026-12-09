@@ -6,16 +6,22 @@ function [inputs, ch, fp] = icaFingerprint(obj, c, ~)
 %   stand) and INPUTS, as JSON text, what the model depends on but the
 %   files' modified times: the reader, the recording files, the sample
 %   count, rate and channel count, CH, and the options Method,
-%   NumComponents, FitHighpassHz, FitSegmentSec, FitSamples and Tolerance.
-%   Tolerance only when it is not NaN (the method's own): a fingerprint
-%   without it is the one made before the option existed, so the models
-%   fitted then are reused and keep their keys. Not the
-%   manual artifact periods (left out of the fit), Device (the CPU and the
+%   NumComponents, FitHighpassHz, FitSegmentSec, FitSamples and Tolerance
+%   (EphysDataset.icaModelOptions, the one list of them). Tolerance only
+%   when it is set: not NaN and not the method's own (icaSolverDefaults:
+%   1e-7 for picard, 1e-6 for rica, which fit the same model as NaN). A
+%   fingerprint without it is the one made before the option existed, so
+%   the models fitted then are reused and keep their keys, and ticking or
+%   unticking the app's Method's default without changing the number
+%   keeps the model and the choice made on it. Not the
+%   manual artifact periods (left out of the fit), MaxIterations (a fit
+%   stops where it converges, so the limit decides only whether a slow
+%   fit fails, never which model a fit that converged gives), Device (the CPU and the
 %   GPU fit the same model up to rounding: a model fitted on either is
 %   kept when it changes), Selection, LineHz or the Suggest_* rules:
 %   changing those keeps the model. A held state
-%   (ICAState.inputs) is used while INPUTS match, as WCARState is; the
-%   files are not looked at on every read.
+%   (ICAState.inputs) is used while INPUTS match; the files are not
+%   looked at on every read.
 %
 %   [INPUTS, CH, FP] = icaFingerprint(DS, C, true) also looks at the
 %   files: FP is INPUTS with their modified times (a file written again is
@@ -32,11 +38,10 @@ nCh = obj.NumChannels;
 ch = setdiff(1:nCh, obj.excludedChannels());
 ch = reshape(ch, 1, []);
 s = struct('schema', "ica-state/1", 'reader', string(obj.Reader.Kind), ...
-    'files', {cellstr(obj.Files(:).')}, 'nSamples', N, 'fs', obj.Fs, 'nChannels', nCh, ...
-    'channels', ch, 'Method', string(c.Method), 'NumComponents', c.NumComponents, ...
-    'FitHighpassHz', c.FitHighpassHz, 'FitSegmentSec', c.FitSegmentSec, 'FitSamples', c.FitSamples);
-if ~isnan(c.Tolerance)   % only when set, so the fingerprints made before the option stay as they were
-    s.Tolerance = c.Tolerance;
+    'files', {cellstr(obj.Files(:).')}, 'nSamples', N, 'fs', obj.Fs, 'nChannels', nCh, 'channels', ch);
+m = EphysDataset.icaModelOptions(c);   % Method .. FitSamples, then Tolerance only when set and not the method's own
+for f = string(fieldnames(m)).'
+    s.(f) = m.(f);
 end
 inputs = string(jsonencode(s));
 fp = "";

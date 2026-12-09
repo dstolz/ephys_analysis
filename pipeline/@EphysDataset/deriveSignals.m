@@ -13,10 +13,7 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   those signals take the local reference first (applyLocalReference:
 %   each group's reference channel, as recorded, from its channels), and
 %   the common reference is taken over the locally referenced channels;
-%   it is on alone when Reference is "none". With ArtifactConfig.Reference "wcar" (or
-%   referenceMethod "weighted", whatever ArtifactConfig.Reference says)
-%   those signals take the adaptive weighted CAR (weightedCAR, Khorasani
-%   et al. 2019) instead, run once over the whole recording in memory.
+%   it is on alone when Reference is "none".
 %   While ArtifactConfig.ICA is on and the dataset removes components
 %   (ICARemove), the signals icaSignals names (all three by default) take
 %   the ICA projection first, on the recording as stored: the removed
@@ -64,9 +61,9 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %           invertedLines (the lines whose events are low runs), badChannels
 %           (the interpolation, see below), LFP/MUA/SPIKE sub-structs (Fs,
 %           nSamples, reference: the reference subtracted from that
-%           signal, "none" | "car" | "cmr" | "wcar", or with the local
-%           reference first "local" (alone) or "local+car" / "local+cmr" /
-%           "local+wcar"; LFP also bpLoHi, NotchHz,
+%           signal, "none" | "car" | "cmr", or with the local reference
+%           first "local" (alone) or "local+car" / "local+cmr"; LFP also
+%           bpLoHi, NotchHz,
 %           NotchBW and a text description of the filter applied; MUA also
 %           IntegrationHz and bpLoHi) for the requested types, AUX (Fs, nSamples, labels,
 %           units) when present, and importOptions (the options used, with
@@ -79,17 +76,10 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %           geometry column's weights over the kept columns, summing to 1;
 %           zero for a "columns" fill).
 %           INFO.reference: the common reference: mode ("none" | "car" |
-%           "cmr" | "wcar"), channels (the recording channels it was taken
-%           over, referenceChannels) and signals (the derived signals it was
+%           "cmr"), channels (the recording channels it was taken over,
+%           referenceChannels) and signals (the derived signals it was
 %           subtracted from). mode is "none", with no channels or signals,
-%           when it was subtracted from none of them. With "wcar" it also
-%           holds wcar: weightedCAR's INFO (the parameters, alpha and V per
-%           sample, the weights per column) with Q the value used and QAuto
-%           true when it was worked out (wcarOptions.Q NaN). With ICA, wcar
-%           is the run over the ICA-cleaned channels when a signal takes
-%           both; when other signals take the weighted CAR without ICA as
-%           well, their run (over the recording as stored) is wcarNoICA.
-%           While the local
+%           when it was subtracted from none of them. While the local
 %           reference was subtracted (ArtifactConfig.LocalReference), it also
 %           holds local: the LocalReferenceMap (reference, channels per
 %           group), and mode is the common reference that followed it.
@@ -200,28 +190,6 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        recording, so with one all channels are read and
 %                        keepAmpChannels picks from them. Reported in
 %                        INFO.reference and INFO.<type>.reference
-%     referenceMethod    "common" | "weighted"  "common"  what the
-%                        referenceSignals take. "common": the dataset's
-%                        ArtifactConfig.Reference, as above (for "wcar" the
-%                        weighted CAR). "weighted": the adaptive weighted
-%                        CAR (weightedCAR), each kept column minus its own
-%                        Kalman-tracked share of the plain CAR over
-%                        referenceChannels, even when ArtifactConfig.Reference
-%                        is "none" (the ReferenceExclude suggestion then
-%                        runs as for "car") or "car" / "cmr", which the
-%                        sorting .bin, spike detection and the viewer then
-%                        keep.
-%     wcarOptions        struct  struct()  weightedCAR's options for the
-%                        weighted CAR: any of Order, Alpha1k, DriftPerSec, Q,
-%                        HighpassHz, Estimate, W0, P0, over the dataset's
-%                        ArtifactConfig.ReferenceWCAR (missing ones take
-%                        those, then weightedCAR's defaults). Q NaN =
-%                        automatic: the median over the reference channels
-%                        of (1.4826 * MAD(z_i - CAR))^2, the residual
-%                        high-passed at HighpassHz (MAD over at most 2^22
-%                        evenly spaced samples), the paper's q = E[s_i^2]
-%                        for the plain-CAR residual (over the ICA-cleaned
-%                        channels for signals that take ICA)
 %     icaSignals         string array  ["LFP" "MUA" "SPIKE"]  the signals
 %                        that take the ICA projection (ArtifactConfig.ICA,
 %                        the components ICARemove names; prepareICA fits
@@ -258,9 +226,7 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        that keeps them off the artifact's skirt: 1 ms
 %                        less the padding the detection added
 %                        (ArtifactConfig.PadMs), none when that is 1 ms or
-%                        more. The weighted CAR tracks its weights through
-%                        the recording as recorded, the periods included,
-%                        and the periods are erased after it.
+%                        more.
 %     lineNoise          struct  struct()  mains interference removed, before
 %                        ICA and the reference and so from every signal and
 %                        from the reference itself: removeLineNoise on the
@@ -313,22 +279,11 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   keepAmpChannels every channel is read, so the kept columns are copied
 %   out of the whole recording once. A SPIKE band taken as recorded next to
 %   a referenced signal cannot overwrite the amplifier data, so it costs one
-%   more copy of the recording. The weighted CAR works in place too, one
-%   column at a time; its gains ([Order x nSamples] double) are held whole.
+%   more copy of the recording.
 %   ICA adds the removed components' time courses ([nSamples x r] double,
 %   r components) from the read until the kept columns are cleaned, in
 %   place; a second read (see Order) holds the signals derived from the
 %   first while it reads.
-%
-%   Weighted CAR and artifact periods: the weights are tracked through the
-%   recording before the periods are erased, so a large artifact can leave
-%   a weight transient that outlasts its erased period by the adaptation
-%   time (longer for smaller DriftPerSec). When the signals taken as recorded
-%   (or with ICA alone) are derived first and the periods erased in them,
-%   the samples of the periods are kept (they are small; ICA-cleaned when
-%   the weighted CAR is taken over the cleaned channels) and put back
-%   before the weighted CAR, so the weights see the recording whole, as
-%   when every signal takes the reference.
 %
 %   Order: for each signal, the read (as stored) -> line-noise removal
 %   (lineNoise) -> ICA (icaSignals) -> the local reference -> the common
@@ -344,13 +299,11 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   recording is read once, as without ICA.
 %
 %   Requires the Signal Processing Toolbox (BUTTER, FILTFILT, RESAMPLE);
-%   automatic bad-channel detection also needs MAD, and the weighted CAR
-%   MAD and PRCTILE (Statistics and Machine Learning Toolbox); the weighted
-%   CAR runs its columns on a thread pool when the Parallel Computing
-%   Toolbox is there.
+%   automatic bad-channel detection also needs MAD (Statistics and Machine
+%   Learning Toolbox).
 %
 %   See also INTAN2MATLAB, EphysDataset.toMat, EphysDataset.readData,
-%   EphysDataset.channelLayout, EphysDataset.filterContinuous, weightedCAR,
+%   EphysDataset.channelLayout, EphysDataset.filterContinuous,
 %   EphysDataset.prepareICA, icaProjection.
 
 arguments
@@ -373,8 +326,6 @@ arguments
     opts.invertedLines {mustBeNameList} = []
     opts.probeFile (1,1) string = ""
     opts.referenceSignals (1,:) string = ["MUA" "SPIKE"]
-    opts.referenceMethod (1,1) string {mustBeMember(opts.referenceMethod, ["common" "weighted"])} = "common"
-    opts.wcarOptions (1,1) struct = struct()
     opts.icaSignals (1,:) string = ["LFP" "MUA" "SPIKE"]
     opts.artifactIntervals (:,2) double {mustBeFinite} = zeros(0, 2)
     opts.lineNoise (1,1) struct = struct()
@@ -414,13 +365,6 @@ if ~isempty(badIca)
         'Unknown icaSignals value(s): %s. Use "LFP", "MUA" and/or "SPIKE".', ...
         strjoin(badIca, ', '));
 end
-% The weighted CAR's options: the dataset's (ArtifactConfig.ReferenceWCAR,
-% which the streamed reads take too), then those given.
-wcarOpt = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).ReferenceWCAR;
-for f = string(fieldnames(opts.wcarOptions)).'
-    wcarOpt.(f) = opts.wcarOptions.(f);
-end
-[wcarArgs, wcarQ] = wcarArguments(wcarOpt);
 if opts.MUA_bpLoHi(1) >= opts.MUA_bpLoHi(2)
     error('EphysDataset:deriveSignals:MUA_bpLoHiOrder', ...
         'MUA_bpLoHi must be [low high] with low < high.');
@@ -480,9 +424,6 @@ end
 % Header metadata: fail fast, before the long read.
 if isfinite(obj.Fs)
     signalRates(opts, has, obj.Fs);
-    if opts.referenceMethod == "weighted" || obj.referenceMode() == "wcar"
-        wcarDefaults(wcarArgs, wcarQ, obj.Fs);
-    end
 end
 % The dataset's bad channels, settled whatever the reference (they are out of
 % the reference and of every read's step), as prepareBadChannels says.
@@ -497,17 +438,12 @@ artifacts = EphysDataset.mergeIntervals(opts.artifactIntervals);
 opts = rmfield(opts, 'artifactIntervals');   % reported in info.artifacts, not importOptions
 
 % The amplifier signals derived, and those the common reference is
-% subtracted from (none when ArtifactConfig.Reference is "none", unless the
-% weighted CAR is asked for). ArtifactConfig.Reference "wcar" is the
-% weighted CAR itself. The reference is taken over every channel of
-% the recording, so with one the whole recording is read and the kept
-% channels are picked after it.
+% subtracted from (none when ArtifactConfig.Reference is "none"). The
+% reference is taken over every channel of the recording, so with one the
+% whole recording is read and the kept channels are picked after it.
 ampTypes = ["LFP" "MUA" "SPIKE"];
 ampTypes = ampTypes([has.LFP has.MUA has.SPIKE]);
-refMode = string(EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).Reference);
-if opts.referenceMethod == "weighted"
-    refMode = "wcar";
-end
+refMode = obj.referenceMode();
 refTypes = ampTypes(ismember(ampTypes, opts.referenceSignals));
 localOn = obj.localReferenceOn() && ~isempty(refTypes);   % the local reference first (applyLocalReference)
 if (refMode == "none" && ~localOn) || isempty(refTypes)
@@ -515,13 +451,9 @@ if (refMode == "none" && ~localOn) || isempty(refTypes)
     refTypes = strings(1, 0);
 end
 referenced = refMode ~= "none" || localOn;   % a pass takes a reference: every channel is read
-traceMode = refMode;   % the trace taken over the reference channels
-if refMode == "wcar"
-    traceMode = "car";   % the weighted CAR weighs the plain CAR
-end
 if referenced
     checkKeepChannels(obj, opts.keepAmpChannels);
-    obj.prepareReference(Mode=traceMode);   % "none" with the local reference alone: the bad channels and its checks
+    obj.prepareReference();   % with the local reference alone: the bad channels and its checks
 end
 
 % The ICA projection (ArtifactConfig.ICA): the signals icaSignals names take
@@ -567,10 +499,6 @@ end
 %   data always equal that transform of the read, whatever earlier passes
 %   erased, and each pass's erase (a line between levels taken outside the
 %   periods, bridgeRuns) is that state's own: what it would be alone.
-% - The weighted CAR is not per sample (its weights run through time): the
-%   rows of the periods are kept before the read's first pass erases them
-%   (keptRuns, cleaned when the weighted CAR takes ICA) and put back just
-%   before it, after the ICA step, so it sees its input whole.
 % - ICA is applied to the kept columns once per read, at the first pass that
 %   takes it; C follows B without applying it again. S_R is freed then.
 % - D cannot follow B or C in place (the removed share cannot be added back
@@ -596,11 +524,11 @@ if icaActive; nIca = numel(obj.ICARemove); end
 
 % The memory the whole recording and the working copies need, before the
 % long read rather than after it.
-checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, artifacts, memoryLimit, wcarOpt, nLocal, nIca);
+checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, memoryLimit, nLocal, nIca);
 
 % Progress steps: one per file read (per read), then one per processing stage.
 nRead  = obj.NumFiles;
-nProc  = numel(refReads) * ((refMode ~= "none") + localOn + (refMode == "wcar")) ...   % the references, per read that takes them
+nProc  = numel(refReads) * ((refMode ~= "none") + localOn) ...   % the references, per read that takes them
     + numel(passes) * ~isempty(artifacts) + has.LFP + lfpFilter + has.MUA + has.SPIKE + ~isempty(opts.badChannels) ...
     + ~isempty(opts.channelRemap) + 1 ...   % +1 = digital events
     + nReads * opts.lineNoise.Enabled + (autoBad && referenced) ...   % mains removal (each read); bad channels found before the reference
@@ -698,10 +626,9 @@ end
 % local reference's channels (one column per group), subtracted later from
 % the signals that take it, before the common reference; the common
 % reference, one [nSamples x 1] trace over the locally referenced channels,
-% subtracted later from the signals that take it (the weighted CAR weighs
-% it per column); the weighted CAR's automatic Q, over the reference
-% channels. When the read's referenced pass takes ICA (C) the last three
-% are taken over the ICA-cleaned channels.
+% subtracted later from the signals that take it. When the read's
+% referenced pass takes ICA (C) the last two are taken over the ICA-cleaned
+% channels.
 ref = struct('mode', refMode, 'channels', zeros(1, 0), 'signals', refTypes);
 M = [];
 if localOn
@@ -718,18 +645,11 @@ end
 if refMode ~= "none"
     ref.channels = obj.referenceChannels(Exclude=sigBad);
 end
-wcarAuto = isnan(wcarQ);   % the Q given (NaN: worked out for each read that takes the weighted CAR)
-wcarQSource = "";
-if wcarAuto; wcarQSource = ", automatic"; end
-setup = struct('progressFcn', [], 'nSteps', nSteps, 'M', [], 'refMode', refMode, 'traceMode', traceMode, ...
-    'sigBad', sigBad, 'refChannels', ref.channels, 'wcarQ', wcarQ, 'hpHz', 0, 'Fs', origFs, ...
+setup = struct('progressFcn', [], 'nSteps', nSteps, 'M', [], 'refMode', refMode, ...
+    'sigBad', sigBad, 'refChannels', ref.channels, ...
     'keep', keep, 'keepSubset', readAll && ~isempty(opts.keepAmpChannels), 'refPass', [], 'ica', [], 'again', false);
 setup.progressFcn = progressFcn;
 setup.M = M;
-if refMode == "wcar"
-    wcarDef = wcarDefaults(wcarArgs, wcarQ, origFs);
-    setup.hpHz = wcarDef.HighpassHz;
-end
 ica = [];
 if icaActive
     ica = icaParts(icaState, obj.ICARemove, nAll, obj.Name);
@@ -739,7 +659,7 @@ if icaActive
         nIca, numel(ica.channels), strjoin(icaTypes, ", ")));
     ica.SR = icaSources(AMPSIG, ica.channels, ica.UR);
 end
-[AMPSIG, loc, R, wcarQUsed, nDone] = referenceSetup(obj, AMPSIG, setupFor(setup, passes, 1, ica), nDone);
+[AMPSIG, loc, R, nDone] = referenceSetup(obj, AMPSIG, setupFor(setup, passes, 1, ica), nDone);
 if setup.keepSubset
     data.channelNames = data.channelNames(keep);
     data.nativeNames = data.nativeNames(keep);
@@ -776,12 +696,7 @@ SPIKE = single([]);
 % 1 ms levels on either side, so no signal carries an artifact or its filter
 % ringing. A line depends only on the samples outside the periods, which an
 % earlier pass's fill leaves as they were, so each pass's fill is its own
-% (see the invariants above the passes). The weighted CAR is the exception:
-% it tracks its weights through its input whole, the periods included (R is
-% the common average of that input), so the samples an earlier pass of the
-% read erases are kept and put back before it (keptRuns).
-savedRuns = keptRuns(AMPSIG, runs, passes, 1, refMode, ica, keep);
-hasC = any([passes.ica] & [passes.referenced]);   % a signal takes ICA and the reference
+% (see the invariants above the passes).
 curRead = 1;
 cleaned = false;   % ICA applied to AMPSIG (in this read)
 for p = 1:numel(passes)
@@ -816,16 +731,15 @@ for p = 1:numel(passes)
                 opts.lineNoise.Hz, mat2str(opts.lineNoise.Harmonics)));
             AMPSIG = removeLineNoise(AMPSIG, 'Fs', origFs, 'Exclude', runs, lineArgs{:});   % in place
         end
-        [AMPSIG, loc, R, wcarQUsed, nDone] = referenceSetup(obj, AMPSIG, setupFor(setup, passes, curRead, []), nDone);
-        savedRuns = keptRuns(AMPSIG, runs, passes, curRead, refMode, [], keep);   % {}: its referenced pass is its first
+        [AMPSIG, loc, R, nDone] = referenceSetup(obj, AMPSIG, setupFor(setup, passes, curRead, []), nDone);
         cleaned = false;
     end
     if passes(p).ica && ~cleaned
         % ICA in place: each kept column on a fitted channel minus the removed
         % components' share, x - S_R * AR(row, :)' (icaClean), the others as
-        % they are. S_R is not needed after it: the reference trace, the
-        % local reference's columns and the kept periods of this read were
-        % cleaned from it in referenceSetup / keptRuns.
+        % they are. S_R is not needed after it: the reference trace and the
+        % local reference's columns of this read were cleaned from it in
+        % referenceSetup.
         nDone = reportProgress(progressFcn, nDone, nSteps, sprintf( ...
             'ICA: %d component(s) removed from %d of %d column(s), for %s', ...
             nIca, nnz(ica.rowOf(keep) > 0), nCol, strjoin(icaTypes, ", ")));
@@ -833,26 +747,7 @@ for p = 1:numel(passes)
         ica.SR = [];
         cleaned = true;
     end
-    if passes(p).referenced && refMode == "wcar"
-        nDone = reportProgress(progressFcn, nDone, nSteps, ...
-            sprintf('Weighted CAR: Kalman weights of %d column(s) (Order %d, %s estimate, Q %.4g uV^2%s)', ...
-            nCol, wcarDef.Order, wcarDef.Estimate, wcarQUsed, wcarQSource));
-        if ~isempty(savedRuns)
-            AMPSIG = putRuns(AMPSIG, runs, savedRuns);   % after the ICA step: they were kept cleaned for a C pass
-            savedRuns = {};
-        end
-        AMPSIG = subtractLocal(AMPSIG, loc);   % in place: the local reference first
-        loc.LR = [];
-        [AMPSIG, wInfo] = weightedCAR(AMPSIG, R, wcarArgs{:}, 'Fs', origFs, 'Q', wcarQUsed);   % in place
-        wInfo.QAuto = wcarAuto;
-        if passes(p).ica || ~hasC
-            ref.wcar = wInfo;        % with ICA: the run over the cleaned channels when a signal takes both
-        else
-            ref.wcarNoICA = wInfo;   % the run of the signals that take it without ICA, next to those
-        end
-        clear wInfo
-        R = [];
-    elseif passes(p).referenced
+    if passes(p).referenced
         AMPSIG = subtractLocal(AMPSIG, loc);   % in place: the local reference first
         loc.LR = [];
         if ~isempty(R)
@@ -1077,7 +972,7 @@ labels = cellstr(names);
 end
 
 
-function R = referenceRows(obj, X, mode, exclude, loc, ica)
+function R = referenceRows(obj, X, exclude, loc, ica)
 %referenceRows  The common reference of X (referenceTrace, "car" | "cmr"),
 %   [nRows x 1] in X's class, a block of rows at a time: each sample is
 %   referenced on its own, so the result is the same as for the whole
@@ -1101,7 +996,7 @@ for r0 = 1:blk:nRows
     if ~isempty(loc.LR)
         Xb = subtractLocal(Xb, struct('LR', loc.LR(r, :), 'refOf', loc.refOf));
     end
-    R(r) = obj.referenceTrace(Xb, Mode=mode, Exclude=exclude);
+    R(r) = obj.referenceTrace(Xb, Exclude=exclude);
 end
 end
 
@@ -1149,7 +1044,7 @@ end
 function checkFinite(obj, X, names)
 %checkFinite  Error when X (a read, columns named NAMES) holds a NaN or Inf
 %   sample: a broken file (no reader produces one), and one would spread
-%   through every filter, ICA, the reference and the weights.
+%   through every filter, ICA and the reference.
 colSum = sum(X, 1);   % non-finite when any sample of the column is
 if ~all(isfinite(colSum))
     badCol = find(~isfinite(colSum));
@@ -1191,20 +1086,18 @@ s.again = rd > 1;
 end
 
 
-function [X, loc, R, q, nDone] = referenceSetup(obj, X, s, nDone)
+function [X, loc, R, nDone] = referenceSetup(obj, X, s, nDone)
 %referenceSetup  What one read's referenced pass needs of the whole
 %   recording, then the kept columns. X: the read (every channel it read,
 %   the line noise removed, nothing else changed). S: deriveSignals'
 %   settings (setupFor): refPass, the read's referenced pass (empty: no
 %   reference is taken), ica (icaParts with S_R when that pass takes ICA,
 %   [] otherwise), M (the local reference map, [] while it is off),
-%   refMode, traceMode, sigBad, refChannels, wcarQ (NaN: automatic), hpHz,
-%   Fs, keep and keepSubset (pick X(:, keep)), progressFcn, nSteps, again
-%   (the second read, for the progress).
+%   refMode, sigBad, refChannels, keep and keepSubset (pick X(:, keep)),
+%   progressFcn, nSteps, again (the second read, for the progress).
 %   Returns the kept columns of X, the local reference LOC (localColumns,
-%   refOf mapped to the kept columns; LR empty for none), the common
-%   reference R ([] for none) and the weighted CAR's Q (wcarQ, or the
-%   automatic one).
+%   refOf mapped to the kept columns; LR empty for none) and the common
+%   reference R ([] for none).
 %
 %   With ICA every one of them is that of the cleaned recording Xc: on a
 %   fitted channel c, Xc(:, c) = X(:, c) - S_R * a_c', with S_R = X(:,
@@ -1223,12 +1116,8 @@ function [X, loc, R, q, nDone] = referenceSetup(obj, X, s, nDone)
 %     rounds differently.
 %   - "cmr": the median of the cleaned values over Ref, block by block
 %     (no closed form: the median does not commute with the projection).
-%   - "wcar": weightedCAR weighs the plain CAR above (traceMode "car") of
-%     the cleaned channels; the automatic Q is the robust variance of the
-%     cleaned residuals Xc(:, c) - LR - R_c (wcarAutoQ).
 loc = struct('LR', [], 'refOf', zeros(1, 0));
 R = [];
-q = s.wcarQ;
 p = s.refPass;
 if ~isempty(p)
     how = "";
@@ -1247,18 +1136,10 @@ if ~isempty(p)
         end
     end
     if s.refMode ~= "none"
-        if s.refMode == "wcar"
-            msg = sprintf(['Adaptive weighted CAR (Khorasani et al. 2019): the plain CAR over %d channel(s), ' ...
-                'for %s%s'], numel(s.refChannels), strjoin(p.types, ", "), how);
-        else
-            msg = sprintf('Common %s reference over %d channel(s), for %s%s', ...
-                upper(s.refMode), numel(s.refChannels), strjoin(p.types, ", "), how);
-        end
-        nDone = reportProgress(s.progressFcn, nDone, s.nSteps, msg);
-        R = referenceRows(obj, X, s.traceMode, s.sigBad, loc, s.ica);
-        if s.refMode == "wcar" && isnan(q)
-            q = wcarAutoQ(obj, X, R, s.refChannels, s.hpHz, s.Fs, loc, s.ica);
-        end
+        nDone = reportProgress(s.progressFcn, nDone, s.nSteps, sprintf( ...
+            'Common %s reference over %d channel(s), for %s%s', ...
+            upper(s.refMode), numel(s.refChannels), strjoin(p.types, ", "), how));
+        R = referenceRows(obj, X, s.sigBad, loc, s.ica);
     end
 end
 if s.keepSubset
@@ -1266,29 +1147,6 @@ if s.keepSubset
 end
 if ~isempty(loc.LR)
     loc.refOf = loc.refOf(s.keep);   % the local reference column of each kept column
-end
-end
-
-
-function saved = keptRuns(X, runs, passes, rd, refMode, ica, keep)
-%keptRuns  The rows of the artifact periods (takeRuns) of X, the kept
-%   columns (recording channels KEEP) of read RD as read, kept for its
-%   weighted CAR when an earlier pass of that read erases them first; {}
-%   otherwise. When that weighted CAR takes ICA (a C pass) they are kept
-%   cleaned (icaClean, ICA's S_R still held), as its ICA step leaves the
-%   rest of the columns, so that putting them back after that step gives
-%   the cleaned recording whole.
-saved = {};
-inRead = passes([passes.read] == rd);
-w = find([inRead.referenced], 1);
-if refMode ~= "wcar" || isempty(w) || w == 1 || isempty(runs)
-    return
-end
-saved = takeRuns(X, runs);
-if inRead(w).ica
-    for j = 1:numel(saved)
-        saved{j} = icaClean(saved{j}, keep, ica, runs(j, 1):runs(j, 2));
-    end
 end
 end
 
@@ -1398,15 +1256,14 @@ ln = out;
 end
 
 
-function checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, artifacts, limit, wcarOpt, nLocal, nIca)
+function checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, limit, nLocal, nIca)
 %checkMemory  Error when the recording and the working copies would not fit.
 %   The peak of the three phases is estimated from the header before the
 %   read: the read (the single-precision recording, twice for a reader that
 %   joins its files' cells), the reference (the recording, the kept columns
 %   copied out of it and the reference trace) and the passes (the kept
-%   columns, the derived signals, the samples kept for the weighted CAR, one
-%   block of columns in double with its working copies, the weighted CAR's
-%   gains), and the NLOCAL columns of the local reference's channels. With
+%   columns, the derived signals, one block of columns in double with its
+%   working copies), and the NLOCAL columns of the local reference's channels. With
 %   NICA components removed by ICA, their time courses ([nSamples x NICA]
 %   double, held from the read to the ICA pass) count in the last two; a
 %   second read (a pass with read 2) holds the signals derived from the
@@ -1448,17 +1305,10 @@ if refMode ~= "none" || nLocal > 0 || nIca > 0
     refPeak = rec + 4 * S * nCol * (nCol ~= nRead) + 4 * S * ((refMode ~= "none") + nLocal) + sr;   % + the kept columns, the trace, the local channels, S_R
 end
 % The spike band at the original rate is a copy unless it is derived in the
-% last pass of its read; the samples of the periods are kept for a weighted
-% CAR that an earlier pass of its read erases before.
+% last pass of its read.
 sp = find(arrayfun(@(p) any(p.types == "SPIKE"), passes), 1);
 spikeCopy = ~isempty(sp) && sp < numel(passes) && passes(sp + 1).read == passes(sp).read;
-refLate = false;
-for rd = unique([passes.read])
-    inRead = passes([passes.read] == rd);
-    w = find([inRead.referenced], 1);
-    refLate = refLate || (~isempty(w) && w > 1);
-end
-amp = 4 * S * nCol;                                    % the kept columns
+amp = 4 * S * nCol;                                   % the kept columns
 outputs = 0;
 if has.LFP;   outputs = outputs + amp * rates.LFP.Fs / Fs;   end
 if has.MUA;   outputs = outputs + amp * rates.MUA.Fs / Fs;   end
@@ -1469,19 +1319,8 @@ if has.SPIKE
         outputs = outputs + amp;                       % a copy: the next pass needs the data
     end
 end
-kept = 0;                                              % the samples the weighted CAR gets back
-if refMode == "wcar" && refLate && ~isempty(artifacts)
-    rows = EphysDataset.artifactSamples(artifacts, Fs, S);
-    if ~isempty(rows)
-        kept = 4 * nCol * sum(rows(:, 2) - rows(:, 1) + 1);
-    end
-end
 block = 3 * 8 * S * blockColumns(nCol);                % double working copies of one block
-wcar = 0;
-if refMode == "wcar"
-    wcar = 8 * S * (wcarOpt.Order + 4);                % gains, high-passed trace, a column in double
-end
-passPeak = amp + outputs + kept + block + wcar + 4 * S * ((refMode ~= "none") + nLocal) + sr;
+passPeak = amp + outputs + block + 4 * S * ((refMode ~= "none") + nLocal) + sr;
 need = max([readPeak, refPeak, passPeak]);
 if any([passes.read] == 2)   % the second read, its references and its pass, the first read's signals held
     held = outputs;
@@ -1545,101 +1384,6 @@ end
 bad = find(zr > thr);
 if ~isempty(bad)
     checkBadChannels(bad, nCol);
-end
-end
-
-
-function saved = takeRuns(X, runs)
-%takeRuns  The rows of X inside the runs (rows [first last]), one cell per run.
-saved = cell(size(runs, 1), 1);
-for j = 1:size(runs, 1)
-    saved{j} = X(runs(j, 1):runs(j, 2), :);
-end
-end
-
-
-function X = putRuns(X, runs, saved)
-%putRuns  Put the rows kept by takeRuns back (X is changed in place).
-for j = 1:size(runs, 1)
-    X(runs(j, 1):runs(j, 2), :) = saved{j};
-end
-end
-
-
-function [args, Q] = wcarArguments(wo)
-%wcarArguments  wcarOptions as weightedCAR name-value pairs, Q apart (NaN =
-%   automatic).
-known = ["Order" "Alpha1k" "DriftPerSec" "Q" "HighpassHz" "Estimate" "W0" "P0"];
-f = string(fieldnames(wo)).';
-bad = setdiff(f, known);
-if ~isempty(bad)
-    error('EphysDataset:deriveSignals:wcarOptions', ...
-        'Unknown wcarOptions field(s): %s. Use any of %s.', strjoin(bad, ', '), strjoin(known, ', '));
-end
-Q = NaN;
-if isfield(wo, 'Q')
-    if ~(isnumeric(wo.Q) && isscalar(wo.Q) && (isnan(wo.Q) || wo.Q > 0))
-        error('EphysDataset:deriveSignals:wcarOptions', ...
-            'wcarOptions.Q must be NaN (automatic) or a positive number (uV^2).');
-    end
-    Q = double(wo.Q);
-    wo = rmfield(wo, 'Q');
-end
-args = namedargs2cell(wo);
-end
-
-
-function d = wcarDefaults(args, Q, Fs)
-%wcarDefaults  The weighted CAR's resolved options (weightedCAR's INFO on no
-%   data), which also checks them against the rate Fs before any work.
-if isnan(Q)
-    Q = 1;   % any valid value: the automatic one comes later
-end
-[~, d] = weightedCAR(zeros(0, 1), zeros(0, 1), args{:}, 'Fs', Fs, 'Q', Q);
-end
-
-
-function q = wcarAutoQ(obj, X, R, ch, hpHz, Fs, loc, ica)
-%wcarAutoQ  The weighted CAR's automatic observation variance: the median
-%   over the reference channels CH of the robust variance
-%   (1.4826 * MAD)^2 of the plain-CAR residual X(:, ch) - R, high-passed at
-%   hpHz (0 = none) as weightedCAR high-passes its inputs. The MAD is taken
-%   over at most 2^22 evenly spaced samples. LOC (localColumns; LR empty for
-%   none): the local reference, subtracted from X(:, ch) first. ICA
-%   (icaParts with S_R; [] for none): the columns cleaned before anything
-%   (icaClean, as the pass cleans them), R then being the trace of the
-%   cleaned channels, so Q is that of the cleaned residual.
-nS = size(X, 1);
-rows = 1:max(1, ceil(nS / 2^22)):nS;
-v = zeros(1, numel(ch));
-% Several channels at a time (the filter runs on several threads from 8
-% columns), as many as fit in about 256 MB of double.
-nBlk = min(8, max(1, floor(2^28 / (8 * nS))));
-for j0 = 1:nBlk:numel(ch)
-    jj = j0:min(numel(ch), j0 + nBlk - 1);
-    B = X(:, ch(jj));
-    if ~isempty(ica)
-        B = icaClean(B, ch(jj), ica, ':');   % ICA first, as the passes take it
-    end
-    x = double(B) - double(R);
-    clear B
-    for i = 1:numel(jj)   % the local reference first, as the passes subtract it
-        if ~isempty(loc.LR) && loc.refOf(ch(jj(i))) > 0
-            x(:, i) = x(:, i) - double(loc.LR(:, loc.refOf(ch(jj(i)))));
-        end
-    end
-    if hpHz > 0
-        x = obj.filterContinuous(x, Type="highpass", Cutoff=hpHz, Fs=Fs);
-    end
-    for i = 1:numel(jj)
-        v(jj(i)) = (1.4826 * mad(x(rows, i), 1))^2;
-    end
-end
-q = median(v);
-if ~(q > 0)
-    error('EphysDataset:deriveSignals:wcarQ', ...
-        ['The automatic weighted-CAR Q of %s is 0 (the reference channels match their ' ...
-         'average); set wcarOptions.Q.'], obj.Name);
 end
 end
 

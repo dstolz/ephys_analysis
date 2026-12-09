@@ -7,10 +7,9 @@ function onDetectArtifacts(obj)
 %   number of samples flagged per channel and the percent of the recording
 %   that would be blanked, then shows the first detected artifact in the
 %   viewer (showArtifactView). Read-only: nothing is written to disk but,
-%   with Reference "wcar", the weighted CAR's state (<Name>_wcar.mat), which
-%   is worked out first under the dialog (prepareWCARInDialog), and with
-%   ICA denoising on, the ICA model before it (prepareICAInDialog, kept in
-%   <Name>_ica.mat). The dialog says the time left of each. With ICA on
+%   with ICA denoising on, the ICA model (<Name>_ica.mat), which is worked
+%   out first under the dialog (prepareICAInDialog); the dialog says the
+%   time left. With ICA on
 %   and the dataset's components not reviewed (ICA.Selection "manual"), or
 %   any other thing a run would stop on (EphysDataset.icaProblems), it
 %   says so and previews nothing. An ICA components window left open on a
@@ -81,7 +80,6 @@ try
             "Open ICA components... on the Artifacts tab.");
         return
     end
-    prepareWCARInDialog(d, dlg);   % a weighted CAR's state first, its windows shown
     clock = ProgressClock();
     progress = @(i, n, name) updateProgress(dlg, clock, i, n, name);
     popt = namedargs2cell(EphysPipelineConfig.parallelOptions(obj.Config.Parallel));

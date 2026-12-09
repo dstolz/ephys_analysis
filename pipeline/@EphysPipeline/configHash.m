@@ -33,12 +33,15 @@ function h = configHash(c, step, d)
 %   a derived signal takes the projection. Only what decides the
 %   projection is hashed: the fit options (Method, NumComponents,
 %   FitHighpassHz, FitSegmentSec, FitSamples, and Tolerance while it is
-%   not NaN, so that the outputs made before it existed stay current),
-%   D's ICAModelKey and its
+%   set, not NaN and not the method's own - icaSolverDefaults, which fits
+%   the same model as NaN - so that the outputs made before it existed
+%   stay current; EphysDataset.icaModelOptions, as the model's
+%   fingerprint takes them), D's ICAModelKey and its
 %   ICARemove - not Selection, LineHz or the Suggest_* rules, which only
 %   decide which components a dataset never reviewed gets: changing a rule
 %   while the same components are removed leaves the outputs current; nor
-%   Device, where the model is fitted (its key says which model it is).
+%   Device, where the model is fitted (its key says which model it is),
+%   nor MaxIterations, which decides only whether a slow fit fails.
 %   Nothing is fitted or read: the components are D's as they stand
 %   (ICARemove, ICAModelKey), so a run settles them first
 %   (EphysPipeline.prepareICAFor) and records the hash after it; the next
@@ -139,11 +142,37 @@ function r = referencePart(c, d)
 %   existed (its outputs are not stale for it). The probes' default maps
 %   and whether new datasets take them (LocalAutoAssign) are dropped: they
 %   decide only which map a dataset gets, and its map is what is hashed.
+%   The removed weighted CAR's options are hashed as the section held them
+%   (removedWCAR), so the outputs made before its removal stay current.
 r = without(c.Reference, ["LocalAutoAssign" "LocalDefaultProbes" "LocalDefaultMaps"]);
+r = removedWCAR(r);
 if isfield(r, 'Local') && r.Local
     r.LocalMap = EphysDataset.localReferenceRecord(d.LocalReferenceMap);
 elseif isfield(r, 'Local')
     r = rmfield(r, 'Local');
+end
+end
+
+
+function r = removedWCAR(r)
+%removedWCAR  The Reference section R with the adaptive weighted CAR's
+%   options (WCAR_*), which it held until the weighted CAR was removed, put
+%   back after BadHigh at their defaults, so the hash of every output made
+%   before the removal with those defaults is what it was. R that has them
+%   (a standalone script's stepOptions written before the removal) is left
+%   as it is.
+if isfield(r, 'WCAR_Order')
+    return
+end
+w = struct('WCAR_Order', 1, 'WCAR_Alpha1k', 1, 'WCAR_DriftPerSec', 1, 'WCAR_Q', NaN, ...
+    'WCAR_HighpassHz', 0.5, 'WCAR_Estimate', "prior");
+f = fieldnames(r);
+k = find(strcmp(f, 'BadHigh'), 1);
+if isempty(k); k = numel(f); end
+v = struct2cell(r);
+r = cell2struct([v(1:k); struct2cell(w)], [f(1:k); fieldnames(w)], 1);
+for j = k+1:numel(f)
+    r.(f{j}) = v{j};
 end
 end
 
@@ -178,23 +207,20 @@ end
 
 function p = icaPart(c, d)
 %icaPart  The ICA denoising the step's reads take on D: the fit options of
-%   the ICA section (Method, NumComponents, FitHighpassHz, FitSegmentSec,
-%   FitSamples, and Tolerance while it is not NaN: a hash without it is
-%   the one made before the option existed), with D's chosen components
-%   (ICARemove) and the key of the model they were chosen on
-%   (ICAModelKey). Not Selection, LineHz or the Suggest_* rules: they
+%   the ICA section (EphysDataset.icaModelOptions, those the model's
+%   fingerprint takes: Method, NumComponents, FitHighpassHz, FitSegmentSec,
+%   FitSamples, and Tolerance while it is set, not NaN and not the
+%   method's own: a hash without it is the one made before the option
+%   existed, and the method's own fits the same model as NaN), with D's
+%   chosen components (ICARemove) and the key of the model they were
+%   chosen on (ICAModelKey). Not Selection, LineHz or the Suggest_* rules: they
 %   decide only what a dataset never reviewed is suggested, and ICARemove
 %   holds what came of it. Not Device either: it decides where the model
-%   is fitted, not which model (ModelKey names the one in force). Only
+%   is fitted, not which model (ModelKey names the one in force); nor
+%   MaxIterations: a fit stops where it converges, so the limit decides
+%   only whether a slow fit fails, not which model a fit gives. Only
 %   while ICA.Enabled is on.
-fit = ["Method" "NumComponents" "FitHighpassHz" "FitSegmentSec" "FitSamples"];
-p = struct();
-for f = fit(isfield(c.ICA, cellstr(fit)))
-    p.(f) = c.ICA.(f);
-end
-if isfield(c.ICA, 'Tolerance') && ~isnan(c.ICA.Tolerance)
-    p.Tolerance = c.ICA.Tolerance;
-end
+p = EphysDataset.icaModelOptions(c.ICA);   % the fields the section has, in the order they were always hashed
 p.Remove = d.ICARemove;
 p.ModelKey = d.ICAModelKey;
 end

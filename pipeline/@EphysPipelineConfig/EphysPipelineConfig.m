@@ -37,6 +37,8 @@ classdef EphysPipelineConfig
     %                FitHighpassHz / FitSegmentSec / FitSamples (the sample
     %                the model is fitted on), Tolerance (the fit's
     %                convergence threshold; NaN = the method's own),
+    %                MaxIterations (the fit's iteration limit; NaN = the
+    %                method's own),
     %                Device ("cpu" | "gpu": where Picard's fit runs),
     %                Selection ("manual" | "auto"),
     %                LineHz and the Suggest_* thresholds of the automatic
@@ -376,15 +378,14 @@ classdef EphysPipelineConfig
             %   CFG = EphysPipelineConfig.artifactConfig(A, R, I): the
             %   detection and fill settings of the Artifacts section A, the
             %   common reference of the Reference section R (Mode, BadLow,
-            %   BadHigh as Reference, ReferenceBadLow, ReferenceBadHigh; the
-            %   WCAR_* fields as ReferenceWCAR, wcarOptions; Local as
-            %   LocalReference) and the ICA denoising of the ICA section I
+            %   BadHigh as Reference, ReferenceBadLow, ReferenceBadHigh; Local
+            %   as LocalReference) and the ICA denoising of the ICA section I
             %   (as ICA, field for field), which every read of the
             %   dataset's recording takes. Without I the ICA field keeps
             %   the dataset's default (off), so CFG = artifactConfig(A, R)
             %   is as it was before the ICA section existed.
             %
-            %   See also EphysPipelineConfig.wcarOptions, EphysDataset.defaultArtifactConfig.
+            %   See also EphysDataset.defaultArtifactConfig.
             a = EphysPipelineConfig.normalizeSection("Artifacts", a);
             r = EphysPipelineConfig.normalizeSection("Reference", r);
             cfg = EphysDataset.defaultArtifactConfig();
@@ -394,24 +395,10 @@ classdef EphysPipelineConfig
             cfg.Reference        = r.Mode;
             cfg.ReferenceBadLow  = r.BadLow;
             cfg.ReferenceBadHigh = r.BadHigh;
-            cfg.ReferenceWCAR    = EphysPipelineConfig.wcarOptions(r);
             cfg.LocalReference   = r.Local;
             if nargin > 2
                 cfg.ICA = EphysPipelineConfig.normalizeSection("ICA", i);
             end
-        end
-
-        function w = wcarOptions(r)
-            %wcarOptions  The Reference section's WCAR_* fields as weightedCAR options.
-            %   W = EphysPipelineConfig.wcarOptions(R): struct Order, Alpha1k,
-            %   DriftPerSec, Q (NaN = automatic), HighpassHz, Estimate, the
-            %   datasets' ArtifactConfig.ReferenceWCAR, which Reference.Mode
-            %   "wcar" takes in every step (EphysDataset.prepareWCAR,
-            %   EphysDataset.deriveSignals).
-            r = EphysPipelineConfig.normalizeSection("Reference", r);
-            w = struct('Order', r.WCAR_Order, 'Alpha1k', r.WCAR_Alpha1k, ...
-                'DriftPerSec', r.WCAR_DriftPerSec, 'Q', r.WCAR_Q, ...
-                'HighpassHz', r.WCAR_HighpassHz, 'Estimate', r.WCAR_Estimate);
         end
 
         function h = artifactHandling(cfg)

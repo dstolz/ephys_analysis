@@ -42,7 +42,7 @@ Provide a concise summary of the completed tasks and any remaining items that ne
 
 Eight code reviews (spike detection, signals and artifacts, readers, trials and epochs, analysis statistics, orchestration, export connectors, app UX) on 2026-10-30. The bugs they found, and most of what they deferred, were fixed between 2026-10-30 and 2026-11-02 (CHANGELOG, Unreleased). What is left:
 
-- **Signals.** `prepareWCAR` still high-passes the whole recording for the weighted CAR's reference rather than only the window read (an exact zero-phase high-pass needs every sample; its memory is 23 s at 0.5 Hz, and `test_WeightedCAR` compares its Q to 1e-5). `noiseLevels`' bare default could sample 16 chunks (recommended, not changed).
+- **Signals.** `noiseLevels`' bare default could sample 16 chunks (recommended, not changed).
 - **Pipeline bookkeeping.** A second `Overwrite` value `"stale"` on the Signals, Spikes and Export tabs would replace the logical `OverwriteStale` (script and config only today). `pipeline_configs/TESTRUN.json` keeps `Sorting.SkipExisting` false on purpose: a test run that redoes every step (its Signals, Spikes and Export overwrite too).
 - **Readers.** The Open Ephys `EventStream` option and the recording-by-recording `structure.oebin` parsing were built on synthetic data; a check on a real NI-DAQ + Neuropixels recording is pending.
 - **Spike detection speed.** A single pass for `ThresholdScope="recording"` was measured and is not worthwhile (the noise pass is half the time of a quiet block and reads less); a vectorized `coincidentEvents` gave no gain and was reverted.

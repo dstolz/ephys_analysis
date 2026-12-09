@@ -12,10 +12,9 @@ function onPlotVisualization(obj)
 %   and the viewer draws the window in the Start / Window fields. Nothing
 %   is read beyond that window: the signals are read a window at a time as
 %   you move (EphysTraceViewer), so this is quick for any recording length,
-%   but for the weighted CAR's state (Reference "wcar", shown "As the
-%   pipeline"), worked out once per recording under the dialog
-%   (prepareWCARInDialog), and the ICA model before it with ICA denoising
-%   on (prepareICAInDialog). With ICA on and the dataset's components not
+%   but for the ICA model with ICA denoising on (shown "As the pipeline"),
+%   fitted once per recording under the dialog (prepareICAInDialog). With
+%   ICA on and the dataset's components not
 %   reviewed (ICA.Selection "manual"), an alert says so and the traces are
 %   shown without ICA; the Reference box and the status line then say
 %   "without ICA" for as long as that lasts (vizWithoutICA). An ICA
@@ -154,13 +153,12 @@ if ~isempty(src) && src.Kind == "recording" && src.Reference == "pipeline"
     end
     try
         if isempty(p)
-            prepareICAInDialog(d, dlg);   % the ICA model, its fit shown, before the reference's state and the first read
+            prepareICAInDialog(d, dlg);   % the ICA model, its fit shown, before the first window is read
             if closeICADialog(obj, Stale=true)   % a window on the model just replaced: its ticks would be saved on the old one
                 notes(end+1) = "ICA: the model was fitted again (an ICA setting changed), so the ICA components " + ...
                     "window on the old model was closed (nothing saved).";
             end
         end
-        prepareWCARInDialog(d, dlg);  % a weighted CAR's state, its windows shown, before the first window is read
     catch
         % the viewer's read meets the same error and shows it, as without this
     end

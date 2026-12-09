@@ -8,14 +8,6 @@ function r = referenceTrace(obj, X, opts)
 %   deriveSignals computes it once and subtracts it from the signals that
 %   take it (referenceSignals) only.
 %
-%   R = ds.referenceTrace(X, Mode="car") takes that reference ("none" |
-%   "car" | "cmr") whatever ArtifactConfig.Reference says: the weighted CAR
-%   (weightedCAR; deriveSignals, prepareWCAR) weighs the plain CAR. The
-%   weighted CAR itself is one trace per channel, and depends on where X
-%   lies in the recording, so "wcar" is refused
-%   (EphysDataset:applyReference:Positional): read it with readChunkUV or
-%   readWindowUV.
-%
 %   R = ds.referenceTrace(X, Exclude=CH) also leaves the recording channels
 %   CH out of the reference (referenceChannels(Exclude=CH)): deriveSignals
 %   leaves out the channels it replaces by interpolation.
@@ -30,22 +22,13 @@ function r = referenceTrace(obj, X, opts)
 arguments
     obj (1,1) EphysDataset
     X
-    opts.Mode (1,1) string = ""   % "" = ArtifactConfig.Reference
     opts.Exclude (1,:) double = double.empty(1, 0)
 end
 
 r = [];
-mode = opts.Mode;
-if mode == ""
-    mode = string(EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).Reference);
-end
+mode = obj.referenceMode();
 if mode == "none" || isempty(X)
     return
-end
-if mode == "wcar"
-    error('EphysDataset:applyReference:Positional', ...
-        ['The weighted CAR of %s depends on where the samples lie in the recording; read them ' ...
-         'with readChunkUV or readWindowUV, which take it from its state (prepareWCAR).'], obj.Name);
 end
 
 ch = obj.referenceChannels(Exclude=opts.Exclude);
@@ -70,7 +53,6 @@ switch mode
     case "cmr"
         r = median(X(:, ch), 2);
     otherwise
-        error('EphysDataset:applyReference:BadMode', ...
-            'Unknown Reference "%s" (use "none", "car", "cmr" or "wcar").', mode);
+        badReferenceMode(obj, mode);
 end
 end

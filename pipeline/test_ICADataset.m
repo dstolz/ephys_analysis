@@ -2,24 +2,25 @@ function test_ICADataset()
 %test_ICADataset  ICA denoising in EphysDataset's read path (prepareICA, applyICA).
 %   Builds universal-binary recordings (recording.json + a float32 or
 %   float64 .bin) and checks:
-%     1. ICA off: readChunkUV / readWindowUV, the manifest, referenceInfo,
-%        detectionSettings and the weighted CAR's state key are those of a
-%        dataset whose ArtifactConfig has no ICA at all, also with
-%        components chosen while ICA is off
+%     1. ICA off: readChunkUV / readWindowUV, the manifest, referenceInfo
+%        and detectionSettings are those of a dataset whose ArtifactConfig
+%        has no ICA at all, also with components chosen while ICA is off
 %     2. the projection in the read: readWindowUV of the whole recording is
 %        the recording times P' on the fitted channels (to 1e-9 of its
 %        scale) and the recording itself on the excluded and bad channels;
 %        readChunkUV over the stream plan, for several chunk sizes, laid
 %        end to end, is the window read exactly
-%     3. the order with the references: CAR, CMR, the weighted CAR and the
-%        local reference of the denoised read equal the same reference over
-%        a second recording, projected beforehand and written to disk;
+%     3. the order with the references: CAR, CMR and the local reference of
+%        the denoised read equal the same reference over a second
+%        recording, projected beforehand and written to disk;
 %        Reference=false reads as stored, Reference=false with Denoise=true
-%        the projected recording without a reference; a weighted-CAR read
-%        without the projection is refused
+%        the projected recording without a reference
 %     4. the state (icaFit with Method "rica"): a second prepareICA and a new
 %        object reuse the model (no fit), a fit option fits again and voids
-%        the choice with a warning, the manifest round trip, Selection
+%        the choice with a warning (ICA.Tolerance: a value set fits another
+%        model, the method's own typed in, rica's here and Picard's below,
+%        keeps the model fitted with NaN, its key and the choice made on
+%        it), the manifest round trip, Selection
 %        "auto" suggests and writes the manifest, Selection "manual" with no
 %        choice is a problem (icaProblems) that toBin refuses while a read
 %        returns the recording without ICA; under "auto" a hand-made choice
@@ -27,7 +28,10 @@ function test_ICADataset()
 %        icaHash is a pure query; Picard when it is on the path, with
 %        ICA.Device: "cpu" by default, kept out of the fingerprint (a
 %        change keeps the model), "gpu" reaching the fit (on the GPU with
-%        canUseGPU, else the warning icaFit:NoGPU), a bad value refused; the
+%        canUseGPU, else the warning icaFit:NoGPU), a bad value refused;
+%        ICA.MaxIterations reaching Picard's fit (a limit too low is
+%        icaFit:NotConverged naming the setting, a higher one gives the same
+%        model and key), kept out of the fingerprint, a bad value refused; the
 %        progress: a ProgressFcn of four arguments hears the phases
 %        ("sample", "fit") and done/total never goes back, and one that
 %        throws during the fit stops it with nothing kept
@@ -135,21 +139,11 @@ for d = [dsA dsB]
     setRef(d, "car", false);
 end
 check(isequal(dsA.readWindowUV(0, nS), dsB.readWindowUV(0, nS)), 'CAR reads are the same');
-wcarOpts = struct('Order', 1, 'Alpha1k', 1, 'DriftPerSec', 1, 'Q', 30, 'HighpassHz', 0, 'Estimate', "prior");
-for d = [dsA dsB]
-    setRef(d, "wcar", false);
-    a = d.ArtifactConfig; a.ReferenceWCAR = wcarOpts; d.ArtifactConfig = a;
-end
-stA = dsA.prepareWCAR(Cache=false);
-stB = dsB.prepareWCAR(Cache=false);
-check(stA.key == stB.key && ~contains(stB.key, '"ica"') && isequal(dsA.readWindowUV(100, 999), dsB.readWindowUV(100, 999)), ...
-    'the weighted CAR''s state key and reads are the same');
 dsB.ICARemove = [1 2];                     % a choice kept while ICA is off
 dsB.ICARemoveSource = "manual";
-stB2 = dsB.prepareWCAR(Cache=false);
-check(stB2.key == stA.key && isequal(dsA.readWindowUV(0, nS), dsB.readWindowUV(0, nS)) ...
+check(isequal(dsA.readWindowUV(0, nS), dsB.readWindowUV(0, nS)) ...
     && dsB.icaHash() == "" && isequal(dsB.icaRecord(), struct('enabled', false)) && isempty(dsB.ICAState), ...
-    'components chosen while ICA is off change no read, key or record');
+    'components chosen while ICA is off change no read, hash or record');
 check(isfield(dsB.manifestStruct(), 'ica'), 'the choice itself is kept in the manifest');
 
 fprintf('\n== 2. the projection in the read ==\n');
@@ -163,7 +157,7 @@ for d = [dsP dsQ]
     d.BadChannelsSource = "manual";
     d.ReferenceExclude = double.empty(1, 0);
     d.ReferenceExcludeSource = "manual";
-    a = d.ArtifactConfig; a.ExcludeBadChannels = true; a.ReferenceWCAR = wcarOpts; d.ArtifactConfig = a;
+    a = d.ArtifactConfig; a.ExcludeBadChannels = true; d.ArtifactConfig = a;
 end
 setICA(dsP, struct('Enabled', true, 'Method', "rica"));
 dsP.ICARemove = R;
@@ -189,8 +183,8 @@ check(ok, 'readChunkUV over the stream plan (chunks of 1.7 s, 4999 samples, the 
 check(isequal(dsP.readWindowUV(12345, 678), Y(12345 + (1:678), :)), 'any window is the same rows of the whole read');
 
 fprintf('\n== 3. the order with the references ==\n');
-modes = ["car" "cmr" "wcar" "car"];
-locals = [false false false true];
+modes = ["car" "cmr" "car"];
+locals = [false false true];
 for k = 1:numel(modes)
     for d = [dsP dsQ]
         setRef(d, modes(k), locals(k));
@@ -214,11 +208,6 @@ check(max(abs(dsP.readWindowUV(0, nS, Reference=false, Denoise=true) - Xp), [], 
     'Reference=false, Denoise=true: the projected recording, without a reference');
 check(max(abs(dsP.readWindowUV(0, nS, Denoise=false) - (X - mean(X(:, ch), 2))), [], 'all') < 1e-9 * scale, ...
     'Denoise=false: the reference over the recording as stored');
-setRef(dsP, "wcar", false);
-check(strcmp(errorId(@() dsP.readWindowUV(0, 10, Denoise=false)), 'EphysDataset:readChunkUV:WCARWithoutICA'), ...
-    'a weighted-CAR read without the projection its state was worked out with is refused');
-stW = dsP.prepareWCAR();
-check(contains(stW.key, dsP.icaHash()), 'the weighted CAR''s state key holds icaHash');
 setRef(dsP, "none", false);
 
 fprintf('\n== 5. icaRecord and icaHash ==\n');
@@ -345,6 +334,21 @@ stT = dsT.prepareICA(ProgressFcn=@countProgress);
 check(nFits > 0 && stT.options.Tolerance == 1e-4 && stT.options.Solver.GradientTolerance == 1e-4 ...
     && contains(stT.inputs, """Tolerance""") && stT.key ~= st1.key, ...
     'ICA.Tolerance set: it reaches the fit (icaFit''s Tolerance, rica''s GradientTolerance) and the fingerprint, so another model');
+dsTd = EphysDataset(fitDir);               % the method's own typed in (the app's Method's default unticked)
+dsTd.OutputDir = fitOut;                   % where st1, fitted with Tolerance NaN, is kept
+setICA(dsTd, icaF);
+setICA(dsTd, struct('Tolerance', icaSolverDefaults("rica").Tolerance));
+dsTd.ICARemove = [1 2];
+dsTd.ICARemoveSource = "manual";
+dsTd.ICAModelKey = st1.key;                % a choice reviewed on the model fitted with NaN
+lastwarn('');
+nFits = 0;
+stTd = dsTd.prepareICA(ProgressFcn=@countProgress);
+[~, widTd] = lastwarn();
+check(icaSolverDefaults("rica").Tolerance == st1.options.Tolerance && nFits == 0 && stTd.key == st1.key ...
+    && isequal(dsTd.ICARemove, [1 2]) && dsTd.ICAModelKey == st1.key && ~strcmp(widTd, 'EphysDataset:prepareICA:ChoiceVoided'), ...
+    ['ICA.Tolerance the method''s own typed in (rica''s 1e-6, icaSolverDefaults, what icaFit runs for NaN): the ' ...
+     'fingerprint of NaN, so the model fitted with NaN is reused under its key and the choice made on it is kept']);
 dsF.ManualArtifacts = zeros(0, 2);
 setICA(dsF, struct('LineHz', 50, 'Selection', "manual", 'Suggest_Breadth', 0.5));
 nFits = 0;
@@ -398,6 +402,12 @@ check(isequal(dsM.readWindowUV(0, 500), XF(1:500, :)), ...
     'a read of it is the recording without ICA (nothing is removed until components are chosen)');
 check(strcmp(errorId(@() dsM.toBin(BinFile=fullfile(root, 'binM', 'm.bin'))), 'EphysDataset:ICA:Problems') ...
     && ~isfile(fullfile(root, 'binM', 'm.bin')), 'toBin refuses to write it (EphysDataset:ICA:Problems)');
+dsNF = EphysDataset(fitDir);               % a fresh output folder: no cached model to hide a fit
+dsNF.OutputDir = fullfile(root, 'outNoFit');
+setICA(dsNF, icaMan);
+dsNF.analyzeArtifacts();
+check(isempty(dsNF.ICAState) && ~isfile(fullfile(dsNF.OutputDir, "icafit_ica.mat")), ...
+    'analyzeArtifacts with Selection "manual", nothing chosen: no ICA model fitted (the reads take none)');
 dsM.ICARemove = 2;
 dsM.ICARemoveSource = "manual";
 dsM.ICAModelKey = "another-model";
@@ -444,6 +454,12 @@ if usePicard()
     stPicN = dsPicN.prepareICA(ProgressFcn=@countProgress);
     check(nFits == 0 && stPicG.key == stPic.key && stPicN.key == stPic.key && ~contains(stPic.inputs, "Device"), ...
         'ICA.Device changed: the model held, and the one in <Name>_ica.mat, kept with its key (Device is not in the fingerprint)');
+    setICA(dsPic, struct('Tolerance', icaSolverDefaults("picard").Tolerance));
+    nFits = 0;
+    stPicT = dsPic.prepareICA(ProgressFcn=@countProgress);
+    check(stPic.options.Tolerance == icaSolverDefaults("picard").Tolerance && nFits == 0 && stPicT.key == stPic.key, ...
+        'ICA.Tolerance Picard''s own typed in (1e-7): the model fitted with NaN is kept, with its key');
+    setICA(dsPic, struct('Tolerance', NaN));
     dsG = EphysDataset(fitDir);
     dsG.OutputDir = fullfile(root, 'outGPU');
     setICA(dsG, struct('Enabled', true, 'Method', "picard", 'FitSamples', 4000, 'FitSegmentSec', 0.5, 'Device', "gpu"));
@@ -468,6 +484,41 @@ if usePicard()
         idD = ME.identifier;
     end
     check(strcmp(idD, 'EphysDataset:ICA:Bad'), 'ICA.Device other than "cpu" or "gpu": EphysDataset:ICA:Bad');
+    check(isnan(dsPic.ArtifactConfig.ICA.MaxIterations) && stPic.options.MaxIterations == 500 ...
+        && ~contains(stPic.inputs, "MaxIterations"), ...
+        'MaxIterations NaN (the default): Picard''s own 500 is run, and the fingerprint has no MaxIterations');
+    dsIt = EphysDataset(fitDir);
+    dsIt.OutputDir = fullfile(root, 'outMaxIter');
+    setICA(dsIt, struct('Enabled', true, 'Method', "picard", 'FitSamples', 4000, 'FitSegmentSec', 0.5, 'MaxIterations', 2));
+    idI = '';
+    msgI = "";
+    try
+        dsIt.prepareICA();
+    catch ME
+        idI = ME.identifier;
+        msgI = string(ME.message);
+    end
+    check(strcmp(idI, 'icaFit:NotConverged') && contains(msgI, "in 2 iterations") && contains(msgI, "ICA.MaxIterations") ...
+        && isempty(dsIt.ICAState), ...
+        'ICA.MaxIterations reaches the fit: a limit too low is icaFit:NotConverged, whose message names the setting; nothing held');
+    setICA(dsIt, struct('MaxIterations', 5000));
+    stIt = dsIt.prepareICA();
+    check(stIt.options.MaxIterations == 5000 && stIt.options.Solver.maxiter == 5000 ...
+        && ~contains(stIt.inputs, "MaxIterations") && stIt.key == stPic.key, ...
+        'a higher limit: the fit stops where it converged before, so the same model under the same key');
+    setICA(dsIt, struct('MaxIterations', NaN));
+    nFits = 0;
+    stIt2 = dsIt.prepareICA(ProgressFcn=@countProgress);
+    check(nFits == 0 && stIt2.key == stIt.key && stIt2.options.MaxIterations == 5000, ...
+        'ICA.MaxIterations changed: the model held is kept (not in the fingerprint), with the limit it was fitted under');
+    setICA(dsIt, struct('MaxIterations', 2.5));
+    idB = '';
+    try
+        dsIt.prepareICA(Refresh=true);
+    catch ME
+        idB = ME.identifier;
+    end
+    check(strcmp(idB, 'EphysDataset:ICA:Bad'), 'ICA.MaxIterations not a whole number: EphysDataset:ICA:Bad');
 else
     fprintf('  (skipped: Picard is not on the path, usePicard)\n');
 end

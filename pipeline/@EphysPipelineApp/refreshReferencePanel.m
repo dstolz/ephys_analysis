@@ -2,10 +2,9 @@ function refreshReferencePanel(obj)
 %refreshReferencePanel  The Artifacts tab's Reference settings tab for the
 %   active dataset: its channels left out of the reference, where they came
 %   from, and how many channels the reference is taken over. The bounds and
-%   the Left out field are live only while a reference is chosen, the
-%   weighted CAR's options only while it is (Q while Automatic Q is off),
-%   and shown only then. The bad-channels tab too: the active
-%   dataset's bad channels and where they came from; the bounds stay live
+%   the Left out field are live only while a reference is chosen. The
+%   bad-channels tab too: the active dataset's bad channels and where they
+%   came from; the bounds stay live
 %   while Leave out bad channels is ticked, since they suggest those. The
 %   local reference line: the active dataset's map in words and, while
 %   Local reference first is ticked, what a run would stop on
@@ -27,17 +26,6 @@ on = string(obj.ArtRefDropDown.Value) ~= "none";
 bounds = on || logical(obj.ArtBadCheckBox.Value);
 obj.ArtRefLowField.Enable  = matlab.lang.OnOffSwitchState(bounds);
 obj.ArtRefHighField.Enable = matlab.lang.OnOffSwitchState(bounds);
-wcar = string(obj.ArtRefDropDown.Value) == "wcar";
-set([obj.ArtRefWCAREstimateDropDown, obj.ArtRefWCAROrderField, obj.ArtRefWCARAlphaField, ...
-    obj.ArtRefWCARDriftField, obj.ArtRefWCARHighpassField, obj.ArtRefWCARQAutoCheckBox], ...
-    'Enable', matlab.lang.OnOffSwitchState(wcar));
-obj.ArtRefWCARQField.Enable = matlab.lang.OnOffSwitchState(wcar && ~obj.ArtRefWCARQAutoCheckBox.Value);
-wg = obj.ArtRefWCAROrderField.Parent;   % their grid takes no room for the other references
-wg.Visible = matlab.lang.OnOffSwitchState(wcar);
-wg.Parent.RowHeight{wg.Layout.Row} = 0;
-if wcar
-    wg.Parent.RowHeight{wg.Layout.Row} = 'fit';
-end
 
 d = obj.currentDataset();
 hasData = ~isempty(d);
@@ -72,10 +60,6 @@ if ~isnan(d.NumChannels)
             EphysDataset.formatChannelList(d.excludedChannels()));
     end
     txt = txt + ".";
-end
-if string(obj.ArtRefDropDown.Value) == "wcar"
-    txt = txt + " Weighted CAR: its state is worked out on the first read of the recording " + ...
-        "(once; kept in " + d.Name + "_wcar.mat).";
 end
 obj.ArtRefStatusLabel.Text = txt;
 end

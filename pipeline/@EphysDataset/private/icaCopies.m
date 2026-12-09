@@ -6,7 +6,7 @@ function c = icaCopies(obj)
 %   the same size: C is 2 chunks, for parallelChunkPool's memory cap.
 %   Nothing is fitted.
 %
-%   See also parallelChunkPool, EphysDataset.applyICA, wcarCopies.
+%   See also parallelChunkPool, EphysDataset.applyICA.
 
 c = 2 * double(icaMayApply(obj));
 end

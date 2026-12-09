@@ -37,7 +37,7 @@ function r = artifactChunk(obj, chunk, chanOrder, filt, det, Fs)
 r = [];
 ref = det.method ~= "commonmode";
 both = det.alsoUnreferenced && ref;
-share = both && obj.referenceMode() ~= "wcar";   % CAR / CMR of the rows as read: one read serves both
+share = both;   % CAR / CMR of the rows as read: one read serves both
 usePad = det.context > 0 && isfinite(chunk.sampleOffset) && isfinite(chunk.nSamples) ...
     && chunk.nSamples > 0 && obj.supportsRandomAccess();
 

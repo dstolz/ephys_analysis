@@ -114,10 +114,9 @@ function info = toBin(obj, opts)
 %   rmsWindowMs, mergeGapMs, minChannels, padMs, nBlanked and fraction and
 %   pctDuration of the samples written; nIntervals, the recording's, and
 %   channelCounts, one per written channel) and reference (struct: mode -
-%   "none" | "car" | "cmr" | "wcar" - and channels, the 1-based channels the
-%   common reference was taken over, see applyReference; for "wcar" also
-%   wcar: the weighted CAR's options, its Q and whether it was automatic,
-%   see prepareWCAR; while ArtifactConfig.ICA is on, ica: the ICA projection
+%   "none" | "car" | "cmr" - and channels, the 1-based channels the
+%   common reference was taken over, see applyReference; while
+%   ArtifactConfig.ICA is on, ica: the ICA projection
 %   taken out of the recording first, icaRecord). The ICA components must
 %   be chosen first (EphysDataset:ICA:Problems, icaProblems).
 %   runKilosort and runSpikeInterface read the mode from
@@ -200,13 +199,11 @@ if opts.WriteMeta; targets(end+1) = metaFile; end
 refuseRecordingFiles(obj, targets, "toBin");
 
 % Settle the common reference's channels, the ICA model and its
-% components, and the weighted CAR's state (worked out over the denoised
-% rows) before any chunk is read.
+% components before any chunk is read.
 obj.prepareReference();
 requireICA(obj, "toBin");   % before a fit: what prepareICA cannot settle (never fits)
 obj.prepareICA();
 requireICA(obj, "toBin");   % after: a model fitted again may void the choice
-obj.prepareWCAR();
 
 % Resolve automatic artifact-blanking config (per-call -> ds.ArtifactConfig).
 % Blanking runs when the Blank option is set OR the dataset config is enabled.

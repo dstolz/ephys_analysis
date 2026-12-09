@@ -33,7 +33,7 @@ function [iv, detected] = artifactIntervals(obj, opts)
 %   and the running RMS, so the result depends on neither UseParallel nor
 %   MaxChunkSamples (artifactRun). A reference that a derived signal does not
 %   take (the LFP, by default) would hide a broad artifact the reference
-%   cancels: so under a common reference (CAR / CMR / weighted CAR) the
+%   cancels: so under a common reference (CAR / CMR) the
 %   recording as recorded is also tested for a common mode above
 %   CommonModeThreshold (see below).
 %   ExcludeChannels take no part in the detection: a dead or broken site
@@ -133,12 +133,11 @@ if isnan(obj.Fs) || isempty(obj.PerFile)
     obj.refreshMetadata();
 end
 % Settle the common reference's channels, the ICA model and its
-% components, and the weighted CAR's state before any chunk is read.
+% components before any chunk is read.
 obj.prepareReference();
 requireICA(obj, "artifactIntervals");   % before a fit: what prepareICA cannot settle (never fits)
 obj.prepareICA();
 requireICA(obj, "artifactIntervals");   % after: a model fitted again may void the choice
-obj.prepareWCAR();
 
 % Resolve detection params (per-call overrides ds.ArtifactConfig).
 method   = opts.Method;      if method == "";      method   = acfg.Method;      end

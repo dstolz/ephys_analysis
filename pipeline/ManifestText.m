@@ -75,8 +75,9 @@ classdef ManifestText
         function s = reference(ref)
             %reference  A processing record's common reference in words: the local
             %   reference subtracted first (localReference), the mode, the
-            %   channels it was taken over, the weighted CAR's order and Q, and the
-            %   derived signals it was subtracted from.
+            %   channels it was taken over (with an older record's weighted
+            %   CAR, its order and Q), and the derived signals it was
+            %   subtracted from.
             mode = ManifestText.text(ManifestText.field(ref, 'mode', ""));
             ch = ManifestText.text(ManifestText.field(ref, 'channels', ""));
             switch mode
@@ -84,7 +85,7 @@ classdef ManifestText
                     s = "none";
                 case {"car" "cmr"}
                     s = upper(mode) + " over channels " + ch;
-                case "wcar"
+                case "wcar"   % a record made before the adaptive weighted CAR was removed
                     s = "weighted CAR over channels " + ch;
                     w = ManifestText.field(ref, 'wcar', []);
                     if isstruct(w) && isscalar(w)
@@ -153,7 +154,7 @@ classdef ManifestText
             if isequal(ManifestText.field(r, 'own_reference', false), true)
                 s = s + "; " + ternary(sorter == "kilosort4", "Kilosort4's do_CAR (median across channels)", ...
                     sorter + "'s own, if it has one");
-                if ismember(br, ["car" "cmr" "wcar"])
+                if ~ismember(br, ["" "none"])   % any reference in the .bin (an older one's "wcar" too)
                     level = "warn"; check = "referenced twice";
                 end
             else

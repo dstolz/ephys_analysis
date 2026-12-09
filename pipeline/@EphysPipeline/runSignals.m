@@ -3,13 +3,10 @@ function runSignals(obj, opts)
 %   The options come from EphysPipelineConfig.signalOptions (with the
 %   dataset's manifest exclusions applied per Signals.ExcludeHandling).
 %   Behavior data is written by the behavior step, not here. The common
-%   reference of the Reference section (CAR / CMR, or the adaptive weighted
-%   CAR for Mode "wcar", logged as WCAR; the datasets' ArtifactConfig) is
-%   subtracted, once, from the signals whose Signals.<TYPE>_Reference is on
-%   (MUA and SPIKE by default, not the LFP; see deriveSignals'
-%   referenceSignals). The weighted CAR runs here over the whole recording
-%   in memory (deriveSignals), as the streamed reads of the other steps
-%   give it (prepareWCAR). With ICA.Enabled, the dataset's ICA
+%   reference of the Reference section (CAR / CMR; the datasets'
+%   ArtifactConfig) is subtracted, once, from the signals whose
+%   Signals.<TYPE>_Reference is on (MUA and SPIKE by default, not the LFP;
+%   see deriveSignals' referenceSignals). With ICA.Enabled, the dataset's ICA
 %   components (ICARemove) are taken out first, before the references, of
 %   the signals whose Signals.<TYPE>_ICA is on (deriveSignals' icaSignals;
 %   logged as ICA): the model and the components are settled before the
@@ -144,11 +141,7 @@ for k = 1:n
                 ManifestText.localReference(EphysDataset.localReferenceRecord(r.reference.local)), ...
                 strjoin(r.reference.signals, ", "));
         end
-        if r.reference.mode == "wcar"
-            obj.log("[signals] %s: adaptive weighted CAR (WCAR) over %d channel(s), subtracted from %s (Q %.4g uV^2%s)", ...
-                d.Name, numel(r.reference.channels), strjoin(r.reference.signals, ", "), r.reference.wcar.Q, ...
-                ternary(r.reference.wcar.QAuto, ", automatic", ""));
-        elseif r.reference.mode ~= "none"
+        if r.reference.mode ~= "none"
             obj.log("[signals] %s: common %s reference over %d channel(s), subtracted from %s", d.Name, ...
                 upper(r.reference.mode), numel(r.reference.channels), strjoin(r.reference.signals, ", "));
         end

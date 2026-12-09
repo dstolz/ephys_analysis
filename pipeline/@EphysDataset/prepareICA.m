@@ -18,9 +18,16 @@ function st = prepareICA(obj, opts)
 %   The model (icaFit) is fitted on the channels every step keeps: all but
 %   ExcludeChannels and the bad channels in force (excludedChannels; the
 %   bad channels are settled first, prepareBadChannels). The others pass
-%   through every read unchanged. The fit sample: segments of
+%   through every read unchanged. With ICA.Groups "shank" each shank of
+%   the probe the dataset is laid out on (ProbeFile, else
+%   DefaultProbeFile: probeLayout; its kcoords) is fitted on its own
+%   (icaFit's Groups, GroupName "shank"; the channels off the probe
+%   together, as one more group; without a probe, or with one shank, all
+%   together), and the model is the shanks' side by side (ST.groups,
+%   ST.group: the shank of each component). The fit sample: segments of
 %   ICA.FitSegmentSec seconds spread evenly over the recording, enough of
-%   them for max(ICA.FitSamples, 30 x channels^2) rows (the whole
+%   them for max(ICA.FitSamples, 30 x channels^2) rows (channels: those of
+%   the largest shank under Groups "shank"; the whole
 %   recording, but a last part shorter than a segment, when it is
 %   shorter), each read as stored (the reader's readWindowUV) with
 %   padding on both sides for the zero-phase high-pass at
@@ -54,12 +61,14 @@ function st = prepareICA(obj, opts)
 %   reused while its fingerprint matches: the reader, the recording files
 %   (names, modified times), the sample count, rate and channel count, the
 %   channels fitted, and ICA.Method, NumComponents, FitHighpassHz,
-%   FitSegmentSec, FitSamples and Tolerance (EphysDataset.icaModelOptions;
-%   Tolerance only when set, not NaN and not the method's own,
-%   icaSolverDefaults: the method's own fits the same model as NaN, so
-%   both keep the models fitted before the option existed, and their
-%   keys). Not the manual
-%   periods, MaxIterations, KeepUnconverged, Device, Selection, LineHz or
+%   FitSegmentSec, FitSamples, Tolerance and Groups
+%   (EphysDataset.icaModelOptions; Tolerance only when set, not NaN and
+%   not the method's own, icaSolverDefaults: the method's own fits the
+%   same model as NaN, so both keep the models fitted before the option
+%   existed, and their keys; Groups only when "shank", with the probe's
+%   path and each channel's shank, icaFingerprint). Not the manual
+%   periods, MaxIterations, KeepUnconverged, Device, TaperUm (it shapes
+%   what is taken out, not the model: icaProjection), Selection, LineHz or
 %   the Suggest_* rules: changing those keeps the model (the measures
 %   icaSuggest reads were taken at the LineHz of the fit; a fit stops where
 %   it converges, so the iteration limit only decides whether a slow one
@@ -217,12 +226,13 @@ else
             ['The ICA model of %s cannot be fitted: its reader cannot read a window of the recording, ' ...
              'which the fit sample (segments spread over the recording) needs. Turn ICA off for it.'], obj.Name);
     end
-    [~, ~, fp] = icaFingerprint(obj, c, true);
+    [~, ~, fp, groups] = icaFingerprint(obj, c, true);   % groups: each channel's shank under Groups "shank", else []
     tag = "fit";
+    [nWide, byShank] = widestGroup(groups, nGood);
 
     % The segments: FitSegmentSec each, enough for the rows wanted, spread
     % evenly; the whole recording (cut into segments) when it is shorter.
-    want = max(c.FitSamples, 30 * nGood^2);
+    want = max(c.FitSamples, 30 * nWide^2);
     segLen = min(N, max(1, round(c.FitSegmentSec * Fs)));
     nWhole = floor(N / segLen);
     nSeg = ceil(want / segLen);
@@ -233,12 +243,12 @@ else
         starts = round(linspace(0, N - segLen, nSeg));
     end
     nRows = nSeg * segLen;
-    checkFitMemory(obj, nRows, nGood, c, want);
+    checkFitMemory(obj, nRows, nGood, c, want, nWide);
     pad = highpassPad(c.FitHighpassHz, Fs, 1e-6);
     total = 4 * nSeg;   % the sample's nSeg segments, then the fit as 3 * nSeg (see ProgressFcn)
-    fprintf(['ICA of %s: fitting (%s%s) on %d channel(s), %d segment(s) of %.4g s (%d rows), ' ...
+    fprintf(['ICA of %s: fitting (%s%s) on %d channel(s)%s, %d segment(s) of %.4g s (%d rows), ' ...
         'high-pass %.4g Hz.\n'], obj.Name, c.Method, onGPU(c.Method == "picard" && c.Device == "gpu"), ...
-        nGood, nSeg, segLen / Fs, nRows, c.FitHighpassHz);
+        nGood, shankText(groups, byShank), nSeg, segLen / Fs, nRows, c.FitHighpassHz);
 
     % The fit sample, as stored (no ICA, no reference), high-passed.
     manualRows = EphysDataset.artifactSamples(obj.ManualArtifacts, Fs, N);   % [first last], 1-based
@@ -284,7 +294,8 @@ else
     end
     model = icaFit(X, Fs=Fs, Method=c.Method, NumComponents=c.NumComponents, Exclude=exclude, ...
         SegmentSamples=segLen, LineHz=c.LineHz, Tolerance=c.Tolerance, MaxIterations=c.MaxIterations, ...
-        KeepUnconverged=c.KeepUnconverged, Device=c.Device, ProgressFcn=fitProgress);
+        KeepUnconverged=c.KeepUnconverged, Device=c.Device, ProgressFcn=fitProgress, ...
+        Groups=groups, GroupName="shank");
     X = []; %#ok<NASGU> frees the sample
 end
 
@@ -341,6 +352,39 @@ function t = onGPU(tf)
 %onGPU  " on the GPU" for the messages when TF, else "".
 t = '';
 if tf; t = ' on the GPU'; end
+end
+
+
+function [n, byShank] = widestGroup(groups, nGood)
+%widestGroup  The channel count of the largest group fitted on its own
+%   (Groups "shank": GROUPS, each channel's shank, NaN off the probe,
+%   together; else all NGOOD channels) and whether there is more than one.
+byShank = false;
+n = nGood;
+if isempty(groups); return; end
+g = groups;
+g(isnan(g)) = Inf;                    % off the probe: one group
+[~, ~, idx] = unique(g);
+counts = accumarray(idx(:), 1);
+n = max(counts);
+byShank = numel(counts) > 1;
+end
+
+
+function t = shankText(groups, byShank)
+%shankText  ", each of 4 shanks on its own" for the messages under Groups
+%   "shank"; ", together (Groups ""shank"": ...)" when there is one group.
+t = '';
+if isempty(groups); return; end
+if ~byShank
+    t = ' together (ICA.Groups "shank", but the probe gives them one shank, or there is no probe)';
+    return
+end
+n = numel(unique(groups(~isnan(groups))));
+t = sprintf(', each of %d shank(s) on its own', n);
+if any(isnan(groups))
+    t = [t ' (the channels off the probe together, as one more)'];
+end
 end
 
 
@@ -481,7 +525,7 @@ iv = iv(keep, :);
 end
 
 
-function checkFitMemory(obj, nRows, nGood, c, want)
+function checkFitMemory(obj, nRows, nGood, c, want, nWide)
 %checkFitMemory  Refuse a fit sample that would not fit in memory: its rows
 %   x channels in double, four times (the sample, its centered and whitened
 %   copies, icaFit's working copy), against 80% of the largest array MATLAB
@@ -504,5 +548,5 @@ error('EphysDataset:prepareICA:Memory', ...
     ['The ICA fit sample of %s, %d rows x %d channel(s), needs about %.1f GB, more than the %.1f GB ' ...
      'allowed (80%% of the largest array MATLAB can make). Lower ICA.FitSamples (now %d; the sample takes ' ...
      'at least 30 x channels^2 = %d rows whatever it says, %d here), or fit on a machine with more memory.'], ...
-    obj.Name, nRows, nGood, gb(need), gb(limit), c.FitSamples, 30 * nGood^2, want);
+    obj.Name, nRows, nGood, gb(need), gb(limit), c.FitSamples, 30 * nWide^2, want);
 end

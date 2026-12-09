@@ -183,6 +183,10 @@ classdef EphysPipelineScript
                 L(end+1, 1) = "    d.BinDir = " + lit(cfg.Sorting.BinDir) + ";   % the sorting .bin goes here, apart from the other outputs";
             end
             L(end+1, 1) = "    d.ArtifactConfig = artifactConfig;";
+            if ica && (cfg.ICA.Groups == "shank" || cfg.ICA.TaperUm > 0)
+                L(end+1, 1) = "    d.DefaultProbeFile = EphysPipeline.fallbackProbe(stepOptions.Probe, d);   % ICA's shanks and taper " + ...
+                    "without a probe of its own: its probe rule, else the default";
+            end
             L(end+1, 1) = "    d.TrialConfig = trialConfig;        % trial line, line names and polarity, signal rates";
             L(end+1, 1) = "end";
             % The steps that read a recording through it, as plan() has them:

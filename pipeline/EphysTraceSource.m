@@ -590,7 +590,9 @@ classdef EphysTraceSource < handle
             %   Column k ("IC<k>", microvolts) is component k's contribution
             %   to the fitted channels as its RMS across them, signed: the
             %   recording as stored less the mean, times U.' .* g, g =
-            %   sqrt(mean(A.^2, 1)). Nothing is fitted or read here. Error
+            %   sqrt(mean(A.^2, 1)) (for a model fitted shank by shank,
+            %   ST.group: the mean over the component's own shank's
+            %   channels, its weight being 0 off them). Nothing is fitted or read here. Error
             %   EphysTraceSource:NoRandomAccess when DS's reader cannot read
             %   a window of the recording, EphysTraceSource:NoModel when ST
             %   is not such a model of DS's channels.
@@ -622,6 +624,11 @@ classdef EphysTraceSource < handle
                 mu = reshape(double(st.mean), 1, []);
             end
             g = sqrt(mean(A .^ 2, 1));                % each component's RMS weight across the fitted channels
+            if isfield(st, 'group') && isfield(st, 'channelGroup') && numel(st.group) == nComp ...
+                    && numel(st.channelGroup) == nFit   % fitted shank by shank: across its own shank's channels
+                nIn = accumarray(reshape(double(st.channelGroup), [], 1), 1);
+                g = sqrt(sum(A .^ 2, 1) ./ reshape(nIn(double(st.group)), 1, []));
+            end
             key = string(st.key);
             src = EphysTraceSource();
             src.Kind = "components";

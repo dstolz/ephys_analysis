@@ -1,8 +1,10 @@
 function L = channelLayout(obj, opts)
 %channelLayout  Where each recording channel sits on the assigned probe.
 %   L = ds.channelLayout() reads ProbeFile (a Kilosort4 probe .json: chanMap,
-%   xc, yc, kcoords) and places the amplifier channels, in recording order
-%   (the columns readWindowUV and readChunkUV return).
+%   xc, yc, kcoords), or DefaultProbeFile when ProbeFile is "" (in a
+%   pipeline, its subject's probe rule or the config's default probe:
+%   EphysPipeline.fallbackProbe), and places the amplifier channels, in
+%   recording order (the columns readWindowUV and readChunkUV return).
 %   L = ds.channelLayout(ProbeFile=F) reads F instead when it is not "": the
 %   probe a dataset is used with when it has none of its own (the pipeline
 %   config's default probe, EphysPipeline.probeFor). L has:
@@ -26,7 +28,7 @@ function L = channelLayout(obj, opts)
 %   channel. Without a usable probe every channel is off it and ORDER is
 %   1:nChan. The file is read on every call.
 %
-%   See also EphysDataset.recordedProbe, EphysDataset.runKilosort,
+%   See also EphysDataset.probeLayout, EphysDataset.recordedProbe, EphysDataset.runKilosort,
 %   EphysDataset.readPhyUnits, EphysPipeline.probeFor.
 
 arguments
@@ -35,6 +37,7 @@ arguments
 end
 probeFile = opts.ProbeFile;
 if probeFile == ""; probeFile = obj.ProbeFile; end
+if probeFile == ""; probeFile = obj.DefaultProbeFile; end
 
 nChan = obj.NumChannels;
 if ~isfinite(nChan); nChan = numel(obj.ChannelNumbers); end

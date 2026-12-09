@@ -92,6 +92,15 @@ classdef EphysDataset < handle
         % Configuration (also pushed down from EphysProject)
         ProbeFile (1,1) string = ""              % existing KS4 probe .json (validated, never generated)
 
+        % The probe this dataset is laid out on while ProbeFile is "": the
+        % probe of its subject's probe rule, else the pipeline config's
+        % Probe.DefaultProbeFile (EphysPipeline.fallbackProbe), set by
+        % EphysPipeline.applyConfigToDatasets ("" = none). Not saved in the
+        % manifest (ProbeFile is the dataset's own). channelLayout reads it
+        % when ProbeFile is "", and so does the ICA (its shanks, ICA.Groups
+        % "shank"; its site positions, ICA.TaperUm). See probeLayout.
+        DefaultProbeFile (1,1) string = ""
+
         % Amplifier channels to exclude from Kilosort4 sorting, as 1-based
         % indices into this recording's channels (matching the .bin row order
         % written by toBin, i.e. probe chanMap value + 1). May differ per
@@ -373,6 +382,12 @@ classdef EphysDataset < handle
         % several times per dataset in a run, and opening a session .mat on a
         % share costs a good part of a second. [] until read.
         BehaviorMetaCache = []
+
+        % The channel layout probeLayout read last, with the probe file and
+        % its size and time then: the ICA asks for it on every read (the
+        % shanks, the taper's site positions), and a probe .json on a
+        % share costs a read. [] until read.
+        ProbeLayoutCache = []
     end
 
     properties (Dependent)
@@ -735,9 +750,94 @@ classdef EphysDataset < handle
             %   the choice (it voids a choice made on another model and
             %   suggests under Selection "auto"); call prepareICA first
             %   where that matters.
+            %   While ICA.TaperUm is above 0, the taper too (icaTaperKey:
+            %   TaperUm and the probe's site positions); a hash without a
+            %   taper is the one made before the option existed.
             h = "";
             if ~obj.icaOn() || isempty(obj.ICARemove); return; end
-            h = EphysDataset.optionsHash(struct('key', obj.ICAModelKey, 'remove', obj.ICARemove));
+            s = struct('key', obj.ICAModelKey, 'remove', obj.ICARemove);
+            t = obj.icaTaperKey();
+            if ~isempty(t)
+                s.taper = t;
+            end
+            h = EphysDataset.optionsHash(s);
+        end
+
+        function t = icaTaper(obj, st)
+            %icaTaper  The distance taper the reads give the removed ICA components (ICA.TaperUm).
+            %   T = ds.icaTaper(ST), ST an ICA state (prepareICA's, or a
+            %   struct with its channels): T.um, ArtifactConfig.ICA.TaperUm
+            %   (0 = no taper), and T.xy [numel(ST.channels) x 2], the site
+            %   positions (x, y in um) of the channels fitted on the probe
+            %   the dataset is laid out on (probeLayout), NaN off the probe;
+            %   [] while T.um is 0. What applyICA, icaRecord and
+            %   deriveSignals give icaProjection (TaperUm=T.um,
+            %   Positions=T.xy), so they take out the same thing.
+            c = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).ICA;
+            t = struct('um', 0, 'xy', []);
+            um = c.TaperUm;
+            if ~(isnumeric(um) && isscalar(um) && isfinite(um) && um > 0)
+                return
+            end
+            L = obj.probeLayout();
+            ch = reshape(double(st.channels), [], 1);
+            n = numel(L.x);
+            xy = NaN(numel(ch), 2);
+            in = ch >= 1 & ch <= n;
+            xy(in, :) = [L.x(ch(in)).', L.y(ch(in)).'];
+            t = struct('um', double(um), 'xy', xy);
+        end
+
+        function t = icaTaperKey(obj, c)
+            %icaTaperKey  What decides the ICA taper, for the hashes: [] while there is none.
+            %   T = ds.icaTaperKey() is [] while ICA is off or
+            %   ArtifactConfig.ICA.TaperUm is 0; else a struct of um
+            %   (TaperUm) and x and y, the site positions of every channel
+            %   on the probe the dataset is laid out on (probeLayout; NaN
+            %   off the probe). icaHash and the outputs' hashes
+            %   (EphysPipeline.configHash, artifactFingerprint) hold it, so a
+            %   new taper or probe makes the denoised reads new. Reads the
+            %   probe only when its file changed. T = ds.icaTaperKey(C)
+            %   takes the ICA options C (an ICA section, as a config holds
+            %   it) in place of the dataset's own.
+            t = [];
+            if nargin < 2
+                c = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).ICA;
+            else
+                c = EphysDataset.normalizeICA(c);
+            end
+            um = c.TaperUm;
+            if ~isequal(c.Enabled, true) || ~(isnumeric(um) && isscalar(um) && isfinite(um) && um > 0)
+                return
+            end
+            L = obj.probeLayout();
+            t = struct('um', double(um), 'x', L.x, 'y', L.y);
+        end
+
+        function [L, probeFile] = probeLayout(obj)
+            %probeLayout  The channel layout of the probe the dataset is laid out on, read again only when its file changes.
+            %   [L, PROBEFILE] = ds.probeLayout(): channelLayout of
+            %   PROBEFILE, the dataset's ProbeFile, else DefaultProbeFile
+            %   ("" for none: L without a probe). The file's size and time
+            %   are looked at on every call, and the file read only when
+            %   they changed (or the path did); the ICA asks on every read
+            %   (its shanks under ICA.Groups "shank", the taper's site
+            %   positions).
+            probeFile = obj.ProbeFile;
+            if probeFile == ""; probeFile = obj.DefaultProbeFile; end
+            stamp = "";
+            if probeFile ~= ""
+                f = dir(probeFile);
+                if isscalar(f); stamp = sprintf('%d|%.9f', f.bytes, f.datenum); end
+            end
+            nChan = obj.NumChannels;
+            cache = obj.ProbeLayoutCache;
+            if isstruct(cache) && cache.file == probeFile && cache.stamp == stamp && isequaln(cache.nChan, nChan)
+                L = cache.layout;
+                return
+            end
+            L = obj.channelLayout(ProbeFile=probeFile);
+            obj.ProbeLayoutCache = struct('file', probeFile, 'stamp', string(stamp), 'nChan', nChan, 'layout', L);
         end
 
         function tf = supportsRandomAccess(obj)
@@ -1921,7 +2021,15 @@ classdef EphysDataset < handle
             %   (icaFit's KeepUnconverged; prepareICA reuses such a model
             %   only while it stays on and MaxIterations is the same).
             %   Device "cpu" | "gpu": where picard's fit runs
-            %   (icaFit's Device; rica always on the CPU). Selection
+            %   (icaFit's Device; rica always on the CPU). Groups "all"
+            %   (default: one model over all the channels fitted) | "shank"
+            %   (each shank of the probe fitted on its own, icaFit's Groups:
+            %   the probe's kcoords, the channels off the probe together;
+            %   NumComponents is then per shank). TaperUm (0 = none): the
+            %   removed components are taken out of each channel by a
+            %   Gaussian of its distance from the component's peak site, of
+            %   this many micrometers (icaProjection's TaperUm; it keeps the
+            %   model and the choice). Selection
             %   "manual" (a run stops on a dataset whose components were
             %   not chosen, icaProblems) | "auto" (icaSuggest chooses for a
             %   dataset never reviewed). LineHz and the
@@ -1931,7 +2039,8 @@ classdef EphysDataset < handle
             c = struct( ...
                 'Enabled',       false, ...
                 'Method',        "picard", ...   % "picard" | "rica"
-                'NumComponents', NaN, ...        % NaN = the numerical rank
+                'Groups',        "all", ...      % "all" | "shank": one model, or one per shank of the probe
+                'NumComponents', NaN, ...        % NaN = the numerical rank (per shank under Groups "shank")
                 'FitHighpassHz', 1, ...          % Hz; high-pass of the fit sample (0 = none)
                 'FitSegmentSec', 2, ...          % s; length of each segment of the fit sample
                 'FitSamples',    2^20, ...       % rows of the fit sample (at least 30 x channels^2)
@@ -1939,6 +2048,7 @@ classdef EphysDataset < handle
                 'MaxIterations', NaN, ...        % iteration limit of the fit; NaN = the method's own
                 'KeepUnconverged', false, ...    % keep a fit that did not converge (else it is an error)
                 'Device',        "cpu", ...      % "cpu" | "gpu": where picard's fit runs
+                'TaperUm',       0, ...          % um; distance taper of the removal around each component's peak site (0 = none)
                 'Selection',     "manual", ...   % "manual" | "auto"
                 'LineHz',        60, ...         % line frequency of the lineRatio measure
                 'Suggest_Breadth',       0.8, ...
@@ -2037,7 +2147,7 @@ classdef EphysDataset < handle
             %   C = EphysDataset.normalizeICA(C): field by field, so a
             %   partial struct keeps the defaults (unknown fields are
             %   dropped); Enabled and KeepUnconverged as logical and
-            %   Method, Device and Selection as strings when they
+            %   Method, Groups, Device and Selection as strings when they
             %   convert. Nothing is refused here, as for
             %   the other ArtifactConfig settings (an invalid value is
             %   refused where it is used): validateICA checks the values,
@@ -2055,7 +2165,7 @@ classdef EphysDataset < handle
                     c.(f) = logical(v);
                 end
             end
-            for f = ["Method" "Device" "Selection"]
+            for f = ["Method" "Groups" "Device" "Selection"]
                 try
                     c.(f) = string(c.(f));
                 catch
@@ -2073,7 +2183,8 @@ classdef EphysDataset < handle
             %   more, Tolerance NaN (the method's own) or more than 0,
             %   MaxIterations NaN (the method's own) or a whole number of 1
             %   or more, KeepUnconverged true or false, Device "cpu" or
-            %   "gpu", Selection "manual" or "auto", LineHz more than 0,
+            %   "gpu", Groups "all" or "shank", TaperUm 0 or more (finite),
+            %   Selection "manual" or "auto", LineHz more than 0,
             %   each Suggest_* a number (NaN = rule off).
             c = EphysDataset.normalizeICA(c);
             bad = @(what) error('EphysDataset:ICA:Bad', 'ArtifactConfig.ICA.%s', what);
@@ -2092,7 +2203,13 @@ classdef EphysDataset < handle
             if ~(isstring(c.Selection) && isscalar(c.Selection) && ismember(c.Selection, ["manual" "auto"]))
                 bad("Selection must be ""manual"" or ""auto"".");
             end
+            if ~(isstring(c.Groups) && isscalar(c.Groups) && ismember(c.Groups, ["all" "shank"]))
+                bad("Groups must be ""all"" or ""shank"".");
+            end
             num = @(v) isnumeric(v) && isscalar(v) && isreal(v);
+            if ~(num(c.TaperUm) && isfinite(c.TaperUm) && c.TaperUm >= 0)
+                bad("TaperUm must be 0 (no taper) or a positive number of micrometers.");
+            end
             if ~(num(c.NumComponents) && (isnan(c.NumComponents) || (c.NumComponents >= 1 && c.NumComponents == round(c.NumComponents) && isfinite(c.NumComponents))))
                 bad("NumComponents must be NaN (the rank) or a whole number of 1 or more.");
             end
@@ -2938,7 +3055,8 @@ classdef EphysDataset < handle
             %icaCompactRecord  An ICA record (icaRecord) without UR, AR and the measures.
             %   C = EphysDataset.icaCompactRecord(REC): enabled and, while
             %   REC is enabled, method, key, and remove and channels as
-            %   compact lists (formatChannelList). What the manifest's
+            %   compact lists (formatChannelList), and taper_um while REC's
+            %   options have a TaperUm above 0. What the manifest's
             %   records and the caches' fingerprints keep: the key names
             %   the model, so key and remove name the projection. Not the
             %   choice's source (the manifest's ica block has it): marking
@@ -2949,6 +3067,10 @@ classdef EphysDataset < handle
             c.key = string(rec.key);
             c.remove = EphysDataset.formatChannelList(rec.remove);
             c.channels = EphysDataset.formatChannelList(rec.channels);
+            if isfield(rec, 'options') && isstruct(rec.options) && isfield(rec.options, 'TaperUm') ...
+                    && isnumeric(rec.options.TaperUm) && isscalar(rec.options.TaperUm) && rec.options.TaperUm > 0
+                c.taper_um = double(rec.options.TaperUm);   % only then, so the records without a taper are as they were
+            end
         end
     end
 
@@ -2963,7 +3085,11 @@ classdef EphysDataset < handle
             %   the method's own (icaSolverDefaults; picard's when C has no
             %   Method, as normalizeICA fills it). A Tolerance equal to the
             %   method's own fits the same model as NaN, so both give the S
-            %   made before the option existed. Not MaxIterations (a fit
+            %   made before the option existed. Groups last, when C has it
+            %   and it is not "all" (one model per shank is another model;
+            %   "all" gives the S made before the option existed). Not
+            %   TaperUm: it keeps the model (icaHash and the outputs' hashes
+            %   hold it, icaTaperKey). Not MaxIterations (a fit
             %   stops where it converges; a fit kept under KeepUnconverged
             %   stopped at the limit, but its model has a key of its own,
             %   from its U, and prepareICA fits it again when the limit
@@ -2981,14 +3107,18 @@ classdef EphysDataset < handle
             for f = ["Method" "NumComponents" "FitHighpassHz" "FitSegmentSec" "FitSamples"]
                 if isfield(c, f); s.(f) = c.(f); end
             end
-            if ~isfield(c, 'Tolerance'); return; end
-            t = c.Tolerance;
-            method = EphysDataset.defaultICA().Method;
-            if isfield(c, 'Method'); method = c.Method; end
-            known = ((ischar(method) && isrow(method)) || isStringScalar(method)) && ismember(string(method), ["picard" "rica"]);
-            own = isnumeric(t) && isscalar(t) && (isnan(t) || (known && t == icaSolverDefaults(method).Tolerance));
-            if ~own   % only then, so the method's own typed in, NaN and a section from before the option agree
-                s.Tolerance = t;
+            if isfield(c, 'Tolerance')
+                t = c.Tolerance;
+                method = EphysDataset.defaultICA().Method;
+                if isfield(c, 'Method'); method = c.Method; end
+                known = ((ischar(method) && isrow(method)) || isStringScalar(method)) && ismember(string(method), ["picard" "rica"]);
+                own = isnumeric(t) && isscalar(t) && (isnan(t) || (known && t == icaSolverDefaults(method).Tolerance));
+                if ~own   % only then, so the method's own typed in, NaN and a section from before the option agree
+                    s.Tolerance = t;
+                end
+            end
+            if isfield(c, 'Groups') && ~isequal(string(c.Groups), "all")   % only then, likewise
+                s.Groups = string(c.Groups);
             end
         end
     end

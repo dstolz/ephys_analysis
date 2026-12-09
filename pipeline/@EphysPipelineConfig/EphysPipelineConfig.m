@@ -33,7 +33,9 @@ classdef EphysPipelineConfig
     %                (a probe's default local reference, "17: 1-16; 40:
     %                33-48" on the probe's channels, taken by each dataset on
     %                it without a map of its own: on Scan, as a run starts)
-    %     ICA        Enabled, Method ("picard" | "rica"), NumComponents,
+    %     ICA        Enabled, Method ("picard" | "rica"), Groups ("all": one
+    %                model; "shank": one per shank of the probe),
+    %                NumComponents (per shank under "shank"),
     %                FitHighpassHz / FitSegmentSec / FitSamples (the sample
     %                the model is fitted on), Tolerance (the fit's
     %                convergence threshold; NaN = the method's own),
@@ -41,6 +43,8 @@ classdef EphysPipelineConfig
     %                method's own), KeepUnconverged (keep a fit that did
     %                not converge instead of failing; default false),
     %                Device ("cpu" | "gpu": where Picard's fit runs),
+    %                TaperUm (um; each removed component taken out less
+    %                with distance from its peak site; 0 = none),
     %                Selection ("manual" | "auto"),
     %                LineHz and the Suggest_* thresholds of the automatic
     %                suggestion: independent-component denoising of the

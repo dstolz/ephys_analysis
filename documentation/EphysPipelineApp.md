@@ -1682,6 +1682,8 @@ and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
 | **Keep a fit that did not converge** | `ICA.KeepUnconverged` (off by default). Off: a fit that ends with *did not converge* fails, and nothing is kept. On: its components are kept as the fit left them, with a warning, and reviewed and removed as any others; the **ICA components** window, the status line and **Fit ticked**'s alert say the fit did not converge. They may not be fully separated (one source split over two components, or two mixed in one), so check them before removing any. Such a model is fitted again when **Max iterations** changes or this is unticked; that gives a new model, and the components picked on the old one are picked again. A model that converged is the same either way |
 | Fit on: *CPU* / *GPU (NVIDIA graphics card)* | `ICA.Device` (`"cpu"` / `"gpu"`): where the Picard fit runs. CPU is the default. GPU runs it on the computer's NVIDIA graphics card through the Parallel Computing Toolbox, many times faster (a fit of minutes takes seconds). Where MATLAB finds no GPU it can use, the fit runs on the CPU and a warning says so. Off for RICA, which always fits on the CPU (the choice is kept). Changing it keeps the models already fitted: the CPU and the GPU fit the same model, to rounding ([On the GPU](EphysDataset.md#on-the-gpu)) |
 | Components picked: *By hand (a run stops until reviewed)* / *Automatically (suggestion rules)* | `ICA.Selection` (`"manual"` / `"auto"`). By hand: a run stops on a dataset whose components were never reviewed; open **ICA components...**, tick the ones to remove and **Save**. Automatically: a dataset never reviewed takes the components the suggestion rules pick (broad components that follow the average of the channels, and line noise, with the starting thresholds of the config's `ICA.Suggest_*` fields), saved in its manifest; a choice made by hand is kept. A model fitted again as another model (other settings, channels or recording) voids a choice made on the old one: with *By hand* the dataset is then not reviewed; with *Automatically* a voided suggestion is suggested again, but a voided choice made by hand is never replaced by a suggestion, and the dataset waits for you |
+| Fit: *All channels together* / *Each shank on its own* | `ICA.Groups` (`"all"` / `"shank"`). All channels together (the default): one model over every channel fitted. Each shank on its own: a model per shank of the dataset's probe (its own, else its probe rule's or the default probe; the shanks are the probe's `kcoords`), so a component is made from, and removed from, one shank only, and an artifact on one shank cannot leak into the others. The [ICA components window](#ica-components) lists the components of every shank together, with their shank, and the line under these settings says how many shanks were fitted; **Components** is then per shank. Channels off the probe are fitted together, as one more group; without a probe, or with one shank, every channel is fitted together. Another choice fits another model, and its components are picked again |
+| Distance taper (µm): number, *0 = off* | `ICA.TaperUm` (0, the default: off). Off, each removed component is taken out of every channel as fitted. A distance in micrometers: each removed component is taken out in full at the site where it is largest, and less with distance from there (61% at this distance, 14% at twice it, 1% at three times), on the dataset's probe, so its removal stays local. It applies to every removed component, so a broad one (the common reference, line noise) is then left partly in place far from its peak: keep it off, or wider than the probe, when you remove such components. Channels off the probe lose the full share. Changing it keeps the model and the components picked; the ICA components window's *Variance removed per channel* and the Artifacts plot show its effect ([distance taper](EphysDataset.md#ica-denoising)) |
 | **ICA components...** | opens the [ICA components window](#ica-components) on the active dataset (on while ICA is enabled and a dataset is active) |
 | **Fit ticked** | fits the model of every ticked dataset (Project tab) now, one after another, under one progress dialog, and keeps each in `<Name>_ica.mat`, so that reviewing a batch of datasets needs no fit between them: **ICA components...** then reads each model back. A model already kept for the settings in force is only read back. What the first read does to the choice is done too: a choice made on another model is voided (an alert names those datasets), and with *Automatically* a dataset never reviewed takes the suggestion. The status line says how many models were fitted and how many were already kept, and how many datasets still need their components reviewed; failures are listed in an alert. **Cancel** stops the fit under way (nothing kept for it) and the datasets after it; the models finished stay kept. An open [ICA components window](#ica-components) whose dataset's model was fitted again is closed at the end, its unsaved ticks dropped (the status line adds *The ICA components window was closed: its dataset's model was fitted again, so its ticks no longer apply (nothing was saved).*); a window whose model is still the dataset's stays open. The Artifacts plot then takes the active dataset's new model. On while ICA is enabled and a project is scanned |
 | the line under them | the active dataset's state, read from its properties and its files only; it never fits (see below) |
@@ -1694,7 +1696,8 @@ recording to another.
 
 The line at the bottom of the tab says, for the active dataset: with ICA off, *Off:
 every step reads the recording as stored.* With it on, the dataset's name and
-either *N components*, *model fitted (kept in `<Name>_ica.mat`)* or *not fitted
+either *N components* (*N components (4 shanks, each fitted on its own)* for a
+model fitted by shank), *model fitted (kept in `<Name>_ica.mat`)* or *not fitted
 yet (fitted on the first read, by ICA components..., or for every ticked dataset
 by Fit ticked)*; then *.* for a
 dataset never reviewed (with *Automatically*, *; the suggestion rules pick the
@@ -2217,7 +2220,9 @@ components: <dataset name>*.
 <!-- wiki: ![The ICA components window: the table, one component's weights on the probe, its time course and spectrum](images/app-ica-components.png) -->
 
 - **The table**, on the left, has one row per component: **Remove** (tick it
-  to take the component out), **#** (its number in this model), **Variance
+  to take the component out), **#** (its number in this model), **Shank**
+  (only for a model fitted with *Each shank on its own*: the component's shank;
+  NaN for the channels off the probe), **Variance
   (%)** (its share of the fit sample's variance), **Breadth** (how evenly it
   spreads over the channels: 1 when every channel carries it alike),
   **Kurtosis** (how spiky it is: 3 for noise), **Line ratio** (its power at the
@@ -2232,9 +2237,12 @@ components: <dataset name>*.
   row shows that component on the right and on the Artifacts plot.
 - **The line under the table** gives the number of components and of channels
   fitted (and the rank, when the channels hold fewer independent signals than
-  there are channels), how many are ticked and the share of the fit sample's
+  there are channels; *each of 4 shank(s) on its own* for a model fitted by
+  shank), how many are ticked and the share of the fit sample's
   variance they carry (the sum of each ticked component's share, which is exact
-  only for components that are uncorrelated), how the ticks came about (*not reviewed yet*, *set by
+  only for components that are uncorrelated; with a **Distance taper**, the
+  share the taper leaves, and the line names the taper; a new **Distance taper**
+  set while the window is open applies at once), how the ticks came about (*not reviewed yet*, *set by
   hand*, *as the rules suggest*), which components the rules suggest and, when
   the ticks are not saved, *Not saved yet: press Save to keep this choice.* In
   red, it lists what keeps **Save** off: no component was found, or ticked
@@ -2275,7 +2283,10 @@ components: <dataset name>*.
   channel (ticked)*. The second colors each channel by the share of its
   variance (on the fit sample) that the ticked components remove together:
   white 0% to red 100%, updated as you tick. Without a probe it is a stem plot
-  by channel. Its title names the largest share and the channel. A model
+  by channel. Its title names the largest share and the channel, and the
+  **Distance taper** when there is one (each share is then what the taper
+  leaves of it). The weights' title names the component's shank for a model
+  fitted by shank. A model
   fitted before this version may not hold the shares; the window then says to
   press **Fit again**. An even pale tint means shared noise is being removed;
   a few strongly red channels mean the ticked set takes most of those
@@ -3894,8 +3905,8 @@ and the reference *As the pipeline* or *None*; with either set, the view stays
 within one read and the status line says why. The cache is used only while its
 fingerprint matches: the files read (sizes and modified times), the rows,
 channels and rate, the reference and its channels, the ICA components taken out
-*As the pipeline* (the choice, the ICA settings that decide the model, and the
-channels fitted; not **Fit on**, **Max iterations** or, once components are
+*As the pipeline* (the choice, the ICA settings that decide the model, the
+**Distance taper** and the channels fitted; not **Fit on**, **Max iterations** or, once components are
 chosen, the suggestion rules, which keep the model and the choice), the
 `.bin`'s scale, and the block sizes ([format](file-formats.md#signal-envelope-name_envelope_whatdat)). A `.bin` or extract written again is noticed within a second and
 its envelope built again; a stale file is never shown. For 2 h of 64 channels at

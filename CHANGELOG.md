@@ -335,6 +335,23 @@ says how to cut a release.
 
 ### Added
 
+- ICA denoising, shank by shank: `ICA.Groups` `"shank"` (the ICA tab's **Fit**: *Each shank on its own*) fits
+  each shank of the dataset's probe (its `kcoords`) on its own, so a component is made from, and removed from,
+  one shank only. The model is the shanks' models side by side (`U` and `A` 0 off each component's shank), its
+  components listed together with their shank (the ICA components window's **Shank** column). `icaFit` takes
+  `Groups` (a number per channel) and `GroupName`; `breadth` and `carCorr` are then measured within the group.
+  `"all"`, the default, fits as before, bit for bit, under the same keys.
+- ICA denoising, a distance taper: `ICA.TaperUm` (the ICA tab's **Distance taper (µm)**, 0 = off) takes each
+  removed component out in full at its peak site and less with distance from it (a Gaussian of this width on the
+  probe), so its removal stays local. `icaProjection` takes `TaperUm` and `Positions` and returns the taper as a
+  fourth output; `applyICA`, `icaRecord` (and the records' `taper_um`), `deriveSignals`, the ICA components
+  window's variance removed per channel and the Artifacts plot all take it. It applies to every removed
+  component, so a broad one is left partly in place far from its peak: keep it off for those. Changing it keeps
+  the model and the components picked; it is in the outputs' hashes only while it is above 0.
+- `EphysDataset.DefaultProbeFile`: the probe a dataset is laid out on while it has no `ProbeFile` (its subject's
+  probe rule, else `Probe.DefaultProbeFile`: new `EphysPipeline.fallbackProbe`, set by `applyConfigToDatasets`).
+  `channelLayout` falls back to it; `probeLayout` reads the layout of the probe in use, again only when its file
+  changes.
 - EphysPipelineApp: each tab's **Dataset** box (Trials, Probe, Artifacts, Sorting, Spikes, Visualize) marks every
   dataset with how far that tab's work on it has gone (✓ done, ○ still to do, – nothing to do there) and a note:
   Trials *prefetched* or not and how the pairing stands (*pairing approved*, *(auto)*, *pairing to review*, *not

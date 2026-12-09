@@ -186,6 +186,12 @@ end
 if ~ismember(I.Selection, ["manual" "auto"])
     add("reference", "ICA.Selection", "error", "ICA.Selection must be ""manual"" or ""auto"".");
 end
+if ~ismember(I.Groups, ["all" "shank"])
+    add("reference", "ICA.Groups", "error", "ICA.Groups must be ""all"" (one model) or ""shank"" (one per shank of the probe).");
+end
+if ~(isfinite(I.TaperUm) && I.TaperUm >= 0)
+    add("reference", "ICA.TaperUm", "error", "ICA.TaperUm must be 0 (no taper) or a positive number of micrometers.");
+end
 if ~(isfinite(I.LineHz) && I.LineHz > 0)
     add("reference", "ICA.LineHz", "error", "ICA.LineHz must be a positive line frequency in Hz (60, or 50).");
 end

@@ -14,11 +14,14 @@ function r = icaRecord(obj)
 %     UR, AR           U(remove, :) [r x nGood] and A(:, remove) [nGood x r]
 %                      (icaProjection): channels(j) of a read X takes
 %                      X(:, channels) - (X(:, channels) * UR') * AR', so a
-%                      file holding the record rebuilds the projection
+%                      file holding the record rebuilds the projection;
+%                      AR tapered, as the reads take it, while
+%                      options.TaperUm is above 0 (icaTaper)
 %     options          the ICA options (ArtifactConfig.ICA)
 %     varianceRemoved  [1 x nGood] each fitted channel's share of the fit
 %                      sample's variance the removed components carry (the
-%                      model's channelShare; NaN for a model without it)
+%                      model's channelShare, each component's share times
+%                      its taper squared; NaN for a model without it)
 %   referenceInfo carries it (so toBin's sidecar and spikesToMat's file);
 %   the manifest's records keep its compact form (icaCompactRecord: no UR,
 %   AR), as the fingerprints of the caches do.
@@ -43,10 +46,11 @@ if ~isempty(R)
             'ICARemove of %s names component(s) %s, but its ICA model has %d component(s).', ...
             obj.Name, EphysDataset.formatChannelList(R(R > size(st.U, 1))), size(st.U, 1));
     end
-    [~, UR, AR] = icaProjection(st, R);
+    t = obj.icaTaper(st);
+    [~, UR, AR, T] = icaProjection(st, R, TaperUm=t.um, Positions=t.xy);
     vr = NaN(1, g);
     if isfield(st, 'channelShare') && isequal(size(st.channelShare), [g, size(st.U, 1)])
-        vr = reshape(sum(st.channelShare(:, R), 2), 1, []);
+        vr = reshape(sum(st.channelShare(:, R) .* T.^2, 2), 1, []);   % T: the taper (all 1 without one)
     end
 end
 method = "";

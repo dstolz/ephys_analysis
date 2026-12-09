@@ -3,7 +3,8 @@ function Y = artICASignal(d, ica, state, remove)
 %   Y = artICASignal(D, ICA, STATE, REMOVE) takes ICA.raw (the window and
 %   its filter margin, as stored, [rows x nChan]) through what a read does,
 %   in its order: the components REMOVE of the model STATE out of the
-%   fitted channels (icaProjection: X(:, ch) * P', one matrix product, so
+%   fitted channels, tapered as D's reads taper them (EphysDataset.icaTaper,
+%   ICA.TaperUm), (icaProjection: X(:, ch) * P', one matrix product, so
 %   for drawing; the reads' own arithmetic, EphysDataset.applyICA, can
 %   differ in the last digits), then the local and the common reference
 %   (EphysDataset.applyReference), then the filter the preview detected
@@ -15,7 +16,8 @@ function Y = artICASignal(d, ica, state, remove)
 Y = double(ica.raw);
 if ~isempty(state) && ~isempty(remove)
     ch = reshape(double(state.channels), 1, []);
-    P = icaProjection(state, remove);
+    t = d.icaTaper(state);
+    P = icaProjection(state, remove, TaperUm=t.um, Positions=t.xy);
     Y(:, ch) = Y(:, ch) * P.';
 end
 Y = d.applyReference(Y);

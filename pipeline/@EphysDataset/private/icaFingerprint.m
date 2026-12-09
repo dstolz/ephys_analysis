@@ -1,4 +1,4 @@
-function [inputs, ch, fp] = icaFingerprint(obj, c, ~)
+function [inputs, ch, fp, groups] = icaFingerprint(obj, c, ~)
 %icaFingerprint  What decides dataset DS's ICA model.
 %   [INPUTS, CH] = icaFingerprint(DS, C), C the ICA options
 %   (ArtifactConfig.ICA, normalized): CH the recording channels fitted
@@ -34,6 +34,16 @@ function [inputs, ch, fp] = icaFingerprint(obj, c, ~)
 %   refit that does not reproduce the model has another key and voids the
 %   choice.
 %
+%   Under ICA.Groups "shank", INPUTS also hold Groups (icaModelOptions) and
+%   the probe file the dataset is laid out on (ProbeFile, else
+%   DefaultProbeFile: probeLayout), and [INPUTS, CH, FP, GROUPS] =
+%   icaFingerprint(DS, C, true) reads that probe: GROUPS [1 x numel(CH)]
+%   is each fitted channel's shank (kcoords; NaN off the probe, all NaN
+%   without one), icaFit's Groups, and FP holds it too, so a probe whose
+%   shanks changed fits again once the state is read back (a held state is
+%   used while INPUTS, the probe's path, match). GROUPS is [] under
+%   "all", and FP and INPUTS are then as they were before the option.
+%
 %   See also EphysDataset.prepareICA, EphysDataset.icaProblems.
 
 N = obj.NumSamples;
@@ -42,12 +52,18 @@ ch = setdiff(1:nCh, obj.excludedChannels());
 ch = reshape(ch, 1, []);
 s = struct('schema', "ica-state/1", 'reader', string(obj.Reader.Kind), ...
     'files', {cellstr(obj.Files(:).')}, 'nSamples', N, 'fs', obj.Fs, 'nChannels', nCh, 'channels', ch);
-m = EphysDataset.icaModelOptions(c);   % Method .. FitSamples, then Tolerance only when set and not the method's own
+m = EphysDataset.icaModelOptions(c);   % Method .. FitSamples, then Tolerance only when set and not the method's own, Groups only when not "all"
 for f = string(fieldnames(m)).'
     s.(f) = m.(f);
 end
+byShank = isfield(m, 'Groups') && m.Groups == "shank";
+if byShank   % the probe the shanks come from (its path: the files are not looked at here)
+    s.probe = obj.ProbeFile;
+    if s.probe == ""; s.probe = obj.DefaultProbeFile; end
+end
 inputs = string(jsonencode(s));
 fp = "";
+groups = [];
 if nargout < 3
     return
 end
@@ -56,5 +72,13 @@ for k = 1:numel(obj.Files)
     f = dir(fullfile(obj.Folder, obj.Files(k)));
     if isscalar(f); modified(k) = round(f.datenum * 86400); end
 end
-fp = string(jsonencode(struct('inputs', inputs, 'modified', modified)));
+F = struct('inputs', inputs, 'modified', modified);
+if byShank   % each fitted channel's shank, as the probe has it now
+    L = obj.probeLayout();
+    groups = NaN(1, numel(ch));
+    in = ch <= numel(L.shank);
+    groups(in) = L.shank(ch(in));
+    F.shanks = groups;
+end
+fp = string(jsonencode(F));
 end

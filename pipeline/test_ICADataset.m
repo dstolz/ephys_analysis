@@ -46,8 +46,20 @@ function test_ICADataset()
 %     6. toBin end to end: its .bin is the projected, referenced recording
 %        times its scale, and a .bin made under another ICARemove is not
 %        reused
-%   Sections 1-3, 5 and 6 use a model given to prepareICA (its Model
-%   option), so they do not depend on the fit; section 4 fits.
+%     7. ICA.Groups and ICA.TaperUm: "all" leaves the fingerprint as before
+%        the option; "shank" fits each shank of ProbeFile on its own (a
+%        model block by block, the fingerprint naming Groups and the
+%        probe), DefaultProbeFile stands in for ProbeFile (the same model,
+%        reused), the probe written again with other shanks fits again,
+%        no probe fits every channel together, bad values are
+%        EphysDataset:ICA:Bad; the taper on section 2's model: without a
+%        probe the read is unchanged, TaperUm 0 with a probe changes
+%        nothing, TaperUm 50 keeps the model and the choice and takes out
+%        A(:, R) .* T in the window and chunk reads, icaRecord's AR is
+%        tapered and the compact record has taper_um, the hash follows the
+%        probe's sites, DefaultProbeFile gives the sites too
+%   Sections 1-3, 5, 6 and 7's taper use a model given to prepareICA (its
+%   Model option), so they do not depend on the fit; sections 4 and 7 fit.
 %   No Intan files or Python are needed (the Signal Processing and the
 %   Statistics and Machine Learning Toolboxes are).
 %
@@ -595,6 +607,128 @@ if usePicard()
 else
     fprintf('  (skipped: Picard is not on the path, usePicard)\n');
 end
+
+fprintf('\n== 7. ICA.Groups "shank" and ICA.TaperUm ==\n');
+check(~contains(st1.inputs, "Groups") && ~contains(st1.inputs, "probe") && ~isfield(st1, 'groups'), ...
+    'Groups "all" (the default): the fingerprint has neither Groups nor a probe, as before the option; one model of every channel');
+SS = randn(nS, nF).^3;                                            % each shank its own sources
+MS = blkdiag(eye(4) + 0.5 * randn(4), eye(4) + 0.5 * randn(4));
+XS = double(single(SS * MS.' * 10 + 0.5 * randn(nS, nF)));
+shankDir = writeRecording(root, 'icashank', XS, Fs, "float32");
+probeA = fullfile(root, 'probeA.json');
+pA = makeSyntheticProbe(nF, SitesPerShank=4, File=probeA);        % two shanks: channels 1-4 (kcoords 0), 5-8 (1)
+icaS = icaF;
+icaS.Groups = "shank";
+dsS = EphysDataset(shankDir);
+dsS.OutputDir = fullfile(root, 'outShank');
+dsS.ProbeFile = probeA;
+setICA(dsS, icaS);
+nFits = 0;
+stS = dsS.prepareICA(ProgressFcn=@countProgress);
+chS = stS.channels;
+in0 = stS.group == 1;
+blockS = all(stS.U(in0, chS > 4) == 0, 'all') && all(stS.U(~in0, chS <= 4) == 0, 'all');
+check(nFits > 0 && isequal(stS.groups, [0 1]) && isequal(stS.groups(stS.channelGroup), pA.kcoords(chS)) && blockS ...
+    && stS.nComponents == numel(chS) && contains(stS.inputs, '"Groups":"shank"') && contains(stS.inputs, "probeA.json"), ...
+    ['Groups "shank": each shank of ProbeFile (kcoords 0, 1) fitted on its own, the components of each on its ' ...
+     'channels only; the fingerprint names Groups and the probe']);
+dsS2 = EphysDataset(shankDir);
+dsS2.OutputDir = dsS.OutputDir;
+dsS2.DefaultProbeFile = probeA;            % no probe of its own: the pipeline's default
+setICA(dsS2, icaS);
+nFits = 0;
+stS2 = dsS2.prepareICA(ProgressFcn=@countProgress);
+LD = dsS2.channelLayout();
+check(nFits == 0 && stS2.key == stS.key && isequal(stS2.groups, [0 1]) && LD.hasProbe && isequal(LD.shank, pA.kcoords), ...
+    ['DefaultProbeFile stands in for ProbeFile (channelLayout, the shanks): the same probe, the same model, ' ...
+     'reused from <Name>_ica.mat']);
+pB = makeSyntheticProbe(nF, SitesPerShank=2, File=probeA);        % the same file, written again with four shanks
+dsS3 = EphysDataset(shankDir);
+dsS3.OutputDir = dsS.OutputDir;
+dsS3.ProbeFile = probeA;
+setICA(dsS3, icaS);
+nFits = 0;
+lastwarn('');
+stS3 = dsS3.prepareICA(ProgressFcn=@countProgress);
+check(nFits > 0 && isequal(stS3.groups, [0 1 2 3]) && isequal(stS3.groups(stS3.channelGroup), pB.kcoords(stS3.channels)) ...
+    && stS3.key ~= stS.key, 'the probe file written again with other shanks: fitted again on those, another key');
+dsS4 = EphysDataset(shankDir);
+dsS4.OutputDir = fullfile(root, 'outNoProbe');
+setICA(dsS4, icaS);
+stS4 = dsS4.prepareICA();
+check(~isfield(stS4, 'groups') && stS4.nComponents == numel(stS4.channels) && contains(stS4.inputs, '"probe":""'), ...
+    'Groups "shank" without a probe: every channel fitted together (one group)');
+for bad = {struct('Groups', "probe"), struct('TaperUm', -5), struct('TaperUm', Inf)}
+    setICA(dsS4, bad{1});
+    idB = '';
+    try
+        dsS4.prepareICA(Refresh=true);
+    catch ME
+        idB = ME.identifier;
+    end
+    check(strcmp(idB, 'EphysDataset:ICA:Bad'), sprintf('ICA.%s %s: EphysDataset:ICA:Bad', ...
+        string(fieldnames(bad{1})), string(struct2cell(bad{1}))));
+    setICA(dsS4, struct('Groups', "shank", 'TaperUm', 0));
+end
+
+% The taper on section 2's recording and model (fitted channels [1 2 4 5 6 8], components 2 and 5 taken out).
+dsT = EphysDataset(recDir);
+dsT.OutputDir = fullfile(root, 'outTaper');
+dsT.ExcludeChannels = 7;
+dsT.BadChannels = 3;
+dsT.BadChannelsSource = "manual";
+dsT.ReferenceExclude = double.empty(1, 0);
+dsT.ReferenceExcludeSource = "manual";
+a = dsT.ArtifactConfig; a.ExcludeBadChannels = true; dsT.ArtifactConfig = a;
+setICA(dsT, struct('Enabled', true, 'Method', "rica"));
+setRef(dsT, "none", false);
+dsT.ICARemove = R;
+dsT.ICARemoveSource = "manual";
+stT = dsT.prepareICA(Model=M);
+h0 = dsT.icaHash();
+r0 = dsT.icaRecord();
+Y0 = dsT.readWindowUV(0, nS);
+setICA(dsT, struct('TaperUm', 50));
+check(isequal(dsT.readWindowUV(0, nS), Y0) && dsT.icaHash() ~= h0, ...
+    'TaperUm 50 without a probe: no site positions, so the read is the one without a taper (the hash names the taper)');
+probeP = fullfile(root, 'probeP.json');
+pP = makeSyntheticProbe(nC, File=probeP);                         % one shank of 8 sites, 25 um apart
+setICA(dsT, struct('TaperUm', 0));
+dsT.ProbeFile = probeP;
+check(dsT.icaHash() == h0 && isequaln(dsT.icaRecord(), r0) && isequal(dsT.readWindowUV(0, nS), Y0), ...
+    'a probe and TaperUm 0: the hash, the record and the read as without a probe');
+setICA(dsT, struct('TaperUm', 50));
+xyP = [pP.xc(ch).', pP.yc(ch).'];
+[~, URt, ARt, Tt] = icaProjection(stT, R, TaperUm=50, Positions=xyP);
+Xt = X;
+Xt(:, ch) = X(:, ch) - (X(:, ch) * URt.') * ARt.';
+Yt = dsT.readWindowUV(0, nS);
+check(dsT.ICAModelKey == stT.key && isequal(dsT.ICARemove, R) && max(abs(Yt - Xt), [], 'all') < 1e-9 * scale ...
+    && max(abs(Yt - Y0), [], 'all') > 1e-3 * scale && any(Tt < 0.5, 'all') && isequal(Yt(:, [3 7]), X(:, [3 7])), ...
+    ['TaperUm 50 on the probe: the model and the choice kept; the read takes out A(:, R) .* T, T from the ' ...
+     'probe''s sites (icaProjection), the bad and excluded channels unchanged']);
+planT = dsT.streamPlan(MaxChunkSamples=round(2.3 * Fs));
+C = cell(numel(planT), 1);
+for i = 1:numel(planT)
+    C{i} = dsT.readChunkUV(planT(i));
+end
+check(isequal(vertcat(C{:}), Yt), 'readChunkUV under the taper, laid end to end, is the window read exactly');
+rt = dsT.icaRecord();
+ct = EphysDataset.icaCompactRecord(rt);
+hT = dsT.icaHash();
+check(isequal(rt.UR, URt) && isequal(rt.AR, ARt) && ct.taper_um == 50 && hT ~= h0 ...
+    && ~isfield(EphysDataset.icaCompactRecord(r0), 'taper_um'), ...
+    'icaRecord: UR and the tapered AR; the compact record has taper_um (none without a taper); another hash');
+probeP2 = fullfile(root, 'probeP2.json');
+makeSyntheticProbe(nC, Pitch=50, File=probeP2);
+dsT.ProbeFile = probeP2;
+hT2 = dsT.icaHash();
+dsT.ProbeFile = "";
+dsT.DefaultProbeFile = probeP;
+check(hT2 ~= hT && dsT.icaHash() == hT && isequal(dsT.readWindowUV(0, nS), Yt), ...
+    'the hash follows the probe''s sites (another pitch: another hash); DefaultProbeFile gives the taper its sites too');
+setICA(dsT, struct('TaperUm', 0));
+check(dsT.icaHash() == h0 && isequal(dsT.readWindowUV(0, nS), Y0), 'TaperUm 0 again: the hash and the read without a taper');
 
 fprintf('\n%d passed, %d failed\n', nPass, nFail);
 if nFail > 0

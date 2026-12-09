@@ -73,6 +73,7 @@ switch section
         s = struct( ...
             'Enabled',       i.Enabled, ...       % fit the model and remove the chosen components in every step
             'Method',        i.Method, ...        % "picard" (bundled: toolboxes/picard_matlab) | "rica" (Statistics and Machine Learning Toolbox)
+            'Groups',        i.Groups, ...        % "all" (one model of every channel) | "shank" (a model per shank of the probe, kcoords)
             'NumComponents', i.NumComponents, ... % NaN = the rank of the fit sample (one per channel when full rank)
             'FitHighpassHz', i.FitHighpassHz, ... % zero-phase high-pass of the fit sample only (the data are not filtered); 0 = none
             'FitSegmentSec', i.FitSegmentSec, ... % length of each segment of the fit sample, seconds
@@ -81,6 +82,7 @@ switch section
             'MaxIterations', i.MaxIterations, ... % iterations the fit may take before it fails; NaN = the method's own (picard 500, rica 1000)
             'KeepUnconverged', i.KeepUnconverged, ... % keep a fit that did not converge, as it ended, instead of failing (its components may not be fully separated)
             'Device',        i.Device, ...        % "cpu" | "gpu": where picard's fit runs (gpu: Parallel Computing Toolbox, an NVIDIA GPU; rica always on the CPU)
+            'TaperUm',       i.TaperUm, ...       % 0 = none; else each removed component is taken out in full at its peak site and less with distance (a Gaussian of this width, um)
             'Selection',     i.Selection, ...     % "manual" (pick the components in the app) | "auto" (take the suggestion)
             'LineHz',        i.LineHz, ...        % mains frequency the line-noise measure looks at (Hz)
             'Suggest_Breadth',       i.Suggest_Breadth, ...       % global rule: mixing weights spread over this share of the channels (0-1] ...

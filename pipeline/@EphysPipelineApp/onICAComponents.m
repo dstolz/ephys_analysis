@@ -12,7 +12,10 @@ function onICAComponents(obj)
 %   rules of ArtifactConfig.ICA (Suggest_*), Fit again
 %   (prepareICA(Refresh=true)). Cancel in the progress dialog stops a fit
 %   (prepareICAInDialog:Canceled): the status line says so, nothing is
-%   kept and no window opens. Save keeps the ticked components on the
+%   kept and no window opens. A fit that did not converge
+%   (icaFit:NotConverged) is reported with what to change on the ICA tab:
+%   Max iterations, or Keep a fit that did not converge (ICA.KeepUnconverged,
+%   which keeps it, and the window then says so). Save keeps the ticked components on the
 %   dataset as its choice ("manual", with the model's key) and writes its
 %   manifest; it refuses (the window says why and stays open) when the
 %   dataset's model was fitted again since the window opened, so a choice
@@ -84,12 +87,17 @@ catch ME
             "Lower the components (untick Automatic) for a shorter fit, or press ICA components... again.");
         return
     end
-    obj.reportFailure("ICA components", "fit the ICA components", string(d.Name), ME, ...
-        "check that the recording files are there and can be read at any point, then press ICA components... again");
+    hint = "check that the recording files are there and can be read at any point, then press ICA components... again";
+    if strcmp(ME.identifier, 'icaFit:NotConverged')
+        hint = "raise Max iterations (or the Convergence tolerance) on the ICA tab, or tick Keep a fit that " + ...
+            "did not converge there to review the components as the fit left them, then press ICA components... again";
+    end
+    obj.reportFailure("ICA components", "fit the ICA components", string(d.Name), ME, hint);
     obj.setStatus("ICA fit failed: " + string(ME.message));
     return
 end
 obj.refreshICAPanel();   % the model, and a choice it voided or suggested
+obj.refreshDatasetFacts();   % the model held: its note in the Artifacts tab's Dataset box
 if isempty(st)
     return
 end
@@ -259,6 +267,7 @@ if obj.RunActive
 end
 st = prepareICAInDialog(d, pd, Refresh=true);
 obj.refreshICAPanel();
+obj.refreshDatasetFacts();   % the new model (a choice it voided): the Dataset box notes
 end
 
 
@@ -286,6 +295,7 @@ d.ICARemoveSource = "manual";
 d.ICAModelKey = key;
 obj.saveManifests(d);
 obj.refreshICAPanel();
+obj.refreshDatasetFacts();   % "ICA: n removed" in the Artifacts tab's Dataset box
 obj.drawArtifactView();   % a preview read with the old choice is out of date
 shown = obj.currentVizDataset();
 if ~isempty(shown) && shown == d

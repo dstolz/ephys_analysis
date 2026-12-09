@@ -74,8 +74,8 @@ fg.Padding     = [0 0 0 0];
 dsLbl = uilabel(fg, "Text", "Dataset:", ...
     "Tooltip", "The dataset whose exclusions are edited below and checked against the probe on the right.");
 dsLbl.Layout.Row = 1; dsLbl.Layout.Column = 1;
-obj.ProbeDatasetDropDown = obj.datasetPicker(fg);
-obj.ProbeDatasetDropDown.Layout.Row = 1; obj.ProbeDatasetDropDown.Layout.Column = 2;
+[obj.ProbeDatasetDropDown, dsBox] = obj.datasetPicker(fg, "probe");
+dsBox.Layout.Row = 1; dsBox.Layout.Column = [2 3];   % its ◀ ▶ Next ○ over the buttons' column
 exLbl = uilabel(fg, "Text", "Exclude channels:", ...
     "Tooltip", "1-based channels to drop from sorting (and optionally from the Signals step), e.g. 1,5,32-40. Saved to the dataset manifest.");
 exLbl.Layout.Row = 2; exLbl.Layout.Column = 1;

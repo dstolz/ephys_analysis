@@ -6,13 +6,16 @@ function refreshICAPanel(obj)
 %   Convergence tolerance only while Method's default is unticked (ticked,
 %   it shows the method's own, icaFit's (icaSolverDefaults): 1e-7 for
 %   Picard, 1e-6 for RICA), Max iterations likewise (its method's own: 500
-%   for Picard, 1000 for RICA),
+%   for Picard, 1000 for RICA), Keep a fit that did not converge whenever
+%   ICA is on,
 %   Fit on only for Picard (RICA always fits on the CPU; the value is kept);
 %   ICA components... only with a dataset, Fit ticked only with a scanned
 %   project. The line below says the active
 %   dataset's state, from its properties and files only, never fitting
 %   (the fit can take minutes): whether a model was fitted (ICAState, or
-%   <Name>_ica.mat), how many components it has and which are removed, set
+%   <Name>_ica.mat), how many components it has (and, for a model held,
+%   whether it was kept though its fit did not converge,
+%   ICA.KeepUnconverged) and which are removed, set
 %   by hand or suggested by the rules, and, in red, what a run would stop
 %   on (icaReviewProblems). The Signals tab's ICA ticks follow Enable
 %   (syncConvertEnableStates).
@@ -29,7 +32,8 @@ signTab = onCleanup(@() obj.syncArtSettingsTabs());   %#ok<NASGU> the status lin
 onOff = @(tf) matlab.lang.OnOffSwitchState(logical(tf));
 on = logical(obj.ICAEnableCheckBox.Value);
 set([obj.ICAMethodDropDown, obj.ICAComponentsAutoCheckBox, obj.ICAHighpassField, ...
-    obj.ICAToleranceDefaultCheckBox, obj.ICAMaxIterDefaultCheckBox, obj.ICASelectionDropDown], 'Enable', onOff(on));
+    obj.ICAToleranceDefaultCheckBox, obj.ICAMaxIterDefaultCheckBox, obj.ICAKeepUnconvergedCheckBox, ...
+    obj.ICASelectionDropDown], 'Enable', onOff(on));
 obj.ICAComponentsField.Enable = onOff(on && ~obj.ICAComponentsAutoCheckBox.Value);
 obj.ICAToleranceField.Enable = onOff(on && ~obj.ICAToleranceDefaultCheckBox.Value);
 obj.ICAMaxIterField.Enable = onOff(on && ~obj.ICAMaxIterDefaultCheckBox.Value);
@@ -67,8 +71,10 @@ end
 % the model: held, or in its file (not read: the count is in the model)
 st = d.ICAState;
 nComp = NaN;
+unconverged = false;
 if isstruct(st) && isfield(st, 'nComponents')
     nComp = st.nComponents;
+    unconverged = isfield(st, 'converged') && ~isempty(st.converged) && ~logical(st.converged(1));
 end
 inFile = false;
 if isnan(nComp)
@@ -88,6 +94,9 @@ if how == "" && ~isempty(d.ICARemove)
 end
 if ~isnan(nComp)
     txt = sprintf("%s: %d components", d.Name, nComp);
+    if unconverged
+        txt = txt + " (kept though the fit did not converge)";
+    end
 elseif inFile
     txt = d.Name + ": model fitted (kept in " + d.Name + "_ica.mat)";
 else

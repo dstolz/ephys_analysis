@@ -3,7 +3,10 @@ function buildTrialsTab(obj)
 %   The trials come from the dataset's trial source: its Epsych2 session,
 %   or, for a TDT block without one, the epocs of the store named as the
 %   trial line (EphysDataset.behaviorSource, readBehavior).
-%   Top: dataset, Load (reads the digital events once, cached per dataset),
+%   Top: dataset (its box notes whether each dataset's lines are
+%   prefetched and how its pairing stands; ◀ ▶ step through it, Next ○
+%   goes to the next pairing to approve: datasetPicker), Load (reads the
+%   digital events once, cached per dataset),
 %   Prefetch ticked (reads and caches them for every ticked dataset at once,
 %   onTrialsPrefetch), Reset cuts, Approve / Approve, next (approve, then
 %   load the next dataset whose pairing needs review: onTrialsApproveNext) /
@@ -43,12 +46,12 @@ cutsChanged = @(~,~) obj.onTrialsCutsChanged();
 % --- row 1: dataset + actions ------------------------------------------------
 top = uigridlayout(g, [1 10]);
 top.Layout.Row = 1; top.Layout.Column = [1 2];
-top.ColumnWidth = {'fit', 240, 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x'};
+top.ColumnWidth = {'fit', 380, 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x'};   % the box with its ◀ ▶ Next ○
 top.RowHeight = {30};
 top.ColumnSpacing = 6;
 top.Padding = [0 0 0 0];
 uilabel(top, "Text", "Dataset:");
-obj.TrialsDatasetDropDown = obj.datasetPicker(top);
+obj.TrialsDatasetDropDown = obj.datasetPicker(top, "trials");
 obj.TrialsLoadButton = uibutton(top, "Text", "Load", ...
     "Tooltip", "Read the digital lines (cached after the first read) and pair the trials in order, reusing the recorded cuts when they still match.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsLoad("recorded"));

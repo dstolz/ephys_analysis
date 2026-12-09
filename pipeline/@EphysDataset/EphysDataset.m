@@ -1916,7 +1916,11 @@ classdef EphysDataset < handle
             %   rica). MaxIterations: the most iterations the fit may take
             %   before it is an error (icaFit's MaxIterations; NaN = the
             %   method's own, 500 for picard, 1000 for each of rica's
-            %   fits). Device "cpu" | "gpu": where picard's fit runs
+            %   fits). KeepUnconverged (false): true keeps a fit that did
+            %   not converge, as the fit left it, in place of the error
+            %   (icaFit's KeepUnconverged; prepareICA reuses such a model
+            %   only while it stays on and MaxIterations is the same).
+            %   Device "cpu" | "gpu": where picard's fit runs
             %   (icaFit's Device; rica always on the CPU). Selection
             %   "manual" (a run stops on a dataset whose components were
             %   not chosen, icaProblems) | "auto" (icaSuggest chooses for a
@@ -1933,6 +1937,7 @@ classdef EphysDataset < handle
                 'FitSamples',    2^20, ...       % rows of the fit sample (at least 30 x channels^2)
                 'Tolerance',     NaN, ...        % convergence threshold of the fit; NaN = the method's own
                 'MaxIterations', NaN, ...        % iteration limit of the fit; NaN = the method's own
+                'KeepUnconverged', false, ...    % keep a fit that did not converge (else it is an error)
                 'Device',        "cpu", ...      % "cpu" | "gpu": where picard's fit runs
                 'Selection',     "manual", ...   % "manual" | "auto"
                 'LineHz',        60, ...         % line frequency of the lineRatio measure
@@ -2031,8 +2036,9 @@ classdef EphysDataset < handle
             %normalizeICA  The ICA options (ArtifactConfig.ICA) filled from defaultICA.
             %   C = EphysDataset.normalizeICA(C): field by field, so a
             %   partial struct keeps the defaults (unknown fields are
-            %   dropped); Enabled as logical and Method, Device and
-            %   Selection as strings when they convert. Nothing is refused here, as for
+            %   dropped); Enabled and KeepUnconverged as logical and
+            %   Method, Device and Selection as strings when they
+            %   convert. Nothing is refused here, as for
             %   the other ArtifactConfig settings (an invalid value is
             %   refused where it is used): validateICA checks the values,
             %   and prepareICA and icaProblems call it.
@@ -2043,8 +2049,11 @@ classdef EphysDataset < handle
                 end
             end
             c = d;
-            if isscalar(c.Enabled) && (islogical(c.Enabled) || isnumeric(c.Enabled)) && ismember(double(c.Enabled), [0 1])
-                c.Enabled = logical(c.Enabled);
+            for f = ["Enabled" "KeepUnconverged"]
+                v = c.(f);
+                if isscalar(v) && (islogical(v) || isnumeric(v)) && ismember(double(v), [0 1])
+                    c.(f) = logical(v);
+                end
             end
             for f = ["Method" "Device" "Selection"]
                 try
@@ -2063,12 +2072,16 @@ classdef EphysDataset < handle
             %   FitSegmentSec more than 0, FitSamples a whole number of 1 or
             %   more, Tolerance NaN (the method's own) or more than 0,
             %   MaxIterations NaN (the method's own) or a whole number of 1
-            %   or more, Device "cpu" or "gpu", Selection "manual" or "auto", LineHz
-            %   more than 0, each Suggest_* a number (NaN = rule off).
+            %   or more, KeepUnconverged true or false, Device "cpu" or
+            %   "gpu", Selection "manual" or "auto", LineHz more than 0,
+            %   each Suggest_* a number (NaN = rule off).
             c = EphysDataset.normalizeICA(c);
             bad = @(what) error('EphysDataset:ICA:Bad', 'ArtifactConfig.ICA.%s', what);
             if ~(isscalar(c.Enabled) && islogical(c.Enabled))
                 bad("Enabled must be true or false.");
+            end
+            if ~(isscalar(c.KeepUnconverged) && islogical(c.KeepUnconverged))
+                bad("KeepUnconverged must be true or false.");
             end
             if ~(isstring(c.Method) && isscalar(c.Method) && ismember(c.Method, ["picard" "rica"]))
                 bad("Method must be ""picard"" or ""rica"".");
@@ -2951,7 +2964,11 @@ classdef EphysDataset < handle
             %   Method, as normalizeICA fills it). A Tolerance equal to the
             %   method's own fits the same model as NaN, so both give the S
             %   made before the option existed. Not MaxIterations (a fit
-            %   stops where it converges), Device (the CPU and the GPU fit
+            %   stops where it converges; a fit kept under KeepUnconverged
+            %   stopped at the limit, but its model has a key of its own,
+            %   from its U, and prepareICA fits it again when the limit
+            %   changes), KeepUnconverged (a fit that converged is the same
+            %   either way), Device (the CPU and the GPU fit
             %   the same model up to rounding), Selection, LineHz or the
             %   Suggest_* rules (they decide only which components a
             %   dataset never reviewed is suggested): changing those keeps

@@ -8,7 +8,9 @@ function selectDataset(obj, idx, opts)
 %   any tab's Dataset box, by clicking a row of the Project table or of the
 %   Review tab's Datasets table, and all of them show it: its menu items
 %   are checked, every Dataset box shows it, its Project-table row is
-%   highlighted and its Datasets-table row selected.
+%   highlighted and its Datasets-table row selected. A new active dataset's
+%   files are read again first (datasetFacts), so its note in the Dataset
+%   boxes (prefetched, processed) is current.
 %
 %   The Project tab's Source settings panel shows its recording system's
 %   settings (syncSourcePanel), and its Notes panel the dataset's note
@@ -42,6 +44,9 @@ for k = 1:numel(items)
 end
 for item = obj.DatasetTickedItems(isvalid(obj.DatasetTickedItems))
     item.Checked = isequal(item.UserData, idx);
+end
+if changed && idx > 0
+    datasetFacts(obj, idx, Read=true);   % its files read again: its note in every Dataset box is current
 end
 obj.refreshDatasetPickers();
 obj.highlightDatasetRow(Scroll=~opts.FromTable);

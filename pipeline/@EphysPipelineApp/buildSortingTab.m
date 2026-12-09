@@ -187,8 +187,8 @@ rg.RowHeight   = {'fit', 'fit', 'fit', 30, 30};
 rg.ColumnWidth = {'fit', 'fit', 'fit', '1x'};
 l = uilabel(rg, "Text", "Dataset:");
 l.Layout.Row = 1; l.Layout.Column = 1;
-obj.SortDatasetDropDown = obj.datasetPicker(rg);
-obj.SortDatasetDropDown.Layout.Row = 1; obj.SortDatasetDropDown.Layout.Column = [2 4];
+[obj.SortDatasetDropDown, dsBox] = obj.datasetPicker(rg, "sorting");
+dsBox.Layout.Row = 1; dsBox.Layout.Column = [2 4];
 obj.SortResultsLabel = uilabel(rg, "Text", AppDialog.noProject(), ...
     "WordWrap", "on", "FontColor", [0.3 0.3 0.3]);
 obj.SortResultsLabel.Layout.Row = 2; obj.SortResultsLabel.Layout.Column = [1 4];

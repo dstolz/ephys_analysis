@@ -219,9 +219,9 @@ right.RowHeight = {'fit', 'fit', '1x', 30};
 right.Padding = [0 0 0 0];
 pp = uigridlayout(right, [1 5]);
 pp.Layout.Column = [1 2];
-pp.RowHeight = {'fit'}; pp.ColumnWidth = {'fit', 240, 'fit', 'fit', '1x'}; pp.Padding = [0 0 0 0];
+pp.RowHeight = {'fit'}; pp.ColumnWidth = {'fit', 380, 'fit', 'fit', '1x'}; pp.Padding = [0 0 0 0];   % the box with its ◀ ▶ Next ○
 uilabel(pp, "Text", "Dataset:");
-obj.SpkDatasetDropDown = obj.datasetPicker(pp);
+obj.SpkDatasetDropDown = obj.datasetPicker(pp, "spikes");
 obj.SpkPreviewButton = uibutton(pp, "Text", "Preview", ...
     "Tooltip", "Detect on the first seconds of this dataset with the settings on the left.", ...
     "ButtonPushedFcn", @(~,~) obj.onSpikesPreview());

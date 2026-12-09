@@ -54,7 +54,8 @@ function model = icaFit(X, opts)
 %        mixing weight is made positive (U's row and A's column flip
 %        together). The measures are those of the components so ordered.
 %
-%   Convergence (a fit that did not converge is error icaFit:NotConverged)
+%   Convergence (a fit that did not converge is error icaFit:NotConverged,
+%   unless KeepUnconverged)
 %     picard returns no flag. Picard-O stops when the largest entry of its
 %     projected relative gradient is below 'tol'; the same quantity is
 %     computed here from the returned sources Y = W * Z' ([k x nFit]):
@@ -68,7 +69,16 @@ function model = icaFit(X, opts)
 %     warning about convergence or the iteration limit was raised during
 %     the fit (lastwarn, cleared before it), or when its FitInfo reports
 %     MaxIterations iterations; or when its weights are singular, or the
-%     signs did not settle.
+%     signs did not settle. With KeepUnconverged true a fit that did not
+%     converge is not an error: the model is returned as the fit left it
+%     (the rotation after MaxIterations; rica goes on with its fits from
+%     the weights it reached, up to its 5), measured as any other, with
+%     MODEL.converged false, why in MODEL.convergence.message and the
+%     warning icaFit:NotConverged. Its components may not be fully
+%     separated: one source may be split over two components, or two
+%     mixed in one. rica's weights singular stay an error whatever
+%     KeepUnconverged says: two features learned the same direction, so
+%     there is no rotation to keep.
 %
 %   Rank
 %     The numerical rank is the number of principal directions of the
@@ -115,6 +125,12 @@ function model = icaFit(X, opts)
 %                     GradientTolerance). A larger value stops the fit
 %                     sooner. The pipeline passes ICA.Tolerance. Both
 %                     methods' own limits are icaSolverDefaults'.
+%     KeepUnconverged false (default): a fit that did not converge is the
+%                     error icaFit:NotConverged. true: it is returned
+%                     with MODEL.converged false and the warning
+%                     icaFit:NotConverged (see Convergence). A fit that
+%                     converged is the same either way. The pipeline
+%                     passes ICA.KeepUnconverged.
 %     Device          "cpu" (default) | "gpu": where picard's iterations run.
 %                     "gpu" moves the whitened sample to the GPU (gpuArray,
 %                     Parallel Computing Toolbox) and runs the work over
@@ -156,10 +172,11 @@ function model = icaFit(X, opts)
 %     Device = "cpu" or "gpu", where the rotation ran, RankTolerance,
 %     nExcluded, Solver = the solver's settings), Fs,
 %     nSamples (fit rows used), nChannels, nComponents, rank, mean
-%     [1 x nChan], U [nComp x nChan], A [nChan x nComp], converged (true),
-%     iterations (picard: NaN, not reported; rica: from FitInfo when it
-%     has them, else NaN), convergence (struct: criterion, value,
-%     threshold), measures, channelShare.
+%     [1 x nChan], U [nComp x nChan], A [nChan x nComp], converged (true;
+%     false only under KeepUnconverged), iterations (picard: NaN, not
+%     reported; rica: from FitInfo when it has them, else NaN),
+%     convergence (struct: criterion, value, threshold, message: why the
+%     fit did not converge, "" when it did), measures, channelShare.
 %     measures, a struct of [nComp x 1] columns:
 %       varShare       the share of the fit sample's total variance (sum
 %                      over channels) the component carries:
@@ -208,7 +225,8 @@ function model = icaFit(X, opts)
 %   :LineHz, :MaxIterations, :Tolerance, :Device, :NonFinite,
 %   :TooFewSamples, :Rank (no variance), :NoPicard, :NoRica,
 %   :NotConverged, :Rica (rica's weights not Z * TransformWeights, as its
-%   transform checks them). Warnings: icaFit:NoGPU, :GPUFailed (Device).
+%   transform checks them). Warnings: icaFit:NoGPU, :GPUFailed (Device),
+%   :NotConverged (KeepUnconverged).
 %
 %   Requires the Statistics and Machine Learning Toolbox (pca, kurtosis,
 %   corr; rica for Method "rica") and the Signal Processing Toolbox
@@ -233,6 +251,7 @@ arguments
     opts.MaxIterations (1,1) double = NaN
     opts.Tolerance (1,1) double = NaN
     opts.Device (1,1) string = "cpu"
+    opts.KeepUnconverged (1,1) logical = false
     opts.ProgressFcn = []
 end
 
@@ -299,9 +318,9 @@ Wh = (C ./ sd).';                     % [k x nCh]: Z = Xf * Wh'
 % 3. Rotate.
 switch opts.Method
     case "picard"
-        [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, opts.ProgressFcn, device);
+        [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, opts.ProgressFcn, device, opts.KeepUnconverged);
     case "rica"
-        [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, opts.ProgressFcn);
+        [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, opts.ProgressFcn, opts.KeepUnconverged);
 end
 clear Z
 
@@ -348,7 +367,7 @@ options = struct('Method', opts.Method, 'NumComponents', opts.NumComponents, ...
     'Tolerance', tol, 'Device', device, 'RankTolerance', rankTol, 'nExcluded', nnz(excl), 'Solver', solver);
 model = struct('schema', 1, 'method', opts.Method, 'options', options, 'Fs', opts.Fs, ...
     'nSamples', nFit, 'nChannels', nCh, 'nComponents', k, 'rank', r, 'mean', mu, ...
-    'U', U, 'A', A, 'converged', true, 'iterations', iters, 'convergence', conv, ...
+    'U', U, 'A', A, 'converged', conv.message == "", 'iterations', iters, 'convergence', conv, ...
     'measures', m, 'channelShare', channelShare);
 end
 
@@ -457,7 +476,7 @@ end
 end
 
 
-function [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, progressFcn, device)
+function [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, progressFcn, device, keep)
 %rotatePicard  Picard-O on the whitened sample Z [nFit x k]; W [k x k], S = Z * W'.
 %   What picard(Z', 'mode', 'ortho', 'whiten', false, 'w_init', eye(k),
 %   'maxiter', maxIter, 'tol', tol) does, step for step: no centering
@@ -469,7 +488,8 @@ function [W, conv, iters, solver, device] = rotatePicard(Z, maxIter, tol, progre
 %   (the GPU's memory running out, the device lost) is the warning
 %   icaFit:GPUFailed and the fit is run again on the CPU, from the start.
 %   Any other error, a ProgressFcn's stop among them, is thrown. DEVICE out
-%   is where the fit ran.
+%   is where the fit ran. A fit whose gradient is not below TOL is
+%   notConverged's: the error, or with KEEP the warning and W as it is.
 solver = struct('function', "picard", 'mode', "ortho", 'whiten', false, 'w_init', "eye", ...
     'maxiter', maxIter, 'tol', tol);
 first = NaN;    % the first iteration's gradient
@@ -496,12 +516,13 @@ end
 g = picardGradient(Y);
 Y = []; %#ok<NASGU> frees the sources (on the GPU too)
 conv = struct('criterion', "max |projected relative gradient| of Picard-O (tanh score)", ...
-    'value', g, 'threshold', tol);
+    'value', g, 'threshold', tol, 'message', "");
 iters = NaN;
 if ~(g < tol)
-    error('icaFit:NotConverged', ['Picard did not converge in %d iterations: the largest projected ' ...
-        'gradient is %.3g, above Tolerance %.3g. Raise Tolerance or MaxIterations%s, or fit on more ' ...
-        'samples.'], maxIter, g, tol, limitsWhere());
+    conv.message = string(sprintf(['Picard did not converge in %d iterations: the largest projected ' ...
+        'gradient is %.3g, above Tolerance %.3g.'], maxIter, g, tol));
+    notConverged(conv.message, sprintf('Raise Tolerance or MaxIterations%s, or fit on more samples.', ...
+        limitsWhere()), keep);
 end
 
     function iteration(n, gn)
@@ -537,10 +558,14 @@ end
 end
 
 
-function [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, progressFcn)
+function [W, conv, iters, solver] = rotateRica(Z, maxIter, tol, progressFcn, keep)
 %rotateRica  rica on the whitened sample Z [nFit x k], sign-adaptive, made
 %   orthonormal; W [k x k], S = Z * W'. PROGRESSFCN(FRACTION, MESSAGE)
-%   before each fit (rica has no hook within one).
+%   before each fit (rica has no hook within one). A fit that did not
+%   converge, or signs that did not settle, are notConverged's: the error
+%   at once, or with KEEP noted (the first fit's reason, then the signs')
+%   while the fits go on from the weights reached, and the warning at the
+%   end. Singular weights are an error either way.
 k = size(Z, 2);
 lambda = 10;
 sigma = ones(k, 1);
@@ -549,6 +574,7 @@ iters = 0;
 perFit = 0;                           % the most iterations of one fit
 rounds = 0;
 settled = false;
+why = strings(1, 0);                  % why the fit did not converge (KEEP)
 while ~settled && rounds < 5
     rounds = rounds + 1;
     if ~isempty(progressFcn)
@@ -567,10 +593,13 @@ while ~settled && rounds < 5
     [n, hitLimit] = ricaIterations(mdl, maxIter);
     iters = iters + n;
     perFit = max(perFit, n);
-    if hitLimit || contains(lower(string(wmsg) + " " + string(wid)), ["converge" "iteration"])
-        error('icaFit:NotConverged', ['rica did not converge in %d iterations (fit %d)%s. Raise ' ...
-            'Tolerance (now %.3g) or MaxIterations (now %d)%s, or fit on more samples.'], maxIter, rounds, ...
-            warnText(wmsg), tol, maxIter, limitsWhere());
+    if (hitLimit || contains(lower(string(wmsg) + " " + string(wid)), ["converge" "iteration"])) && isempty(why)
+        what = string(sprintf('rica did not converge in %d iterations (fit %d)%s.', maxIter, rounds, warnText(wmsg)));
+        if ~keep
+            notConverged(what, sprintf(['Raise Tolerance (now %.3g) or MaxIterations (now %d)%s, or fit on ' ...
+                'more samples.'], tol, maxIter, limitsWhere()), false);
+        end
+        why(end + 1) = what; %#ok<AGROW> the first fit that did not converge; the fits go on from its weights
     end
     Wt = ricaWeights(mdl, Z, k);
     newSigma = ones(k, 1);
@@ -579,8 +608,11 @@ while ~settled && rounds < 5
     sigma = newSigma;
 end
 if ~settled
-    error('icaFit:NotConverged', ['rica did not settle which components are sub-Gaussian in %d fits. ' ...
-        'Use Method "picard".'], rounds);
+    what = string(sprintf('rica did not settle which components are sub-Gaussian in %d fits.', rounds));
+    if ~keep
+        notConverged(what, 'Use Method "picard".', false);
+    end
+    why(end + 1) = what;
 end
 R = Wt.';                             % [k x k]: S = Z * R'
 [u, sv, v] = svd(R);
@@ -589,7 +621,11 @@ if ~(min(diag(sv)) > 1e-8 * max(diag(sv)))
 end
 W = u * v';                           % the nearest orthonormal matrix (polar factor)
 conv = struct('criterion', "rica: no convergence warning, fewer than MaxIterations iterations in each fit", ...
-    'value', perFit, 'threshold', maxIter);
+    'value', perFit, 'threshold', maxIter, 'message', "");
+if ~isempty(why)
+    conv.message = strjoin(why, " ");
+    notConverged(conv.message, '', true);   % KEEP: the warning, the model kept
+end
 if perFit == 0; conv.value = NaN; end   % FitInfo had no iteration count
 if iters == 0; iters = NaN; end      % FitInfo had no iteration count
 solver = struct('function', "rica", 'ContrastFcn', "logcosh", 'Lambda', lambda, 'Standardize', false, ...
@@ -653,10 +689,10 @@ end
 
 
 function t = warnText(msg)
-%warnText  ": <message>" for a warning raised during the fit, else "".
+%warnText  ": <message>" for a warning raised during the fit (its last period left off), else "".
 t = '';
 if ~isempty(msg)
-    t = [': ' char(msg)];
+    t = [': ' regexprep(strtrim(char(msg)), '\.$', '')];
 end
 end
 
@@ -665,6 +701,20 @@ function t = limitsWhere()
 %limitsWhere  Where the pipeline sets Tolerance and MaxIterations, for the NotConverged messages.
 t = [' (in the pipeline: ICA.Tolerance and ICA.MaxIterations, Convergence tolerance and Max ' ...
     'iterations on the app''s ICA tab)'];
+end
+
+
+function notConverged(what, remedy, keep)
+%notConverged  A fit that did not converge, WHAT saying why: the error
+%   icaFit:NotConverged, WHAT then REMEDY and how to keep such a fit; or,
+%   with KEEP, the warning of that id, and the caller keeps the model.
+if keep
+    warning('icaFit:NotConverged', ['%s The model is kept as the fit left it (KeepUnconverged): its ' ...
+        'components may not be fully separated.'], what);
+    return
+end
+error('icaFit:NotConverged', ['%s %s To keep such a fit as it is, set KeepUnconverged true (in the ' ...
+    'pipeline: ICA.KeepUnconverged, "Keep a fit that did not converge" on the app''s ICA tab).'], what, remedy);
 end
 
 

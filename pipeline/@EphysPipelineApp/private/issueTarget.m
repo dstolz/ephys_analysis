@@ -73,6 +73,7 @@ switch step
             case "ICA.FitHighpassHz"; target = "ICAHighpassField";
             case "ICA.Tolerance";     target = "ICAToleranceField";
             case "ICA.MaxIterations"; target = "ICAMaxIterField";
+            case "ICA.KeepUnconverged"; target = "ICAKeepUnconvergedCheckBox";
             case "ICA.Device";        target = "ICADeviceDropDown";
             case "ICA.Selection";     target = "ICASelectionDropDown";
             otherwise

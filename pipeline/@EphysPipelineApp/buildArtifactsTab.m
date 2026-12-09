@@ -126,8 +126,8 @@ dg = uigridlayout(left, [1 2]);
 dg.Layout.Row = 1;
 dg.Padding = [0 0 0 0]; dg.ColumnSpacing = 6;
 dg.ColumnWidth = {'fit', '1x'};
-uilabel(dg, "Text", "Dataset:");
-obj.ArtDatasetDropDown = obj.datasetPicker(dg);
+uilabel(dg, "Text", "Dataset:", "VerticalAlignment", "top");   % beside the box, its ◀ ▶ Next ○ under it
+obj.ArtDatasetDropDown = obj.datasetPicker(dg, "artifacts", Buttons="below");
 
 % the settings, a tab each, in the order a read applies them
 obj.ArtSettingsTabs = uitabgroup(left);
@@ -765,7 +765,9 @@ function buildICAPanel(obj, parent, changed)
 % rules have no control (gatherICASection keeps the config's values).
 % Convergence tolerance (ICA.Tolerance) and Max iterations
 % (ICA.MaxIterations) show the method's own while their Method's default is
-% ticked (refreshICAPanel); Fit on (ICA.Device) is live only for Picard.
+% ticked (refreshICAPanel), with Keep a fit that did not converge
+% (ICA.KeepUnconverged) under them; Fit on (ICA.Device) is live only for
+% Picard.
 ig = uigridlayout(parent, [3 3]);
 ig.RowHeight   = {'fit', 0, 'fit'};   % the settings' row: no room while ICA is off (refreshICAPanel)
 ig.ColumnWidth = {'1x', 'fit', 'fit'};
@@ -800,7 +802,7 @@ sg = uigridlayout(ig, [5 5]);
 sg.Layout.Row = 2; sg.Layout.Column = [1 3];
 sg.Visible = "off";
 sg.Padding = [0 0 0 0]; sg.RowSpacing = 4; sg.ColumnSpacing = 6;
-sg.RowHeight = {22, 22, 48, 22, 22};   % row 3: the tolerance and the iteration limit, two rows of their own grid
+sg.RowHeight = {22, 22, 74, 22, 22};   % row 3: the tolerance, the iteration limit and keeping a fit that did not converge, three rows of their own grid
 sg.ColumnWidth = {'fit', 40, 'fit', 'fit', '1x'};
 place(uilabel(sg, "Text", "Method:"), 1, 1);
 obj.ICAMethodDropDown = uidropdown(sg, ...
@@ -834,10 +836,10 @@ obj.ICAHighpassField = uieditfield(sg, "numeric", "Value", 1, "Limits", [0 Inf],
     "ValueChangedFcn", changed);
 place(obj.ICAHighpassField, 2, 5);
 
-tg = uigridlayout(sg, [2 4]);   % its own label column, as the rows below; one for both, so the fields line up
+tg = uigridlayout(sg, [3 4]);   % its own label column, as the rows below; one for both, so the fields line up
 tg.Layout.Row = 3; tg.Layout.Column = [1 5];
 tg.Padding = [0 0 0 0]; tg.ColumnSpacing = 6; tg.RowSpacing = 4;
-tg.RowHeight = {22, 22};
+tg.RowHeight = {22, 22, 22};
 tg.ColumnWidth = {'fit', 70, 'fit', '1x'};
 place(uilabel(tg, "Text", "Convergence tolerance:"), 1, 1);
 obj.ICAToleranceField = uieditfield(tg, "numeric", "Value", 1e-7, "Limits", [0 Inf], ...
@@ -861,7 +863,8 @@ obj.ICAMaxIterField = uieditfield(tg, "numeric", "Value", 500, "Limits", [1 Inf]
     "Tooltip", "The most iterations the fit may take before it gives up with ""did not converge"": Picard 500 " + ...
         "by default, RICA 1000 (for each of its fits). When a fit ends with ""did not converge"", raise it " + ...
         "(2000, say), or raise the convergence tolerance. A fit stops where it converges, so this changes no " + ...
-        "model that converged: the models already fitted are kept, and a slow fit only runs longer." + ...
+        "model that converged: the models already fitted are kept, and a slow fit only runs longer. A model " + ...
+        "kept though it did not converge (below) is fitted again when this changes." + ...
         newline + "Script name: ICA.MaxIterations", ...
     "ValueChangedFcn", changed);
 place(obj.ICAMaxIterField, 2, 2);
@@ -870,6 +873,16 @@ obj.ICAMaxIterDefaultCheckBox = uicheckbox(tg, "Text", "Method's default", "Valu
         "field). Untick to give a number." + newline + "Script name: ICA.MaxIterations", ...
     "ValueChangedFcn", changed);
 place(obj.ICAMaxIterDefaultCheckBox, 2, 3);
+obj.ICAKeepUnconvergedCheckBox = uicheckbox(tg, "Text", "Keep a fit that did not converge", "Value", false, ...
+    "Enable", "off", ...
+    "Tooltip", "Off (default): a fit that reaches Max iterations without converging fails, and nothing is " + ...
+        "kept. On: its components are kept as the fit left them, with a warning, and can be reviewed and " + ...
+        "removed as any others; the ICA components window says the fit did not converge. They may not be " + ...
+        "fully separated (one source split over two components, or two mixed in one), so check them before " + ...
+        "removing any. Such a model is fitted again when Max iterations changes or this is unticked. A model " + ...
+        "that converged is the same either way." + newline + "Script name: ICA.KeepUnconverged", ...
+    "ValueChangedFcn", changed);
+place(obj.ICAKeepUnconvergedCheckBox, 3, [1 4]);
 
 dg = uigridlayout(sg, [1 3]);   % its own label column, as the rows around it
 dg.Layout.Row = 4; dg.Layout.Column = [1 5];

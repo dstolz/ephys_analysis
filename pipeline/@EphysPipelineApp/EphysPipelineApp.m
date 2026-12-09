@@ -440,6 +440,7 @@ classdef EphysPipelineApp < handle
         ICAToleranceField          matlab.ui.control.NumericEditField   % ICA.Tolerance when not the method's own
         ICAMaxIterDefaultCheckBox  matlab.ui.control.CheckBox     % ICA.MaxIterations NaN = the method's own
         ICAMaxIterField            matlab.ui.control.NumericEditField   % ICA.MaxIterations when not the method's own
+        ICAKeepUnconvergedCheckBox matlab.ui.control.CheckBox     % ICA.KeepUnconverged: keep a fit that did not converge
         ICADeviceDropDown          matlab.ui.control.DropDown     % ICA.Device: cpu / gpu (Picard only)
         ICASelectionDropDown       matlab.ui.control.DropDown     % ICA.Selection: manual / auto
         ICAStatusLabel             matlab.ui.control.Label        % the active dataset's components, or what a run would stop on
@@ -902,6 +903,12 @@ classdef EphysPipelineApp < handle
         % (onPipelineProgress, highlightDatasetRow).
         RunningDatasetIdx (1,1) double = 0
         DatasetPickers matlab.ui.control.DropDown   % every tab's Dataset box (datasetPicker)
+        % What each dataset's files say of how far it is processed (its sort,
+        % the files a step or a prefetch kept: datasetFileFacts), by dataset
+        % key, for the Dataset boxes' notes and the Project table. Read by
+        % every table rebuild and kept (datasetFacts, refreshDatasetFacts).
+        % A containers.Map, made on first use.
+        DatasetFileFacts = []
         HiddenSelectedKeys (1,:) string = string.empty(1,0)   % ticked dataset keys hidden by the token filters
         DatasetsColumnOrder (1,:) string = string.empty(1,0)  % datasets-table variables in display order (a preference)
         TableSorts (1,1) struct = struct()   % each sortable table's remembered sort, a TableSort state by table id (a preference; tableSort)
@@ -1330,8 +1337,10 @@ classdef EphysPipelineApp < handle
         populateDatasetPickers(obj)
         refreshDatasetMenu(obj)
         refreshDatasetPickers(obj)
+        refreshDatasetFacts(obj, idx)
+        onDatasetStep(obj, dd, how)
         onViewManifest(obj, idx)
-        dd = datasetPicker(obj, parent)
+        [dd, box] = datasetPicker(obj, parent, tab, opts)   % opts: Buttons
         highlightDatasetRow(obj, opts)   % opts: Scroll, ScrollRunning
 
         % --- Tools panel (Project tab): the datasets in other programs ---

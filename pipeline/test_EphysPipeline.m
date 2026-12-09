@@ -17,8 +17,8 @@ function test_EphysPipeline()
 %   ICA denoising (no model is fitted): the hashes are those of a config
 %   without the ICA section while it is off and change with it, the fit
 %   options, the components and the ticks (not with Selection, LineHz, the
-%   suggestion rules, Device, MaxIterations or a Tolerance that is the
-%   method's own); the "error: ICA" plan rows of a dataset never
+%   suggestion rules, Device, MaxIterations, KeepUnconverged or a Tolerance
+%   that is the method's own); the "error: ICA" plan rows of a dataset never
 %   reviewed under Selection "manual" (none under "auto"), checkRun and
 %   prepareICAFor refusing it, the dry run's text.
 %   Steps needing the Signal Processing Toolbox (toMat) are checked only when
@@ -268,6 +268,11 @@ noIt = noTol; noIt.ICA = rmfield(cfgOn.ICA, 'MaxIterations');
 check(isnan(cfgOn.ICA.MaxIterations) && isequal(hashes(cIt), hKey) && isequal(hashes(noIt), hKey), ...
     ['MaxIterations changes no hash, and an ICA section without it hashes as before (a fit stops where it ' ...
      'converges: the limit decides only whether a slow fit fails)']);
+cKu = cfgOn; cKu.ICA.KeepUnconverged = true;
+noKu = noTol; noKu.ICA = rmfield(cfgOn.ICA, 'KeepUnconverged');
+check(~cfgOn.ICA.KeepUnconverged && isequal(hashes(cKu), hKey) && isequal(hashes(noKu), hKey), ...
+    ['KeepUnconverged changes no hash, and an ICA section without it hashes as before (a fit kept though it ' ...
+     'did not converge has a key of its own, which ICAModelKey carries)']);
 ticksOk = true;
 for t = ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]
     cT = cfgOn; cT.Signals.(t) = false;

@@ -38,7 +38,8 @@ classdef EphysPipelineConfig
     %                the model is fitted on), Tolerance (the fit's
     %                convergence threshold; NaN = the method's own),
     %                MaxIterations (the fit's iteration limit; NaN = the
-    %                method's own),
+    %                method's own), KeepUnconverged (keep a fit that did
+    %                not converge instead of failing; default false),
     %                Device ("cpu" | "gpu": where Picard's fit runs),
     %                Selection ("manual" | "auto"),
     %                LineHz and the Suggest_* thresholds of the automatic

@@ -6,7 +6,8 @@ function test_ICAComponentsDialog()
 %     1. without a probe: nothing read until a component is picked (then
 %        one stretch, kept for the next component); the table equals the
 %        measures and the rules' suggestion; the summary (components,
-%        channels, rank, how the choice came about); the weights as stems
+%        channels, rank, how the choice came about, a fit kept though it
+%        did not converge); the weights as stems
 %     2. with a probe: the sites colored by the signed weight (red
 %        positive, blue negative), the channels not fitted white
 %     3. tick / clear / suggest change remove(); the summary's variance
@@ -134,6 +135,14 @@ dlg.select(1);
 check(nReads == 1, 'another component on the same stretch: not read again');
 dlg.select(7);
 check(dlg.Selected == 1 && contains(string(dlg.Ctl.Message.Text), "1 to 4"), 'a component the model lacks: a message');
+check(~contains(t, "did not converge"), 'summary: a fit that converged says nothing of it');
+stU = st;
+stU.converged = false;
+dlgU = openDlg(stU, Remove=2, Source="manual", ReadFcn=@readX, Rules=rules);
+tU = string(dlgU.Ctl.Summary.Text);
+check(contains(tU, "kept though the fit did not converge") && contains(tU, "4 component(s) fitted on 6 channel(s)") ...
+    && string(dlgU.Ctl.Save.Enable) == "on" && isempty(dlgU.Problems) && isequal(dlgU.remove(), 2), ...
+    'a model kept though its fit did not converge (KeepUnconverged): the summary says so; it is reviewed and saved as any other');
 windows = {};
 
 fprintf('\n== 2. with a probe: the sites colored by the signed weight ==\n');

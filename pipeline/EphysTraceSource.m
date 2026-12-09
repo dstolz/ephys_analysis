@@ -211,10 +211,14 @@ classdef EphysTraceSource < handle
             %   fit option or channel change changes H at once, before
             %   read() fits again and settles the choice
             %   (EphysDataset.prepareICA). What keeps the model and the
-            %   choice does not change H: ICA.MaxIterations, Device,
-            %   Selection (it is "auto" whenever the first read suggests),
-            %   a Tolerance equal to the method's own, and LineHz and the
-            %   rules once a choice is made. The fit is deterministic, so
+            %   choice does not change H: ICA.MaxIterations,
+            %   KeepUnconverged, Device, Selection (it is "auto" whenever
+            %   the first read suggests), a Tolerance equal to the method's
+            %   own, and LineHz and the rules once a choice is made. (A
+            %   model kept though its fit did not converge is fitted again
+            %   at the next read when MaxIterations changes or
+            %   KeepUnconverged goes off; H changes once that read settles
+            %   the new model, whose key is another.) The fit is deterministic, so
             %   the same H means the same projection, and a cache keyed on
             %   it (key, stamp; the stamp also has the files' times) is not
             %   served after the model or the choice changes. (A suggested

@@ -22,6 +22,12 @@ function test_ICADenoise()
 %        progress saying "on the GPU"); without one it warns icaFit:NoGPU
 %        and gives the CPU's model; rica ignores Device "gpu" (the CPU, no
 %        warning)
+%     1d. a fit that did not converge (MaxIterations 2): icaFit:NotConverged
+%        by default, its message naming KeepUnconverged; with
+%        KeepUnconverged the warning of that id and the model as the fit
+%        left it (converged false, convergence.message, U * A = I,
+%        ordered, measured); a fit that converges is the same model under
+%        KeepUnconverged, bit for bit, without a warning
 %     2. projection: removing component k takes the matched source's
 %        mixing column out (|P m_j| / |m_j|) and leaves the others
 %        (|P m_i - m_i| / |m_i|), to 0.1 (the prototype: at most 0.042);
@@ -243,6 +249,46 @@ mR = icaFit(X, Fs=Fs, Method="rica", Device="gpu");
 [~, wid] = lastwarn;
 check(mR.options.Device == "cpu" && isempty(wid) && isequal(mR.U, mods.rica.U), ...
     'rica, Device "gpu": fitted on the CPU (rica takes no gpuArray), no warning, the CPU''s model');
+
+fprintf('\n== 1d. a fit that did not converge (KeepUnconverged) ==\n');
+skipNote();
+for meth = meths
+    msgE = "";
+    idE = '';
+    try
+        icaFit(X, Fs=Fs, Method=meth, MaxIterations=2);
+    catch ME
+        idE = ME.identifier;
+        msgE = string(ME.message);
+    end
+    check(strcmp(idE, 'icaFit:NotConverged') && contains(msgE, "did not converge") && contains(msgE, "KeepUnconverged") ...
+        && contains(msgE, "Keep a fit that did not converge"), ...
+        sprintf('%s: MaxIterations 2, KeepUnconverged off (default): icaFit:NotConverged, naming KeepUnconverged', meth));
+    lastwarn('');
+    wState = warning('off', 'icaFit:NotConverged');
+    mK = icaFit(X, Fs=Fs, Method=meth, MaxIterations=2, KeepUnconverged=true);
+    warning(wState);
+    [msgW, wid] = lastwarn;
+    check(strcmp(wid, 'icaFit:NotConverged') && contains(string(msgW), "kept") && ~mK.converged ...
+        && contains(mK.convergence.message, "did not converge") && ~contains(mK.convergence.message, "KeepUnconverged") ...
+        && mK.options.MaxIterations == 2, ...
+        sprintf('%s: KeepUnconverged true: the warning icaFit:NotConverged, the model with converged false and why', meth));
+    check(mK.nComponents == p && isequal(size(mK.U), [p p]) && all(isfinite(mK.U), 'all') ...
+        && max(abs(mK.U * mK.A - eye(p)), [], 'all') < 1e-10 && all(diff(mK.measures.varShare) <= 0) ...
+        && all(structfun(@(v) isequal(size(v), [p 1]), mK.measures)) && ~isequal(mK.U, mods.(meth).U), ...
+        sprintf('%s: the model kept is whole (U * A = I, ordered, measured) and not the converged one', meth));
+    if meth == "picard"
+        check(mK.convergence.value >= mK.convergence.threshold, ...
+            sprintf('picard: the gradient kept (%.2g) is not below Tolerance (%.2g)', mK.convergence.value, ...
+            mK.convergence.threshold));
+    end
+    lastwarn('');
+    mC = icaFit(X, Fs=Fs, Method=meth, KeepUnconverged=true);
+    [~, wid] = lastwarn;
+    check(mC.converged && mC.convergence.message == "" && isempty(wid) && isequal(mC.U, mods.(meth).U) ...
+        && isequal(mC.A, mods.(meth).A) && mods.(meth).convergence.message == "", ...
+        sprintf('%s: a fit that converges is the same under KeepUnconverged, bit for bit, no warning, message ""', meth));
+end
 
 fprintf('\n== 2. projection ==\n');
 skipNote();

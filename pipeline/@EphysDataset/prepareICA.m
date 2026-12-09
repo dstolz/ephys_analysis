@@ -32,7 +32,13 @@ function st = prepareICA(obj, opts)
 %   threshold (NaN = the method's own); a fit that does not reach it is
 %   the error icaFit:NotConverged. ICA.MaxIterations is icaFit's
 %   MaxIterations, the most iterations the fit may take before it is that
-%   error (NaN = the method's own). ICA.Device is icaFit's Device: "gpu"
+%   error (NaN = the method's own). ICA.KeepUnconverged is icaFit's
+%   KeepUnconverged: true keeps a fit that did not converge, as the fit
+%   left it (ST.converged false, the warning icaFit:NotConverged), cached
+%   and used as any other while it stays on and MaxIterations is the one
+%   it was fitted under (icaModelUsable); else it is fitted again (a new
+%   limit may converge; with KeepUnconverged off, that fit is the error
+%   again). ICA.Device is icaFit's Device: "gpu"
 %   runs picard's fit on the GPU when MATLAB has one it can use (else on
 %   the CPU, with a warning); the model records where it ran
 %   (options.Device). The sample must fit in memory: on Windows, its rows x
@@ -42,8 +48,9 @@ function st = prepareICA(obj, opts)
 %   ICA.FitSamples; it is never fitted on fewer rows than asked.
 %
 %   The state is kept in ds.ICAState and saved as
-%   <outputFolder>/<Name>_ica.mat (variable icaState, with fingerprint, key
-%   and nComponents beside it, which icaProblems reads without the model),
+%   <outputFolder>/<Name>_ica.mat (variable icaState, with fingerprint, key,
+%   nComponents, converged and maxIterations beside it, which icaProblems
+%   reads without the model),
 %   reused while its fingerprint matches: the reader, the recording files
 %   (names, modified times), the sample count, rate and channel count, the
 %   channels fitted, and ICA.Method, NumComponents, FitHighpassHz,
@@ -52,11 +59,13 @@ function st = prepareICA(obj, opts)
 %   icaSolverDefaults: the method's own fits the same model as NaN, so
 %   both keep the models fitted before the option existed, and their
 %   keys). Not the manual
-%   periods, MaxIterations, Device, Selection, LineHz or the Suggest_*
-%   rules: changing those keeps the model (the measures icaSuggest reads
-%   were taken at the LineHz of the fit; a fit stops where it converges,
-%   so the iteration limit only decides whether a slow one fails; the CPU
-%   and the GPU fit the same model up to rounding). ST.key names the
+%   periods, MaxIterations, KeepUnconverged, Device, Selection, LineHz or
+%   the Suggest_* rules: changing those keeps the model (the measures
+%   icaSuggest reads were taken at the LineHz of the fit; a fit stops where
+%   it converges, so the iteration limit only decides whether a slow one
+%   fails; the CPU and the GPU fit the same model up to rounding), all but
+%   a model that did not converge, which the two options decide on (above).
+%   ST.key names the
 %   model itself: optionsHash of the fingerprint, how it was made ("fit" or
 %   "given"), the channels fitted and U (a chain of optionsHash over U's
 %   rows, so to jsonencode's digits). A model fitted again (a deleted
@@ -124,7 +133,7 @@ function st = prepareICA(obj, opts)
 %
 %   ST fields: icaFit's model (schema, method, options, Fs, nSamples,
 %   nChannels, nComponents, rank, mean, U, A, converged, iterations,
-%   measures, channelShare) plus key, fingerprint, inputs (the fingerprint
+%   convergence, measures, channelShare) plus key, fingerprint, inputs (the fingerprint
 %   without the files' times, which a held state is compared with),
 %   channels (the recording channels fitted, U's columns), fit (segments,
 %   segmentSamples, samplesWanted, starts: each segment's first sample,
@@ -275,7 +284,7 @@ else
     end
     model = icaFit(X, Fs=Fs, Method=c.Method, NumComponents=c.NumComponents, Exclude=exclude, ...
         SegmentSamples=segLen, LineHz=c.LineHz, Tolerance=c.Tolerance, MaxIterations=c.MaxIterations, ...
-        Device=c.Device, ProgressFcn=fitProgress);
+        KeepUnconverged=c.KeepUnconverged, Device=c.Device, ProgressFcn=fitProgress);
     X = []; %#ok<NASGU> frees the sample
 end
 
@@ -289,18 +298,27 @@ st.fit = fit;
 st.seconds = toc(t0);
 st.created = string(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));
 obj.ICAState = st;
-fprintf('ICA of %s: %d component(s) over %d channel(s), in %.1f s%s (model %s).\n', obj.Name, ...
+converged = ~isfield(st, 'converged') || isempty(st.converged) || logical(st.converged(1));
+unconverged = '';
+if ~converged
+    unconverged = ', kept though the fit did not converge (ICA.KeepUnconverged)';
+end
+fprintf('ICA of %s: %d component(s) over %d channel(s), in %.1f s%s%s (model %s).\n', obj.Name, ...
     size(st.U, 1), nGood, st.seconds, onGPU(isfield(st, 'options') && isfield(st.options, 'Device') ...
-    && st.options.Device == "gpu"), key);
+    && st.options.Device == "gpu"), unconverged, key);
 if opts.Cache
     icaState = st; %#ok<NASGU> saved by name
     fingerprint = st.fingerprint; %#ok<NASGU> and, small, what icaProblems reads without the model
     key = st.key;
     nComponents = size(st.U, 1); %#ok<NASGU>
+    maxIterations = NaN;   % the limit a fit that did not converge stopped at (icaModelUsable)
+    if isfield(st, 'options') && isstruct(st.options) && isfield(st.options, 'MaxIterations')
+        maxIterations = st.options.MaxIterations;
+    end
     try
         outDir = fileparts(cacheFile);
         if ~isfolder(outDir); mkdir(outDir); end
-        save(cacheFile, 'icaState', 'fingerprint', 'key', 'nComponents');
+        save(cacheFile, 'icaState', 'fingerprint', 'key', 'nComponents', 'converged', 'maxIterations');
     catch ME
         warning('EphysDataset:prepareICA:Cache', ...
             'Could not save the ICA model of %s: %s', obj.Name, ME.message);

@@ -109,7 +109,9 @@ classdef ICAComponentsDialog < handle
     %   The window stays above the other windows (WindowStyle
     %   "alwaysontop") but is not modal: the app stays usable beside it, so
     %   its plot can be zoomed, panned and paged without hiding the window.
-    %   It does not block (no uiwait): OnSave saves.
+    %   It does not block (no uiwait): OnSave saves. A model whose fit did
+    %   not converge (ST.converged false: kept under ICA.KeepUnconverged,
+    %   icaFit) is shown as any other, and the line under the table says so.
     %   Cancel or closing it saves nothing. Fit again replaces the model
     %   and clears the ticks, since component numbers do not carry over to a
     %   new fit (a fit that gives the same model, the same key, keeps them).
@@ -853,6 +855,10 @@ classdef ICAComponentsDialog < handle
             if isfield(obj.State, 'rank') && isscalar(obj.State.rank); rk = double(obj.State.rank); end
             if isfinite(rk) && rk < nCh
                 t = t + sprintf(" (rank %d: the channels hold only %d independent signals)", rk, rk);
+            end
+            if isfield(obj.State, 'converged') && ~isempty(obj.State.converged) && ~logical(obj.State.converged(1))
+                t = t + ", kept though the fit did not converge (a source may be split over two components, " + ...
+                    "or two mixed in one: check them before removing any)";
             end
             r = obj.remove();
             t = t + sprintf(". %d ticked to remove, carrying %.1f%% of the fit sample's variance.", ...

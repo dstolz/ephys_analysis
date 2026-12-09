@@ -26,5 +26,6 @@ obj.ICAMaxIterDefaultCheckBox.Value = isnan(I.MaxIterations);
 if ~isnan(I.MaxIterations)
     obj.setControlValue(obj.ICAMaxIterField, I.MaxIterations, "ICA.MaxIterations");
 end
+obj.ICAKeepUnconvergedCheckBox.Value = logical(I.KeepUnconverged);
 obj.refreshICAPanel();
 end

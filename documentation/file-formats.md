@@ -719,8 +719,8 @@ which holds `H64LP_4x16.json` as a starting point.
   "Parallel":  { "Enabled", "MaxWorkers" },
   "Probe":     { "DefaultProbeFile", "WriteDefaultToManifest", "AutoAssign", "RuleSubjects", "RuleProbes" },
   "Reference": { "Mode", "BadLow", "BadHigh", "Local", "LocalAutoAssign", "LocalDefaultProbes", "LocalDefaultMaps" },
-  "ICA":       { "Enabled", "Method", "NumComponents", "FitHighpassHz", "FitSegmentSec", "FitSamples", "Tolerance", "MaxIterations", "Device", "Selection",
-                 "LineHz", "Suggest_Breadth", "Suggest_CarCorr", "Suggest_LineRatio", "Suggest_Kurtosis", "Suggest_ArtifactRatio" },
+  "ICA":       { "Enabled", "Method", "NumComponents", "FitHighpassHz", "FitSegmentSec", "FitSamples", "Tolerance", "MaxIterations", "KeepUnconverged",
+                 "Device", "Selection", "LineHz", "Suggest_Breadth", "Suggest_CarCorr", "Suggest_LineRatio", "Suggest_Kurtosis", "Suggest_ArtifactRatio" },
   "Behavior":  { "Enabled", "Search", "SearchDirs", "Match", "MaxStartOffsetMin", "Overwrite", "WriteFile",
                  "PairTrials", "AutoApprove", "TrialLine",
                  "DerivedEvents": [ { "Name", "Line", "Conditions", "Combine", "InDataset" }, ... ] },
@@ -895,9 +895,10 @@ so renaming a line never reads the recording again. Delete the file, or call
 
 Path: `<outputFolder>/<Name>_ica.mat`. Written by `EphysDataset.prepareICA` with
 a plain `save` when `ArtifactConfig.ICA.Enabled` is on and the model has been
-fitted. Four variables: `icaState`, the full state described below, and, beside it,
-`fingerprint`, `key` and `nComponents`, which `icaProblems` reads without loading
-the model. It is a record, not only a cache: the component
+fitted. Six variables: `icaState`, the full state described below, and, beside it,
+`fingerprint`, `key`, `nComponents`, `converged` and `maxIterations` (the
+iteration limit the fit ran under), which `icaProblems` reads without loading
+the model (a file written before the last two holds a fit that converged). It is a record, not only a cache: the component
 numbers in the manifest's [`ica` block](#dataset-manifest) are the model's, so
 keep the file with the manifest. The fields are those of `icaFit`'s model plus
 what `prepareICA` adds:
@@ -910,7 +911,7 @@ what `prepareICA` adds:
 | `nComponents`, `rank` | the components kept, and the numerical rank of the sample (the directions above it were fitted) |
 | `mean` | `[1 x nChannels]`, the fit rows' mean (subtracted by the fit, not by a read) |
 | `U`, `A` | the unmixing matrix `[nComponents x nChannels]` and the mixing matrix `[nChannels x nComponents]`, `A = pinv(U)`; components ordered by `measures.varShare`, largest first |
-| `converged`, `iterations`, `convergence` | `true` (a fit that did not converge is an error and is never saved); the iterations (`NaN` for Picard, which does not report them); `criterion`, `value` and `threshold` of the test applied |
+| `converged`, `iterations`, `convergence` | `true`, or `false` for a fit kept though it did not converge (`ICA.KeepUnconverged` on; with it off such a fit is an error and is never saved); the iterations (`NaN` for Picard, which does not report them); `criterion`, `value` and `threshold` of the test applied, and `message`, why the fit did not converge (`""` when it did; a model fitted before the field has none) |
 | `measures` | one `[nComponents x 1]` column each: `varShare`, `breadth`, `kurtosis`, `lineRatio`, `carCorr`, `artifactRatio`, `spikeBand` (a model fitted before `spikeBand` was added lacks it until it is fitted again) ([definitions](EphysDataset.md#the-measures-and-the-suggestion)) |
 | `channelShare` | `[nChannels x nComponents]`: the share of each channel's variance each component carries |
 | `key` | a hash (16 hexadecimal digits) of the fingerprint, how the model was made (`"fit"` or `"given"`), the channels fitted and the unmixing matrix `U`: what names the model itself. The manifest's `ica.model` is this |
@@ -922,7 +923,10 @@ what `prepareICA` adds:
 The fingerprint alone decides whether the file is reused without a fit. Another
 method or fit option, other channels fitted, or a recording written again fit
 again. The manual artifact periods, `Selection`, `LineHz` and the suggestion
-rules are not in the fingerprint: changing them keeps the model. A model fitted
+rules are not in the fingerprint: changing them keeps the model. Nor are
+`MaxIterations` and `KeepUnconverged`, but a model whose `converged` is `false`
+is reused only while `KeepUnconverged` is on and `MaxIterations` is the limit it
+ran under; otherwise it is fitted again. A model fitted
 again (the file deleted, `prepareICA(Refresh=true)`, another machine or MATLAB
 release) keeps its `key`, and the choice made on it, only if it reproduces `U`;
 any other has another `key` and the choice made on the old one is voided. A model given to `prepareICA`
@@ -972,7 +976,7 @@ AUX): the reference, and in the `.bin` the filled artifact periods, are those
 of the full-rate view. `fingerprint` is `jsonencode` of the schema, the
 signal's stamp (`EphysTraceSource.stamp`: the files read with their sizes and
 modified times, rows, channels, rate, the reference and the channels it is
-taken over, the ICA choice while components are, or will be, taken out (a hash of the model's key and the components, with the choice's source, the ICA options that decide the model, as its fingerprint takes them, and the channels fitted; while the first read is still to suggest the components, also `LineHz` and the `Suggest_*` rules. Not `MaxIterations`, `Device`, `Selection`, or once a choice is made `LineHz` and the rules: changing them keeps the model and the choice, and so the envelope), the `.bin`'s
+taken over, the ICA choice while components are, or will be, taken out (a hash of the model's key and the components, with the choice's source, the ICA options that decide the model, as its fingerprint takes them, and the channels fitted; while the first read is still to suggest the components, also `LineHz` and the `Suggest_*` rules. Not `MaxIterations`, `KeepUnconverged`, `Device`, `Selection`, or once a choice is made `LineHz` and the rules: changing them keeps the model and the choice, and so the envelope; a model kept though it did not converge is fitted again when the first two change, and its new key then changes the envelope's), the `.bin`'s
 type / scale / offset) and the block sizes; a file
 whose fingerprint differs, or that is not whole, is never read, and a new one
 is built in its place. A build writes `<file>.<token>.partial` and renames it

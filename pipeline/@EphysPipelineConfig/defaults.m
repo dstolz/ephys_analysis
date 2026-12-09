@@ -79,6 +79,7 @@ switch section
             'FitSamples',    i.FitSamples, ...    % rows wanted in the fit sample (at least 30 x channels^2 are used)
             'Tolerance',     i.Tolerance, ...     % convergence threshold of the fit; NaN = the method's own (picard 1e-7, rica 1e-6)
             'MaxIterations', i.MaxIterations, ... % iterations the fit may take before it fails; NaN = the method's own (picard 500, rica 1000)
+            'KeepUnconverged', i.KeepUnconverged, ... % keep a fit that did not converge, as it ended, instead of failing (its components may not be fully separated)
             'Device',        i.Device, ...        % "cpu" | "gpu": where picard's fit runs (gpu: Parallel Computing Toolbox, an NVIDIA GPU; rica always on the CPU)
             'Selection',     i.Selection, ...     % "manual" (pick the components in the app) | "auto" (take the suggestion)
             'LineHz',        i.LineHz, ...        % mains frequency the line-noise measure looks at (Hz)

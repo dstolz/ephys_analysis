@@ -9,7 +9,8 @@ function test_ICADiagram()
 %        the recording and the common reference, with its method,
 %        components, fit, picking rule and the controls that set them as
 %        its target (a convergence tolerance and an iteration limit only
-%        when set, not the method's own); the dataset's state (not reviewed / removed, by hand
+%        when set, not the method's own; "a fit that did not converge is
+%        kept" only with KeepUnconverged); the dataset's state (not reviewed / removed, by hand
 %        or suggested) from its properties only; each amplifier signal's
 %        head says whether it takes ICA from its <TYPE>_ICA tick, ahead of
 %        the reference; Sorting, Spikes and the .bin say they read denoised
@@ -19,7 +20,8 @@ function test_ICADiagram()
 %     4. EphysTraceSource: with components removed the key and stamp change
 %        with ICARemove; the source read "none" is the recording as
 %        stored, so its key does not; the ICA hash (appliedICA) changes
-%        with each fit option, not with Device, MaxIterations, Selection,
+%        with each fit option, not with Device, MaxIterations,
+%        KeepUnconverged, Selection,
 %        LineHz, the Suggest_* rules or a Tolerance that is the method's
 %        own, but with LineHz and the rules while the first read is still
 %        to suggest (Selection "auto", never reviewed); the envelope's
@@ -112,13 +114,15 @@ check(contains(htmlD, "rica, components: automatic") && contains(htmlD, "compone
     'the box names the method, the components, the fit and how components are picked');
 check(contains(htmlD, "data-nav=""ICAEnableCheckBox,ICAMethodDropDown,"), ...
     'a click on the box opens the ICA tab''s controls (ICAEnableCheckBox first)');
-cfgL = cfg1; cfgL.ICA.Tolerance = 1e-5; cfgL.ICA.MaxIterations = 2000;
+cfgL = cfg1; cfgL.ICA.Tolerance = 1e-5; cfgL.ICA.MaxIterations = 2000; cfgL.ICA.KeepUnconverged = true;
 htmlL = string(PipelineDiagram.detail(cfgL, d));
-check(~contains(htmlD, "convergence tolerance") && ~contains(htmlD, "iterations") ...
+check(~contains(htmlD, "convergence tolerance") && ~contains(htmlD, "iterations") && ~contains(htmlD, "did not converge") ...
     && contains(htmlL, "convergence tolerance 1e-05") && contains(htmlL, "at most 2000 iterations") ...
-    && contains(htmlD, "ICAToleranceField") && contains(htmlD, "ICAMaxIterField"), ...
-    ['the method''s own tolerance and iteration limit are not said; a value set is, and the box''s controls ' ...
-     'include their fields']);
+    && contains(htmlL, "a fit that did not converge is kept") ...
+    && contains(htmlD, "ICAToleranceField") && contains(htmlD, "ICAMaxIterField") ...
+    && contains(htmlD, "ICAKeepUnconvergedCheckBox"), ...
+    ['the method''s own tolerance and iteration limit, and KeepUnconverged off, are not said; a value set is, ' ...
+     'and the box''s controls include their fields']);
 check(contains(htmlD, "not reviewed: a run stops until components are picked"), ...
     'the active dataset with no choice: not reviewed');
 d.ICARemove = [1 2 3 7];
@@ -196,14 +200,15 @@ check(key2 ~= key1 && n2 == 2 && isfield(srcP.stamp(), 'ica'), ...
 check(~contains(srcN.key(), "|ica:") && ~isfield(srcN.stamp(), 'ica') && srcN.appliedICA() == "", ...
     'the source read none is the recording as stored: no ICA in its key');
 h2 = srcP.appliedICA();
-keeps = {'Device', "gpu"; 'MaxIterations', 2000; 'Selection', "auto"; 'LineHz', 50; 'Suggest_Breadth', 0.5; ...
-    'Suggest_Kurtosis', 4; 'Tolerance', icaSolverDefaults("rica").Tolerance};
+keeps = {'Device', "gpu"; 'MaxIterations', 2000; 'KeepUnconverged', true; 'Selection', "auto"; 'LineHz', 50; ...
+    'Suggest_Breadth', 0.5; 'Suggest_Kurtosis', 4; 'Tolerance', icaSolverDefaults("rica").Tolerance};
 kept = true;
 for k = 1:size(keeps, 1)
     kept = kept && appliedICAWith(srcP, keeps{k, 1}, keeps{k, 2}) == h2;
 end
 check(kept, ['components chosen: what keeps the model and the choice keeps the ICA hash (so the envelope): ' ...
-    'Device, MaxIterations, Selection, LineHz, the Suggest_* rules, a Tolerance that is the method''s own']);
+    'Device, MaxIterations, KeepUnconverged, Selection, LineHz, the Suggest_* rules, a Tolerance that is the ' ...
+    'method''s own']);
 fits = {'Method', "picard"; 'NumComponents', 3; 'FitHighpassHz', 2; 'FitSegmentSec', 2; 'FitSamples', 5000; ...
     'Tolerance', 1e-4};
 moved = h1 ~= h2;

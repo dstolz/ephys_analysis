@@ -83,7 +83,9 @@ if ~isempty(obj.TrialsEvents) && obj.TrialsEventsIdx == obj.SelectedDatasetIdx .
     obj.repairTrials("recorded");
 end
 if ~isempty(approved)
-    obj.refreshDatasetsTable();
+    obj.refreshDatasetsTable();   % also reads their kept lines again, for the Dataset boxes
+else
+    obj.refreshDatasetFacts(idx);   % "prefetched" in their Dataset box notes
 end
 
 msg = sprintf("Prefetch: digital lines of %d dataset(s) ready (%d read, %d already cached) in %s", ...

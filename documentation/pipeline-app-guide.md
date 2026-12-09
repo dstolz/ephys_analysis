@@ -98,6 +98,12 @@ Three ideas make the rest easy:
   bold row, is the one the single-dataset tools show: the trial pairing, the
   probe's excluded channels, the previews, Visualize and Review. Change it in
   the **Dataset** menu, in the **Dataset** box on a tab, or by clicking a row.
+  In a tab's **Dataset** box, each dataset has a mark and a short note on
+  that tab's work: ✓ done, ○ still to do, – nothing to do there. On the
+  Trials tab, for example, `○ rat12_260101_120000  (prefetched, pairing to
+  review)`. Hover over the box to see what its notes mean. The buttons
+  beside it step through the list: **◀** the dataset above, **▶** the one
+  below, **Next ○** the next one still to do on that tab.
 - **The manifest.** What you decide about one recording (its probe, its bad
   channels, the periods you marked, the trials you cut) is saved next to that
   recording, at once, in its manifest file. You never lose it by opening
@@ -120,7 +126,8 @@ Three ideas make the rest easy:
 3. **Trials.** Each recording's behavior file is matched to its trials. Name
    the digital lines if needed, then look at each dataset's pairing and press
    **Approve pairing**, or **Approve, next** to approve it and open the next
-   dataset that still needs a look. When a count does not match (a session started late,
+   dataset that still needs a look (marked ○ in the Dataset box; the note
+   also says whether its lines are already prefetched). When a count does not match (a session started late,
    say), cut the extra trials at the start or the end, then approve. **Auto
    approve when the counts match** approves the clean ones for you; a dataset
    whose trial times disagree with the session's clock is left for you to
@@ -546,6 +553,11 @@ See [Lab database](database.md) for the details.
   **ICA components...** (or **Fit ticked**) again. Unticking **Method's
   default** and leaving the number as shown changes nothing: the recording
   is not fitted again, and the components you picked stay.
+  If it still fails, or you want to see the components anyway, tick **Keep a
+  fit that did not converge** (under **Max iterations**) and press **ICA
+  components...** again. The fit then keeps its components as they are, and
+  the window says the fit did not converge. Some of them may be mixed, so
+  look at each one before you tick it for removal.
 - **A channel was switched off in RHX during a recording.** The recording is
   read as if that channel had been off from the start: its channels are the
   ones every file of the recording holds. **Dataset → View manifest...**

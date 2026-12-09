@@ -3,10 +3,11 @@ function onTrialsApproveNext(obj)
 %   Approves as Approve pairing does (onTrialsApprove), then makes active
 %   the next dataset in the Dataset box (the ticked datasets, or every
 %   dataset when none is ticked: selectedDatasetIndices) that has a trial
-%   source and no approved pairing, and loads it (onTrialsLoad). The search
-%   starts after the approved dataset and wraps around to the first. When
-%   no dataset is left to review, the approved one stays shown and the
-%   status bar says so.
+%   source and no approved pairing (the box marks it ○: datasetPickerItems),
+%   and loads it (onTrialsLoad). The search starts after the approved
+%   dataset and wraps around to the first (datasetsAfter), as the box's
+%   Next ○ does. When no dataset is left to review, the approved one stays
+%   shown and the status bar says so.
 if ~obj.onTrialsApprove("approved"); return; end
 done = obj.currentDataset().Name;
 cur = obj.SelectedDatasetIdx;
@@ -31,17 +32,7 @@ end
 function idx = toReview(obj, cur)
 %toReview  The datasets in the Dataset box, after CUR and wrapping around,
 %   that have a trial source and no approved pairing.
-list = reshape(obj.selectedDatasetIndices(), 1, []);
-k = find(list == cur, 1);
-if isempty(k); k = find(list > cur, 1) - 1; end   % CUR not listed: start after where it would be
-if isempty(k); k = numel(list); end
-list = [list(k + 1:end), list(1:k)];
-list(list == cur) = [];
-keep = false(size(list));
-for j = 1:numel(list)
-    d = obj.Project.Datasets(list(j));
-    keep(j) = trialSource(d, true) ~= "" ...
-        && (isempty(d.TrialPairing) || d.TrialPairing.status ~= "approved");
-end
-idx = list(keep);
+list = datasetsAfter(obj.selectedDatasetIndices(), cur);
+[~, states] = datasetPickerItems(obj, "trials", list);
+idx = list(states == "todo");
 end

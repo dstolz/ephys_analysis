@@ -41,7 +41,9 @@ function h = configHash(c, step, d)
 %   decide which components a dataset never reviewed gets: changing a rule
 %   while the same components are removed leaves the outputs current; nor
 %   Device, where the model is fitted (its key says which model it is),
-%   nor MaxIterations, which decides only whether a slow fit fails.
+%   nor MaxIterations, which decides only whether a slow fit fails, nor
+%   KeepUnconverged (a fit kept though it did not converge has a key of its
+%   own, from its U, which ICAModelKey carries once a choice is made on it).
 %   Nothing is fitted or read: the components are D's as they stand
 %   (ICARemove, ICAModelKey), so a run settles them first
 %   (EphysPipeline.prepareICAFor) and records the hash after it; the next
@@ -218,8 +220,10 @@ function p = icaPart(c, d)
 %   holds what came of it. Not Device either: it decides where the model
 %   is fitted, not which model (ModelKey names the one in force); nor
 %   MaxIterations: a fit stops where it converges, so the limit decides
-%   only whether a slow fit fails, not which model a fit gives. Only
-%   while ICA.Enabled is on.
+%   only whether a slow fit fails, not which model a fit gives; nor
+%   KeepUnconverged (a fit kept though it did not converge stopped at the
+%   limit, but its model has a key of its own, ModelKey). Only while
+%   ICA.Enabled is on.
 p = EphysDataset.icaModelOptions(c.ICA);   % the fields the section has, in the order they were always hashed
 p.Remove = d.ICARemove;
 p.ModelKey = d.ICAModelKey;

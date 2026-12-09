@@ -33,6 +33,14 @@ function refreshDatasetsTable(obj, opts)
 %   not there now (a disk or share not connected) reads "missing: <name>";
 %   a dataset without a probe of its own shows the config's default probe
 %   as "default: <name>" (EphysPipeline.probeFor).
+%
+%   What each dataset's files say (its sort, the files a step or a
+%   prefetch kept: datasetFileFacts) is read once per rebuild, for every
+%   dataset (and per row refresh, for those datasets), and kept
+%   (DatasetFileFacts): the Sorting cell and the status filter take it,
+%   and so do every tab's Dataset boxes, listed again at the end
+%   (refreshDatasetPickers), so a click on another dataset reads no file
+%   for the others.
 arguments
     obj (1,1) EphysPipelineApp
     opts.Datasets (1,:) double = []
@@ -41,6 +49,7 @@ obj.syncProjectEmptyState();
 if ~isempty(opts.Datasets)
     obj.refreshReviewDatasets(Datasets=opts.Datasets);   % the Review tab's rows of them too
     if refreshRows(obj, opts.Datasets)
+        obj.refreshDatasetPickers();   % their notes in every tab's Dataset box
         return
     end
 end
@@ -89,6 +98,10 @@ Sorting = strings(n, 1); Behavior = strings(n, 1); Tags = strings(n, 1); Vars = 
 AllTokens = repmat("-", n, numel(tokenNames));   % every pattern token (the filters use all)
 nMatched = 0;
 
+% What every dataset's files say, read once here (datasetFacts); a dataset
+% gone from the project leaves no entry behind.
+obj.DatasetFileFacts = containers.Map('KeyType', 'char', 'ValueType', 'any');
+Facts = datasetFacts(obj, 1:n, Read=true);
 for i = 1:n
     d = obj.Project.Datasets(i);
     if patternMsg == ""
@@ -98,7 +111,7 @@ for i = 1:n
             AllTokens(i, :) = vals;
         end
     end
-    c = datasetCells(obj, d);
+    c = datasetCells(obj, d, Facts(i));
     Name(i) = c.Name; AcqDate(i) = c.AcqDate; NumChannels(i) = c.NumChannels; Fs(i) = c.Fs;
     DurationMin(i) = c.DurationMin; Format(i) = c.Format; Probe(i) = c.Probe;
     Exclude(i) = c.Exclude; Sorting(i) = c.Sorting; Behavior(i) = c.Behavior; Tags(i) = c.Tags;
@@ -127,7 +140,7 @@ syncTagFilterItems(obj, sets);
 keep = keep & tagKeep;
 nActive = nActive + tagActive;
 % Status filter: the datasets in any ticked state; it counts as one filter.
-[statusKeep, statusActive] = statusFilter(obj, keep);
+[statusKeep, statusActive] = statusFilter(obj, keep, Facts);
 keep = keep & statusKeep;
 nActive = nActive + statusActive;
 
@@ -176,6 +189,7 @@ if n > 0
     obj.syncTabStrip();
 end
 obj.syncSourcePanel();
+obj.refreshDatasetPickers();   % what the files say, in every tab's Dataset box
 end
 
 
@@ -193,11 +207,14 @@ sets = arrayfun(@(d) d.Tags, obj.Project.Datasets, 'UniformOutput', false);
 [~, tagActive] = tagFilter(obj, sets, strings(numel(sets), 1));
 if tagActive; return; end
 syncTagFilterItems(obj, sets);   % a tag edit may add or drop one
-for i = idx(idx >= 1 & idx <= obj.Project.NumDatasets)
+idx = idx(idx >= 1 & idx <= obj.Project.NumDatasets);
+Facts = datasetFacts(obj, idx, Read=true);   % also of a row the token filters hide: its Dataset box notes
+for k = 1:numel(idx)
+    i = idx(k);
     r = find(T.DatasetIdx == i, 1);
     if isempty(r); continue; end   % hidden by the token filters: the next rebuild has it
     if ~strcmpi(T.Key(r), obj.Project.datasetKey(i)); return; end
-    c = datasetCells(obj, obj.Project.Datasets(i));
+    c = datasetCells(obj, obj.Project.Datasets(i), Facts(k));
     for f = string(fieldnames(c)).'
         T.(f)(r) = c.(f);
     end
@@ -210,9 +227,10 @@ done = true;
 end
 
 
-function c = datasetCells(obj, d)
+function c = datasetCells(obj, d, F)
 %datasetCells  The cells of dataset D's row that come from its metadata,
 %   probe, exclusions, sorted output, Epsych2 session, tags and variables.
+%   F: what D's files say (datasetFileFacts), for the Sorting cell.
 c = struct('Name', d.Name, 'AcqDate', "", 'NumChannels', d.NumChannels, 'Fs', d.Fs, ...
     'DurationMin', 0, 'Format', d.RecordingFormat, 'Probe', "-", 'Exclude', "-", ...
     'Sorting', "-", 'Behavior', "-", 'Tags', TagSet.toText(d.Tags, TagSet.DisplayDelimiter), ...
@@ -230,11 +248,10 @@ end
 if ~isempty(d.ExcludeChannels)
     c.Exclude = EphysDataset.formatChannelList(d.ExcludeChannels);
 end
-s = d.sortingStruct();
-if s.results_dir ~= "" && ~s.exists
-    c.Sorting = "missing: " + s.source;
-elseif s.results_dir ~= ""
-    c.Sorting = sortingCell(s);
+if F.sort.missing
+    c.Sorting = "missing: " + F.sort.source;
+elseif F.sort.there
+    c.Sorting = sortingCell(F.sort);
 end
 if d.BehaviorFile ~= "" && ~isfile(d.BehaviorFile)
     c.Behavior = "missing: " + fileName(d.BehaviorFile);
@@ -255,28 +272,20 @@ end
 end
 
 
-function txt = sortingCell(s)
-%sortingCell  The Sorting cell of a sort that is there (sortingStruct S):
-%   "auto: 12 good units" while the sorter's labels stand, "phy: 9 good
-%   units" once phy saved a label, merge or split (phyStatus.modified), the
-%   good units counted from the labels in use (labelCounts). A folder
-%   picked on the Sorting tab adds ", manual folder".
-n = EphysDataset.labelCounts(s.results_dir);
+function txt = sortingCell(S)
+%sortingCell  The Sorting cell of a sort that is there (datasetFileFacts'
+%   sort S): "auto: 12 good units" while the sorter's labels stand, "phy: 9
+%   good units" once phy changed it (S.curated: phy's labels in use, or a
+%   save that labeled, merged or split), the good units counted from the
+%   labels in use (S.good). A folder picked on the Sorting tab adds
+%   ", manual folder".
 txt = "auto";
-if curatedInPhy(s.results_dir, n); txt = "phy"; end
-if isfinite(n.good)
-    txt = txt + sprintf(": %d good unit", n.good);
-    if n.good ~= 1; txt = txt + "s"; end
+if S.curated; txt = "phy"; end
+if isfinite(S.good)
+    txt = txt + sprintf(": %d good unit", S.good);
+    if S.good ~= 1; txt = txt + "s"; end
 end
-if s.source == "manual"; txt = txt + ", manual folder"; end
-end
-
-
-function tf = curatedInPhy(resultsDir, n)
-%curatedInPhy  Whether phy changed the sort in RESULTSDIR: the labels in use
-%   are phy's (labelCounts N), or a save labeled, merged or split a cluster
-%   (phyStatus.modified). The Sorting cell then reads "phy", else "auto".
-tf = n.source == "phy" || EphysDataset.phyStatus(resultsDir).modified;
+if S.source == "manual"; txt = txt + ", manual folder"; end
 end
 
 
@@ -291,43 +300,44 @@ keys = reshape(string({cb.UserData}), 1, []);
 end
 
 
-function [keep, active] = statusFilter(obj, shown)
+function [keep, active] = statusFilter(obj, shown, Facts)
 %statusFilter  Which datasets the status filter keeps: those in any ticked
 %   state (datasetStatus). Only the rows the other filters SHOW (n x 1) are
-%   looked at, as each look reads files; the others are kept here, hidden
-%   anyway. ACTIVE: a box is ticked.
+%   looked at, as a look at a probe reads its file; the others are kept
+%   here, hidden anyway. FACTS: what every dataset's files say
+%   (datasetFileFacts), read by this rebuild. ACTIVE: a box is ticked.
 keep = true(numel(shown), 1);
 want = statusTerms(obj);
 active = ~isempty(want);
 if ~active; return; end
 for i = reshape(find(shown), 1, [])
-    keep(i) = any(ismember(datasetStatus(obj, obj.Project.Datasets(i)), want));
+    keep(i) = any(ismember(datasetStatus(obj, obj.Project.Datasets(i), Facts(i)), want));
 end
 end
 
 
-function states = datasetStatus(obj, d)
+function states = datasetStatus(obj, d, F)
 %datasetStatus  The states of dataset D the status filter tells apart, as keys:
 %   behavior   "nobehavior" no trial source (trialSource: no Epsych2 session,
 %                           or one not there now, and no TDT trial epocs)
 %              "unpaired"   a trial source, no trial pairing recorded
 %              "unapproved" a pairing recorded, not approved
 %   sorting    "unsorted"   no sorted output there (sortingStruct.exists)
-%              "uncurated"  sorted, phy has not changed it (curatedInPhy)
+%              "uncurated"  sorted, phy has not changed it
 %   probe      "noprobe"    no probe (EphysPipeline.resolveProbe: its own, a
 %                           rule's or the default), or its file not there
+%   F: what D's files say (datasetFileFacts: the trial source and the sort).
 states = strings(1, 0);
-if trialSource(d, true) == ""
+if F.trialSource == ""
     states(end+1) = "nobehavior";
 elseif isempty(d.TrialPairing)
     states(end+1) = "unpaired";
 elseif d.TrialPairing.status ~= "approved"
     states(end+1) = "unapproved";
 end
-s = d.sortingStruct();
-if ~s.exists
+if ~F.sort.there
     states(end+1) = "unsorted";
-elseif ~curatedInPhy(s.results_dir, EphysDataset.labelCounts(s.results_dir))
+elseif ~F.sort.curated
     states(end+1) = "uncurated";
 end
 f = EphysPipeline.resolveProbe(obj.Config.Probe, d);

@@ -1190,6 +1190,17 @@ with the dataset (`ICAState`) and never fits it again.
   method's own, 500 for Picard and 1000 for each of RICA's fits). A fit stops
   where it converges, so the limit changes no model that converged: it is not
   in the fingerprint, and changing it keeps the models already fitted.
+- **A fit that did not converge.** `ICA.KeepUnconverged` (`false` by default)
+  is `icaFit`'s `KeepUnconverged`. Off, such a fit is the error above and
+  nothing is kept. On, its model is kept as the fit left it, with
+  `st.converged` `false`, the reason in `st.convergence.message` and the warning
+  `icaFit:NotConverged`; it is cached and used as any other. Its components may
+  not be fully separated, so review them before removing any. Such a model is
+  used only while `KeepUnconverged` stays on and `MaxIterations` is the limit it
+  was fitted under: change the limit (it may then converge) or turn the option
+  off, and it is fitted again, which gives a new model with a key of its own and
+  voids the choice made on it. A model that converged is the same either way,
+  so the option is in no fingerprint or hash.
 - **CPU or GPU.** `ICA.Device` (`"cpu"`, the default, or `"gpu"`) is where
   Picard's fit runs, `icaFit`'s `Device` ([below](#on-the-gpu)). RICA always
   runs on the CPU. The model records where it ran (`options.Device`), and the
@@ -1254,8 +1265,13 @@ bundled folder removed), `Method="picard"` is the error `icaFit:NoPicard`, which
 says what to do; `"rica"` without the toolbox is `icaFit:NoRica`. See
 [Dependencies](README.md#dependencies).
 
-**Convergence is an error.** A fit that did not converge is `icaFit:NotConverged`;
-it is never a warning. Picard returns no flag, so `icaFit` works out Picard-O's
+**Convergence is an error, unless kept.** A fit that did not converge is
+`icaFit:NotConverged`, unless `KeepUnconverged=true`: then `icaFit` returns the
+model as the fit left it (the rotation after the last iteration; RICA goes on
+with its fits from the weights it reached), measured as any other, with
+`model.converged` `false`, why in `model.convergence.message` and the warning
+`icaFit:NotConverged`. RICA's weights singular stay an error either way: there is
+no rotation to keep. Picard returns no flag, so `icaFit` works out Picard-O's
 stopping quantity (the largest entry of the projected relative gradient) from the
 returned solution and compares it with the tolerance; `model.convergence` holds
 the value. For `rica` a convergence warning, the iteration limit, singular weights
@@ -1267,7 +1283,8 @@ that does not converge is fixed there by a larger iteration limit (2000, say,
 for a fit that was still getting closer), a larger tolerance (ten times at a
 time: Picard 1e-6, then 1e-5) or a larger fit sample. Picard's progress names
 the iteration and how close it is (*iteration 480 (at most 500), gradient
-3.1e-07 (done below 1e-07)*), which tells the two apart.
+3.1e-07 (done below 1e-07)*), which tells the two apart. Or, to review the
+components as the fit left them, set `ICA.KeepUnconverged` (above).
 
 **Rank.** The numerical rank is the number of principal directions of the
 centered sample whose RMS is above `RankTolerance` = `30 * nChan * eps` times the
@@ -1443,8 +1460,10 @@ modified times), sample count, rate and channel count, the channels fitted, and
 and `Tolerance` (only when it is set: not `NaN` and not the method's own, which
 fits the same model, so a model fitted before the option existed, with `NaN` or
 with the method's own typed in, is reused and keeps its key). Changing the manual artifact periods,
-`MaxIterations`, `Device`, `Selection`, `LineHz` or the `Suggest_*` rules keeps
-the model.
+`MaxIterations`, `KeepUnconverged`, `Device`, `Selection`, `LineHz` or the
+`Suggest_*` rules keeps the model, all but a model kept though its fit did not
+converge: that one is reused only while `KeepUnconverged` is on and
+`MaxIterations` is unchanged ([above](#the-fit)).
 
 The fingerprint alone decides whether the file is reused without a fit. The
 model's **key** names the model itself: a hash of the fingerprint, how the model
@@ -1785,7 +1804,7 @@ the rule:
 | `ReferenceBadLow`, `ReferenceBadHigh` | `0.3`, `2` | noise-floor band, as a multiple of the median across channels, outside which `suggestReferenceExclude` leaves a channel out of the reference, and `prepareBadChannels` marks it bad |
 | `LocalReference` | `false` | subtract the dataset's `LocalReferenceMap` before `Reference` ([local reference](#local-reference-a-channel-per-shank-or-probe)) |
 | `ExcludeBadChannels` | `false` | leave the [bad channels](#bad-channels) out of every step (`excludedChannels`) |
-| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `MaxIterations` (`NaN`: the method's own iteration limit, 500 for Picard, 1000 for RICA), `Device` (`"cpu"`; `"gpu"`: Picard's fit [on the GPU](#on-the-gpu)), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
+| `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read before the references: `Enabled` (`false`), `Method` (`"picard"`), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `MaxIterations` (`NaN`: the method's own iteration limit, 500 for Picard, 1000 for RICA), `KeepUnconverged` (`false`; `true` keeps a fit that did not converge, [The fit](#the-fit)), `Device` (`"cpu"`; `"gpu"`: Picard's fit [on the GPU](#on-the-gpu)), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
 | `Enabled` | `false` | `toBin` blanks, and `artifactIntervals` includes auto detections, only when true |
 | `Method` | `"rms"` | detector method |
 | `Threshold` | `9` | robust SDs (µV for microvolts/commonmode) |

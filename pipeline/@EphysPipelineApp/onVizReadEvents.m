@@ -14,4 +14,5 @@ closer = onCleanup(@() delete(dlg));
 obj.loadVizEvents(d.outputs(), true);
 obj.applyVizSettings("events");
 obj.Viewer.render();
+obj.refreshDatasetFacts(find(obj.Project.Datasets == d, 1));   % its lines kept: "prefetched" on the Trials tab's Dataset box
 end

@@ -35,6 +35,7 @@ if isempty(obj.TrialsEvents) || obj.TrialsEventsIdx ~= idx
         return
     end
     delete(closer);
+    obj.refreshDatasetFacts(idx);   % its lines are kept now: "prefetched" in its Dataset box note
 end
 try
     obj.TrialsSession = d.readBehavior();

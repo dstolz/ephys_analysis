@@ -43,9 +43,10 @@ row = 1;
 heading(cg, "Data", row);
 
 row = row + 1;
-lab(cg, "Dataset:", row);
-obj.VizDatasetDropDown = obj.datasetPicker(cg);
-obj.VizDatasetDropDown.Layout.Row = row; obj.VizDatasetDropDown.Layout.Column = [2 4];
+l = lab(cg, "Dataset:", row);
+l.VerticalAlignment = "top";   % beside the box, its ◀ ▶ Next ○ under it
+[obj.VizDatasetDropDown, dsBox] = obj.datasetPicker(cg, "visualize", Buttons="below");
+dsBox.Layout.Row = row; dsBox.Layout.Column = [2 4];
 
 row = row + 1;
 lab(cg, "Show:", row);
@@ -421,7 +422,7 @@ l.Layout.Column = [1 4];
 end
 
 
-function lab(parent, txt, row, col)
+function l = lab(parent, txt, row, col)
 %lab  A label at the given grid row (column 1 unless given).
 if nargin < 4; col = 1; end
 l = uilabel(parent, "Text", txt);

@@ -25,9 +25,12 @@ function p = icaProblems(obj)
 %     - ICARemove names a component the model does not have.
 %   Nothing is fitted, nothing is loaded into ICAState and the choice is
 %   not changed: when no model is held, only the small variables
-%   fingerprint, key and nComponents of <Name>_ica.mat are read (the whole
-%   state of a file written without them). The channels are the dataset's
-%   as they stand: a run settles the bad channels first.
+%   fingerprint, key, nComponents, converged and maxIterations of
+%   <Name>_ica.mat are read (the whole state of a file written without
+%   the first three). A model whose fit did not converge counts as no
+%   model while the options do not keep it (icaModelUsable): a run fits it
+%   again. The channels are the dataset's as they stand: a run settles the
+%   bad channels first.
 %
 %   The pipeline's plan and run check stop on these; toBin, detectSpikes,
 %   artifactIntervals and deriveSignals refuse to run on them
@@ -55,7 +58,7 @@ end
 st = icaStateAtHand(obj, c, false);
 if isempty(st)
     [~, ~, fp] = icaFingerprint(obj, c, true);
-    [key, nComp] = cachedSummary(obj, fp);   % "": no model yet, its key unknown until the fit
+    [key, nComp] = cachedSummary(obj, fp, c);   % "": no model yet, its key unknown until the fit
     if key == "" && ~obj.supportsRandomAccess()
         p(end + 1) = sprintf(['The ICA model of %s cannot be fitted: its reader cannot read a window ' ...
             'of the recording. Turn ICA off for it.'], obj.Name);
@@ -87,11 +90,13 @@ end
 end
 
 
-function [key, nComp] = cachedSummary(obj, fp)
+function [key, nComp] = cachedSummary(obj, fp, c)
 %cachedSummary  The key and component count of the model cached in
-%   <Name>_ica.mat when its fingerprint is FP, without the model: the
-%   small variables prepareICA saves beside icaState (the whole state of a
-%   file written without them). KEY "" when there is no such file.
+%   <Name>_ica.mat when its fingerprint is FP and the ICA options C may
+%   use it (icaModelUsable), without the model: the small variables
+%   prepareICA saves beside icaState (the whole state of a file written
+%   without them; a file without converged holds a fit that converged).
+%   KEY "" when there is no such file or model.
 key = "";
 nComp = NaN;
 f = fullfile(obj.outputFolder(), obj.Name + "_ica.mat");
@@ -101,7 +106,7 @@ end
 try
     w = warning('off', 'MATLAB:load:variableNotFound');
     restore = onCleanup(@() warning(w)); %#ok<NASGU>
-    S = load(f, 'fingerprint', 'key', 'nComponents');
+    S = load(f, 'fingerprint', 'key', 'nComponents', 'converged', 'maxIterations');
     if ~all(isfield(S, {'fingerprint', 'key', 'nComponents'}))
         C = load(f, 'icaState');
         if ~(isfield(C, 'icaState') && isstruct(C.icaState) && isscalar(C.icaState) ...
@@ -110,6 +115,13 @@ try
         end
         S = struct('fingerprint', C.icaState.fingerprint, 'key', C.icaState.key, ...
             'nComponents', size(C.icaState.U, 1));
+        if ~icaModelUsable(C.icaState, c); return; end
+    elseif isfield(S, 'converged')
+        maxIter = NaN;
+        if isfield(S, 'maxIterations'); maxIter = S.maxIterations; end
+        if ~icaModelUsable(struct('converged', S.converged, 'options', struct('MaxIterations', maxIter)), c)
+            return
+        end
     end
     if string(S.fingerprint) == fp
         key = string(S.key);

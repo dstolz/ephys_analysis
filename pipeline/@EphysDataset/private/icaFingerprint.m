@@ -16,7 +16,10 @@ function [inputs, ch, fp] = icaFingerprint(obj, c, ~)
 %   keeps the model and the choice made on it. Not the
 %   manual artifact periods (left out of the fit), MaxIterations (a fit
 %   stops where it converges, so the limit decides only whether a slow
-%   fit fails, never which model a fit that converged gives), Device (the CPU and the
+%   fit fails, never which model a fit that converged gives),
+%   KeepUnconverged (a fit that converged is the same either way; a model
+%   that did not converge is used only while the two keep it,
+%   icaModelUsable, and has a key of its own), Device (the CPU and the
 %   GPU fit the same model up to rounding: a model fitted on either is
 %   kept when it changes), Selection, LineHz or the Suggest_* rules:
 %   changing those keeps the model. A held state

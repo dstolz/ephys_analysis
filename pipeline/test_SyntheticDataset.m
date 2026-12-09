@@ -337,6 +337,35 @@ check(~app.TrialsPairing.countMismatch && app.TrialsPairing.nPaired == 5 - sum(c
 app.onTrialsApprove("approved");
 check(app.TrialsPairing.status == "approved" && contains(app.DatasetsTable.Data.Behavior(row2), "approved"), ...
     'Approve records the cuts in the manifest and the table shows it');
+% Each tab's Dataset box marks (✓ done, ○ to do) and notes every dataset for
+% its tab; ◀ ▶ step through the box, Next ○ goes to the next one still to do.
+done = char(10003); todo = char(9675);
+itemOf = @(dd, r) string(dd.Items{[dd.ItemsData{:}] == r});
+tr = app.TrialsDatasetDropDown;
+tr.DropDownOpeningFcn(tr, []);   % opening the list reads the active dataset's files again
+P1 = app.Project.Datasets(row1).TrialPairing;
+m1 = todo;
+if ~isempty(P1) && P1.status == "approved"; m1 = done; end   % Auto approve may have approved the clean one
+check(itemOf(tr, row2) == done + " " + names(row2) + "  (prefetched, pairing approved)" ...
+    && startsWith(itemOf(tr, row1), m1 + " " + names(row1) + "  (prefetched, ") ...
+    && all(arrayfun(@(r) startsWith(itemOf(app.SortDatasetDropDown, r), done + " " + names(r) + "  (") ...
+        && contains(itemOf(app.SortDatasetDropDown, r), ["sorted" "curated in phy"]), [row1 row2])) ...
+    && all(arrayfun(@(r) itemOf(app.SpkDatasetDropDown, r) == todo + " " + names(r) + "  (not detected)", [row1 row2])), ...
+    'the Dataset boxes note each dataset for their tab: Trials, the lines prefetched (both loaded) and the pairing approved (✓); Sorting, sorted (✓); Spikes, no spikes file yet (○)');
+ord = [app.SpkDatasetDropDown.ItemsData{:}];
+nav = app.SpkDatasetDropDown.UserData;
+app.selectDataset(ord(1));
+check(nav.Previous.Enable == "off" && nav.Next.Enable == "on" && nav.ToDo.Enable == "on", ...
+    'on the first dataset of the box: ◀ off, ▶ on, Next ○ on (the other one is still to do on the Spikes tab)');
+nav.Next.ButtonPushedFcn(nav.Next, []);
+check(app.SelectedDatasetIdx == ord(2) && all(arrayfun(@(dd) isequal(dd.Value, ord(2)), app.DatasetPickers)) ...
+    && nav.Previous.Enable == "on" && nav.Next.Enable == "off", ...
+    '▶ makes the dataset below active in every box; on the last one ▶ is off and ◀ on');
+nav.Previous.ButtonPushedFcn(nav.Previous, []);
+check(app.SelectedDatasetIdx == ord(1), '◀ makes the dataset above active');
+nav.ToDo.ButtonPushedFcn(nav.ToDo, []);
+check(app.SelectedDatasetIdx == ord(2) && contains(app.StatusBar.Text, names(ord(2)) + " is the next dataset still to do here"), ...
+    'Next ○ makes the next dataset still to do on its tab active and names it on the status bar');
 Sb = app.createSyntheticProject(appRoot, Preset="small", Scan=false);
 check(isempty(Sb) && app.Project.NumDatasets == 2, 'a non-empty folder is refused unless Overwrite is passed; the app keeps its project');
 

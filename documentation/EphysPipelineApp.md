@@ -355,7 +355,9 @@ places, and all of them always show the same one:
   every dataset, ticked or not, is under its **All datasets** submenu;
 - a **Dataset** box on the Trials, Probe, Artifacts, Sorting, Spikes and
   Visualize tabs. It lists the same ticked datasets (every dataset
-  when none is ticked), plus the active dataset if it is not ticked;
+  when none is ticked), plus the active dataset if it is not ticked,
+  each marked with how far that tab's work on it has gone, and has
+  buttons to step through them ([The Dataset boxes](#the-dataset-boxes));
 - a click on a row of the Review tab's **Datasets** table, which lists the
   same datasets with the state of their sorts (see [Review](#review));
 - a click on a row of the **Project table** (the active row is bold on light
@@ -379,6 +381,49 @@ that recording again by its folder.
 | Project: Tags... (and Dataset → Tags...) | the rows **selected** (highlighted) in the Project table, ticked or not, or the **active dataset** when none is selected |
 | Project: a click on a Tags cell | that row's dataset (it becomes the active one) |
 | Probe: Assign to all datasets | every dataset |
+
+### The Dataset boxes
+
+Each item of a tab's **Dataset** box is a mark, the dataset's name and a
+note on what that tab is for, e.g. `✓ rat12_260101_120000  (prefetched,
+pairing approved)` on the Trials tab. The mark:
+
+| Mark | Means |
+| --- | --- |
+| ✓ | done: what the tab is for is done for this dataset |
+| ○ | still to do |
+| – | nothing to do there (e.g. no trial source, on the Trials tab) |
+
+| Tab | ✓ when | The note |
+| --- | --- | --- |
+| Trials | the trial pairing is approved (– without a trial source) | `prefetched` (the digital lines are kept in `<Name>_events.mat`, or loaded on the tab) or `not prefetched`; then `pairing approved` (`(auto)` when **Auto approve when the counts match** did it), `pairing to review` (recorded, not approved) or `not paired` |
+| Probe | the dataset has a probe whose file is there | the probe's file name, `default: ...` (the default probe), `rule: ...` (a probe rule's), `missing: ...` (its file is not there) or `no probe`; then `N excluded` when channels are excluded |
+| Artifacts | the automatic detection (when on) is kept, and the ICA model (when ICA is on) is fitted with nothing for a run to stop on (– with both off and nothing detected) | `12 artifacts detected` (by a run or the precompute) or `not detected`; with ICA on, `ICA: 2 removed`, `ICA: none removed`, `ICA fitted` (no components chosen yet: the rules pick them on the first read), `ICA to review` or `ICA not fitted` |
+| Sorting | the dataset is sorted | `sorted: 12 good units`, `curated in phy: 9 good units` (once phy changed the sort); or `not sorted`, `sorting now`, `queued to sort`, `sorted output missing` (a pinned folder that is not there) |
+| Spikes | its spikes file is written | `detected 2026-12-01` (the day it was written) or `not detected` |
+| Visualize | every step switched on (sorting, signals, spikes) has its output (– with none on and nothing to show) | what there is to show over the recording: `sorted`, `signals`, `spikes`; an output of a step switched on that is not there yet reads `not sorted`, `no signals`, `no spikes`; `recording only` when there is nothing else |
+
+The box's tooltip says what its marks and notes mean. Beside the box (under
+it on the Artifacts and Visualize tabs) are three buttons:
+
+| Button | What it does |
+| --- | --- |
+| **◀** | makes the dataset above in the box active |
+| **▶** | makes the dataset below in the box active |
+| **Next ○** | makes active the next dataset in the box marked ○ (still to do on that tab); the search starts after the active dataset and wraps around. The status bar names it and how many more are left, or says none is |
+
+A button is grayed out when it has nowhere to go: **◀** on the first
+dataset, **▶** on the last, **Next ○** when no other dataset is marked ○.
+The Trials tab's **Approve, next** goes to the same dataset **Next ○** would.
+
+The marks and notes come from what the datasets hold and from the files in
+their output folders, read once for every dataset when the Project table is
+built (one listing of each output folder), and again for the active dataset
+when it changes, when you open its box, and after an action that writes one
+of those files (**Load**, **Prefetch ticked**, an ICA fit or choice, **Read
+events** on the Visualize tab). The end of a run rebuilds the table. A file
+written outside the app shows when the table is next rebuilt (**Scan**, or a
+change to its filters).
 
 ## Typical workflow
 
@@ -1237,7 +1282,7 @@ need a look here.
 | **Prefetch ticked** | reads and caches the digital lines of every ticked dataset that has a trial source ([Prefetching many datasets](#prefetching-many-datasets)) |
 | **Reset cuts** | shows the pairing without cuts: every trial with every interval in order. It writes nothing: the recorded cuts stay in the manifest until **Approve pairing** or **Mark unreviewed** |
 | **Approve pairing** / **Mark unreviewed** | `setTrialPairing(P, "approved" / "unreviewed")`: saves the shown cuts in the manifest, and rewrites an existing `<Name>_behavior.mat` with them (the status bar says so). Without that file, run the behavior step or press **Write behavior .mat** |
-| **Approve, next** | approves like **Approve pairing**, then makes active the next dataset in the Dataset box (the ticked datasets, or all when none is ticked) that has a trial source and no approved pairing, and loads it. The search starts after the approved dataset and wraps around; when none is left, the approved dataset stays shown and the status bar says so |
+| **Approve, next** | approves like **Approve pairing**, then makes active the next dataset in the Dataset box (the ticked datasets, or all when none is ticked) that has a trial source and no approved pairing (the next one marked ○, as the box's **Next ○** finds it), and loads it. The search starts after the approved dataset and wraps around; when none is left, the approved dataset stays shown and the status bar says so |
 | **Write behavior .mat** | `behaviorToMat(Pairing=P)` now, without running the step |
 | **Trial source to workspace** | loads the trial source into the base workspace: the associated Epsych2 session file as saved (`Data`, `Info`) as `epsych_<Name>`, or a TDT block's epoc stores (`TDTReader.readEpocs`, one element per store) as `epocs_<Name>`; an alert and the status bar give the variable's name. A variable of that name is replaced |
 | **Behavior to workspace** | loads the `behavior` struct of `<Name>_behavior.mat` (trials with the pairing columns, `info`, `meta`, `pairing`, ...) into the base workspace as `behavior_<Name>`, the same way. The file must exist: run the behavior step or press **Write behavior .mat** first |
@@ -1633,7 +1678,8 @@ and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
 | Components: number, **Automatic** | `ICA.NumComponents`: ticked (the default) is `NaN`, as many components as the rank of the fit sample (one per channel fitted when the channels are all independent); untick it to type a number, at most the channels fitted |
 | Fit high-pass (Hz) | `ICA.FitHighpassHz` (1; 0 = none): a zero-phase high-pass of the sample the model is fitted on, so that slow drifts do not steer the fit. The recording itself is not filtered: the components are removed from the broadband read |
 | Convergence tolerance: number, **Method's default** | `ICA.Tolerance`: the fit stops once its convergence measure is below it (Picard: the largest entry of its projected gradient; RICA: its gradient tolerance). Ticked (the default) is `NaN`, the method's own, which the field shows: 1e-7 for Picard, 1e-6 for RICA. Untick it to type a value. When a fit ends with *did not converge*, raise it ten times at a time (Picard: 1e-6, then 1e-5); a smaller value fits more closely and takes longer. Another value fits another model, and its components are picked again; the method's own, unticked and left as shown, is the same as ticked and keeps the model |
-| Max iterations: number, **Method's default** | `ICA.MaxIterations`: the most iterations the fit may take before it ends with *did not converge*. Ticked (the default) is `NaN`, the method's own, which the field shows: 500 for Picard, 1000 for RICA (for each of its fits). Untick it to type a whole number. When a fit ends with *did not converge* while its progress showed the gradient still falling toward the tolerance, raise it (2000, say); when the gradient had stopped falling, raise the tolerance instead. A fit stops where it converges, so changing it keeps the models already fitted, and the components picked on them; it only lets a slow fit run longer |
+| Max iterations: number, **Method's default** | `ICA.MaxIterations`: the most iterations the fit may take before it ends with *did not converge*. Ticked (the default) is `NaN`, the method's own, which the field shows: 500 for Picard, 1000 for RICA (for each of its fits). Untick it to type a whole number. When a fit ends with *did not converge* while its progress showed the gradient still falling toward the tolerance, raise it (2000, say); when the gradient had stopped falling, raise the tolerance instead. A fit stops where it converges, so changing it keeps the models already fitted, and the components picked on them; it only lets a slow fit run longer (a model kept by the box below is fitted again) |
+| **Keep a fit that did not converge** | `ICA.KeepUnconverged` (off by default). Off: a fit that ends with *did not converge* fails, and nothing is kept. On: its components are kept as the fit left them, with a warning, and reviewed and removed as any others; the **ICA components** window, the status line and **Fit ticked**'s alert say the fit did not converge. They may not be fully separated (one source split over two components, or two mixed in one), so check them before removing any. Such a model is fitted again when **Max iterations** changes or this is unticked; that gives a new model, and the components picked on the old one are picked again. A model that converged is the same either way |
 | Fit on: *CPU* / *GPU (NVIDIA graphics card)* | `ICA.Device` (`"cpu"` / `"gpu"`): where the Picard fit runs. CPU is the default. GPU runs it on the computer's NVIDIA graphics card through the Parallel Computing Toolbox, many times faster (a fit of minutes takes seconds). Where MATLAB finds no GPU it can use, the fit runs on the CPU and a warning says so. Off for RICA, which always fits on the CPU (the choice is kept). Changing it keeps the models already fitted: the CPU and the GPU fit the same model, to rounding ([On the GPU](EphysDataset.md#on-the-gpu)) |
 | Components picked: *By hand (a run stops until reviewed)* / *Automatically (suggestion rules)* | `ICA.Selection` (`"manual"` / `"auto"`). By hand: a run stops on a dataset whose components were never reviewed; open **ICA components...**, tick the ones to remove and **Save**. Automatically: a dataset never reviewed takes the components the suggestion rules pick (broad components that follow the average of the channels, and line noise, with the starting thresholds of the config's `ICA.Suggest_*` fields), saved in its manifest; a choice made by hand is kept. A model fitted again as another model (other settings, channels or recording) voids a choice made on the old one: with *By hand* the dataset is then not reviewed; with *Automatically* a voided suggestion is suggested again, but a voided choice made by hand is never replaced by a suggestion, and the dataset waits for you |
 | **ICA components...** | opens the [ICA components window](#ica-components) on the active dataset (on while ICA is enabled and a dataset is active) |
@@ -4729,7 +4775,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `startResourceMonitor.m`, `stopResourceMonitor.m`, `pollResourceMonitor.m`, `showResourceSample.m`, [`resource_monitor.ps1`](../pipeline/resource_monitor.ps1) | the Run tab's resource monitoring: launching and stopping the sampler, the timer reading it, the display |
 | `buildTrialsTab.m`, `onTrialsLoad.m`, `repairTrials.m`, `refreshTrialsView.m`, `refreshTrialsTable.m`, `refreshTrialsPlot.m`, `trialsColumnOrder.m`, `onTrialsTableMenu.m`, `onTrialsPlotMenu.m`, `onTrialsCutsChanged.m`, `syncTrialsCuts.m`, `onTrialsApprove.m`, `onTrialsApproveNext.m`, `onTrialsPrefetch.m`, `onTrialsWriteBehavior.m`, `onTrialsToWorkspace.m`, `onTrialsSettingsChanged.m`, `clearTrialsView.m`, `fillTrialsLines.m`, `setTrialsLineItems.m`, `syncTrialsButtons.m` | Trials tab |
 | `onScan.m`, `refreshDatasetsTable.m`, `onDatasetCellSelection.m`, `onSelectDatasets.m`, `onRefreshMetadata.m`, `onAssociateBehavior.m`, `onClearBehavior.m`, `onBrowseBehaviorDir.m`, `saveManifests.m` | Project tab (`saveManifests`: the manifests after a per-dataset edit, with an alert for one that could not be written) |
-| `selectDataset.m`, `currentDataset.m`, `populateDatasetPickers.m`, `refreshDatasetMenu.m`, `refreshDatasetPickers.m`, `datasetPicker.m`, `highlightDatasetRow.m` | the active dataset: Dataset menu, every tab's Dataset box, the highlighted table row |
+| `selectDataset.m`, `currentDataset.m`, `populateDatasetPickers.m`, `refreshDatasetMenu.m`, `refreshDatasetPickers.m`, `datasetPicker.m`, `onDatasetStep.m`, `refreshDatasetFacts.m`, `private/datasetPickerItems.m`, `private/datasetFacts.m`, `private/datasetFileFacts.m`, `private/datasetsAfter.m`, `highlightDatasetRow.m` | the active dataset: Dataset menu, every tab's Dataset box, the highlighted table row. [The Dataset boxes](#the-dataset-boxes): a box and its ◀ ▶ **Next ○** buttons (`datasetPicker`, `onDatasetStep`), its items' marks and notes per tab (`datasetPickerItems`), what each dataset's files say (`datasetFileFacts`: one listing of the output folder), kept by dataset key in `DatasetFileFacts` and shared with the Project table's Sorting cell and status filter (`datasetFacts`, read again by `refreshDatasetFacts`), the wrap-around order shared with **Approve, next** (`datasetsAfter`) |
 | `onViewManifest.m`; `pipeline/ManifestViewerApp.m` | Dataset menu → View manifest... and the viewer it opens |
 | `syncNotesPanel.m`, `onNotesEdited.m` | the Project tab's Notes panel: the active dataset's note read with `DatasetNotes` (the dataset and the text read kept in the box's `UserData`, text not saved yet saved first), an edit written with `DatasetNotes.setNote("dataset", ...)` |
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
@@ -4775,7 +4821,7 @@ trip, the unsaved marker, the Diagram of the loaded config and its refresh on ed
 chart of all the steps points at controls that exist and that clicking one opens its tab and marks
 them, the data-flow overview (its boxes and arrows, that no arrow runs through a box or shares a line
 with another source's and at most five cross, the reads a config leaves off, the arrows into a disabled
-step, the View preference and Layout turned off), the Run checklist ↔ tab sync and its Parallel controls, scan + selection ticks (the Sorting tab's phy lamp, its green **Open in phy (curated)** and the table's `phy: <n> good units` for a phy-curated sort)
+step, the View preference and Layout turned off), the Run checklist ↔ tab sync and its Parallel controls, the Dataset boxes' layout (the ◀ ▶ **Next ○** buttons beside each box, under it on the Artifacts and Visualize tabs), scan + selection ticks (the Sorting tab's phy lamp, its green **Open in phy (curated)**, the table's `phy: <n> good units` and the Sorting Dataset box's `✓ ... (curated in phy: 1 good unit)` for a phy-curated sort, the step buttons off with one dataset)
 (and the ticked datasets in the Dataset menu),
 the active dataset's highlight under the token filters, the Source settings panel (the active dataset's system: Intan's
 note, the Open Ephys and TDT options saved and pushed to the datasets, a TDT gain that is not a number refused, a TDT
@@ -4944,7 +4990,10 @@ previous dataset (and, with the tab open, loads the new one at once; opening
 it loads the recording with its sorted units drawn) and loads the Review tab;
 the Spikes preview runs; the Trials tab pairs the clean dataset, warns about
 the late-start one, resolves it with the expected cuts and records them on
-Approve; and a non-empty folder is refused unless `Overwrite` is passed.
+Approve; the Dataset boxes' marks and notes (Trials prefetched and approved,
+Sorting sorted, Spikes not detected) and their ◀ ▶ **Next ○** buttons (which
+are on, where each goes, the status bar's line); and a non-empty folder is
+refused unless `Overwrite` is passed.
 
 [`test_EphysTraceViewer.m`](../pipeline/test_EphysTraceViewer.m) checks the
 Visualize tab's viewer without the app, on a small universal-format recording

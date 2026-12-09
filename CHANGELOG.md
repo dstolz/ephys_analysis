@@ -335,6 +335,30 @@ says how to cut a release.
 
 ### Added
 
+- EphysPipelineApp: each tab's **Dataset** box (Trials, Probe, Artifacts, Sorting, Spikes, Visualize) marks every
+  dataset with how far that tab's work on it has gone (✓ done, ○ still to do, – nothing to do there) and a note:
+  Trials *prefetched* or not and how the pairing stands (*pairing approved*, *(auto)*, *pairing to review*, *not
+  paired*); Probe the probe (its own, a rule's, the default, *missing*) and the channels excluded; Artifacts the
+  artifacts detected and how ICA stands (*ICA: 2 removed*, *ICA to review*, *ICA not fitted*); Sorting *sorted* or
+  *curated in phy* with the good units, *sorting now*, *queued to sort*, *not sorted*; Spikes the day its spikes
+  file was written; Visualize what there is to show over the recording. The box's tooltip explains the marks.
+  Beside each box (under it on the Artifacts and Visualize tabs): **◀** and **▶** for the dataset above and below,
+  and **Next ○** for the next dataset still to do on that tab, wrapping around, as **Approve, next** does. What
+  the files say is read once per output folder (one listing) when the Project table is built, and again for the
+  active dataset when it changes, when its box opens and after an action that writes such a file; the Project
+  table's Sorting cell and status filter use the same reading. New: `datasetFileFacts`, `datasetFacts`,
+  `datasetPickerItems`, `datasetsAfter` (private), `refreshDatasetFacts`, `onDatasetStep`; `datasetPicker` takes
+  the tab and returns the box (`Buttons="right"` or `"below"`).
+- ICA denoising: **Keep a fit that did not converge** (`ICA.KeepUnconverged`, off by default) on the Artifacts
+  tab's ICA settings, under **Max iterations**. A fit that ends with *did not converge* was an error, and its
+  components were thrown away. With the box ticked they are kept as the fit left them, with the warning
+  `icaFit:NotConverged`, and are reviewed, saved and removed as any others; the ICA components window, the ICA
+  tab's status line and **Fit ticked**'s alert say the fit did not converge. Such a model is cached, and used
+  only while the box stays ticked and **Max iterations** is unchanged; otherwise it is fitted again (a new key:
+  the components picked on it are voided). A model that converged is the same either way, so no fingerprint,
+  output hash or envelope changes. New: `icaFit`'s `KeepUnconverged` option, `model.convergence.message`, and
+  `converged` and `maxIterations` saved beside the model in `<Name>_ica.mat`. The *did not converge* error names
+  the option, and **ICA components...** suggests it when a fit fails so.
 - EphysPipelineApp, Review tab: a **Shanks** row above the units table, as the Artifacts plot's: a button per shank
   of the sort in its color, and **All**. A shank toggled off leaves the units table and the units-per-shank,
   firing-rate and amplitude plots (their subtitles say *on shank 1*); the Summary counts every unit. The row keeps

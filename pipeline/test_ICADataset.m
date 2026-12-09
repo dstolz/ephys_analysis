@@ -31,7 +31,13 @@ function test_ICADataset()
 %        canUseGPU, else the warning icaFit:NoGPU), a bad value refused;
 %        ICA.MaxIterations reaching Picard's fit (a limit too low is
 %        icaFit:NotConverged naming the setting, a higher one gives the same
-%        model and key), kept out of the fingerprint, a bad value refused; the
+%        model and key), kept out of the fingerprint, a bad value refused;
+%        ICA.KeepUnconverged (MaxIterations 2): the fit kept with converged
+%        false and the warning, saved with converged and maxIterations
+%        beside it, reused held and from the file while the options keep
+%        it, fitted again (and the error) when it goes off, fitted again
+%        under another limit (it converges: the default model, the choice
+%        voided); a model that converged used whatever it says; the
 %        progress: a ProgressFcn of four arguments hears the phases
 %        ("sample", "fit") and done/total never goes back, and one that
 %        throws during the fit stops it with nothing kept
@@ -519,6 +525,73 @@ if usePicard()
         idB = ME.identifier;
     end
     check(strcmp(idB, 'EphysDataset:ICA:Bad'), 'ICA.MaxIterations not a whole number: EphysDataset:ICA:Bad');
+
+    % ICA.KeepUnconverged: a fit that did not converge kept, cached, and used only while the options keep it
+    dsK = EphysDataset(fitDir);
+    dsK.OutputDir = fullfile(root, 'outKeep');
+    setICA(dsK, struct('Enabled', true, 'Method', "picard", 'FitSamples', 4000, 'FitSegmentSec', 0.5, ...
+        'MaxIterations', 2, 'KeepUnconverged', true));
+    cacheK = fullfile(dsK.outputFolder(), dsK.Name + "_ica.mat");
+    lastwarn('');
+    stK = dsK.prepareICA();
+    [~, wid] = lastwarn();
+    S = load(cacheK, 'converged', 'maxIterations', 'key');
+    check(strcmp(wid, 'icaFit:NotConverged') && ~stK.converged && contains(stK.convergence.message, "did not converge") ...
+        && stK.options.MaxIterations == 2 && stK.key ~= stPic.key && isequal(dsK.ICAState.key, stK.key) ...
+        && isequal(S.converged, false) && S.maxIterations == 2 && S.key == stK.key ...
+        && ~contains(stK.inputs, "KeepUnconverged"), ...
+        ['ICA.KeepUnconverged on, MaxIterations 2: the fit is kept (converged false, the warning), held, and saved ' ...
+         'with converged and maxIterations beside it; its key is its own; the fingerprint has no KeepUnconverged']);
+    nFits = 0;
+    stK2 = dsK.prepareICA(ProgressFcn=@countProgress);
+    dsKN = EphysDataset(fitDir);
+    dsKN.OutputDir = dsK.OutputDir;
+    setICA(dsKN, struct('Enabled', true, 'Method', "picard", 'FitSamples', 4000, 'FitSegmentSec', 0.5, ...
+        'MaxIterations', 2, 'KeepUnconverged', true));
+    stKN = dsKN.prepareICA(ProgressFcn=@countProgress);
+    check(nFits == 0 && stK2.key == stK.key && stKN.key == stK.key && ~stKN.converged, ...
+        'a model kept though it did not converge is reused while the options keep it: held, and from <Name>_ica.mat');
+    dsK.ICARemove = 1;
+    dsK.ICARemoveSource = "manual";
+    dsK.ICAModelKey = stK.key;
+    check(isempty(dsK.icaProblems()), 'components chosen on the kept model: no problem');
+    setICA(dsK, struct('KeepUnconverged', false));
+    setICA(dsKN, struct('KeepUnconverged', false));
+    dsKN.ICARemove = 1;
+    dsKN.ICARemoveSource = "manual";
+    dsKN.ICAModelKey = stK.key;
+    pK = dsKN.icaProblems();   % nothing held: the cache's small variables say the model is not to be used
+    idK = '';
+    try
+        dsK.prepareICA();
+    catch ME
+        idK = ME.identifier;
+    end
+    check(strcmp(idK, 'icaFit:NotConverged') && isempty(pK) && dsK.ICAModelKey == stK.key, ...
+        ['KeepUnconverged turned off: the model held and cached is not used, the fit is made again and is the ' ...
+         'error; icaProblems sees no model to check the choice against (the run fits), and the choice stays']);
+    setICA(dsK, struct('KeepUnconverged', true, 'MaxIterations', NaN));
+    lastwarn('');
+    stK3 = dsK.prepareICA();
+    [~, wid] = lastwarn();
+    check(stK3.converged && stK3.key == stPic.key && strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') ...
+        && isempty(dsK.ICARemove) && dsK.ICAModelKey == "", ...
+        ['another limit (NaN: Picard''s 500) under KeepUnconverged: fitted again, it converges, the model of the ' ...
+         'default settings (its key), and the choice made on the kept model is voided']);
+    S = load(cacheK, 'converged', 'maxIterations');
+    nFits = 0;
+    setICA(dsK, struct('KeepUnconverged', false));
+    stK4 = dsK.prepareICA(ProgressFcn=@countProgress);
+    check(isequal(S.converged, true) && nFits == 0 && stK4.key == stPic.key, ...
+        'a model that converged is saved so, and used whatever KeepUnconverged says (no fit)');
+    setICA(dsK, struct('KeepUnconverged', 2));
+    idB = '';
+    try
+        dsK.prepareICA();
+    catch ME
+        idB = ME.identifier;
+    end
+    check(strcmp(idB, 'EphysDataset:ICA:Bad'), 'ICA.KeepUnconverged not true or false: EphysDataset:ICA:Bad');
 else
     fprintf('  (skipped: Picard is not on the path, usePicard)\n');
 end

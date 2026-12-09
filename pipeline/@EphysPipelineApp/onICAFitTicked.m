@@ -16,7 +16,9 @@ function onICAFitTicked(obj)
 %   and under Selection "auto" a dataset never reviewed takes the
 %   suggestion. The status line says how many models were fitted and read
 %   back, and how many datasets still need their components reviewed
-%   (icaReviewProblems); failures are listed in an alert. Cancel stops the
+%   (icaReviewProblems); failures are listed in an alert, and so are the
+%   models kept though their fit did not converge (ICA.KeepUnconverged on).
+%   Cancel stops the
 %   fit under way at its next report (nothing kept for that dataset) and
 %   the rest; the models finished so far stay kept.
 %
@@ -52,6 +54,7 @@ selection = string(obj.Config.ICA.Selection);
 n = numel(idx);
 nFitted = 0; nKept = 0;
 voided = strings(1, 0); review = strings(1, 0); failed = strings(1, 0);
+unconverged = strings(1, 0);   % models kept though their fit did not converge (ICA.KeepUnconverged)
 nNotDone = 0;   % datasets left when Cancel was pressed
 t0 = tic;
 dlg = uiprogressdlg(obj.Fig, "Title", dlgTitle, "Message", "Starting ...", "Cancelable", "on", "Value", 0);
@@ -82,6 +85,9 @@ for k = 1:n
     else
         nKept = nKept + 1;
     end
+    if isfield(st, 'converged') && ~isempty(st.converged) && ~logical(st.converged(1))
+        unconverged(end + 1) = d.Name; %#ok<AGROW>
+    end
     % prepareICA voided a choice made on another model (as onICAComponents tells it)
     hadChoice = ~isempty(before.remove) || before.source ~= "";
     hasChoice = ~isempty(d.ICARemove) || d.ICARemoveSource ~= "";
@@ -94,6 +100,7 @@ for k = 1:n
 end
 if isvalid(dlg); close(dlg); end
 obj.refreshICAPanel();   % the active dataset's model, and a choice voided or suggested
+obj.refreshDatasetFacts(idx);   % their models in the Artifacts tab's Dataset box notes
 closedWindow = closeICADialog(obj, Stale=true);   % a window on a model refitted here: its ticks would be saved on the old one
 try
     obj.refreshArtifactICA();   % the plot takes the active dataset's model as it now is
@@ -121,6 +128,11 @@ if ~isempty(voided)
     details(end + 1) = "Components chosen on another model (the model was fitted again with other settings, " + ...
         "channels or recording), so their choice is void: pick them again." + newline + "  " + ...
         strjoin(voided, newline + "  ");
+end
+if ~isempty(unconverged)
+    details(end + 1) = "Kept though the fit did not converge (Keep a fit that did not converge is ticked): " + ...
+        "their components may not be fully separated, so check them before removing any." + newline + "  " + ...
+        strjoin(unconverged, newline + "  ");
 end
 if ~isempty(failed)
     details(end + 1) = "Failed:" + newline + "  " + strjoin(failed, newline + "  ");

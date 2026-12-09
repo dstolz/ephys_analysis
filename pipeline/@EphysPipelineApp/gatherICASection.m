@@ -4,7 +4,8 @@ function I = gatherICASection(obj)
 %   control (FitSegmentSec, FitSamples, LineHz, the Suggest_* rules) keep
 %   their values. Automatic (components) is NumComponents NaN; Method's
 %   default (convergence tolerance) is Tolerance NaN, and Method's default
-%   (max iterations) is MaxIterations NaN.
+%   (max iterations) is MaxIterations NaN. Keep a fit that did not converge
+%   is KeepUnconverged.
 %
 %   See also applyICASection, refreshICAPanel, buildArtifactsTab.
 I = obj.Config.ICA;
@@ -28,4 +29,5 @@ I.MaxIterations = NaN;   % the method's own
 if ~obj.ICAMaxIterDefaultCheckBox.Value
     I.MaxIterations = obj.ICAMaxIterField.Value;
 end
+I.KeepUnconverged = logical(obj.ICAKeepUnconvergedCheckBox.Value);
 end

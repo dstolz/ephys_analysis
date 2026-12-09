@@ -255,7 +255,7 @@ end
 G = cfg.Signals;
 target = "ICAEnableCheckBox,ICAMethodDropDown,ICAComponentsAutoCheckBox,ICAComponentsField," + ...
     "ICAHighpassField,ICAToleranceDefaultCheckBox,ICAToleranceField,ICAMaxIterDefaultCheckBox," + ...
-    "ICAMaxIterField,ICADeviceDropDown,ICASelectionDropDown," + ...
+    "ICAMaxIterField,ICAKeepUnconvergedCheckBox,ICADeviceDropDown,ICASelectionDropDown," + ...
     "ICAComponentsButton,ICAFitTickedButton";
 if isnan(I.NumComponents)
     comps = "components: automatic";
@@ -275,6 +275,9 @@ if ~isnan(I.Tolerance)   % the method's own otherwise: not said, as before the o
 end
 if ~isnan(I.MaxIterations)   % the method's own otherwise: not said, as before the option
     lines(end+1) = sprintf("at most %d iterations", I.MaxIterations);
+end
+if I.KeepUnconverged   % off otherwise: not said, as before the option
+    lines(end+1) = "a fit that did not converge is kept";
 end
 if I.Device == "gpu" && I.Method == "picard"   % the CPU otherwise: not said, as before the option
     lines(end+1) = "fitted on the GPU";

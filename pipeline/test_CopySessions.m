@@ -358,6 +358,26 @@ classdef test_CopySessions < matlab.unittest.TestCase
                 NamePatterns="{SubjectID}_{Date:yyMMdd}", LogFcn=@(~) []), 'findCopySessions:BadPattern');
         end
 
+        function cancelStopsTheSearch(tc)
+            % CancelFcn is asked before each subject, folder listing and
+            % header read: true stops the search with findCopySessions:Canceled,
+            % never a list that is missing subjects.
+            tc.addPair("260916T110742", "260916_110907");
+            tc.addEpsych("SUBJ-ID-125", "260916T110742");
+            tc.addIntan("SUBJ-ID-125", "260916_110907");
+            tc.verifyError(@() tc.find(tc.Subj, "260916", CancelFcn=@() true), 'findCopySessions:Canceled');
+
+            logged = containers.Map('KeyType', 'double', 'ValueType', 'any');
+            firstDone = @() any(startsWith(string(logged.values), "SUBJ-ID-125,"));   % its summary line
+            tc.verifyError(@() tc.find("SUBJ-ID-12*", "260916", LogFcn=@(m) appendLog(logged, m), CancelFcn=firstDone), ...
+                'findCopySessions:Canceled');
+            tc.verifyFalse(any(startsWith(string(logged.values), tc.Subj + ",")), ...
+                "canceled after the first subject: the second is not listed");
+
+            T = tc.find(tc.Subj, "260916", CancelFcn=@() false);
+            tc.verifyEqual(T.Status, "paired");
+        end
+
         % ---------------------------------------------------------------- stitching
         function stitchMergesRowsInChronologicalOrder(tc)
             [e1, i] = tc.addPair("260916T110742", "260916_110907");

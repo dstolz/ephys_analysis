@@ -4,6 +4,9 @@ function onCopyFind(obj)
 %   findCopySessions takes them; blank is every subject. Paired rows are
 %   ticked; unpaired rows can be ticked by hand; ambiguous rows cannot be
 %   ticked.
+%   The progress dialog's Cancel stops the search at its next subject,
+%   folder or header (findCopySessions' CancelFcn) and leaves the table as
+%   it was. So does the dialog's loss (the app closed).
 
 subj = strtrim(string(obj.CopySubjectField.Value));
 what = subj;
@@ -19,7 +22,7 @@ if isempty(d1) || isnat(d1); d1 = d0; end
 obj.savePreferences();
 obj.CopyFindButton.Enable = "off";
 cleanup = onCleanup(@() set(obj.CopyFindButton, "Enable", "on"));
-dlg = uiprogressdlg(obj.Fig, "Title", "Find sessions", "Indeterminate", "on", ...
+dlg = uiprogressdlg(obj.Fig, "Title", "Find sessions", "Indeterminate", "on", "Cancelable", "on", ...
     "Message", sprintf("Listing %s on the source...", what));
 drawnow;
 try
@@ -32,10 +35,16 @@ try
         MaxLagTime=minutes(obj.CopyMaxLagField.Value), ...
         AmbiguityMargin=seconds(obj.CopyMarginField.Value), ...
         MinRecordingDuration=minutes(obj.CopyMinDurationField.Value), ...
-        LogFcn=@(m) obj.copyLog(m));
+        LogFcn=@(m) obj.copyLog(m), CancelFcn=@() cancelAsked(dlg));
     close(dlg);
 catch ME
     if isvalid(dlg); close(dlg); end
+    if strcmp(ME.identifier, 'findCopySessions:Canceled')
+        if ~isvalid(obj) || ~isvalid(obj.Fig); return; end   % the app was closed
+        obj.copyLog("Find sessions canceled; the list is unchanged.");
+        obj.setStatus("Find sessions canceled: the list is unchanged.", "Press Find sessions to search again.");
+        return
+    end
     obj.reportFailure("Find sessions", "find the sessions", what, ME, ...
         "check that the source drive is mounted and the recording and Epsych2 roots are right, then press Find sessions again", Where="copy");
     obj.setStatus("Find sessions failed: " + string(ME.message), "Check the roots (is the source drive mounted?).");
@@ -54,4 +63,12 @@ if nAmb > 0
     hint = sprintf("%d ambiguous row(s) cannot be copied; pair them by hand.", nAmb);
 end
 obj.setStatus(sprintf("Copy: %s", obj.CopySummaryLabel.Text), hint);
+end
+
+
+function tf = cancelAsked(dlg)
+%cancelAsked  True once the dialog's Cancel was pressed, or the dialog is gone.
+%   The drawnow lets a click on Cancel reach the dialog between header reads.
+drawnow limitrate;
+tf = ~isvalid(dlg) || dlg.CancelRequested;
 end

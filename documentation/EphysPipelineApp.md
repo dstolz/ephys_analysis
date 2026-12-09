@@ -522,7 +522,9 @@ end
 ```
 
 `findCopySessions` errors with `findCopySessions:RootNotFound` when a root is
-not a folder (the source drive is not mounted, say). `copySessions` is a dry
+not a folder (the source drive is not mounted, say), and with
+`findCopySessions:Canceled` once its `CancelFcn` (asked before each subject,
+folder and header read) returns true. `copySessions` is a dry
 run unless `DryRun=false`. It copies `recording_only` and `epsych_only` rows
 only with `IncludeUnpaired=true`, never copies an ambiguous row, and with
 `MinQuietTime` skips a row whose source changed less than that long ago.
@@ -534,7 +536,7 @@ only with `IncludeUnpaired=true`, never copies an ambiguous row, and with
 | Max lead (min), Max lag (min) | an ePsych file is a candidate for a recording when it starts no more than *lead* before it (default 10) and no more than *lag* after it (default 2, for clock skew) |
 | Ambiguity margin (s) | default 30; see below |
 | Min duration (min) | default 2. A recording shorter than this is never paired; see below. 0 pairs every recording |
-| Find sessions | pair by name, using the **Duration** of each recording (from its headers: Intan `.rhd` headers and `.dat` sizes, the Open Ephys sample counts of every recording in the session) for the minimum; then read the **Trials** (elements of the ePsych file's `Data`) of the listed sessions. A header that cannot be read is logged and leaves the cell blank. **Format** says which reader reads the folder (Intan, Open Ephys, Binary; blank when none does) |
+| Find sessions | pair by name, using the **Duration** of each recording (from its headers: Intan `.rhd` headers and `.dat` sizes, the Open Ephys sample counts of every recording in the session) for the minimum; then read the **Trials** (elements of the ePsych file's `Data`) of the listed sessions. A header that cannot be read is logged and leaves the cell blank. **Format** says which reader reads the folder (Intan, Open Ephys, Binary; blank when none does). **Cancel** in its progress window stops the search at the next subject, folder or header, and leaves the table as it was |
 | Verify | checked once a session has been copied. `size`: every copy has its source's size and modified time (to 2 s): robocopy gives a file its full size as soon as it starts it and the source's time only once it has finished it, so the size alone would pass a file stopped part way; `hash`: also a SHA-256 checksum of the source and the copy (reads every file twice more, in the engine), not read again for a session whose manifest already records matching checksums |
 | If it exists | a destination folder that exists, is not empty and does not match the source (by size and time): `resume` (default) completes it, copying only the files that are missing or differ; `skip` leaves it alone; `error` reports it as `failed`. One that already matches is reported `already_present`. A file that is not in the source is never touched. A row whose session folder already holds another behavior file (the other pairing's: stitched against not stitched) fails whatever this says: remove that file by hand to copy the row |
 | Stitch selected rows | merges the selected rows (click, then Ctrl- or Shift-click) into one `stitched` session: they must hold exactly one recording folder and at least two ePsych files. See [Stitching](#stitching-epsych-files) |

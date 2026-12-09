@@ -114,7 +114,8 @@ Three ideas make the rest easy:
 ## A typical session
 
 1. **Copy** (only if the recordings are still on the lab's storage). Find the
-   day's sessions, check that each recording has its behavior file, press
+   day's sessions (a long search stops when you press **Cancel** in its
+   progress window), check that each recording has its behavior file, press
    **Preview (dry run)**, then **Copy selected**. The copy runs in the
    background; the copied sessions open as the project when it is done.
    To spend less time waiting later, tick what to get ready on the

@@ -77,6 +77,9 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %     MinRecordingDuration  duration, shorter recordings are not paired
 %                      (default minutes(2); 0 pairs every recording)
 %     LogFcn          function handle taking one string (default: print it)
+%     CancelFcn       @() logical, asked before each subject, each subject
+%                     folder listing and each header read; true stops the
+%                     search (error findCopySessions:Canceled). Default: never
 %
 %   T has one row per recording folder plus one per ePsych file left
 %   unpaired, sorted by subject, then by time:
@@ -110,7 +113,9 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %   RecordingRoots folder is not a folder (e.g. the source drive is not
 %   mounted), with findCopySessions:BadPattern when a name pattern cannot
 %   give a subject and a start time, and with findCopySessions:BadSubject
-%   when a subject holds a character a folder name cannot (\ / : " < > |).
+%   when a subject holds a character a folder name cannot (\ / : " < > |),
+%   and with findCopySessions:Canceled once CancelFcn returns true (no
+%   rows are returned: a list missing some subjects would look complete).
 %   A missing subject folder under an existing root is logged and treated
 %   as empty; so is a subject pattern that matches no folder.
 %
@@ -139,6 +144,7 @@ arguments
     opts.AmbiguityMargin (1,1) duration {mustBeNonnegativeDuration} = seconds(30)
     opts.MinRecordingDuration (1,1) duration {mustBeNonnegativeDuration} = minutes(2)
     opts.LogFcn = []
+    opts.CancelFcn = []
 end
 
 logFcn = opts.LogFcn;
@@ -165,6 +171,7 @@ ids = resolveSubjects(spec, [opts.EpsychRoot, opts.RecordingRoots], logFcn);
 T = emptySessions();
 skipped = table(strings(0, 1), strings(0, 1), 'VariableNames', {'Path', 'Reason'});
 for subj = ids.'
+    stopIfCanceled(opts);
     [Ts, Ss] = subjectSessions(subj, day0, day1, opts, logFcn);
     T = [T; Ts];                   %#ok<AGROW>
     skipped = [skipped; Ss];       %#ok<AGROW>
@@ -228,6 +235,7 @@ end
 % --- recording folders --------------------------------------------------------------
 iDir = strings(0, 1); iTime = NaT(0, 1);
 for root = opts.RecordingRoots
+    stopIfCanceled(opts);
     nDir = fullfile(root, subjID);
     if ~isfolder(nDir)
         logFcn(sprintf("No recording folder for %s: %s", subjID, nDir));
@@ -262,6 +270,7 @@ iDir = iDir(keepI); iTime = iTime(keepI);
 iDur = duration(NaN(numel(iDir), 1), 0, 0, 'Format', 'hh:mm:ss');
 iKind = strings(numel(iDir), 1);
 for i = 1:numel(iDir)
+    stopIfCanceled(opts);
     [iDur(i), iKind(i), msg] = recordingDuration(iDir(i), opts.ReaderOptions);
     if msg ~= ""; logFcn(sprintf("Could not read the headers of %s: %s", iDir(i), msg)); end
 end
@@ -322,6 +331,7 @@ end
 % --- trial count, for the listed rows only ------------------------------------------
 for k = 1:height(T)
     if T.EpsychFile(k) ~= ""
+        stopIfCanceled(opts);
         [T.EpsychTrials(k), msg] = epsychTrials(T.EpsychFile(k));
         if msg ~= ""; logFcn(sprintf("Could not read the ePsych file %s: %s", T.EpsychFile(k), msg)); end
     end
@@ -343,6 +353,14 @@ end
 bad = spec(contains(spec, ["\", "/", ":", """", "<", ">", "|"]) | ismember(spec, [".", ".."]));
 if ~isempty(bad)
     error('findCopySessions:BadSubject', 'Not a subject ID or pattern: %s', bad(1));
+end
+end
+
+
+function stopIfCanceled(opts)
+%stopIfCanceled  Error findCopySessions:Canceled once opts.CancelFcn returns true.
+if ~isempty(opts.CancelFcn) && opts.CancelFcn()
+    error('findCopySessions:Canceled', 'The search for sessions was canceled.');
 end
 end
 

@@ -2,8 +2,10 @@ function buildRunTab(obj)
 %buildRunTab  Run the whole pipeline: step checklist (with how many
 %   background Kilosort4 runs go at once, Sorting.MaxConcurrent, the GPUs
 %   they share, Sorting.Devices, and whether the Run queues the waiting
-%   ones with the monitor instead of waiting), validate / plan,
-%   run / dry run / cancel, progress bars, validation issues, results,
+%   ones with the monitor instead of waiting); under the checklist, and in
+%   view however far it is scrolled, the selection and the buttons in the
+%   order they are used (Validate config and Show plan, Rehearse, Run
+%   pipeline with Cancel beside it); progress bars, validation issues, results,
 %   merged log and the background Kilosort4 runs being monitored (Stop
 %   runs... stops running ones, Stop queue drops the queued ones). A diagram
 %   of the run's steps (the one underway highlighted, each with its
@@ -28,10 +30,16 @@ g.Padding     = [10 10 10 10];
 %(the Validate / Plan / Run buttons have their own callbacks; checklist ticks mirror the step tabs)
 
 % --- steps checklist ---------------------------------------------------------
+% The checklist (sg) over the selection line and the buttons (ag). Only the
+% checklist scrolls, so the buttons stay in view in the default window, which
+% is too short for both.
 steps = uipanel(g, "Title", "Steps (same switches as on each tab)");
 steps.Layout.Row = 1; steps.Layout.Column = 1;
-sg = uigridlayout(steps, [19 1]);
-sg.RowHeight = [repmat({'fit'}, 1, 18), {'1x'}];
+og = uigridlayout(steps, [2 1], "Padding", [0 0 0 0], "RowSpacing", 0);
+og.RowHeight = {'1x', 'fit'}; og.ColumnWidth = {'1x'};
+sg = uigridlayout(og, [14 1]);
+sg.Layout.Row = 1; sg.Layout.Column = 1;
+sg.RowHeight = [repmat({'fit'}, 1, 13), {'1x'}];
 sg.Scrollable = "on";   % a short window scrolls the checklist instead of squeezing it
 % A red banner while the Sorting tab's "Dry run" box is ticked (syncRunBanner): that box stays on between runs,
 % and a run that only writes the sorting run files looks like one that sorted.
@@ -85,21 +93,34 @@ obj.RunAnalysisCopyCheckBox = uicheckbox(sg, "Text", "Copy files for the analysi
     "Needs a destination chosen in that window once, and Copy outputs on copy, not move.", ...
     "ValueChangedFcn", @(~,~) obj.onConfigChanged());
 obj.RunAnalysisCheckBox  = uicheckbox(sg, "Text", "Analysis: figures and report", "ValueChangedFcn", @(src,~) mirror(obj, "AnaEnableCheckBox", src.Value));
-obj.RunSelectionLabel =uilabel(sg, "Text", "Selection: no project is loaded. Scan one on the Project tab.", "WordWrap", "on", "FontColor", [0.3 0.3 0.3]);
-obj.RunValidateButton = uibutton(sg, "Text", "Validate config", "ButtonPushedFcn", @(~,~) obj.onValidate());
-obj.RunPlanButton     = uibutton(sg, "Text", "Show plan", "ButtonPushedFcn", @(~,~) obj.onPlan(), ...
+
+% --- the selection and the buttons, under the checklist ----------------------
+% What a run takes, then the buttons in the order they are used: the two that
+% only look (Validate config, Show plan: nothing runs), Rehearse, then Run
+% pipeline with Cancel, which stops a run or a rehearsal, last. The first and
+% last rows share their two column widths, so the buttons line up. The icons
+% are the toolbar's for the same commands.
+ag = uigridlayout(og, [4 1], "Padding", [10 10 10 6], "RowSpacing", 6);
+ag.Layout.Row = 2; ag.Layout.Column = 1;
+ag.RowHeight = {'fit', 30, 30, 36}; ag.ColumnWidth = {'1x'};
+obj.RunSelectionLabel =uilabel(ag, "Text", "Selection: no project is loaded. Scan one on the Project tab.", "WordWrap", "on", "FontColor", [0.3 0.3 0.3]);
+vg = uigridlayout(ag, [1 2], "Padding", [0 0 0 0], "ColumnSpacing", 6);
+vg.ColumnWidth = {'1x', 104};
+obj.RunValidateButton = uibutton(vg, "Text", "Validate config", "Icon", buttonIcon("validate"), ...
+    "Tooltip", "Check the settings and list what is wrong with them under Issues (Validate). Nothing is run and nothing is written.", ...
+    "ButtonPushedFcn", @(~,~) obj.onValidate());
+obj.RunPlanButton     = uibutton(vg, "Text", "Show plan", "Icon", buttonIcon("plan"), "ButtonPushedFcn", @(~,~) obj.onPlan(), ...
     "Tooltip", "List what a run would do for each dataset and step, in the results table. Nothing is run and nothing is written.");
-obj.RunDryButton = uibutton(sg, "Text", "Rehearse (no files)", "ButtonPushedFcn", @(~,~) obj.runPipeline(DryRun=true), ...
+obj.RunDryButton = uibutton(ag, "Text", "Rehearse (no files)", "Icon", buttonIcon("rehearse"), "ButtonPushedFcn", @(~,~) obj.runPipeline(DryRun=true), ...
     "Tooltip", ["Go through the steps without writing output files, to see how a run would go. Not a plan: the steps do run." ...
     "The Sorting step still writes its run files (config and script) and does not sort."]);
-bg = uigridlayout(sg, [1 2]);
-bg.Padding = [0 0 0 0]; bg.ColumnWidth = {'1x', 'fit'};
-obj.RunButton = uibutton(bg, "Text", "Run pipeline", ...
+bg = uigridlayout(ag, [1 2], "Padding", [0 0 0 0], "ColumnSpacing", 6);
+bg.ColumnWidth = {'1x', 104};
+obj.RunButton = uibutton(bg, "Text", "Run pipeline", "Icon", buttonIcon("run"), ...
     "ButtonPushedFcn", @(~,~) obj.runPipeline());
-obj.RunCancelButton = uibutton(bg, "Text", "Cancel", "Enable", "off", ...
+obj.RunCancelButton = uibutton(bg, "Text", "Cancel", "Icon", buttonIcon("stop"), "Enable", "off", ...
+    "Tooltip", "Stop the run, or the rehearsal, after the current dataset.", ...
     "ButtonPushedFcn", @(~,~) obj.onCancelRun());
-sg.RowHeight([obj.RunValidateButton.Layout.Row, obj.RunPlanButton.Layout.Row, obj.RunDryButton.Layout.Row]) = {30};
-sg.RowHeight{bg.Layout.Row} = 36;
 
 % --- resource use, under the Steps panel (sampled every 2 s by a small idle-priority process outside MATLAB)
 obj.RunMonitorPanel = uipanel(g, "Title", "Resource use");
@@ -173,10 +194,10 @@ ksg = uigridlayout(right, [1 3], "Padding", [0 0 0 0], "ColumnSpacing", 6);
 ksg.Layout.Row = 9; ksg.Layout.Column = [1 3];
 ksg.ColumnWidth = {'1x', 'fit', 'fit'}; ksg.RowHeight = {30};
 obj.RunKSLabel = uilabel(ksg, "Text", "Background sorting runs: none.", "FontColor", [0.4 0.4 0.4]);
-obj.RunKSStopRunsButton = uibutton(ksg, "Text", "Stop runs...", "Enable", "off", ...
+obj.RunKSStopRunsButton = uibutton(ksg, "Text", "Stop runs...", "Icon", buttonIcon("stop"), "Enable", "off", ...
     "Tooltip", "Stop background sorting runs that are going; what they wrote so far stays. Their rows turn canceled.", ...
     "ButtonPushedFcn", @(~,~) obj.onStopKSRuns());
-obj.RunKSStopQueueButton = uibutton(ksg, "Text", "Stop queue", "Enable", "off", ...
+obj.RunKSStopQueueButton = uibutton(ksg, "Text", "Stop queue", "Icon", buttonIcon("stop"), "Enable", "off", ...
     "Tooltip", "Drop the queued sorting runs that have not started. Runs already going carry on.", ...
     "ButtonPushedFcn", @(~,~) obj.onStopKSQueue());
 
@@ -191,7 +212,7 @@ obj.RunTransferBar = uigridlayout(p, [1 2], "Padding", [0 0 0 0], "ColumnSpacing
 obj.RunTransferBar.RowHeight = {'1x'};
 obj.RunTransferBar.ColumnWidth = {0, '1x'};
 uipanel(obj.RunTransferBar, "BorderType", "none", "BackgroundColor", [0.25 0.55 0.85]);
-obj.RunTransferStopButton = uibutton(tg, "Text", "Stop copying...", "Enable", "off", ...
+obj.RunTransferStopButton = uibutton(tg, "Text", "Stop copying...", "Icon", buttonIcon("stop"), "Enable", "off", ...
     "Tooltip", "Stop copying the outputs: the files being copied stop where they are, what is copied stays there, the rest are not copied, and a move removes nothing more here.", ...
     "ButtonPushedFcn", @(~,~) obj.onStopTransfers());
 
@@ -216,14 +237,15 @@ tip = "Copy (or move) each dataset's outputs to <this folder>\<subject>\<session
 changed = @(~,~) obj.onTransferControlsChanged();
 xg = uigridlayout(parent, [4 4]);
 xg.Padding = [0 4 0 0]; xg.RowSpacing = 4; xg.ColumnSpacing = 4;
-xg.ColumnWidth = {'fit', '1x', 'fit', 'fit'}; xg.RowHeight = {'fit', 'fit', 'fit', 'fit'};
+xg.ColumnWidth = {'fit', '1x', 'fit', 30}; xg.RowHeight = {'fit', 'fit', 'fit', 'fit'};   % 4: the folder's browse button, an icon
 obj.RunTransferCheckBox = uicheckbox(xg, "Text", "Copy outputs to:", "Value", d.Enabled, "Tooltip", tip, ...
     "ValueChangedFcn", changed);
 obj.RunTransferCheckBox.Layout.Row = 1; obj.RunTransferCheckBox.Layout.Column = 1;
 obj.RunTransferDestField = uieditfield(xg, "text", "Placeholder", "e.g. S:\backup\EXTRACT", "Tooltip", tip, ...
     "ValueChangedFcn", changed);
 obj.RunTransferDestField.Layout.Row = 1; obj.RunTransferDestField.Layout.Column = [2 3];
-obj.RunTransferBrowseButton = uibutton(xg, "Text", "...", "Tooltip", "Choose the folder.", ...
+obj.RunTransferBrowseButton = uibutton(xg, "Text", "", "Icon", buttonIcon("browse"), ...
+    "Tooltip", "Browse: choose the folder the outputs are copied to.", ...
     "ButtonPushedFcn", @(~,~) obj.onBrowseTransferDest());
 obj.RunTransferBrowseButton.Layout.Row = 1; obj.RunTransferBrowseButton.Layout.Column = 4;
 obj.RunTransferMethodDropDown = uidropdown(xg, "Items", {'copy', 'move'}, "ItemsData", {'copy', 'move'}, ...

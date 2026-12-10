@@ -44,7 +44,7 @@ classdef DatasetCache < handle
     %                            dropped
     %     TXT = summary(C)       "1.2 GB in 3 datasets" ("nothing" when empty)
     %
-    %   See also DatasetRuns, DatasetOutputs, epochMatrix, DatasetBrowser.
+    %   See also DatasetRuns, DatasetOutputs, epochMatrix, EphysDatasetBrowser.
 
     properties
         Spikes (1,1) logical = true

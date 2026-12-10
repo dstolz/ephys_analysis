@@ -130,7 +130,7 @@ function why = destinationProblem(obj, dest)
 %destinationProblem  Why DEST cannot take moved files ("" when it can).
 why = "";
 if dest == ""
-    why = "Choose the folder to move the files into (Browse...).";
+    why = "Choose the folder to move the files into (the folder button after its field).";
     return
 end
 if isempty(regexp(dest, '^([A-Za-z]:([\\/]|$)|\\\\)', 'once'))

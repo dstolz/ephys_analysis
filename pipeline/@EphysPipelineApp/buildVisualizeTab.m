@@ -16,7 +16,10 @@ function buildVisualizeTab(obj)
 %   right of the toolbar an event line's arrows step the view from onset
 %   to onset (onVizEventJump), and the "?" lists the mouse and key
 %   controls (showVizHelp). Save view as SVG writes the view shown as
-%   vectors (onVizSaveSVG).
+%   vectors (onVizSaveSVG). The display options are in the panel on the
+%   left, but for the lanes drawn (Channels, Lanes, Shanks, Order channels
+%   by probe layout), in a row of their own between the toolbar and the
+%   plot.
 %
 %   See also onPlotVisualization, onVizControlsChanged, onVizInput,
 %   onVizEventJump, showVizHelp, EphysTraceViewer, EphysTraceSource.
@@ -29,7 +32,7 @@ g.Padding     = [10 10 10 10];
 ctrl = uipanel(g, "Title", "Display options (never change the data)");
 ctrl.Layout.Column = 1;
 
-nRows = 32;
+nRows = 31;
 cg = uigridlayout(ctrl, [nRows 4]);
 cg.RowHeight   = [repmat({'fit'}, 1, nRows - 1), {'1x'}];
 cg.ColumnWidth = {84, 80, 66, 80};   % fixed: wrapped labels never widen the panel
@@ -44,7 +47,7 @@ heading(cg, "Data", row);
 
 row = row + 1;
 l = lab(cg, "Dataset:", row);
-l.VerticalAlignment = "top";   % beside the box, its ◀ ▶ Next ○ under it
+l.VerticalAlignment = "top";   % beside the box, its step buttons under it
 [obj.VizDatasetDropDown, dsBox] = obj.datasetPicker(cg, "visualize", Buttons="below");
 dsBox.Layout.Row = row; dsBox.Layout.Column = [2 4];
 
@@ -62,38 +65,6 @@ obj.VizSourceNoteLabel = uilabel(cg, "Text", "", "WordWrap", "on", "FontColor", 
 obj.VizSourceNoteLabel.Layout.Row = row; obj.VizSourceNoteLabel.Layout.Column = [1 4];
 
 row = row + 1;
-lab(cg, "Channels:", row);
-obj.VizChannelsField = uieditfield(cg, "text", "Value", "all", "Placeholder", "all, or e.g. 1:16", ...
-    "Tooltip", "Recording channels to draw (1-based): all, or a list such as 1:16 or 1 3 5.", ...
-    "ValueChangedFcn", changed("channels"));
-obj.VizChannelsField.Layout.Row = row; obj.VizChannelsField.Layout.Column = 2;
-lab(cg, "Lanes:", row, 3);
-obj.VizLanesField = uieditfield(cg, "numeric", "Value", 16, "Limits", [1 512], ...
-    "RoundFractionalValues", "on", "Tooltip", "Lanes shown at once; scroll for the others (Shift+wheel, or drag up / down).", ...
-    "ValueChangedFcn", changed("lanes"));
-obj.VizLanesField.Layout.Row = row; obj.VizLanesField.Layout.Column = 4;
-
-% The probe's shanks and order, as on the Artifacts plot: a toggle per shank
-% in its color (syncVizShanks builds them, kept on the same probe).
-row = row + 1;
-lab(cg, "Shanks:", row);
-sr = uigridlayout(cg, [1 2], "Padding", [0 0 0 0], "ColumnSpacing", 0);
-sr.Layout.Row = row; sr.Layout.Column = [2 4];
-sr.ColumnWidth = {60, '1x'};   % 1: the shanks' (shankButtonRow sizes it)
-obj.VizShankGrid = uigridlayout(sr, [1 1], "Padding", [0 0 0 0], "ColumnSpacing", 3);
-obj.VizShankGrid.Layout.Column = 1;
-
-row = row + 1;
-obj.VizSortByProbeCheckBox = uicheckbox(cg, "Text", "Order channels by probe layout", "Value", false, ...
-    "Enable", "off", "Tooltip", ...
-    "Lanes as they sit on the probe: by shank, then from the top of each shank down (the dataset's " + ...
-    "probe, else the default probe). On by default when there is a probe; another dataset on the " + ...
-    "same probe keeps your choice, as on the Artifacts plot.", ...
-    "ValueChangedFcn", changed("channels"));
-obj.VizSortByProbeCheckBox.Layout.Row = row; obj.VizSortByProbeCheckBox.Layout.Column = [1 4];
-syncVizShanks(obj, []);   % no probe yet: "no probe", probe order off
-
-row = row + 1;
 lab(cg, "Reference:", row);
 obj.VizRefDropDown = uidropdown(cg);
 obj.VizRefDropDown.Items = {'As the pipeline (Artifacts tab)', 'None (as recorded)', ...
@@ -107,16 +78,30 @@ obj.VizRefDropDown.Tooltip = "The recording only (the other signals carry their 
 obj.VizRefDropDown.ValueChangedFcn = changed("processing");
 obj.VizRefDropDown.Layout.Row = row; obj.VizRefDropDown.Layout.Column = [2 4];
 
+% Band fills High-pass / Low-pass with an EEG band's, or the spike band's, edges (displayBands);
+% typing a cut-off sets it to the band typed, else Custom (syncVizBand).
+row = row + 1;
+lab(cg, "Band:", row);
+bands = displayBands();
+obj.VizBandDropDown = uidropdown(cg, ...
+    "Items", [{'Custom (High-pass / Low-pass)', 'Raw (no filter)'}, {bands.item}], ...
+    "ItemsData", [{'custom', 'none'}, {bands.key}], "Value", 'none', ...
+    "Tooltip", "A common EEG frequency band, or the spike band (300-6000 Hz): picking one sets High-pass and Low-pass to its edges " + ...
+        "(the display only). Raw clears both: the signal as stored, unfiltered. A band at or above half the signal's sample rate " + ...
+        "cannot be drawn (an LFP sampled at 1 kHz: up to 500 Hz).", ...
+    "ValueChangedFcn", @(~, ~) vizBandPicked(obj));
+obj.VizBandDropDown.Layout.Row = row; obj.VizBandDropDown.Layout.Column = [2 4];
+
 row = row + 1;
 lab(cg, "High-pass:", row);
 obj.VizHighpassField = uieditfield(cg, "text", "Value", "", "Placeholder", "off", ...
     "Tooltip", "Display high-pass cut-off (Hz); blank = off. Both set = band-pass.", ...
-    "ValueChangedFcn", changed("processing"));
+    "ValueChangedFcn", @(~, ~) vizCutoffTyped(obj));
 obj.VizHighpassField.Layout.Row = row; obj.VizHighpassField.Layout.Column = 2;
 lab(cg, "Low-pass:", row, 3);
 obj.VizLowpassField = uieditfield(cg, "text", "Value", "", "Placeholder", "off", ...
     "Tooltip", "Display low-pass cut-off (Hz); blank = off. Both set = band-pass.", ...
-    "ValueChangedFcn", changed("processing"));
+    "ValueChangedFcn", @(~, ~) vizCutoffTyped(obj));
 obj.VizLowpassField.Layout.Row = row; obj.VizLowpassField.Layout.Column = 4;
 
 row = row + 1;
@@ -129,8 +114,8 @@ obj.VizOffsetCheckBox = uicheckbox(cg, "Text", "Remove offset", "Value", true, .
 obj.VizOffsetCheckBox.Layout.Row = row; obj.VizOffsetCheckBox.Layout.Column = [3 4];
 
 row = row + 1;
-obj.VizPlotButton = uibutton(cg, "Text", "Reload data", ...
-    "Tooltip", "Find the active dataset's processed files again (after a run) and draw it.", ...
+obj.VizPlotButton = uibutton(cg, "Text", "Reload data", "Icon", buttonIcon("redraw"), ...
+    "Tooltip","Find the active dataset's processed files again (after a run) and draw it.", ...
     "ButtonPushedFcn", @(~, ~) obj.onPlotVisualization());
 obj.VizPlotButton.Layout.Row = row; obj.VizPlotButton.Layout.Column = [1 4];
 cg.RowHeight{row} = 30;
@@ -200,14 +185,20 @@ obj.VizEventLinesListBox = uilistbox(cg, "Items", {}, "Multiselect", "on", ...
 obj.VizEventLinesListBox.Layout.Row = row; obj.VizEventLinesListBox.Layout.Column = [2 4];
 cg.RowHeight{row} = 66;
 
+% Read events under the list it fills, in a row of its own (a button's
+% height, whatever the note's length); then the note on where the events
+% came from, across the panel.
 row = row + 1;
-obj.VizEventsLabel = uilabel(cg, "Text", "", "WordWrap", "on", "FontColor", [0.4 0.4 0.4]);
-obj.VizEventsLabel.Layout.Row = row; obj.VizEventsLabel.Layout.Column = [1 3];
-obj.VizEventsReadButton = uibutton(cg, "Text", "Read events", "Enable", "off", ...
+obj.VizEventsReadButton = uibutton(cg, "Text", "Read events", "Icon", buttonIcon("events"), "Enable", "off", ...
     "Tooltip", ["Read the recording's digital inputs (can mean reading the whole recording; " ...
         "kept in <Name>_events.mat for next time)."], ...
     "ButtonPushedFcn", @(~, ~) obj.onVizReadEvents());
-obj.VizEventsReadButton.Layout.Row = row; obj.VizEventsReadButton.Layout.Column = 4;
+obj.VizEventsReadButton.Layout.Row = row; obj.VizEventsReadButton.Layout.Column = [3 4];
+cg.RowHeight{row} = 26;
+
+row = row + 1;
+obj.VizEventsLabel = uilabel(cg, "Text", "", "WordWrap", "on", "FontColor", [0.4 0.4 0.4]);
+obj.VizEventsLabel.Layout.Row = row; obj.VizEventsLabel.Layout.Column = [1 4];
 
 row = row + 1;
 heading(cg, "View", row);
@@ -257,8 +248,8 @@ obj.VizShadingCheckBox = uicheckbox(cg, "Text", "Shade artifact periods", "Value
 obj.VizShadingCheckBox.Layout.Row = row; obj.VizShadingCheckBox.Layout.Column = [1 4];
 
 row = row + 1;
-obj.VizSaveSVGButton = uibutton(cg, "Text", "Save view as SVG...", ...
-    "Tooltip", ["Save what the plot shows as an SVG of vectors: the traces (a path per lane), " ...
+obj.VizSaveSVGButton = uibutton(cg, "Text", "Save view as SVG...", "Icon", buttonIcon("exportPreview"), ...
+    "Tooltip",["Save what the plot shows as an SVG of vectors: the traces (a path per lane), " ...
         "each unit or channel's spikes as a path of its own on top of them, and the events. " ...
         "The shaded artifact periods and the overview strip are left out."], ...
     "ButtonPushedFcn", @(~, ~) obj.onVizSaveSVG());
@@ -269,8 +260,8 @@ row = row + 1;
 heading(cg, "Artifact periods", row);
 
 row = row + 1;
-obj.VizArtEditButton = uibutton(cg, "Text", "Mark manual periods (Artifacts tab)", ...
-    "Tooltip", ["The detected periods (orange) and the manual ones (purple) are shaded here. " ...
+obj.VizArtEditButton = uibutton(cg, "Text", "Mark manual periods (Artifacts tab)", "Icon", buttonIcon("manualPeriods"), ...
+    "Tooltip",["The detected periods (orange) and the manual ones (purple) are shaded here. " ...
         "This opens the Artifacts tab's plot on the stretch shown here (up to 10 s) and its Manual " ...
         "periods window with Mark artifacts on: drag to mark a period, click one to remove it; " ...
         "Clear all is in the window too."], ...
@@ -283,61 +274,99 @@ obj.VizArtStatusLabel = uilabel(cg, "Text", "No artifacts defined.", "WordWrap",
     "FontColor", [0.6 0.2 0.2]);
 obj.VizArtStatusLabel.Layout.Row = row; obj.VizArtStatusLabel.Layout.Column = [1 4];
 
-% --- right: toolbar, status line, plot, overview ----------------------------
-% The toolbar: the view's buttons on the left; on the right the event line
-% to step through, its previous / next onset (onVizEventJump) and the "?".
-rg = uigridlayout(g, [4 1]);
+% --- right: toolbar, lanes, status line, plot, overview ---------------------
+% The toolbar, every button an icon with its name and keys in the tooltip.
+% On the left the view's buttons in pairs, a gap between the pairs: page
+% back / forward, zoom in / out, taller / shorter, auto scale / reset view.
+% On the right the event line to step through with its previous / next
+% onset (onVizEventJump), then, after a gap, the "?".
+rg = uigridlayout(g, [5 1]);
 rg.Layout.Column = 2;
-rg.RowHeight = {30, 'fit', '1x', 64};
+rg.RowHeight = {30, 26, 'fit', '1x', 64};
 rg.Padding = [0 0 0 0];
 rg.RowSpacing = 4;
 
-tb = uigridlayout(rg, [1 13]);
+wBtn = 32;   % an icon button
+wGap = 8;    % an empty column between two groups
+pair = {wBtn, wBtn, wGap};
+tb = uigridlayout(rg, [1 17]);
 tb.Layout.Row = 1;
 tb.Padding = [0 0 0 0];
 tb.ColumnSpacing = 4;
-tb.ColumnWidth = [repmat({'fit'}, 1, 8), {'1x', 130, 34, 34, 30}];
+tb.ColumnWidth = [pair, pair, pair, {wBtn, wBtn, '1x', 160, wBtn, wBtn, wGap, wBtn}];
 act = @(f) @(~, ~) vizAction(obj, f);
+% name (the tooltip starts with it), what it does and its keys, the action, the icon
 specs = { ...
-    "< Page",   "Back one window (Page Up, P or Ctrl+Left)",       @(v) v.panTime(-1); ...
-    "Page >",   "Forward one window (Page Down, N or Ctrl+Right)", @(v) v.panTime(1); ...
-    "Zoom in",  "Narrower window (wheel up; Shift+Right)", @(v) v.zoomTime(1 / 1.5); ...
-    "Zoom out", "Wider window (wheel down; Shift+Left)",   @(v) v.zoomTime(1.5); ...
-    "Taller",   "Larger traces and own-lane waveforms (Ctrl+wheel up; Up arrow)", @(v) v.scaleVoltage(1.5); ...
-    "Shorter",  "Smaller traces and own-lane waveforms (Ctrl+wheel down; Down arrow)", @(v) v.scaleVoltage(1 / 1.5); ...
-    "Auto scale", "Fit the traces to the signal in view (A)", @(v) v.autoScale(); ...
-    "Reset view", "The default window, top lane, automatic scale (R)", @(v) v.resetView()};
+    "Page back",    "the window before this one (Page Up, P or Ctrl+Left)",   @(v) v.panTime(-1), "pagePrev"; ...
+    "Page forward", "the window after this one (Page Down, N or Ctrl+Right)", @(v) v.panTime(1),  "pageNext"; ...
+    "Zoom in",  "a narrower window (wheel up; Shift+Right)", @(v) v.zoomTime(1 / 1.5), "zoomIn"; ...
+    "Zoom out", "a wider window (wheel down; Shift+Left)",   @(v) v.zoomTime(1.5),     "zoomOut"; ...
+    "Taller",   "larger traces and own-lane waveforms (Ctrl+wheel up; Up arrow)", @(v) v.scaleVoltage(1.5), "taller"; ...
+    "Shorter",  "smaller traces and own-lane waveforms (Ctrl+wheel down; Down arrow)", @(v) v.scaleVoltage(1 / 1.5), "shorter"; ...
+    "Auto scale", "fit the traces to the signal in view (A)", @(v) v.autoScale(), "autoScale"; ...
+    "Reset view", "the default window, top lane, automatic scale (R)", @(v) v.resetView(), "fitView"};
 obj.VizToolbarButtons = gobjects(1, size(specs, 1));
 for k = 1:size(specs, 1)
-    b = uibutton(tb, "Text", specs{k, 1}, "Tooltip", specs{k, 2}, "ButtonPushedFcn", act(specs{k, 3}));
-    b.Layout.Column = k;
+    b = uibutton(tb, "Text", "", "Icon", buttonIcon(specs{k, 4}), ...
+        "Tooltip", specs{k, 1} + ": " + specs{k, 2}, "ButtonPushedFcn", act(specs{k, 3}));
+    b.Layout.Column = k + floor((k - 1) / 2);   % 1 2, 4 5, 7 8, 10 11: a gap column after each pair
     obj.VizToolbarButtons(k) = b;
 end
 obj.VizEventJumpDropDown = uidropdown(tb, "Items", {}, "Enable", "off", ...
     "Tooltip", ["The event line the arrows step through (its onsets in brackets). " ...
         "It starts on the dataset's trial line."]);
-obj.VizEventJumpDropDown.Layout.Column = 10;
-obj.VizEventPrevButton = uibutton(tb, "Text", char(9664), "Enable", "off", ...
-    "Tooltip", "The line's previous onset (the window keeps its width)", ...
+obj.VizEventJumpDropDown.Layout.Column = 13;
+obj.VizEventPrevButton = uibutton(tb, "Text", "", "Icon", buttonIcon("prev"), "Enable", "off", ...
+    "Tooltip", "Previous onset of the event line (the window keeps its width)", ...
     "ButtonPushedFcn", @(~, ~) obj.onVizEventJump(-1));
-obj.VizEventPrevButton.Layout.Column = 11;
-obj.VizEventNextButton = uibutton(tb, "Text", char(9654), "Enable", "off", ...
-    "Tooltip", "The line's next onset (the window keeps its width)", ...
+obj.VizEventPrevButton.Layout.Column = 14;
+obj.VizEventNextButton = uibutton(tb, "Text", "", "Icon", buttonIcon("next"), "Enable", "off", ...
+    "Tooltip", "Next onset of the event line (the window keeps its width)", ...
     "ButtonPushedFcn", @(~, ~) obj.onVizEventJump(1));
-obj.VizEventNextButton.Layout.Column = 12;
-obj.VizHelpButton = uibutton(tb, "Text", "", "Icon", "question", ...
-    "Tooltip", "Mouse and keyboard controls of the plot", ...
+obj.VizEventNextButton.Layout.Column = 15;
+obj.VizHelpButton = uibutton(tb, "Text", "", "Icon", buttonIcon("help"), ...
+    "Tooltip", "Help: mouse and keyboard controls of the plot", ...
     "ButtonPushedFcn", @(~, ~) obj.showVizHelp());
-obj.VizHelpButton.Layout.Column = 13;
+obj.VizHelpButton.Layout.Column = 17;
+
+% Under the toolbar, the lanes drawn: the channels, how many lanes at once,
+% and the probe's shanks and order, as on the Artifacts plot: a toggle per
+% shank in its color (syncVizShanks builds them, kept on the same probe).
+cb = uigridlayout(rg, [1 10]);
+cb.Layout.Row = 2;
+cb.Padding = [0 0 0 0];
+cb.ColumnSpacing = 4;
+cb.ColumnWidth = {'fit', 100, 'fit', 50, wGap, 'fit', 60, wGap, 'fit', '1x'};   % 7: the shanks' (shankButtonRow sizes it)
+lab(cb, "Channels:", 1, 1);
+obj.VizChannelsField = uieditfield(cb, "text", "Value", "all", "Placeholder", "all, or e.g. 1:16", ...
+    "Tooltip", "Recording channels to draw (1-based): all, or a list such as 1:16 or 1 3 5.", ...
+    "ValueChangedFcn", changed("channels"));
+obj.VizChannelsField.Layout.Column = 2;
+lab(cb, "Lanes:", 1, 3);
+obj.VizLanesField = uieditfield(cb, "numeric", "Value", 16, "Limits", [1 512], ...
+    "RoundFractionalValues", "on", "Tooltip", "Lanes shown at once; scroll for the others (Shift+wheel, or drag up / down).", ...
+    "ValueChangedFcn", changed("lanes"));
+obj.VizLanesField.Layout.Column = 4;
+lab(cb, "Shanks:", 1, 6);
+obj.VizShankGrid = uigridlayout(cb, [1 1], "Padding", [0 0 0 0], "ColumnSpacing", 3);
+obj.VizShankGrid.Layout.Column = 7;
+obj.VizSortByProbeCheckBox = uicheckbox(cb, "Text", "Order channels by probe layout", "Value", false, ...
+    "Enable", "off", "Tooltip", ...
+    "Lanes as they sit on the probe: by shank, then from the top of each shank down (the dataset's " + ...
+    "probe, else the default probe). On by default when there is a probe; another dataset on the " + ...
+    "same probe keeps your choice, as on the Artifacts plot.", ...
+    "ValueChangedFcn", changed("channels"));
+obj.VizSortByProbeCheckBox.Layout.Column = 9;
+syncVizShanks(obj, []);   % no probe yet: "no probe", probe order off
 
 obj.VizStatusLabel = uilabel(rg, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
-obj.VizStatusLabel.Layout.Row = 2;
+obj.VizStatusLabel.Layout.Row = 3;
 
 obj.VizAxes = uiaxes(rg);
-obj.VizAxes.Layout.Row = 3;
+obj.VizAxes.Layout.Row = 4;
 xlabel(obj.VizAxes, "Time (s)");
 obj.VizOverviewAxes = uiaxes(rg);
-obj.VizOverviewAxes.Layout.Row = 4;
+obj.VizOverviewAxes.Layout.Row = 5;
 obj.VizOverviewAxes.FontSize = 9;
 
 obj.Viewer = EphysTraceViewer(obj.VizAxes, OverviewAxes=obj.VizOverviewAxes);
@@ -385,6 +414,30 @@ end
 obj.showArtifactView([v.TStart, v.TStart + v.TWidth]);
 obj.onManualArtifacts();   % Mark artifacts is in it
 obj.onArtViewInput("mark", true);
+end
+
+
+function vizBandPicked(obj)
+%vizBandPicked  A band picked: High-pass and Low-pass take its edges (None: both off), and the plot redraws.
+key = string(obj.VizBandDropDown.Value);
+if key == "custom"; return; end   % the cut-offs as they are
+hp = ''; lp = '';
+b = displayBands();
+b = b(string({b.key}) == key);
+if ~isempty(b)
+    hp = sprintf('%g', b.cutoff(1));
+    lp = sprintf('%g', b.cutoff(2));
+end
+obj.VizHighpassField.Value = hp;
+obj.VizLowpassField.Value = lp;
+obj.onVizControlsChanged("processing");
+end
+
+
+function vizCutoffTyped(obj)
+%vizCutoffTyped  A cut-off typed: Band says which band that is (or Custom), and the plot redraws.
+syncVizBand(obj);
+obj.onVizControlsChanged("processing");
 end
 
 

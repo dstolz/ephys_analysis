@@ -74,7 +74,7 @@ event by default.
 ## From the analysis results
 
 Two functions in [`analysis/`](../analysis) build packages from the
-[DatasetBrowser](DatasetBrowser.md)'s data, one per dataset, as a cell
+[EphysDatasetBrowser](EphysDatasetBrowser.md)'s data, one per dataset, as a cell
 column:
 
 | Call | Trials | Response | Stimulus |
@@ -97,7 +97,7 @@ struct of values), data, mode, window, align, the stimulus described, the
 options; for epochs the epochs table).
 
 The post-processing script
-[`S_DatasetBrowserToMTRF.m`](../analysis/browser_scripts/S_DatasetBrowserToMTRF.m)
+[`S_EphysDatasetBrowserToMTRF.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToMTRF.m)
 runs both over the browser's result and sessions (`mtEpochs`, `mtSessions`,
 `mtTrials`), saves them, and with the toolbox on the path cross-validates the
 ridge in both directions, trains a TRF and a decoder, tests them on a held-out
@@ -121,6 +121,6 @@ blocked folds are contiguous, overlapping trials never straddle two folds) and,
 with the toolbox on the path (or at `c:\src\mTRF-Toolbox\mtrf`), that `mTRFtrain`
 recovers a known kernel from a package of unit-area impulses and `mTRFcrossval`
 runs over folds;
-`test_DatasetBrowser`'s `mtrfOfEpochsAndSessions` checks `epochMatrixMTRF` and
+`test_EphysDatasetBrowser`'s `mtrfOfEpochsAndSessions` checks `epochMatrixMTRF` and
 `sessionDataMTRF` against the browser's epochs, sessions, trials, AUX and
 spikes.

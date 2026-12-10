@@ -176,7 +176,7 @@ classdef test_ProbePickDialog < matlab.unittest.TestCase
             tc.verifyEqual(parseNumbers("1:2:7"), [1 3 5 7]);
             tc.verifyEmpty(parseNumbers("  "));
             tc.verifyError(@() parseNumbers("1 x", "Channels"), 'parseNumbers:BadValue');
-            tc.verifyError(@() parseNumbers("1 x", "Channels", ErrorId="DatasetBrowser:BadValue"), 'DatasetBrowser:BadValue');
+            tc.verifyError(@() parseNumbers("1 x", "Channels", ErrorId="EphysDatasetBrowser:BadValue"), 'EphysDatasetBrowser:BadValue');
             tc.verifyEqual(numbersText([]), "");
             tc.verifyEqual(numbersText(1:4), "1:4");
             tc.verifyEqual(numbersText([1 2]), "1 2");

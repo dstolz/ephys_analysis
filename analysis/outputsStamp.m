@@ -35,7 +35,7 @@ function [stamp, sorted] = outputsStamp(out)
 %   rewrites the manifest, which is seen), and a file rewritten with the
 %   same size and modification time.
 %
-%   See also DatasetRuns, DatasetOutputs, epochMatrix, DatasetBrowser.
+%   See also DatasetRuns, DatasetOutputs, epochMatrix, EphysDatasetBrowser.
 
 arguments
     out (1,1) DatasetOutputs

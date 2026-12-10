@@ -8,7 +8,7 @@ function runExport(obj, opts)
 %   Export.NWB's metadata and Python, else the Sorting step's; the probe of
 %   probeFor; the trials of the behavior step's file). The inputs of the
 %   analysis toolboxes (Chronux, FieldTrip, kCSD, ...) and event-organized
-%   epochs are not written here: the DatasetBrowser's scripts make them.
+%   epochs are not written here: the EphysDatasetBrowser's scripts make them.
 %   One row per format and dataset (step "export:<format>"); progress goes
 %   out as the "export" step, the formats sharing each dataset's part of it.
 %

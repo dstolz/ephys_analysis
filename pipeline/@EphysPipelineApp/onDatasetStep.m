@@ -1,5 +1,5 @@
 function onDatasetStep(obj, dd, how)
-%onDatasetStep  A Dataset box's ◀, ▶ or Next ○: make another dataset of the box active.
+%onDatasetStep  A Dataset box's previous, next or Next ○ button: make another dataset of the box active.
 %   obj.onDatasetStep(DD, HOW), DD a tab's Dataset box (datasetPicker):
 %     "previous"  the dataset above the active one in DD's list
 %     "next"      the one below it (neither wraps around)

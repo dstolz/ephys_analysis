@@ -14,7 +14,7 @@ classdef mTRFExport
     %   those from the pipeline's data: a signal at its own rate, the
     %   digital lines' pulses, an AUX channel's envelope, the trials or the
     %   artifact-free stretches of a session. sessionDataMTRF and
-    %   epochMatrixMTRF (analysis/) feed them the DatasetBrowser's data.
+    %   epochMatrixMTRF (analysis/) feed them the EphysDatasetBrowser's data.
     %
     %   The toolbox is never required to prepare the data; hasMTRF /
     %   requireMTRF say whether it is on the path. The Signal Processing

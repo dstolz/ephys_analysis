@@ -1,7 +1,7 @@
 # Current source density: iCSD and kCSD
 
 Two connectors estimate the current source density (CSD) of a laminar
-recording from the data the [dataset browser](DatasetBrowser.md) holds, with
+recording from the data the [dataset browser](EphysDatasetBrowser.md) holds, with
 two outside toolboxes:
 
 | Connector | Toolbox | Runs in |
@@ -137,9 +137,9 @@ way out.
 
 ## The browser scripts
 
-[`S_DatasetBrowserToICSD.m`](../analysis/browser_scripts/S_DatasetBrowserToICSD.m)
-and [`S_DatasetBrowserToKCSD.m`](../analysis/browser_scripts/S_DatasetBrowserToKCSD.m)
-are [post-processing scripts](DatasetBrowser.md#the-post-processing-script)
+[`S_EphysDatasetBrowserToICSD.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToICSD.m)
+and [`S_EphysDatasetBrowserToKCSD.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToKCSD.m)
+are [post-processing scripts](EphysDatasetBrowser.md#the-post-processing-script)
 of the dataset browser. Either works from `B.Result` (a signal computed with
 *Keep single trials*: `csdEpochs`) and from `B.Sessions` (whole sessions of a
 signal, the kept trials cut in the browser's window around `TrialOnset`:
@@ -168,6 +168,6 @@ amplitude within 30%, delta with a wide column meets standard within 2%;
 pages are linear; cross-validation tables; a 2-D layout; several profiles in
 one Python run equal their own runs; every error). The iCSD section runs when the toolbox is on the
 path or at `c:\src\iCSD`, the kCSD section when a Python with kcsd is found.
-`test_DatasetBrowser`'s `csdOfEpochsAndSessions` checks the builders on the
+`test_EphysDatasetBrowser`'s `csdOfEpochsAndSessions` checks the builders on the
 analysis fixture: the epochs' and the whole sessions' evoked potentials
 agree.

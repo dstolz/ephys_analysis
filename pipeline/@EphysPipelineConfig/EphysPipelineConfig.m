@@ -88,7 +88,7 @@ classdef EphysPipelineConfig
     %                quality metrics), NWB (the NWB file's metadata and the
     %                Python that writes it). The analysis-toolbox inputs
     %                (Chronux, FieldTrip, kCSD, ...) and event-organized
-    %                epochs are the DatasetBrowser's, not the pipeline's
+    %                epochs are the EphysDatasetBrowser's, not the pipeline's
     %     Analysis   Enabled, ConfigFile (an EphysFigGenApp config, read
     %                when the step runs and run over the pipeline's
     %                selected datasets: analysisSource), Figures (write the

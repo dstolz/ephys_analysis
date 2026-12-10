@@ -33,7 +33,7 @@ classdef NeuroGLMExport
     %                   two is determined (the paper: variable timing is what
     %                   tells task components apart)
     %   sessionDataNeuroGLM (analysis/) feeds experiment from a sessionData
-    %   struct (DatasetBrowser's B.Sessions).
+    %   struct (EphysDatasetBrowser's B.Sessions).
     %
     %   neuroGLM is needed for everything here (hasNeuroGLM / requireNeuroGLM
     %   tell you whether it is on the path; it is not bundled). fit has two

@@ -3,16 +3,18 @@ function buildTrialsTab(obj)
 %   The trials come from the dataset's trial source: its Epsych2 session,
 %   or, for a TDT block without one, the epocs of the store named as the
 %   trial line (EphysDataset.behaviorSource, readBehavior).
-%   Top: dataset (its box notes whether each dataset's lines are
-%   prefetched and how its pairing stands; ◀ ▶ step through it, Next ○
-%   goes to the next pairing to approve: datasetPicker), Load (reads the
-%   digital events once, cached per dataset),
-%   Prefetch ticked (reads and caches them for every ticked dataset at once,
-%   onTrialsPrefetch), Reset cuts, Approve / Approve, next (approve, then
-%   load the next dataset whose pairing needs review: onTrialsApproveNext) /
-%   Mark unreviewed, Write behavior .mat. Under them, the pairing summary
-%   with the count-mismatch warning, and the trial source /
-%   <name>_behavior.mat to the base workspace at its right end. Left: the
+%   Top, two rows of buttons. The first loads the data: dataset (its box
+%   notes whether each dataset's lines are prefetched and how its pairing
+%   stands; its buttons step through it and go to the next pairing to
+%   approve: datasetPicker), Load (reads the digital events once, cached
+%   per dataset), Prefetch ticked (reads and caches them for every ticked
+%   dataset at once, onTrialsPrefetch) and, at its right end, the trial
+%   source / <name>_behavior.mat to the base workspace. The second decides
+%   on the pairing: Reset cuts, Approve pairing / Approve, next (approve,
+%   then load the next dataset whose pairing needs review:
+%   onTrialsApproveNext) / Mark unreviewed, then, after a gap, writes it:
+%   Write behavior .mat. Under them, the pairing summary with the
+%   count-mismatch warning, across the tab. Left: the
 %   config's pairing settings (Behavior section: pair in the behavior step,
 %   auto approve a pairing whose counts match without cuts, trial line), the
 %   derived events (Derived events...: new lines from a line's intervals in
@@ -36,70 +38,89 @@ function buildTrialsTab(obj)
 %   pans time (the line rows stay fixed). Approving saves the cuts in the dataset manifest
 %   (EphysDataset.setTrialPairing); the behavior step then reuses them.
 
-g = uigridlayout(obj.TabTrials, [4 2]);
-g.RowHeight   = {'fit', 'fit', '2x', '1x'};
+g = uigridlayout(obj.TabTrials, [5 2]);
+g.RowHeight   = {'fit', 'fit', 'fit', '2x', '1x'};
 g.ColumnWidth = {300, '1x'};
+g.RowSpacing  = 6;   % closer than the default 10: the second row of buttons takes little from the table and the plot
 g.Padding     = [10 10 10 10];
 changed = @(~,~) obj.onTrialsSettingsChanged();
 cutsChanged = @(~,~) obj.onTrialsCutsChanged();
 
-% --- row 1: dataset + actions ------------------------------------------------
-top = uigridlayout(g, [1 10]);
+% --- row 1: load the data: dataset, Load, Prefetch ticked; to the workspace at the right end ---
+% The actions take two rows, by what they do (this one reads, the next
+% decides and writes): with their icons they do not fit one row of the
+% default window.
+top = uigridlayout(g, [1 8]);
 top.Layout.Row = 1; top.Layout.Column = [1 2];
-top.ColumnWidth = {'fit', 380, 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', 'fit', '1x'};   % the box with its ◀ ▶ Next ○
+top.ColumnWidth = {'fit', 410, 6, 'fit', 'fit', '1x', 'fit', 'fit'};   % 2: the box with its step buttons; 3 and 6: gaps
 top.RowHeight = {30};
 top.ColumnSpacing = 6;
 top.Padding = [0 0 0 0];
-uilabel(top, "Text", "Dataset:");
-obj.TrialsDatasetDropDown = obj.datasetPicker(top, "trials");
-obj.TrialsLoadButton = uibutton(top, "Text", "Load", ...
+lbl = uilabel(top, "Text", "Dataset:"); lbl.Layout.Column = 1;
+[obj.TrialsDatasetDropDown, dsBox] = obj.datasetPicker(top, "trials");
+dsBox.Layout.Column = 2;
+obj.TrialsLoadButton = uibutton(top, "Text", "Load", "Icon", buttonIcon("import"), ...
     "Tooltip", "Read the digital lines (cached after the first read) and pair the trials in order, reusing the recorded cuts when they still match.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsLoad("recorded"));
-obj.TrialsPrefetchButton = uibutton(top, "Text", "Prefetch ticked", ...
+obj.TrialsLoadButton.Layout.Column = 4;
+obj.TrialsPrefetchButton = uibutton(top, "Text", "Prefetch ticked", "Icon", buttonIcon("prefetch"), ...
     "Tooltip", "Read and cache the digital lines of every ticked dataset (Project tab) with a trial source (Epsych2 session or TDT epocs), so Load and the behavior step do not read the recordings again. With Auto approve on, also approve each pairing whose counts match.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsPrefetch());
-obj.TrialsResetButton = uibutton(top, "Text", "Reset cuts", ...
+obj.TrialsPrefetchButton.Layout.Column = 5;
+obj.TrialsEpsychToWorkspaceButton = uibutton(top, "Text", "Trial source to workspace", "Icon", buttonIcon("toWorkspace"), ...
+    "Tooltip", "Load the trial source into the base workspace: the associated Epsych2 session file as saved (Data, Info) as epsych_<name>, or a TDT block's epoc stores as epocs_<name>.", ...
+    "ButtonPushedFcn", @(~,~) obj.onTrialsToWorkspace("epsych"));
+obj.TrialsEpsychToWorkspaceButton.Layout.Column = 7;
+obj.TrialsBehaviorToWorkspaceButton = uibutton(top, "Text", "Behavior to workspace", "Icon", buttonIcon("toWorkspace"), ...
+    "Tooltip", "Load the behavior struct of <name>_behavior.mat (trials with the pairing columns, info, meta, pairing) into the base workspace as behavior_<name>.", ...
+    "ButtonPushedFcn", @(~,~) obj.onTrialsToWorkspace("behavior"));
+obj.TrialsBehaviorToWorkspaceButton.Layout.Column = 8;
+
+% --- row 2: decide on the pairing, then, after a gap, write it ------------------
+% On once a pairing is shown (syncTrialsButtons).
+act = uigridlayout(g, [1 7]);
+act.Layout.Row = 2; act.Layout.Column = [1 2];
+act.ColumnWidth = {'fit', 'fit', 'fit', 'fit', 18, 'fit', '1x'};   % 5: the gap before Write behavior .mat
+act.RowHeight = {30};
+act.ColumnSpacing = 6;
+act.Padding = [0 0 0 0];
+obj.TrialsResetButton = uibutton(act, "Text", "Reset cuts", "Icon", buttonIcon("reset"), ...
     "Tooltip", "Drop the cuts (shown and recorded) and pair every trial with every interval in order again.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsLoad("none"));
-obj.TrialsApproveButton = uibutton(top, "Text", "Approve pairing", ...
+obj.TrialsResetButton.Layout.Column = 1;
+obj.TrialsApproveButton = uibutton(act, "Text", "Approve pairing", "Icon", buttonIcon("apply"), ...
     "Tooltip", "Save this pairing (its cuts) as reviewed in the dataset manifest.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsApprove("approved"));
-obj.TrialsApproveNextButton = uibutton(top, "Text", "Approve, next", ...
+obj.TrialsApproveButton.Layout.Column = 2;
+obj.TrialsApproveNextButton = uibutton(act, "Text", "Approve, next", "Icon", buttonIcon("approveNext"), ...
     "Tooltip", "Approve this pairing, then load the next dataset in the Dataset box with a trial source and no approved pairing.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsApproveNext());
-obj.TrialsRevokeButton = uibutton(top, "Text", "Mark unreviewed", ...
+obj.TrialsApproveNextButton.Layout.Column = 3;
+obj.TrialsRevokeButton = uibutton(act, "Text", "Mark unreviewed", "Icon", buttonIcon("unreviewed"), ...
     "Tooltip", "Keep these cuts in the manifest but mark the pairing as not reviewed.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsApprove("unreviewed"));
-obj.TrialsWriteButton = uibutton(top, "Text", "Write behavior .mat", ...
+obj.TrialsRevokeButton.Layout.Column = 4;
+obj.TrialsWriteButton = uibutton(act, "Text", "Write behavior .mat", "Icon", buttonIcon("save"), ...
     "Tooltip", "Write <name>_behavior.mat with the pairing columns now.", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsWriteBehavior());
+obj.TrialsWriteButton.Layout.Column = 6;
 
-% --- row 2: summary, and the files to the workspace at its right end -----------
-mid = uigridlayout(g, [1 2]);
-mid.Layout.Row = 2; mid.Layout.Column = [1 2];
-mid.ColumnWidth = {'1x', 'fit'};
+% --- row 3: the pairing summary, across the tab ----------------------------------
+mid = uigridlayout(g, [1 1]);
+mid.Layout.Row = 3; mid.Layout.Column = [1 2];
+mid.ColumnWidth = {'1x'};
 mid.RowHeight = {'fit'};
 mid.Padding = [0 0 0 0];
 obj.TrialsSummaryLabel = uilabel(mid, "Text", "Scan a project, pick a dataset with a trial source (Epsych2 session or TDT epocs) and press Load.", ...
     "WordWrap", "on", "FontSize", 15, "FontColor", [0.3 0.3 0.3]);
-ws = uigridlayout(mid, [1 2]);
-ws.ColumnWidth = {'fit', 'fit'};
-ws.RowHeight = {30};
-ws.ColumnSpacing = 6;
-ws.Padding = [0 0 0 0];
-obj.TrialsEpsychToWorkspaceButton = uibutton(ws, "Text", "Trial source to workspace", ...
-    "Tooltip", "Load the trial source into the base workspace: the associated Epsych2 session file as saved (Data, Info) as epsych_<name>, or a TDT block's epoc stores as epocs_<name>.", ...
-    "ButtonPushedFcn", @(~,~) obj.onTrialsToWorkspace("epsych"));
-obj.TrialsBehaviorToWorkspaceButton = uibutton(ws, "Text", "Behavior to workspace", ...
-    "Tooltip", "Load the behavior struct of <name>_behavior.mat (trials with the pairing columns, info, meta, pairing) into the base workspace as behavior_<name>.", ...
-    "ButtonPushedFcn", @(~,~) obj.onTrialsToWorkspace("behavior"));
 
-% --- row 3 left: settings and cuts -------------------------------------------
+% --- row 4 left: settings and cuts -------------------------------------------
 sp = uipanel(g, "Title", "Digital lines and pairing");
-sp.Layout.Row = 3; sp.Layout.Column = 1;
+sp.Layout.Row = 4; sp.Layout.Column = 1;
 sg = uigridlayout(sp, [7 2]);
 sg.RowHeight = {'fit', 'fit', 'fit', 'fit', '1x', 'fit', 'fit'};
 sg.ColumnWidth = {'fit', '1x'};
+sg.RowSpacing = 8;   % with the tab's closer rows, the lines table keeps the height it had
 obj.TrialsPairCheckBox = uicheckbox(sg, "Text", "Pair trials in the behavior step", "Value", true, ...
     "ValueChangedFcn", changed);
 obj.TrialsPairCheckBox.Layout.Row = 1; obj.TrialsPairCheckBox.Layout.Column = [1 2];
@@ -117,7 +138,7 @@ dg.Layout.Row = 4; dg.Layout.Column = [1 2];
 dg.ColumnWidth = {'fit', '1x'};
 dg.RowHeight = {30};
 dg.Padding = [0 0 0 0];
-obj.TrialsDerivedButton = uibutton(dg, "Text", "Derived events...", ...
+obj.TrialsDerivedButton = uibutton(dg, "Text", "Derived events...", "Icon", buttonIcon("derived"), ...
     "Tooltip", "Define new lines from a line's intervals in the trials that meet conditions on the trial parameters (e.g. Depth >= -6). The behavior step adds them to the behavior file, the exports and the analysis app (Behavior.DerivedEvents).", ...
     "ButtonPushedFcn", @(~,~) obj.onTrialsDerivedEvents());
 obj.TrialsDerivedLabel = uilabel(dg, "Text", "", "WordWrap", "on", "FontColor", [0.3 0.3 0.3]);
@@ -162,7 +183,7 @@ lbl = uilabel(sg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", ...
     "Trials pair in order with the trial line's intervals. When the counts differ, cut the trials run before the recording started (or after it stopped), or the partial intervals at the recording edges, then Approve.");
 lbl.Layout.Row = 7; lbl.Layout.Column = [1 2];
 
-% --- row 3 right: trials ---------------------------------------------------
+% --- row 4 right: trials ---------------------------------------------------
 % Columns are laid out by refreshTrialsTable; the context menu adds or removes
 % trial parameter columns and is rebuilt each time it opens.
 obj.TrialsTable = uitable(g, "RowName", {}, ...
@@ -173,11 +194,11 @@ obj.TrialsTable = uitable(g, "RowName", {}, ...
     "Tooltip", "Click a header to sort (the sort is kept for every dataset), drag it to move the column. Right-click to add or remove trial parameter columns, or to clear the sort.", ...
     "DisplayDataChangedFcn", @(~, evt) obj.onTableSorted("Trials", evt), ...
     "ContextMenu", uicontextmenu(obj.Fig, "ContextMenuOpeningFcn", @(m, evt) obj.onTrialsTableMenu(m, evt)));
-obj.TrialsTable.Layout.Row = 3; obj.TrialsTable.Layout.Column = 2;
+obj.TrialsTable.Layout.Row = 4; obj.TrialsTable.Layout.Column = 2;
 
-% --- row 4: the digital lines over the recording -----------------------------
+% --- row 5: the digital lines over the recording -----------------------------
 obj.TrialsAxes = uiaxes(g);
-obj.TrialsAxes.Layout.Row = 4; obj.TrialsAxes.Layout.Column = [1 2];
+obj.TrialsAxes.Layout.Row = 5; obj.TrialsAxes.Layout.Column = [1 2];
 obj.TrialsAxes.InteractionOptions.LimitsDimensions = "x";   % wheel zoom (about the cursor), drag pan and toolbar zoom move time only
 title(obj.TrialsAxes, "Digital lines over the recording");
 xlabel(obj.TrialsAxes, "Time (s)");

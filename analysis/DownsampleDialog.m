@@ -10,7 +10,7 @@ classdef DownsampleDialog < handle
     %   could fold into that band is at least 60 dB down. The window only
     %   holds the pending edit; nothing changes until OK. The dataset
     %   browser opens it from the Downsample... button beside the Data
-    %   boxes (DatasetBrowser.editDownsample) and puts the rates in its
+    %   boxes (EphysDatasetBrowser.editDownsample) and puts the rates in its
     %   settings' signal.downsample (epochMatrixSettings); the analysis app
     %   from the Data tab's Downsample... button (EphysFigGenApp.onDownsample),
     %   into its config's Source.Downsample (every figure's signals).
@@ -50,7 +50,7 @@ classdef DownsampleDialog < handle
     %   DownsampleDialog.describe(RATES) words the rates for a status line
     %   or a tooltip ("LFP 250 Hz, AUX 100 Hz"; "" when none is set).
     %
-    %   See also DatasetBrowser, epochMatrixSettings, resampleSignal, sessionData.
+    %   See also EphysDatasetBrowser, epochMatrixSettings, resampleSignal, sessionData.
 
     properties (SetAccess = private)
         Fig = []                     % the uifigure

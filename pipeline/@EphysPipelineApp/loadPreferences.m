@@ -120,6 +120,7 @@ if AppPrefs.ispref(g, 'VizOptions')
         applyIf(v, 'traceColor', @(x) set(obj.VizTraceColorDropDown, 'Value', char(x)));
         applyIf(v, 'shading',   @(x) set(obj.VizShadingCheckBox, 'Value', logical(x)));
         applyIf(v, 'events',    @(x) set(obj.VizEventsDropDown, 'Value', char(x)));
+        syncVizBand(obj);   % Band: the band High-pass / Low-pass hold
     end
 end
 

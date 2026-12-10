@@ -82,8 +82,7 @@ EphysPipelineConfig.writeKS4Params(pf, v, Description=r.Summary, Reasons=r.Reaso
 
 ## Creating probes with the designer
 
-Instead of hand-writing the JSON above, use **Probe tab → "Design probe from
-probeinterface (library / generate)..."**. The designer (`ProbeDesignerApp`) can:
+Instead of hand-writing the JSON above, use **Probe tab → "Design probe..."**. The designer (`ProbeDesignerApp`) can:
 
 - **Library** — fetch a manufactured probe from the
   [probeinterface library](https://github.com/SpikeInterface/probeinterface_library)
@@ -112,7 +111,7 @@ composes that chain from the hardware bank in
 with a `<probe>.chanmap.json` sidecar that records the chain it came from
 (format in
 [file-formats.md](../../documentation/file-formats.md#channel-map-sidecar-probechanmapjson)).
-Sidecars are not listed as probes, and **Import probe .json into folder...**
+Sidecars are not listed as probes, and **Import probe...**
 copies them along.
 
 `H64LP_4x16lin_probemap.json` is what the mapper gives for a NeuroNexus

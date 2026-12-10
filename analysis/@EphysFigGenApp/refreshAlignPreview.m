@@ -7,7 +7,7 @@ function refreshAlignPreview(obj)
 %   (AlignBarsExcluded), each bar counts the epochs of every pairing flag,
 %   artifacts or not, the excluded ones stacked on the kept. The count, the
 %   bars and the excluded epochs are EpochGroupCounts' (summary, drawBars,
-%   withExcluded), as in DatasetBrowser's Epochs per group window.
+%   withExcluded), as in EphysDatasetBrowser's Epochs per group window.
 %   An alignment that gives no epoch shows why. The epoch diagram beside
 %   them (AlignEpochDiagram) draws how the Defaults cut the dataset.
 %   While the app starts (AppSplash) on another tab nothing is drawn:

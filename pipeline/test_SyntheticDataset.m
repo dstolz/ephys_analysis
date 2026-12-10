@@ -338,7 +338,7 @@ app.onTrialsApprove("approved");
 check(app.TrialsPairing.status == "approved" && contains(app.DatasetsTable.Data.Behavior(row2), "approved"), ...
     'Approve records the cuts in the manifest and the table shows it');
 % Each tab's Dataset box marks (✓ done, ○ to do) and notes every dataset for
-% its tab; ◀ ▶ step through the box, Next ○ goes to the next one still to do.
+% its tab; the previous and next buttons step through the box, Next ○ goes to the next one still to do.
 done = char(10003); todo = char(9675);
 itemOf = @(dd, r) string(dd.Items{[dd.ItemsData{:}] == r});
 tr = app.TrialsDatasetDropDown;
@@ -356,13 +356,13 @@ ord = [app.SpkDatasetDropDown.ItemsData{:}];
 nav = app.SpkDatasetDropDown.UserData;
 app.selectDataset(ord(1));
 check(nav.Previous.Enable == "off" && nav.Next.Enable == "on" && nav.ToDo.Enable == "on", ...
-    'on the first dataset of the box: ◀ off, ▶ on, Next ○ on (the other one is still to do on the Spikes tab)');
+    'on the first dataset of the box: previous off, next on, Next ○ on (the other one is still to do on the Spikes tab)');
 nav.Next.ButtonPushedFcn(nav.Next, []);
 check(app.SelectedDatasetIdx == ord(2) && all(arrayfun(@(dd) isequal(dd.Value, ord(2)), app.DatasetPickers)) ...
     && nav.Previous.Enable == "on" && nav.Next.Enable == "off", ...
-    '▶ makes the dataset below active in every box; on the last one ▶ is off and ◀ on');
+    'next makes the dataset below active in every box; on the last one next is off and previous on');
 nav.Previous.ButtonPushedFcn(nav.Previous, []);
-check(app.SelectedDatasetIdx == ord(1), '◀ makes the dataset above active');
+check(app.SelectedDatasetIdx == ord(1), 'previous makes the dataset above active');
 nav.ToDo.ButtonPushedFcn(nav.ToDo, []);
 check(app.SelectedDatasetIdx == ord(2) && contains(app.StatusBar.Text, names(ord(2)) + " is the next dataset still to do here"), ...
     'Next ○ makes the next dataset still to do on its tab active and names it on the status bar');

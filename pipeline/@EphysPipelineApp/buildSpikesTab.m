@@ -118,13 +118,18 @@ obj.SpkCoincModeDropDown = uidropdown(cg, "Items", {'remove copies', 'tag copies
     "ValueChangedFcn", changed);
 obj.SpkCoincModeDropDown.Layout.Row = r; obj.SpkCoincModeDropDown.Layout.Column = 2;
 l = lab(cg, "Site radius (um):", r); l.Layout.Column = 3;
-obj.SpkCoincRadiusField = numField(cg, 50, "Spikes.CoincidenceRadiusUm: sites at most this far apart on " + ...
+% The radius and the button that shows it on the probe share the two field
+% columns: the button as wide as its icon and text, the radius the rest.
+ng = uigridlayout(cg, [1 2], "Padding", [0 0 0 0]);
+ng.Layout.Row = r; ng.Layout.Column = [4 5];
+ng.RowHeight = {'1x'}; ng.ColumnWidth = {'1x', 'fit'};
+obj.SpkCoincRadiusField = numField(ng, 50, "Spikes.CoincidenceRadiusUm: sites at most this far apart on " + ...
     "the probe (xc, yc) are neighbors. Neighbors... shows which they are.", @(~,~) radiusChanged(obj));
-obj.SpkCoincRadiusField.Layout.Row = r; obj.SpkCoincRadiusField.Layout.Column = 4;
-obj.SpkNeighborsButton = uibutton(cg, "Text", "Neighbors...", ...
+obj.SpkCoincRadiusField.Layout.Row = 1; obj.SpkCoincRadiusField.Layout.Column = 1;
+obj.SpkNeighborsButton = uibutton(ng, "Text", "Neighbors...", "Icon", buttonIcon("neighbors"), ...
     "Tooltip", "The active dataset's probe, with each site's neighbors at this radius.", ...
     "ButtonPushedFcn", @(~,~) obj.onSpikesNeighbors());
-obj.SpkNeighborsButton.Layout.Row = r; obj.SpkNeighborsButton.Layout.Column = 5;
+obj.SpkNeighborsButton.Layout.Row = 1; obj.SpkNeighborsButton.Layout.Column = 2;
 r = r + 1;
 lab(cg, "Jitter (ms):", r);
 obj.SpkCoincJitterField = numField0(cg, 0.5, "Spikes.CoincidenceJitterMs: troughs on neighboring sites at " + ...
@@ -198,11 +203,17 @@ obj.SpkEdgePadField.Layout.Row = r; obj.SpkEdgePadField.Layout.Column = 4;
 r = r + 1; sep(cg, "Output", r);
 r = r + 1;
 lab(cg, "Output folder:", r);
-obj.SpkOutputDirField = uieditfield(cg, "text", "Placeholder", "blank = each dataset's output folder", ...
+% The folder with its browse icon at its end (30 px, as on the other step tabs; a field column here is 95).
+fg = uigridlayout(cg, [1 2], "Padding", [0 0 0 0]);
+fg.Layout.Row = r; fg.Layout.Column = [2 5];
+fg.RowHeight = {'1x'}; fg.ColumnWidth = {'1x', 30};
+obj.SpkOutputDirField = uieditfield(fg, "text", "Placeholder", "blank = each dataset's output folder", ...
     "ValueChangedFcn", changed);
-obj.SpkOutputDirField.Layout.Row = r; obj.SpkOutputDirField.Layout.Column = [2 4];
-obj.SpkBrowseOutputButton = uibutton(cg, "Text", "...", "ButtonPushedFcn", @(~,~) obj.onBrowseSpikesOutput());
-obj.SpkBrowseOutputButton.Layout.Row = r; obj.SpkBrowseOutputButton.Layout.Column = 5;
+obj.SpkOutputDirField.Layout.Row = 1; obj.SpkOutputDirField.Layout.Column = 1;
+obj.SpkBrowseOutputButton = uibutton(fg, "Text", "", "Icon", buttonIcon("browse"), ...
+    "Tooltip", "Browse: choose the output folder for the spikes .mat files.", ...
+    "ButtonPushedFcn", @(~,~) obj.onBrowseSpikesOutput());
+obj.SpkBrowseOutputButton.Layout.Row = 1; obj.SpkBrowseOutputButton.Layout.Column = 2;
 r = r + 1;
 lab(cg, "File suffix:", r);
 obj.SpkSuffixField = uieditfield(cg, "text", "Value", "_spikes", "ValueChangedFcn", changed);
@@ -212,31 +223,43 @@ obj.SpkMatVersionDropDown = uidropdown(cg, "Items", {'-v7.3', '-v7'}, "Value", '
 obj.SpkMatVersionDropDown.Layout.Row = r; obj.SpkMatVersionDropDown.Layout.Column = [4 5];
 
 % =================== right: preview + run ===================
-right = uigridlayout(g, [4 2]);
+% From the top, in the order they are used: the active dataset (its box the
+% full width); Preview with the length of its window; what the preview found,
+% in a line of its own (it can run to three) and in the table; then the
+% step's row, laid out as on every step tab: Run this step (150 px) at the
+% left of a 30 px row.
+right = uigridlayout(g, [6 2]);
 right.Layout.Column = 2;
-right.ColumnWidth = {'fit', '1x'};
-right.RowHeight = {'fit', 'fit', '1x', 30};
+right.ColumnWidth = {150, '1x'};
+right.RowHeight = {'fit', 26, 'fit', 'fit', '1x', 30};
 right.Padding = [0 0 0 0];
-pp = uigridlayout(right, [1 5]);
-pp.Layout.Column = [1 2];
-pp.RowHeight = {'fit'}; pp.ColumnWidth = {'fit', 380, 'fit', 'fit', '1x'}; pp.Padding = [0 0 0 0];   % the box with its ◀ ▶ Next ○
+pp = uigridlayout(right, [1 2]);
+pp.Layout.Row = 1; pp.Layout.Column = [1 2];
+pp.RowHeight = {'fit'}; pp.ColumnWidth = {'fit', '1x'}; pp.Padding = [0 0 0 0];   % the box with its step buttons
 uilabel(pp, "Text", "Dataset:");
 obj.SpkDatasetDropDown = obj.datasetPicker(pp, "spikes");
-obj.SpkPreviewButton = uibutton(pp, "Text", "Preview", ...
+pv = uigridlayout(right, [1 3]);
+pv.Layout.Row = 2; pv.Layout.Column = [1 2];
+pv.RowHeight = {'1x'}; pv.ColumnWidth = {100, 70, '1x'}; pv.Padding = [0 0 0 0];
+obj.SpkPreviewButton = uibutton(pv, "Text", "Preview", "Icon", buttonIcon("preview"), ...
     "Tooltip", "Detect on the first seconds of this dataset with the settings on the left.", ...
     "ButtonPushedFcn", @(~,~) obj.onSpikesPreview());
-obj.SpkPreviewSecondsField = uieditfield(pp, "numeric", "Value", 10, "Limits", [0.1 Inf], ...
+obj.SpkPreviewButton.Layout.Row = 1; obj.SpkPreviewButton.Layout.Column = 1;
+obj.SpkPreviewSecondsField = uieditfield(pv, "numeric", "Value", 10, "Limits", [0.1 Inf], ...
     "ValueDisplayFormat", "%g s", "Tooltip", "Length of the preview window.");
-obj.SpkPreviewLabel = uilabel(pp, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
+obj.SpkPreviewSecondsField.Layout.Row = 1; obj.SpkPreviewSecondsField.Layout.Column = 2;
+obj.SpkPreviewLabel = uilabel(right, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
+obj.SpkPreviewLabel.Layout.Row = 3; obj.SpkPreviewLabel.Layout.Column = [1 2];
 l = uilabel(right, "Text", "Preview: per-channel rates and thresholds", "FontWeight", "bold");
-l.Layout.Row = 2; l.Layout.Column = [1 2];
+l.Layout.Row = 4; l.Layout.Column = [1 2];
 obj.SpkPreviewTable = uitable(right, "ColumnName", {'Ch', 'Name', 'Threshold (µV)', 'Events', 'Rate (Hz)', 'Copies'}, ...
     "ColumnWidth", {44, '1x', 110, 80, 90, 70}, "RowName", {});
-obj.SpkPreviewTable.Layout.Row = 3; obj.SpkPreviewTable.Layout.Column = [1 2];
+obj.SpkPreviewTable.Layout.Row = 5; obj.SpkPreviewTable.Layout.Column = [1 2];
 makeSortable(obj, obj.SpkPreviewTable);
-obj.RunStepSpikesButton = uibutton(right, "Text", "Run this step", ...
+obj.RunStepSpikesButton = uibutton(right, "Text", "Run this step", "Icon", buttonIcon("run"), ...
+    "Tooltip", "Run the Spikes step for the selected datasets (progress on the Run tab).", ...
     "ButtonPushedFcn", @(~,~) obj.onRunStep("spikes"));
-obj.RunStepSpikesButton.Layout.Row = 4; obj.RunStepSpikesButton.Layout.Column = 1;
+obj.RunStepSpikesButton.Layout.Row = 6; obj.RunStepSpikesButton.Layout.Column = 1;
 
 obj.syncSpikesEnableStates();
 end

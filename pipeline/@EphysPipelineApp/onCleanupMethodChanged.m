@@ -11,11 +11,11 @@ set([obj.CleanupDestField, obj.CleanupDestButton, obj.CleanupIfExistsDropDown, o
 switch method
     case "delete"
         txt = "Deleted for good: the space is free at once.";
-        btn = "Delete files...";
+        btn = "Delete files..."; icon = "remove";
     case "recycle"
         txt = "They can be restored from the Recycle Bin; the space is freed only when it is emptied. " + ...
             "A file on a drive without a Recycle Bin (network, removable) or too large for it is skipped, not deleted.";
-        btn = "Recycle files...";
+        btn = "Recycle files..."; icon = "remove";
     case "move"
         txt = "Each file goes to <folder>\<dataset key>\<its path in the dataset folder>. " + ...
             "The preview checks the folder for files already there (the In the folder column); ";
@@ -29,10 +29,12 @@ switch method
                 txt = txt + "then all that dataset's files go to a new folder, <dataset key>_v2 (or _v3, ...), " + ...
                     "so a set such as a sort run folder stays whole.";
         end
-        btn = "Move files...";
+        btn = "Move files..."; icon = "copyFiles";
 end
 obj.CleanupMethodNote.Text = txt + " Each dataset gets <Name>_cleanup.json saying what was removed and where it went.";
 obj.CleanupRunButton.Text = btn;
+obj.CleanupRunButton.Icon = buttonIcon(icon);
+styleButton(obj.CleanupRunButton, "danger");   % the icon's white twin (buildUI styles it the same once the tabs are built)
 obj.CleanupRunButton.Tooltip = "Act on the ticked Remove rows of the preview, after a confirmation.";
 if ~isempty(obj.CleanupPlan)
     obj.refreshCleanupMove(true);

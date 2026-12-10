@@ -111,7 +111,7 @@ function [S, ID, name] = epochMatrixSettings(S0, opts)
 %
 %   Settings files are JSON: {"schema": "epoch-matrix-settings",
 %   "version": 1, "settings": {...}}, with non-finite numbers written as
-%   the strings "Inf", "-Inf" and "NaN". Other top-level fields (DatasetBrowser
+%   the strings "Inf", "-Inf" and "NaN". Other top-level fields (EphysDatasetBrowser
 %   writes "definitions" beside "settings") are left alone.
 %
 %   Options

@@ -46,11 +46,15 @@ g = uigridlayout(dlg, [4 1], "RowHeight", {'fit', '1x', 24, 40}, "Padding", [16 
 uilabel(g, "Text", title, "WordWrap", "on", "FontSize", 16, "FontWeight", "bold");
 uilabel(g, "Text", scope, "WordWrap", "on", "VerticalAlignment", "top", "FontColor", [0.3 0.3 0.3]);
 chk = uicheckbox(g, "Text", "Don't ask again", "Tooltip", "Run > Ask before running turns the question back on.");
+% The answers, the action first and Cancel last, with the Run tab's icons for
+% Run and Show plan. styleButton comes after the icons are set: it gives the
+% blue Run button the white one.
 bg = uigridlayout(g, [1 3], "ColumnWidth", {'1x', '1x', '1x'}, "RowHeight", {40}, "Padding", [0 0 0 0], "ColumnSpacing", 10);
-run = uibutton(bg, "Text", "Run", "ButtonPushedFcn", @(~, ~) pick("run"));
-plan = uibutton(bg, "Text", "Show plan", "Tooltip", "List what the run would do, without running it.", ...
+run = uibutton(bg, "Text", "Run", "Icon", buttonIcon("run"), "ButtonPushedFcn", @(~, ~) pick("run"));
+plan = uibutton(bg, "Text", "Show plan", "Icon", buttonIcon("plan"), "Tooltip", "List what the run would do, without running it.", ...
     "ButtonPushedFcn", @(~, ~) pick("plan"));
-cancel = uibutton(bg, "Text", "Cancel", "ButtonPushedFcn", @(~, ~) pick("cancel"));
+cancel = uibutton(bg, "Text", "Cancel", "Icon", buttonIcon("close"), "Tooltip", "Run nothing.", ...
+    "ButtonPushedFcn", @(~, ~) pick("cancel"));
 styleButton(run, "primary");
 styleButton(plan);
 styleButton(cancel);

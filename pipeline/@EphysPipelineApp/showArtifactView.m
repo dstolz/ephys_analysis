@@ -22,9 +22,11 @@ function showArtifactView(obj, span)
 %   Context, starts on its Context.
 %
 %   The plot's Filter (ArtViewFilterDropDown, artViewFilter) can draw it
-%   otherwise: As detected (default) is the above; As the ICA fit takes the
+%   otherwise: As detected (default) is the above; Raw recording has no
+%   filter; As the ICA fit takes the
 %   ICA tab's Fit high-pass and Fit low-pass; Custom the plot's own
-%   High-pass and Low-pass (0 = none). The display only. The subtitle names
+%   High-pass and Low-pass (0 = none); an EEG band (Theta) its edges
+%   (displayBands). The display only. The subtitle names
 %   the filter drawn; a Filter that cannot be applied (a low-pass not above
 %   the high-pass, a cut-off not below the Nyquist frequency) is said in
 %   the plot and the status line, and the stretch shown is kept.
@@ -323,7 +325,7 @@ end
 
 function s = viewNote(acfg, how)
 %viewNote  The signal shown, in words: its filter, then HOW (artViewFilter:
-%   ", as detected", ", as the ICA fit" or ", display filter").
+%   ", as detected", ", as the ICA fit", ", display filter" or ", theta band").
 if ~acfg.Filter
     s = "broadband" + how;
     return

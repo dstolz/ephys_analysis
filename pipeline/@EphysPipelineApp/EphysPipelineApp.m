@@ -372,6 +372,7 @@ classdef EphysPipelineApp < handle
         VizChannelsField   matlab.ui.control.EditField
         VizLanesField      matlab.ui.control.NumericEditField   % lanes shown at once
         VizRefDropDown     matlab.ui.control.DropDown
+        VizBandDropDown    matlab.ui.control.DropDown     % an EEG band: fills High-pass / Low-pass (displayBands)
         VizHighpassField   matlab.ui.control.EditField
         VizLowpassField    matlab.ui.control.EditField
         VizOrderField      matlab.ui.control.NumericEditField

@@ -4,7 +4,7 @@
 class of pure packaging functions that build the data structures the
 [FieldTrip](https://www.fieldtriptoolbox.org/) toolbox documents
 (`ft_datatype_raw`, `ft_datatype_spike`, `ft_read_event`) from what this
-pipeline already produces. The [DatasetBrowser](DatasetBrowser.md) feeds them
+pipeline already produces. The [EphysDatasetBrowser](EphysDatasetBrowser.md) feeds them
 its results, through `epochMatrixFieldTrip` and `sessionDataFieldTrip`
 ([below](#from-the-analysis-results)). Nothing here reads a recording or calls
 FieldTrip; FieldTrip is only needed to analyze the result (and, optionally, to
@@ -44,7 +44,7 @@ matches this repository's `t = (row-1)/Fs`, so there is no off-by-one.
 
 ## From the analysis results
 
-Two functions in [`analysis/`](../analysis) hand the DatasetBrowser's data
+Two functions in [`analysis/`](../analysis) hand the EphysDatasetBrowser's data
 (`epochMatrix` results and `sessionData` sessions) to the general builders.
 Each returns a cell column of structures, one per dataset: raw structures
 for a signal, spike structures for spikes (units or detected):
@@ -75,8 +75,8 @@ cfg = []; cfg.trl = G{1}.cfg.trl; cfg.timestampspersecond = G{1}.hdr.Fs;
 spk = ft_spike_maketrials(cfg, G{1});
 ```
 
-[`S_DatasetBrowserToFieldTrip.m`](../analysis/browser_scripts/S_DatasetBrowserToFieldTrip.m)
-does both, for a signal or spikes, as a DatasetBrowser post-processing script.
+[`S_EphysDatasetBrowserToFieldTrip.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToFieldTrip.m)
+does both, for a signal or spikes, as a EphysDatasetBrowser post-processing script.
 
 ## Tests
 
@@ -96,7 +96,7 @@ timestamps in 0-based samples; `spikeTrials`: `time` / `trial` / `trialtime` /
 onsets, a spike outside the trials refused), and `validate` as a no-op
 without FieldTrip (the checks run `ft_datatype_raw` / `ft_datatype_spike` when
 a FieldTrip checkout is on the path).
-[`test_DatasetBrowser.m`](../analysis/test_DatasetBrowser.m)
+[`test_EphysDatasetBrowser.m`](../analysis/test_EphysDatasetBrowser.m)
 (`fieldTripOfEpochsAndSessions`) checks `epochMatrixFieldTrip` and
 `sessionDataFieldTrip` on the browser's own results: each epoch equals the
 session's signal at its `sampleinfo`, every pulse is an event, and the `trl`

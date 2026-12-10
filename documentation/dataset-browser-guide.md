@@ -1,6 +1,6 @@
 # Dataset browser guide
 
-The dataset browser, `DatasetBrowser`, gathers the responses of many
+The dataset browser, `EphysDatasetBrowser`, gathers the responses of many
 recordings into one table, so you can compare sessions, subjects or
 conditions and run your own statistics. You tick the recordings, say what to
 measure around which event, and press **Compute**. You get one block of
@@ -9,7 +9,7 @@ column for every time bin, and a layer for every group of trials.
 
 Use the [analysis app](analysis-app-guide.md) to *look* at recordings one
 unit at a time; use the browser to *pool* them for analysis. This page is for
-people who use the browser's window. The [window's reference](DatasetBrowser.md)
+people who use the browser's window. The [window's reference](EphysDatasetBrowser.md)
 has the details of every control.
 
 <!-- wiki: ![The dataset browser after a compute: the filtered datasets on the left, the settings on the right](images/dataset-browser.png) -->
@@ -41,10 +41,10 @@ signal measures, and paired behavior trials to choose or group trials.
 ## Open it
 
 ```matlab
-DatasetBrowser("D:\EPHYS")      % your project folder
+EphysDatasetBrowser("D:\EPHYS")      % your project folder
 ```
 
-`DatasetBrowser` alone opens the project you used last, with your last
+`EphysDatasetBrowser` alone opens the project you used last, with your last
 ticks, settings and result.
 
 A small start-up window shows while it opens. It stays in front of your
@@ -100,7 +100,7 @@ other windows, and it says whether a newer version is on GitHub.
    recA (no sorted units), recB (error: ...)*) and **Details...** lists
    them all.
 5. **Use the result.** Pick a script in the **Post-processing script** list
-   (start with `S_DatasetBrowserBasicOutput`, which sorts the units and the
+   (start with `S_EphysDatasetBrowserBasicOutput`, which sorts the units and the
    groups and draws a summary), and press **Run now**; or tick **Run it after
    each Compute or Load** to run it every time.
 6. **Save the settings** (**File → Save settings**) to compute the same thing
@@ -232,7 +232,7 @@ See [Lab database](database.md) for the details.
   result is kept, so fix the script and press **Run now** again.
 - **MATLAB runs out of memory.** Turn off **Cache → Keep loaded signals in
   memory**, or pick a smaller **Cache → Memory for loaded data**.
-- More: [Errors and warnings](DatasetBrowser.md#errors-and-warnings).
+- More: [Errors and warnings](EphysDatasetBrowser.md#errors-and-warnings).
 
 <!-- wiki: ![The Details window after a Compute: a row per recording and kind of data, with its status](images/dataset-browser-details.png) -->
 

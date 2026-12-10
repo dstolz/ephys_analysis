@@ -26,7 +26,7 @@ function files = wikiToolScreenshots(outFolder, opts)
 %     analysis-example-unit-card.png  the PNGs that run wrote: the first
 %     analysis-example-heatmap.png    unit's card, and the dataset's heat
 %     analysis-example-corrmap.png    map and unit correlation
-%     dataset-browser.png   DatasetBrowser on P, every dataset ticked:
+%     dataset-browser.png   EphysDatasetBrowser on P, every dataset ticked:
 %                           sorted units around Stim onset, grouped by
 %                           Depth, after Compute
 %     dataset-browser-details.png  its Details window after that Compute
@@ -177,7 +177,7 @@ if any(ismember(analysisShots, opts.Shots))
 end
 
 if want("dataset-browser.png") || want("dataset-browser-details.png")
-    B = DatasetBrowser(proj, Splash=false, Workers=0);   % no saved state: the scan ticks every dataset
+    B = EphysDatasetBrowser(proj, Splash=false, Workers=0);   % no saved state: the scan ticks every dataset
     closeBrowser = onCleanup(@() delete(B));
     S = B.Settings;
     S.ref = eventRef(line="Stim");

@@ -2978,7 +2978,7 @@ events in artifact periods are rejected; with `"tag"`, `info.eventId`,
 The one exporter, [`exportNWB`](#neurodata-without-borders-nwb), writes the dataset as
 an NWB 2 file. The inputs of the analysis toolboxes (Chronux, FieldTrip,
 kCSD-python, ...) and the data organized by event are made in the
-[DatasetBrowser](DatasetBrowser.md#the-post-processing-script), not here.
+[EphysDatasetBrowser](EphysDatasetBrowser.md#the-post-processing-script), not here.
 
 #### Neurodata Without Borders (NWB)
 
@@ -3383,7 +3383,7 @@ is in [file-formats.md](file-formats.md#dataset-manifest).
   written comes back trimmed, lowercase and sorted. A dataset object open on
   the same folder reads the new tags back at its next `writeManifest` (unless
   it changed its own tags since). The dataset browser edits tags this way
-  ([Editing tags](DatasetBrowser.md#editing-tags)). It errors and writes
+  ([Editing tags](EphysDatasetBrowser.md#editing-tags)). It errors and writes
   nothing on a bad tag or too many (`TagSet:Invalid`, `TagSet:TooMany`), a
   folder with no manifest or several (`writeManifestTags:NoManifest`,
   `:Ambiguous`) and a manifest it cannot read (`writeManifestTags:Unreadable`).

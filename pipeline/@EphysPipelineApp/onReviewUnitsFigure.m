@@ -15,7 +15,7 @@ function fig = onReviewUnitsFigure(obj)
 fig = gobjects(0);
 R = obj.ReviewData;
 if isempty(R)
-    obj.setStatus("No sort is loaded.", "Click a dataset in the Datasets table, or Browse... to a sorted-output folder and press Load.");
+    obj.setStatus("No sort is loaded.", "Click a dataset in the Datasets table, or browse (the folder button) to a sorted-output folder and press Load.");
     return
 end
 units = selectedUnits(obj, R);

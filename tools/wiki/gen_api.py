@@ -1116,7 +1116,7 @@ def main(do_splice=True):
         "EphysAnalysisConfig": pdir("analysis", "@EphysAnalysisConfig"),
         "EphysAnalysisRunner": pdir("analysis", "@EphysAnalysisRunner"),
         "EphysAnalysisScript": pdir("analysis", "@EphysAnalysisScript"),
-        "DatasetBrowser": pdir("analysis", "DatasetBrowser.m"),
+        "EphysDatasetBrowser": pdir("analysis", "EphysDatasetBrowser.m"),
         "DatasetRuns": pdir("analysis", "DatasetRuns.m"),
         "DatasetFavorites": pdir("analysis", "DatasetFavorites.m"),
         "DatasetNotes": pdir("analysis", "DatasetNotes.m"),

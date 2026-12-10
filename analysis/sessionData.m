@@ -8,7 +8,7 @@ function D = sessionData(src, S, opts)
 %   units are those Compute uses) or the signal S.data with the channels
 %   S.signal picks (selectChannels), whole. Every trial and every digital
 %   line come along, with the trials S.selection keeps marked. Nothing is
-%   computed. DatasetBrowser.loadSessions calls it for each ticked dataset.
+%   computed. EphysDatasetBrowser.loadSessions calls it for each ticked dataset.
 %
 %   With several kinds in S.data (["units" "LFP"]), D is a struct column,
 %   one per kind in S.data's order, each as above (the settings of that
@@ -74,7 +74,7 @@ function D = sessionData(src, S, opts)
 %   Errors: those of selectUnits, selectChannels and selectTrials, plus
 %   epochMatrix:NoChannels (no channel left by S.signal).
 %
-%   See also DatasetBrowser, epochMatrix, loadAnalysisSource, selectUnits,
+%   See also EphysDatasetBrowser, epochMatrix, loadAnalysisSource, selectUnits,
 %   selectChannels, selectTrials, epochTable.
 
 arguments

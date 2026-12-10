@@ -1,5 +1,5 @@
 function [subject, day] = runnerIdentity(runner, keys)
-%runnerIdentity  Each dataset's subject and recording day, as epochMatrix and DatasetBrowser list them.
+%runnerIdentity  Each dataset's subject and recording day, as epochMatrix and EphysDatasetBrowser list them.
 %   [SUBJECT, DAY] = runnerIdentity(RUNNER, KEYS) for an EphysAnalysisRunner
 %   that has found its datasets and the keys KEYS of some of them:
 %   subjectAndDate over their names and RUNNER.Config.Source.NamePattern,
@@ -10,7 +10,7 @@ function [subject, day] = runnerIdentity(runner, keys)
 %   callers use this one function, so the browser's table and epochMatrix's
 %   R.rows always agree.
 %
-%   See also subjectAndDate, epochMatrix, DatasetBrowser.
+%   See also subjectAndDate, epochMatrix, EphysDatasetBrowser.
 
 keys = reshape(string(keys), [], 1);
 n = numel(keys);

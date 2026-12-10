@@ -36,8 +36,9 @@ box = uipanel(g, "BackgroundColor", [1 1 1]);
 box.Layout.Row = 2; box.Layout.Column = [1 2];
 bg = uigridlayout(box, [1 1], "RowHeight", {'fit'}, "Scrollable", "on", "BackgroundColor", [1 1 1]);
 uilabel(bg, "Interpreter", "html", "WordWrap", "on", "VerticalAlignment", "top", "Text", html);
-b = uibutton(g, "Text", "Close", "ButtonPushedFcn", @(~,~) delete(d));
+b = uibutton(g, "Text", "Close", "Icon", buttonIcon("close"), "ButtonPushedFcn", @(~,~) delete(d));
 b.Layout.Row = 3; b.Layout.Column = 2;
+styleButton(b);   % the look of the app's buttons
 end
 
 

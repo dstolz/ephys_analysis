@@ -1138,7 +1138,7 @@ read it.
   [ChannelMapperApp](ChannelMapperApp.md#workflow)).
 - It never holds a top-level `chanMap`, `xc` or `yc`, so the dataset
   inventory (`DatasetTracker.classifyJson`) does not take it for a probe. The
-  Probe tab does not list it, and **Import probe .json into folder...**
+  Probe tab does not list it, and **Import probe...**
   copies it along with its probe.
 
 ## Hardware bank (`pipeline/hardware`)

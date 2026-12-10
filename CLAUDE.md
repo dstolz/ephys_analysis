@@ -85,7 +85,7 @@ people learn to use this repository. Keep it current; the mechanics are in
   of the wiki with `exclude` in `tools/wiki/pages.json`.
 - **Three branches.** The sidebar has one branch per tool: the pipeline app
   (`EphysPipelineApp`), the analysis app (`EphysFigGenApp`) and the
-  dataset browser (`DatasetBrowser`). Each is split into *Using the app*,
+  dataset browser (`EphysDatasetBrowser`). Each is split into *Using the app*,
   starting at its plain-language guide, and *Writing scripts*, starting at
   its scripting page, with the tool's API pages under it. A new page goes
   in the branch and the audience it serves.
@@ -120,6 +120,6 @@ people learn to use this repository. Keep it current; the mechanics are in
   `check_links.py`. Never write a contents list by hand, and leave the
   `<!-- toc -->` markers alone. The sidebar and footer have none.
 - **Help menus.** The apps' Help menus open wiki pages by name and anchor
-  (`helpURL.m`, `buildMenus.m`, `DatasetBrowser.m`); `test_gen_pages.py`
+  (`helpURL.m`, `buildMenus.m`, `EphysDatasetBrowser.m`); `test_gen_pages.py`
   checks them. Keep those pages and headings, or change the menus with them.
 - American spelling everywhere (color, gray, canceled, labeled).

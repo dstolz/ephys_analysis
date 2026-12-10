@@ -12,7 +12,7 @@ classdef DatasetRuns < handle
     %     [values, T] = runs.run(runner, keys, @(src) height(src.trials), Name="nTrials");
     %     [values, T] = runs.run(runner, keys, fn, Name="psth", Id=ID);   % again: "cached", no I/O
     %
-    %   epochMatrix keeps its parts here, and DatasetBrowser.forEach keeps
+    %   epochMatrix keeps its parts here, and EphysDatasetBrowser.forEach keeps
     %   any per-dataset code's results.
     %
     %   MaxIds (default 1) is how many identities (settings) are kept per

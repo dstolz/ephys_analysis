@@ -16,10 +16,17 @@ function buildSortingTab(obj)
 %   window with the parameter's definition, function, impact, tuning and
 %   defaults (showKS4ParamInfo, from ks4ParamHelp).
 %   The right column shows the
-%   selected dataset's sorted-output association (auto-discovered or pinned
-%   with "Use folder..."), what phy did there (a lamp and a line, from
-%   EphysDataset.phyStatus: not opened, opened, modified), runs the step,
-%   and streams background run logs.
+%   active dataset's sorted-output association (auto-discovered or pinned
+%   with "Use folder..."; "Use auto" goes back, "Open in phy" opens it) and
+%   what phy did there (a lamp and a line, from EphysDataset.phyStatus: not
+%   opened, opened, modified; the circling arrows beside it read the folder
+%   again). Under that panel the log of the background runs streams, and
+%   the last row is the step's own, laid out as on every step tab: "Run
+%   this step" at the left (it runs the selected datasets, not the active
+%   one), then here the progress of the background runs.
+%
+%   Buttons: a "..." browse is the folder icon alone (its tooltip names it);
+%   the others keep their text beside an icon (buttonIcon).
 
 spec = EphysPipelineConfig.kilosortParamSpec();
 groups = unique({spec.group}, 'stable');
@@ -56,21 +63,26 @@ obj.SortSkipExistingCheckBox.Layout.Row = r; obj.SortSkipExistingCheckBox.Layout
 r = r + 1;
 l = lab(cg, "Sorter:", r);
 l.Tooltip = "Kilosort4 (run natively), or a SpikeInterface sorter installed in the Python env below.";
-obj.SortSorterDropDown = uidropdown(cg, "Items", {'Kilosort4'}, "ItemsData", {'kilosort4'}, ...
+% The box takes the room its button leaves: the button is as wide as its icon and text.
+sb = uigridlayout(cg, [1 2], "Padding", [0 0 0 0]);
+sb.Layout.Row = r; sb.Layout.Column = [2 5];
+sb.RowHeight = {'1x'}; sb.ColumnWidth = {'1x', 'fit'};
+obj.SortSorterDropDown = uidropdown(sb, "Items", {'Kilosort4'}, "ItemsData", {'kilosort4'}, ...
     "Value", 'kilosort4', "ValueChangedFcn", @(~,~) obj.onSorterChanged());
-obj.SortSorterDropDown.Layout.Row = r; obj.SortSorterDropDown.Layout.Column = [2 3];
-obj.SIFindSortersButton = uibutton(cg, "Text", "Find SpikeInterface sorters", ...
+obj.SortSorterDropDown.Layout.Row = 1; obj.SortSorterDropDown.Layout.Column = 1;
+obj.SIFindSortersButton = uibutton(sb, "Text", "Find SpikeInterface sorters", "Icon", buttonIcon("scan"), ...
     "Tooltip", ["List the SpikeInterface sorters installed in the Python env (Python exe / Conda env " ...
      "below), with their default parameters. The list is remembered."], ...
     "ButtonPushedFcn", @(~,~) obj.onFindSorters());
-obj.SIFindSortersButton.Layout.Row = r; obj.SIFindSortersButton.Layout.Column = [4 5];
+obj.SIFindSortersButton.Layout.Row = 1; obj.SIFindSortersButton.Layout.Column = 2;
 
 r = r + 1;
 lab(cg, "Python exe:", r);
 obj.PythonExeField = uieditfield(cg, "text", "Placeholder", "kilosort env python.exe", ...
     "ValueChangedFcn", @(~,~) pythonChanged(obj));
 obj.PythonExeField.Layout.Row = r; obj.PythonExeField.Layout.Column = [2 4];
-obj.BrowsePythonButton = uibutton(cg, "Text", "...", ...
+obj.BrowsePythonButton = uibutton(cg, "Text", "", "Icon", buttonIcon("browse"), ...
+    "Tooltip", "Browse: choose the Python executable (python.exe) of the env the sorter is installed in.", ...
     "ButtonPushedFcn", @(~,~) obj.onBrowsePython());
 obj.BrowsePythonButton.Layout.Row = r; obj.BrowsePythonButton.Layout.Column = 5;
 
@@ -101,8 +113,8 @@ l.Tooltip = "Folder the .bin of each dataset is written to (<folder>/<Name>.bin 
 obj.SortBinDirField = uieditfield(cg, "text", "Placeholder", "blank = the project output root", ...
     "Tooltip", l.Tooltip, "ValueChangedFcn", changed);
 obj.SortBinDirField.Layout.Row = r; obj.SortBinDirField.Layout.Column = [2 4];
-obj.BrowseBinDirButton = uibutton(cg, "Text", "...", ...
-    "Tooltip", "Choose the folder for the sorting .bin files.", ...
+obj.BrowseBinDirButton = uibutton(cg, "Text", "", "Icon", buttonIcon("browse"), ...
+    "Tooltip", "Browse: choose the folder for the sorting .bin files.", ...
     "ButtonPushedFcn", @(~,~) obj.onBrowseBinDir());
 obj.BrowseBinDirButton.Layout.Row = r; obj.BrowseBinDirButton.Layout.Column = 5;
 
@@ -115,18 +127,24 @@ obj.SortNoteLabel = note;
 % --- Kilosort4 parameters (from kilosortParamSpec), two per row ---
 r = r + 1;
 rKS4 = r;   % first of the rows a SpikeInterface sorter's parameters take over
-l = lab(cg, "Kilosort4 parameters", r);
-l.FontWeight = "bold";
-obj.KSOptimizeButton = uibutton(cg, "Text", "Optimize for probe", ...
+% The heading with its two buttons at the right end, as the SpikeInterface
+% panel's heading has them (buildSIPanel): Reset to defaults last and apart,
+% in the same place for either sorter.
+kh = uigridlayout(cg, [1 4], "Padding", [0 0 0 0]);
+kh.Layout.Row = r; kh.Layout.Column = [1 5];
+kh.RowHeight = {'1x'}; kh.ColumnWidth = {'1x', 170, 6, 170};
+l = uilabel(kh, "Text", "Kilosort4 parameters", "FontWeight", "bold");
+l.Layout.Row = 1; l.Layout.Column = 1;
+obj.KSOptimizeButton = uibutton(kh, "Text", "Optimize for probe", "Icon", buttonIcon("tune"), ...
     "Tooltip", ["Load the Kilosort4 parameters saved for the probe of the active dataset (the Dataset box " ...
      "on the right; else the default probe) from <probe>.ks4.json next to the probe map. " ...
      "When there is no such file, offers to generate one from the current parameters or from the probe layout."], ...
     "ButtonPushedFcn", @(~,~) obj.onOptimizeKS4ForProbe());
-obj.KSOptimizeButton.Layout.Row = r; obj.KSOptimizeButton.Layout.Column = 2;
-obj.KSResetButton = uibutton(cg, "Text", "Reset to defaults", ...
+obj.KSOptimizeButton.Layout.Row = 1; obj.KSOptimizeButton.Layout.Column = 2;
+obj.KSResetButton = uibutton(kh, "Text", "Reset to defaults", "Icon", buttonIcon("reset"), ...
     "Tooltip", "Put every Kilosort4 parameter below back to its default and clear the extra settings JSON.", ...
     "ButtonPushedFcn", @(~,~) obj.onResetKS4Params());
-obj.KSResetButton.Layout.Row = r; obj.KSResetButton.Layout.Column = 4;
+obj.KSResetButton.Layout.Row = 1; obj.KSResetButton.Layout.Column = 4;
 
 obj.ParamControls = struct();
 for gi = 1:numel(groups)
@@ -169,33 +187,38 @@ obj.KSDocsLink = uihyperlink(cg, "Text", "Kilosort4 parameter docs", ...
     "URL", "https://kilosort.readthedocs.io/en/latest/parameters.html");
 obj.KSDocsLink.Layout.Row = r; obj.KSDocsLink.Layout.Column = [2 3];
 
-% Every control on those rows, hidden while a SpikeInterface sorter is chosen.
+% Everything on those rows (the heading's grid with its buttons too), hidden while a SpikeInterface sorter is chosen.
 kids = cg.Children;
 rows = arrayfun(@(c) c.Layout.Row(1), kids);
 obj.KS4ParamWidgets = kids(rows >= rKS4 & rows <= r);
 buildSIPanel(obj, cg, [rKS4 r]);
 
-% =================== right column: results association + run + log ===================
-right = uigridlayout(g, [2 1]);
+% =================== right column: results association, log, the step's row ===================
+right = uigridlayout(g, [3 1]);
 right.Layout.Column = 2;
-right.RowHeight = {'fit', '1x'};
+right.RowHeight = {'fit', '1x', 30};
 right.Padding = [0 0 0 0];
 
+% The active dataset's sorted output: which folder, what phy did there, and
+% the buttons that act on it. (Run this step is not here: it runs the
+% selected datasets.)
 resPanel = uipanel(right, "Title", "Sorted output");
-rg = uigridlayout(resPanel, [5 4]);
-rg.RowHeight   = {'fit', 'fit', 'fit', 30, 30};
-rg.ColumnWidth = {'fit', 'fit', 'fit', '1x'};
+resPanel.Layout.Row = 1;
+rg = uigridlayout(resPanel, [4 2]);
+rg.RowHeight   = {'fit', 'fit', 'fit', 30};
+rg.ColumnWidth = {'fit', '1x'};
 l = uilabel(rg, "Text", "Dataset:");
 l.Layout.Row = 1; l.Layout.Column = 1;
 [obj.SortDatasetDropDown, dsBox] = obj.datasetPicker(rg, "sorting");
-dsBox.Layout.Row = 1; dsBox.Layout.Column = [2 4];
+dsBox.Layout.Row = 1; dsBox.Layout.Column = 2;
 obj.SortResultsLabel = uilabel(rg, "Text", AppDialog.noProject(), ...
     "WordWrap", "on", "FontColor", [0.3 0.3 0.3]);
-obj.SortResultsLabel.Layout.Row = 2; obj.SortResultsLabel.Layout.Column = [1 4];
-% What phy did in the sorted output (EphysDataset.phyStatus; refreshSortingLabel).
+obj.SortResultsLabel.Layout.Row = 2; obj.SortResultsLabel.Layout.Column = [1 2];
+% What phy did in the sorted output (EphysDataset.phyStatus; refreshSortingLabel),
+% and the circling arrows that read the folder again.
 pg = uigridlayout(rg, [1 3]);
-pg.Layout.Row = 3; pg.Layout.Column = [1 4];
-pg.ColumnWidth = {20, '1x', 'fit'};
+pg.Layout.Row = 3; pg.Layout.Column = [1 2];
+pg.ColumnWidth = {20, '1x', 30};
 pg.RowHeight = {'fit'};
 pg.Padding = [0 0 0 0];
 obj.SortPhyLamp = uilamp(pg, "Color", [0.75 0.75 0.75], "Tooltip", ...
@@ -203,32 +226,46 @@ obj.SortPhyLamp = uilamp(pg, "Color", [0.75 0.75 0.75], "Tooltip", ...
 obj.SortPhyLamp.Layout.Row = 1; obj.SortPhyLamp.Layout.Column = 1;
 obj.SortPhyLabel = uilabel(pg, "Text", "", "WordWrap", "on");
 obj.SortPhyLabel.Layout.Row = 1; obj.SortPhyLabel.Layout.Column = 2;
-obj.SortPhyRefreshButton = uibutton(pg, "Text", "Refresh", ...
-    "Tooltip", "Read the sorted-output folder again (after saving in phy).", ...
+obj.SortPhyRefreshButton = uibutton(pg, "Text", "", "Icon", buttonIcon("redraw"), ...
+    "Tooltip", "Refresh: read the sorted-output folder again (after saving in phy).", ...
     "ButtonPushedFcn", @(~,~) obj.refreshSortingLabel());
 obj.SortPhyRefreshButton.Layout.Row = 1; obj.SortPhyRefreshButton.Layout.Column = 3;
-obj.SortUseFolderButton = uibutton(rg, "Text", "Use folder...", ...
+% The folder's buttons, each as wide as its icon and text: which folder
+% (pin one, or back to the automatic one), then, after a gap, open it in phy
+% (that button grows when stylePhyButton makes it "Open in phy (curated)").
+ag = uigridlayout(rg, [1 5], "Padding", [0 0 0 0], "ColumnSpacing", 6);
+ag.Layout.Row = 4; ag.Layout.Column = [1 2];
+ag.RowHeight = {'1x'}; ag.ColumnWidth = {'fit', 'fit', 12, 'fit', '1x'};
+obj.SortUseFolderButton = uibutton(ag, "Text", "Use folder...", "Icon", buttonIcon("browse"), ...
     "Tooltip", "Pin a sorted (phy) results folder (e.g. sorted elsewhere or a curated copy); saved in the manifest.", ...
     "ButtonPushedFcn", @(~,~) obj.onUseSortingFolder());
-obj.SortUseFolderButton.Layout.Row = 4; obj.SortUseFolderButton.Layout.Column = 1;
-obj.SortUseAutoButton = uibutton(rg, "Text", "Use auto", ...
+obj.SortUseFolderButton.Layout.Row = 1; obj.SortUseFolderButton.Layout.Column = 1;
+obj.SortUseAutoButton = uibutton(ag, "Text", "Use auto", "Icon", buttonIcon("reset"), ...
     "Tooltip", "Back to the run under <output root>/<Name>/kilosort4.", ...
     "ButtonPushedFcn", @(~,~) obj.onUseAutoSorting());
-obj.SortUseAutoButton.Layout.Row = 4; obj.SortUseAutoButton.Layout.Column = 2;
-obj.SortPhyButton = uibutton(rg, "Text", "Open in phy", ...
+obj.SortUseAutoButton.Layout.Row = 1; obj.SortUseAutoButton.Layout.Column = 2;
+obj.SortPhyButton = uibutton(ag, "Text", "Open in phy", "Icon", buttonIcon("phy"), ...
     "ButtonPushedFcn", @(~,~) obj.onLaunchPhy());
-obj.SortPhyButton.Layout.Row = 4; obj.SortPhyButton.Layout.Column = 3;
-obj.RunStepSortingButton = uibutton(rg, "Text", "Run this step", ...
-    "Tooltip", "Run the Sorting step for the selected datasets (progress on the Run tab).", ...
-    "ButtonPushedFcn", @(~,~) obj.onRunStep("sorting"));
-obj.RunStepSortingButton.Layout.Row = 5; obj.RunStepSortingButton.Layout.Column = 1;
-obj.KSProgressLabel = uilabel(rg, "Text", "Idle.", "FontColor", [0.4 0.4 0.4]);
-obj.KSProgressLabel.Layout.Row = 5; obj.KSProgressLabel.Layout.Column = [2 4];
+obj.SortPhyButton.Layout.Row = 1; obj.SortPhyButton.Layout.Column = 4;
 
 logPanel = uipanel(right, "Title", "Kilosort4 log (background runs stream here)");
+logPanel.Layout.Row = 2;
 obj.KSLogPanel = logPanel;
 lg = uigridlayout(logPanel, [1 1]);
 obj.KSLogArea = uitextarea(lg, "Editable", "off");
+
+% The step's row, as on every step tab: Run this step (150 px) at the left
+% of a 30 px row, what else the step has after it. Here: the progress of
+% the background runs, under the log they stream to.
+sr = uigridlayout(right, [1 2], "Padding", [0 0 0 0]);
+sr.Layout.Row = 3;
+sr.RowHeight = {'1x'}; sr.ColumnWidth = {150, '1x'};
+obj.RunStepSortingButton = uibutton(sr, "Text", "Run this step", "Icon", buttonIcon("run"), ...
+    "Tooltip", "Run the Sorting step for the selected datasets (progress on the Run tab).", ...
+    "ButtonPushedFcn", @(~,~) obj.onRunStep("sorting"));
+obj.RunStepSortingButton.Layout.Row = 1; obj.RunStepSortingButton.Layout.Column = 1;
+obj.KSProgressLabel = uilabel(sr, "Text", "Idle.", "FontColor", [0.4 0.4 0.4]);
+obj.KSProgressLabel.Layout.Row = 1; obj.KSProgressLabel.Layout.Column = 2;
 
 obj.refreshSorterItems();   % the sorters remembered from the last Find
 end
@@ -242,15 +279,16 @@ changed = @(~,~) obj.onConfigChanged();
 obj.SIPanel = uipanel(cg, "BorderType", "none", "Visible", "off");
 obj.SIPanel.Layout.Row = rows; obj.SIPanel.Layout.Column = [1 5];
 sg = uigridlayout(obj.SIPanel, [4 2]);
-sg.RowHeight = {30, 'fit', '1x', 22};
+sg.RowHeight = {26, 'fit', '1x', 22};   % the heading: as high as the Kilosort4 one it stands in for
 sg.ColumnWidth = {'3x', '2x'};
 sg.Padding = [0 0 0 0];
 head = uigridlayout(sg, [1 2]);
 head.Layout.Row = 1; head.Layout.Column = [1 2];
-head.ColumnWidth = {'1x', 150};
+head.RowHeight = {'1x'};
+head.ColumnWidth = {'1x', 170};   % Reset to defaults where the Kilosort4 heading has it
 head.Padding = [0 0 0 0];
 obj.SIParamsTitle = uilabel(head, "Text", "SpikeInterface sorter parameters", "FontWeight", "bold");
-obj.SIResetButton = uibutton(head, "Text", "Reset to defaults", ...
+obj.SIResetButton = uibutton(head, "Text", "Reset to defaults", "Icon", buttonIcon("reset"), ...
     "Tooltip", "Put the sorter's parameters back to SpikeInterface's defaults.", ...
     "ButtonPushedFcn", @(~,~) obj.onResetSIParams());
 obj.SIInfoLabel = uilabel(sg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", "");

@@ -9,7 +9,7 @@ function refreshDatasetPickers(obj)
 %   to do, – nothing to do; whether it is prefetched or processed:
 %   datasetPickerItems), from what the datasets hold and what their files
 %   said when last read (datasetFacts: a dataset never read is read now).
-%   Its ◀ and ▶ are on while there is a dataset above / below the active
+%   Its previous and next buttons are on while there is a dataset above / below the active
 %   one, its Next ○ while another dataset is marked ○ (datasetPicker).
 %   Called whenever the ticks (refreshDatasetMenu), the active dataset
 %   (selectDataset) or what the datasets' files say (refreshDatasetsTable,
@@ -58,7 +58,7 @@ end
 
 
 function stepButtons(dd, prev, next, todo)
-%stepButtons  Switch a Dataset box's ◀, ▶ and Next ○ on or off.
+%stepButtons  Switch a Dataset box's previous, next and Next ○ buttons on or off.
 u = dd.UserData;
 if ~isstruct(u) || ~isfield(u, 'Previous'); return; end
 set(u.Previous, "Enable", prev);

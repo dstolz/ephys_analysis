@@ -4,9 +4,9 @@ classdef FieldTripExport
     %   calls FieldTrip. They take signals as matrices, spike times, events
     %   and erased periods - from this pipeline or not - and return structs
     %   in the shapes FieldTrip documents (ft_datatype_raw,
-    %   ft_datatype_spike, ft_read_event). The DatasetBrowser feeds them its
+    %   ft_datatype_spike, ft_read_event). The EphysDatasetBrowser feeds them its
     %   results (epochMatrixFieldTrip, sessionDataFieldTrip; the browser
-    %   script S_DatasetBrowserToFieldTrip).
+    %   script S_EphysDatasetBrowserToFieldTrip).
     %
     %   FieldTrip is never required. When it is on the path, validate() runs
     %   ft_datatype_raw / ft_datatype_spike on the structs as a check.

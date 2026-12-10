@@ -1,6 +1,6 @@
 classdef AppDialog
     %AppDialog  What the apps say when something stops: one voice for failures and for "no project yet".
-    %   EphysPipelineApp, EphysFigGenApp and DatasetBrowser word their
+    %   EphysPipelineApp, EphysFigGenApp and EphysDatasetBrowser word their
     %   failures the same way, so a person learns it once:
     %
     %     AppDialog.failure(ACTION, SUBJECT, MESSAGE, Try=, Details=)
@@ -25,7 +25,7 @@ classdef AppDialog
     %   Nothing here knows either app: the caller names the tab and the
     %   next step.
     %
-    %   See also EphysPipelineApp, EphysFigGenApp, DatasetBrowser, uialert.
+    %   See also EphysPipelineApp, EphysFigGenApp, EphysDatasetBrowser, uialert.
 
     methods (Static)
 

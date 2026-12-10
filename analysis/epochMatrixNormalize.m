@@ -1,7 +1,7 @@
 function R = epochMatrixNormalize(R, N)
 %epochMatrixNormalize  Normalize an epochMatrix result: each row's trace against its baseline, or to 0 to 1.
 %   R = epochMatrixNormalize(R) applies R.settings.normalize to R (an
-%   epochMatrix result, or DatasetBrowser's B.Result); epochMatrix does this
+%   epochMatrix result, or EphysDatasetBrowser's B.Result); epochMatrix does this
 %   when it assembles R. R = epochMatrixNormalize(R, N) applies N instead: a
 %   struct of normalize fields, merged over R.settings.normalize and
 %   checked by epochMatrixSettings (e.g. struct('method', "zscore")). A
@@ -56,7 +56,7 @@ function R = epochMatrixNormalize(R, N)
 %     imagesc(Rz.t, 1:height(Rz.rows), Rz.data(:, :, 1));
 %     cb = colorbar; cb.Label.String = Rz.labels.value;
 %
-%   See also epochMatrix, epochMatrixSettings, epochMatrixLabels, DatasetBrowser.
+%   See also epochMatrix, epochMatrixSettings, epochMatrixLabels, EphysDatasetBrowser.
 
 arguments
     R

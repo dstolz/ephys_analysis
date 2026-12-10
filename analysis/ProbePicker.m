@@ -48,7 +48,7 @@ classdef ProbePicker < handle
     %   painting the selection. P.outlineBodies(B) outlines bodies B (the
     %   owner's selected shanks). setProbe clears both.
     %
-    %   See also DatasetBrowser, ProbePickDialog, probeColumns, probeSites, selectUnits, epochMatrix,
+    %   See also EphysDatasetBrowser, ProbePickDialog, probeColumns, probeSites, selectUnits, epochMatrix,
     %   LocalReferenceDialog.
 
     properties

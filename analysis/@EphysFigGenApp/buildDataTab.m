@@ -76,7 +76,7 @@ obj.ScanLabel.Layout.Row = 9; obj.ScanLabel.Layout.Column = [1 2];
 obj.FilterLabel = uilabel(left, "Text", "", "FontColor", [0.35 0.35 0.35], "HorizontalAlignment", "right");
 obj.FilterLabel.Layout.Row = 9; obj.FilterLabel.Layout.Column = [3 4];
 
-% The filter, as the DatasetBrowser has it: Subject (and "not" these), Search,
+% The filter, as the EphysDatasetBrowser has it: Subject (and "not" these), Search,
 % Tags (any / all of, and "not" these) in two rows (refreshDatasetsTable
 % applies it, lists the subjects and tags in use and says above how many rows
 % show; the rows it hides keep their ticks), and the Run ticks from what it

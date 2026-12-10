@@ -1,6 +1,6 @@
 function data = sessionDataFieldTrip(D, opts)
 %sessionDataFieldTrip  FieldTrip structures of whole sessions: raw for a signal, spike for spikes.
-%   DATA = sessionDataFieldTrip(D) turns sessionData structs (DatasetBrowser's
+%   DATA = sessionDataFieldTrip(D) turns sessionData structs (EphysDatasetBrowser's
 %   B.Sessions after Load whole sessions) into FieldTrip structures, a cell
 %   column, one per element of D.
 %

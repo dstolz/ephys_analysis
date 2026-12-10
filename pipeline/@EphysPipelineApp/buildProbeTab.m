@@ -1,8 +1,11 @@
 function buildProbeTab(obj)
 %buildProbeTab  Pick a probe .json, channel-count check, assign to datasets,
 %   the active dataset's channel exclusions, and the config's default probe.
-%   Left: probe folder, probe table and the actions; right: the selected
-%   probe's info and channel arrangement.
+%   Left, top to bottom: the probe folder, the probe table with the
+%   buttons that add a probe to it or edit the selected one, the
+%   assignment, the active dataset's exclusions and the default probe, and
+%   the probe rules with their buttons in a row under the rules table;
+%   right: the selected probe's info and channel arrangement.
 
 g = uigridlayout(obj.TabProbe, [1 2]);
 g.ColumnWidth = {'1x', 460};
@@ -11,19 +14,23 @@ g.Padding     = [10 10 10 10];
 % =================== left: library + actions ===================
 left = uigridlayout(g, [8 1]);
 left.Layout.Column = 1;
-left.RowHeight = {'fit', '1x', 30, 'fit', 30, 'fit', 'fit', 130};
+left.RowHeight = {'fit', '1x', 30, 'fit', 30, 'fit', 'fit', 170};
 left.Padding   = [0 0 0 0];
 
-% Row 1: probe folder
-fr = uigridlayout(left, [1 5]);
+% Row 1: probe folder; Browse and Refresh are icons at its end, over the table's corner
+fr = uigridlayout(left, [1 4]);
 fr.Layout.Row = 1;
-fr.ColumnWidth = {'fit', 420, 'fit', 'fit', '1x'};
+fr.ColumnWidth = {'fit', '1x', 32, 32};
+fr.RowHeight = {26};
+fr.ColumnSpacing = 6;
 fr.Padding = [0 0 0 0];
 uilabel(fr, "Text", "Probe folder:");
 obj.ProbeFolderField = uieditfield(fr, "text", "Placeholder", "Folder of Kilosort4 probe .json files");
-obj.BrowseProbeFolderButton = uibutton(fr, "Text", "Browse...", ...
+obj.BrowseProbeFolderButton = uibutton(fr, "Text", "", "Icon", buttonIcon("browse"), ...
+    "Tooltip", "Browse... for the folder of Kilosort4 probe .json files.", ...
     "ButtonPushedFcn", @(~,~) obj.onBrowseProbeFolder());
-obj.RefreshProbesButton = uibutton(fr, "Text", "Refresh", ...
+obj.RefreshProbesButton = uibutton(fr, "Text", "", "Icon", buttonIcon("redraw"), ...
+    "Tooltip", "Refresh: read the probe folder again and list its probe .json files in the table.", ...
     "ButtonPushedFcn", @(~,~) obj.refreshProbeList());
 
 % Row 2: table of probes
@@ -36,46 +43,59 @@ obj.ProbeTable.CellSelectionCallback = @(~,evt) obj.onProbeRowSelected(evt);
 obj.ProbeTable.CellEditCallback = @(~,evt) obj.onProbeNotesEdited(evt);
 makeSortable(obj, obj.ProbeTable);
 
-% Row 3: design / map / import / edit
-br = uigridlayout(left, [1 5]);
+% Row 3, under the table: the three ways to add a probe to the folder (design / map /
+% import), equally wide, then, after a gap, edit the one selected in the table.
+% The short texts stand for "Design probe (probeinterface)..." and
+% "Import probe .json into folder..."; the tooltips give the full wording.
+br = uigridlayout(left, [1 6]);
 br.Layout.Row = 3;
-br.ColumnWidth = {'fit', 'fit', 'fit', 'fit', '1x'};
+br.ColumnWidth = {150, 150, 150, 12, 'fit', '1x'};   % 4: the gap before Edit probe .json...
 br.Padding = [0 0 0 0];
-obj.DesignProbeButton = uibutton(br, "Text", "Design probe (probeinterface)...", ...
-    "Tooltip", "Pick a manufactured probe from the probeinterface library or generate a geometry, wire it to channels, and save a Kilosort4 .json.", ...
+obj.DesignProbeButton = uibutton(br, "Text", "Design probe...", "Icon", buttonIcon("probeDesign"), ...
+    "Tooltip", "Design probe (probeinterface)...: pick a manufactured probe from the probeinterface library or generate a geometry, wire it to channels, and save a Kilosort4 .json.", ...
     "ButtonPushedFcn", @(~,~) obj.onDesignProbe());
-obj.ChannelMapperButton = uibutton(br, "Text", "Map channels...", ...
+obj.DesignProbeButton.Layout.Column = 1;
+obj.ChannelMapperButton = uibutton(br, "Text", "Map channels...", "Icon", buttonIcon("channelMap"), ...
     "Tooltip", "Channel mapper: probe sites -> package -> headstage channels -> recording rows, from the hardware bank (NeuroNexus packages, Intan headstages). Copy the map or export the Kilosort4 .json.", ...
     "ButtonPushedFcn", @(~,~) obj.onOpenChannelMapper());
-obj.ImportProbeButton = uibutton(br, "Text", "Import probe .json into folder...", ...
+obj.ChannelMapperButton.Layout.Column = 2;
+obj.ImportProbeButton = uibutton(br, "Text", "Import probe...", "Icon", buttonIcon("import"), ...
+    "Tooltip", "Import probe .json into folder...: copy a probe .json from somewhere else into the probe folder, with its .ks4.json parameter file and .chanmap.json sidecar when they are next to it. It asks before replacing a probe of the same name.", ...
     "ButtonPushedFcn", @(~,~) obj.onImportProbe());
-obj.EditProbeJSONButton = uibutton(br, "Text", "Edit probe .json...", ...
+obj.ImportProbeButton.Layout.Column = 3;
+obj.EditProbeJSONButton = uibutton(br, "Text", "Edit probe .json...", "Icon", buttonIcon("edit"), ...
+    "Tooltip", "Open the probe selected in the table in the MATLAB editor.", ...
     "ButtonPushedFcn", @(~,~) obj.onEditProbeJSON());
+obj.EditProbeJSONButton.Layout.Column = 5;
 
-% Row 4: assign
+% Row 4: assign; the one that changes every dataset stands apart
 lbl = uilabel(left, "Text", "Assignment", "FontWeight", "bold");
 lbl.Layout.Row = 4;
-ar = uigridlayout(left, [1 3]);
+ar = uigridlayout(left, [1 4]);
 ar.Layout.Row = 5;
-ar.ColumnWidth = {'fit', 'fit', '1x'};
+ar.ColumnWidth = {'fit', 12, 'fit', '1x'};   % 2: a gap
 ar.Padding = [0 0 0 0];
-obj.AssignSelectedButton = uibutton(ar, "Text", "Assign to selected datasets", ...
+obj.AssignSelectedButton = uibutton(ar, "Text", "Assign to selected datasets", "Icon", buttonIcon("assign"), ...
     "Tooltip", "Assign the probe to the datasets ticked in the Project table (the active dataset if none are ticked).", ...
     "ButtonPushedFcn", @(~,~) obj.onAssignProbe("selected"));
-obj.AssignAllButton = uibutton(ar, "Text", "Assign to all datasets", ...
+obj.AssignSelectedButton.Layout.Column = 1;
+obj.AssignAllButton = uibutton(ar, "Text", "Assign to all datasets", "Icon", buttonIcon("applyAll"), ...
+    "Tooltip", "Assign the probe to every dataset in the project, and give each the channels in the Exclude channels field in place of its own list.", ...
     "ButtonPushedFcn", @(~,~) obj.onAssignProbe("all"));
+obj.AssignAllButton.Layout.Column = 3;
 
-% Rows 6-7: the active dataset and its channel exclusions, the config's default probe
-fg = uigridlayout(left, [3 5]);
+% Rows 6-7: the active dataset and its channel exclusions, the config's default probe.
+% The fields take the width the labels, the buttons and the check box leave.
+fg = uigridlayout(left, [3 4]);
 fg.Layout.Row = [6 7];
-fg.RowHeight   = {'fit', 'fit', 'fit'};
-fg.ColumnWidth = {'fit', 340, 'fit', 'fit', '1x'};
+fg.RowHeight   = {26, 26, 26};
+fg.ColumnWidth = {'fit', '1x', 'fit', 'fit'};
 fg.Padding     = [0 0 0 0];
 dsLbl = uilabel(fg, "Text", "Dataset:", ...
     "Tooltip", "The dataset whose exclusions are edited below and checked against the probe on the right.");
 dsLbl.Layout.Row = 1; dsLbl.Layout.Column = 1;
 [obj.ProbeDatasetDropDown, dsBox] = obj.datasetPicker(fg, "probe");
-dsBox.Layout.Row = 1; dsBox.Layout.Column = [2 3];   % its ◀ ▶ Next ○ over the buttons' column
+dsBox.Layout.Row = 1; dsBox.Layout.Column = [2 3];   % its step buttons over the buttons' column
 exLbl = uilabel(fg, "Text", "Exclude channels:", ...
     "Tooltip", "1-based channels to drop from sorting (and optionally from the Signals step), e.g. 1,5,32-40. Saved to the dataset manifest.");
 exLbl.Layout.Row = 2; exLbl.Layout.Column = 1;
@@ -84,7 +104,7 @@ obj.ExcludeChannelsField = uieditfield(fg, "text", ...
     "Tooltip", "Saved to the manifest of the dataset chosen above.", ...
     "ValueChangedFcn", @(~,~) obj.onApplyExclude("selected"));
 obj.ExcludeChannelsField.Layout.Row = 2; obj.ExcludeChannelsField.Layout.Column = 2;
-obj.ExcludeTickedButton = uibutton(fg, "Text", "Apply to ticked datasets", ...
+obj.ExcludeTickedButton = uibutton(fg, "Text", "Apply to ticked datasets", "Icon", buttonIcon("applyTicked"), ...
     "Tooltip", "Give every dataset ticked in the Project table the channels in the field, in place of its own list, and save them in its manifest.", ...
     "ButtonPushedFcn", @(~,~) obj.onApplyExclude("ticked"));
 obj.ExcludeTickedButton.Layout.Row = 2; obj.ExcludeTickedButton.Layout.Column = 3;
@@ -95,7 +115,8 @@ dfLbl.Layout.Row = 3; dfLbl.Layout.Column = 1;
 obj.ProbeDefaultField = uieditfield(fg, "text", "Placeholder", "blank = none", ...
     "ValueChangedFcn", @(~,~) obj.onConfigChanged());
 obj.ProbeDefaultField.Layout.Row = 3; obj.ProbeDefaultField.Layout.Column = 2;
-obj.ProbeUseSelectedButton = uibutton(fg, "Text", "Use selected probe", ...
+obj.ProbeUseSelectedButton = uibutton(fg, "Text", "Use selected probe", "Icon", buttonIcon("probe"), ...
+    "Tooltip", "Make the probe selected in the table the default probe.", ...
     "ButtonPushedFcn", @(~,~) obj.onUseSelectedProbeAsDefault());
 obj.ProbeUseSelectedButton.Layout.Row = 3; obj.ProbeUseSelectedButton.Layout.Column = 3;
 obj.ProbeWriteDefaultCheckBox = uicheckbox(fg, "Text", "Save to manifests", "Value", false, ...
@@ -103,13 +124,19 @@ obj.ProbeWriteDefaultCheckBox = uicheckbox(fg, "Text", "Save to manifests", "Val
     "ValueChangedFcn", @(~,~) obj.onConfigChanged());
 obj.ProbeWriteDefaultCheckBox.Layout.Row = 3; obj.ProbeWriteDefaultCheckBox.Layout.Column = 4;
 
-% Row 8: probe rules - a probe for every dataset of a subject (or of the whole project)
+% Row 8: probe rules - a probe for every dataset of a subject (or of the whole project).
+% The rules table across the panel and, in one row under it, the buttons that
+% change the list (add / remove) at the left and the ones that use it (apply
+% now, apply automatically) at the right.
 rp = uipanel(left, "Title", "Probe rules (by subject)");
 rp.Layout.Row = 8;
-rg = uigridlayout(rp, [1 2]);
-rg.ColumnWidth = {'1x', 210};
+rg = uigridlayout(rp, [2 5]);
+rg.RowHeight = {'1x', 30};
+rg.ColumnWidth = {'fit', 'fit', '1x', 'fit', 'fit'};   % 3: the gap between the two groups
 rg.Padding = [6 6 6 6];
+rg.RowSpacing = 6;
 obj.ProbeRulesTable = uitable(rg);
+obj.ProbeRulesTable.Layout.Row = 1; obj.ProbeRulesTable.Layout.Column = [1 5];
 obj.ProbeRulesTable.ColumnName = {'Subject', 'Probe file'};
 obj.ProbeRulesTable.ColumnEditable = [true true];
 obj.ProbeRulesTable.ColumnWidth = {110, '1x'};
@@ -117,21 +144,22 @@ obj.ProbeRulesTable.Data = cell(0, 2);
 obj.ProbeRulesTable.Tooltip = "First matching rule wins. Subject: the SubjectID in the dataset name (* and ?; * = every dataset in the project).";
 obj.ProbeRulesTable.CellEditCallback = @(~,~) obj.onConfigChanged();
 obj.ProbeRulesTable.CellSelectionCallback = @(src, evt) set(src, "UserData", unique(evt.Indices(:, 1)).');
-bg = uigridlayout(rg, [4 1]);
-bg.RowHeight = {28, 28, 28, 'fit'};
-bg.Padding = [0 0 0 0];
-bg.RowSpacing = 4;
-obj.AddProbeRuleButton = uibutton(bg, "Text", "Add rule (selected probe)", ...
+obj.AddProbeRuleButton = uibutton(rg, "Text", "Add rule (selected probe)", "Icon", buttonIcon("add"), ...
     "Tooltip", "New rule for the active dataset's subject (* when there is none) with the probe selected in the table.", ...
     "ButtonPushedFcn", @(~,~) obj.onAddProbeRule());
-obj.RemoveProbeRuleButton = uibutton(bg, "Text", "Remove rule", ...
+obj.AddProbeRuleButton.Layout.Row = 2; obj.AddProbeRuleButton.Layout.Column = 1;
+obj.RemoveProbeRuleButton = uibutton(rg, "Text", "Remove rule", "Icon", buttonIcon("remove"), ...
+    "Tooltip", "Remove the rules selected in the rules table. Datasets that already got a probe from a rule keep it.", ...
     "ButtonPushedFcn", @(~,~) obj.onRemoveProbeRule());
-obj.ApplyProbeRulesButton = uibutton(bg, "Text", "Apply rules now", ...
+obj.RemoveProbeRuleButton.Layout.Row = 2; obj.RemoveProbeRuleButton.Layout.Column = 2;
+obj.ApplyProbeRulesButton = uibutton(rg, "Text", "Apply rules now", "Icon", buttonIcon("apply"), ...
     "Tooltip", "Assign, and save in the manifest, the probe of the matching rule to every dataset that has no probe of its own.", ...
     "ButtonPushedFcn", @(~,~) obj.onApplyProbeRules());
-obj.ProbeAutoAssignCheckBox = uicheckbox(bg, "Text", "Assign automatically", "Value", false, ...
+obj.ApplyProbeRulesButton.Layout.Row = 2; obj.ApplyProbeRulesButton.Layout.Column = 4;
+obj.ProbeAutoAssignCheckBox = uicheckbox(rg, "Text", "Assign automatically", "Value", false, ...
     "Tooltip", "Apply the rules to datasets without a probe when the project is scanned and in the run's probe check.", ...
     "ValueChangedFcn", @(~,~) obj.onConfigChanged());
+obj.ProbeAutoAssignCheckBox.Layout.Row = 2; obj.ProbeAutoAssignCheckBox.Layout.Column = 5;
 
 % =================== right: probe info + preview ===================
 infoPanel = uipanel(g, "Title", "Probe info");

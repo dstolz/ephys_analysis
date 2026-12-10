@@ -61,7 +61,7 @@ switch obj.Tabs.SelectedTab
             obj.updateVizArtStatus();
         end
     case obj.TabReview
-        msg = "Review: the active dataset's sorted units (or Browse... for any results folder).";
+        msg = "Review: the active dataset's sorted units (or browse, with the folder button, for any results folder).";
     case obj.TabSynthetic
         msg = "Synthetic: set up units and evoked potentials, Preview, then Generate.";
     case obj.TabCleanup

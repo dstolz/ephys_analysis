@@ -8,7 +8,7 @@ classdef AppSplash < handle
 %   takes, as measured) set the share of the bar each one fills, so the bar
 %   moves at an even pace. The app builds its own figure hidden meanwhile,
 %   then shows it and closes the splash (EphysPipelineApp, EphysFigGenApp,
-%   ChannelMapperApp, DatasetBrowser).
+%   ChannelMapperApp, EphysDatasetBrowser).
 %
 %   The window stays above all other windows, MATLAB's included, until it
 %   closes; it does not take the focus.

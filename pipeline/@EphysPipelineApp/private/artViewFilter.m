@@ -6,15 +6,20 @@ function [f, how] = artViewFilter(obj, acfg, Fs)
 %   (ArtViewFilterDropDown):
 %     "detected" (As detected, the default): ACFG's own, the signal as
 %                detection filtered it;
+%     "raw"      (Raw recording): no filter, broadband (the reference and
+%                the ICA view are their own controls);
 %     "icafit"   (As the ICA fit): the ICA tab's Fit high-pass and Fit
 %                low-pass (ICA.FitHighpassHz, ICA.FitLowpassHz, as the
 %                controls stand), the band the ICA model is fitted on;
-%     "custom"   (Custom): the plot's own High-pass and Low-pass fields.
-%   For the last two, a 4th-order zero-phase Butterworth, as the fit sample
+%     "custom"   (Custom): the plot's own High-pass and Low-pass fields;
+%     a band     ("theta", Theta; "spike"; displayBands): band-passed
+%                between its edges.
+%   For the last three, a 4th-order zero-phase Butterworth, as the fit sample
 %   takes it: a high-pass, a low-pass, a band-pass when both are above 0,
 %   none (broadband) when both are 0. The display only: detection, the ICA
 %   fit and every run keep their own filters. HOW ends the subtitle's
-%   description: ", as detected", ", as the ICA fit" or ", display filter".
+%   description: ", as detected", ", raw recording", ", as the ICA fit",
+%   ", display filter" or ", theta band".
 %   The High-pass and Low-pass fields are set to the cut-offs F applies (0
 %   = none), so they always say what is drawn. A low-pass not above the
 %   high-pass, or a cut-off at or above the Nyquist frequency FS/2, is the
@@ -27,7 +32,14 @@ mode = "detected";
 if ~isempty(obj.ArtViewFilterDropDown) && isvalid(obj.ArtViewFilterDropDown)
     mode = string(obj.ArtViewFilterDropDown.Value);
 end
+bands = displayBands();
 switch mode
+    case "raw"
+        hp = 0;
+        lp = 0;
+        how = ", raw recording";
+        name = "Raw recording";
+        what = "";
     case "icafit"
         I = obj.gatherICASection();
         hp = I.FitHighpassHz;
@@ -41,6 +53,13 @@ switch mode
         how = ", display filter";
         name = "Custom";
         what = "display filter's";
+    case {bands.key}
+        b = bands(string({bands.key}) == mode);
+        hp = b.cutoff(1);
+        lp = b.cutoff(2);
+        how = ", " + lower(b.label) + " band";
+        name = string(b.label);
+        what = "band's";
     otherwise
         [hp, lp] = cutoffs(acfg);
         how = ", as detected";

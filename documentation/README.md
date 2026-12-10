@@ -18,7 +18,7 @@ potentials, rates, tuning curves, heatmaps, probe maps) and reports from the
 pipeline's outputs, with its own config, runner, scripts and GUI. It depends
 on `pipeline`; `pipeline` does not depend on it. See [Analysis](EphysAnalysis.md). To compute one
 matrix over the units of many datasets, ticked in a window or from a script, see
-[DatasetBrowser](DatasetBrowser.md), which also makes the inputs of the analysis
+[EphysDatasetBrowser](EphysDatasetBrowser.md), which also makes the inputs of the analysis
 toolboxes (Chronux, FieldTrip, neuroGLM, mTRF, iCSD, kCSD-python) and the data
 organized by event.
 
@@ -41,7 +41,7 @@ organized by event.
 | [Visualize](EphysPipelineApp.md#visualize) | `EphysTraceSource` (the recording, the Sorting `.bin` or a derived signal, read a window at a time), `EphysTraceEnvelope` (its min / max at several block sizes, cached on disk and built in the background, for views wider than one read) and `EphysTraceViewer` (stacked lanes with sorted units and detected spikes over them), behind the app's Visualize tab; `EphysTraceOverview`, the strip of the whole recording under the plot there and under the Artifacts tab's plot |
 | [intan2matlab](intan2matlab.md) | `intan2matlab` / `deriveSignals` / `toMat`: LFP, MUA, SPIKE and digital events |
 | [ChronuxDataset](ChronuxDataset.md) | connector that hands recordings, trials and spike trains to the Chronux toolbox |
-| [FieldTripExport](FieldTripExport.md) | FieldTrip raw / spike / event structures, built for the DatasetBrowser's FieldTrip script (`epochMatrixFieldTrip`, `sessionDataFieldTrip`) |
+| [FieldTripExport](FieldTripExport.md) | FieldTrip raw / spike / event structures, built for the EphysDatasetBrowser's FieldTrip script (`epochMatrixFieldTrip`, `sessionDataFieldTrip`) |
 | [NeuroGLMExport](NeuroGLMExport.md) | connector that hands the browser's whole sessions to the neuroGLM toolbox (Park et al. 2014) and fits its Poisson GLM |
 | [mTRFExport](mTRFExport.md) | stimulus / response pairs for the mTRF-Toolbox (Crosse et al. 2016: temporal response functions, decoders): `mTRFExport`, `epochMatrixMTRF`, `sessionDataMTRF` |
 | [CSDEstimate](CSDEstimate.md) | current source density of the browser's laminar potentials with the iCSD toolbox (`icsdEstimate`: Pettersen et al. 2006) or kCSD-python (`kcsdEstimate`: Potworowski et al. 2012): `laminarColumns`, `epochMatrixCSD`, `sessionDataCSD` |
@@ -50,7 +50,7 @@ organized by event.
 | [Analysis](EphysAnalysis.md) | the `analysis` folder: event references, epochs, trial selection and grouping, PSTH / evoked / rate / tuning computations, response statistics, population analysis, figures merged across sessions and their data export, renderers, export, HTML / PDF reports, `EphysAnalysisRunner`, `EphysAnalysisScript` |
 | [EphysAnalysisConfig](EphysAnalysisConfig.md) | the analysis config (JSON `ephys-analysis-config`): every field, panel types, version 1 migration, validation, tokens |
 | [EphysFigGenApp](EphysFigGenApp.md) | the analysis GUI: Data, Alignment, Figures, Export and Log tabs, preferences, why a figure is skipped; its figures [from the command line](EphysFigGenApp.md#from-the-command-line) (`app.Plots`) |
-| [DatasetBrowser](DatasetBrowser.md) | a window (and a handle for scripts) that filters and ticks a project's datasets and computes `epochMatrix`, every unit's or channel's response around an event over all of them, `data(row, time, group)`: `epochMatrixSettings`, `DatasetRuns` (the per-dataset cache), `DatasetCache` (the loaded data kept in memory), the result file, `datasetFilter` |
+| [EphysDatasetBrowser](EphysDatasetBrowser.md) | a window (and a handle for scripts) that filters and ticks a project's datasets and computes `epochMatrix`, every unit's or channel's response around an event over all of them, `data(row, time, group)`: `epochMatrixSettings`, `DatasetRuns` (the per-dataset cache), `DatasetCache` (the loaded data kept in memory), the result file, `datasetFilter` |
 | [Python drivers](python-drivers.md) | `run_ks4.py`, `probe_tool.py` |
 | [Kilosort4 notes](kilosort4-notes.md) | Kilosort4 parameters its documentation does not settle, worked out from its source: `whitening_range`, and `shank_spacing` (moving the shanks apart for the sort only) |
 | [Files on disk](file-formats.md) | folder layout and every JSON / `.bin` / `.mat` schema |
@@ -90,7 +90,7 @@ flowchart LR
     MAT -- exportNWB --> NWBX
     KS -.-> NWBX
     BMAT -.-> NWBX
-    MAT & SPK & KS & BMAT -.-> DSB[/"DatasetBrowser<br/>epochs, sessions,<br/>toolbox inputs"/]
+    MAT & SPK & KS & BMAT -.-> DSB[/"EphysDatasetBrowser<br/>epochs, sessions,<br/>toolbox inputs"/]
 
     MAT -- EphysAnalysisRunner --> FIGS[("figures + reports<br/>.png / .svg / .eps / .pdf,<br/>HTML + PDF")]
     SPK & KS & BMAT -.-> FIGS
@@ -103,7 +103,7 @@ erased in the `.bin` and, before any filter, in the data LFP / MUA / SPIKE are
 derived from (`Signals.BlankArtifacts`, which also records them in
 `_extract.mat`), and threshold detection drops the spikes inside them or, with
 `Spikes.ArtifactMode = "erase"`, erases them before it filters. The NWB
-export, the DatasetBrowser and the analysis take their signals, events and
+export, the EphysDatasetBrowser and the analysis take their signals, events and
 artifact periods from `_extract.mat` (epochs that touch a period are dropped by
 default) and sorted units straight from `kilosort4/`; the browser and the
 analysis also read detected spikes from `_spikes.mat`, and the NWB file, the
@@ -119,7 +119,7 @@ runs its steps over an `EphysProject`, one `EphysDataset` per recording, read
 through an `EphysReader` (`IntanReader` / `OpenEphysReader` / `TDTReader` / `BinaryReader`).
 `readEpsychSession` reads the Epsych2 session, `intan2matlab` is a thin
 wrapper around `deriveSignals` (what `toMat` saves), `exportNWB` writes the
-NWB file through Python, the DatasetBrowser's scripts package data through
+NWB file through Python, the EphysDatasetBrowser's scripts package data through
 `ChronuxDataset` and `FieldTripExport`, and `DatasetTracker` keeps the inventory of files on disk. Each dataset keeps its
 state in `<Name>_manifest.json` (`writeManifest` / `applyManifest`), which
 `ManifestViewerApp` shows (**Dataset → View manifest...**). Kilosort4
@@ -301,8 +301,8 @@ Collected from the code. Each is explained on the linked page.
 | Sorted-output association | a hand-picked folder is restored on rescan as recorded, even while it is not there; the steps that read sorted units then report it missing (`error: sorting folder missing`) instead of using another sort | [EphysDataset → Sorted output](EphysDataset.md#sorted-output) |
 | Sorted waveforms | `templateWaveform` is Kilosort4's template (its mean of the unit's spikes in the whitened, high-passed data), unwhitened with `whitening_mat_inv.npy` (transposed), in µV when the run's `settings.json` has `bin_scale` (`runKilosort` writes it), else in `.bin` units (`units.templateUnits` says which); it is not scaled by the amplitude and not a raw-spike average. `EphysDataset.readPhyWaveforms` cuts the spikes themselves from the sorted `.bin`, prepared as Kilosort4 saw them before whitening, on the templates' time axis and in their units | [EphysDataset → Reading sorted units](EphysDataset.md#reading-sorted-units) |
 | Review firing rates | spike count ÷ the sorted time, from Kilosort4's `tmin` to `min(tmax, recording end)`; the time of the last spike only when the recording's length is unknown | [App → Review](EphysPipelineApp.md#review) |
-| Epsych2 trials | paired **in order** with the intervals of the trial line, not by timestamps (`pairEpsychTrials` / `ds.pairTrials`, the behavior step's `PairTrials`, the Trials tab), and reviewed before approval (`setTrialPairing`, `autoApproveTrialPairing`); the pairing goes into `<Name>_behavior.mat`, from which the NWB export, the DatasetBrowser and the analysis take their trials | [EphysPipeline → Pairing trials](EphysPipeline.md#pairing-trials-with-the-trial-line) |
-| Derived events | new named lines from a line's intervals in the trials that meet conditions on the trial parameters (`Depth >= -6`; several combined with all / any), kept as typed in `Behavior.DerivedEvents` and edited on the Trials tab (`deriveEvents`, `DerivedEventsDialog`); in the behavior file, the NWB export, the DatasetBrowser and the analysis app, and optionally the extract's events and a trials column | [EphysPipeline → Derived events](EphysPipeline.md#derived-events) |
+| Epsych2 trials | paired **in order** with the intervals of the trial line, not by timestamps (`pairEpsychTrials` / `ds.pairTrials`, the behavior step's `PairTrials`, the Trials tab), and reviewed before approval (`setTrialPairing`, `autoApproveTrialPairing`); the pairing goes into `<Name>_behavior.mat`, from which the NWB export, the EphysDatasetBrowser and the analysis take their trials | [EphysPipeline → Pairing trials](EphysPipeline.md#pairing-trials-with-the-trial-line) |
+| Derived events | new named lines from a line's intervals in the trials that meet conditions on the trial parameters (`Depth >= -6`; several combined with all / any), kept as typed in `Behavior.DerivedEvents` and edited on the Trials tab (`deriveEvents`, `DerivedEventsDialog`); in the behavior file, the NWB export, the EphysDatasetBrowser and the analysis app, and optionally the extract's events and a trials column | [EphysPipeline → Derived events](EphysPipeline.md#derived-events) |
 | Background sorting + dependent steps | a background sorting run cannot feed `Export` (units, `Export.IncludeUnits`) in the same run; `validate` reports it | [EphysPipeline → Validation](EphysPipeline.md#validation) |
 | Duplicate dataset names | two recordings with the same leaf name under one `Project.OutputRoot` share `<OutputRoot>/<Name>`: `plan()` refuses either one (`error: output folder shared with <key>`), even when only one is selected; same-name files in a shared step `OutputDir` are `duplicate output`; `DatasetOutputs` and the clean-up ignore another recording's files by their recorded source folder. Rename one folder, or leave `OutputRoot` empty | [EphysPipeline → Dataset keys](EphysPipeline.md#dataset-keys) |
 | Probe mapping | `chanMap` indexes `.bin` rows; a recording with channels disabled at acquisition has the probe's sites matched by hardware number, the sites not recorded left out. A multi-port recording (`A-000` and `B-000`) has no distinct numbers, so it is matched by position | [Python drivers](python-drivers.md#channel-numbering-caveat) |
@@ -421,11 +421,11 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   `analyzeArtifacts`; in the analysis module, `EphysAnalysisRunner.Workers`
   -- the analysis app's **Workers**, 4 by default -- draws and writes a
   run's figure pages and report pages on a process pool, `parfeval`; and
-  `Workers` of `DatasetRuns.run`, `epochMatrix` and `DatasetBrowser` -- the
+  `Workers` of `DatasetRuns.run`, `epochMatrix` and `EphysDatasetBrowser` -- the
   browser's **Workers**, 0 by default -- computes several datasets at once
   on a process pool, `parfeval`, and `Workers` of `populationAnalysis` does so
   with a `parfor` over the datasets (`gcp`, `parpool`, a `DataQueue` for the
-  log lines); `S_DatasetBrowserToNeuroGLM.m`'s `opts.workers`
+  log lines); `S_EphysDatasetBrowserToNeuroGLM.m`'s `opts.workers`
   fits a dataset's units at once, `parfeval`, `NeuroGLMExport.fitUnits`).
   Without it a run draws every page in MATLAB itself, and the datasets are
   computed one after the other. The Visualize tab's envelope builds
@@ -477,7 +477,7 @@ another), and the kCSD connector (`kcsdEstimate`,
 [`toolboxes/chronux`](../toolboxes/chronux), which `addpath_nogit` on the
 repository root puts on the path)
 and [FieldTrip](https://www.fieldtriptoolbox.org/), each only for analyzing the
-inputs the DatasetBrowser's scripts make for it. The analysis app's
+inputs the EphysDatasetBrowser's scripts make for it. The analysis app's
 [spectral panels](EphysAnalysisConfig.md#spectral-panels) call Chronux's `mtspectrumc`,
 `mtspecgramc`, `coherencyc`, `cohgramc`, `mtspectrumpt`, `coherencycpt`,
 `cohgramcpt`, `coherencypt`, `dpsschk` and `getfgrid` (power spectrum, spectrogram, coherence; they need Chronux on
@@ -505,14 +505,14 @@ whether they are on the path, and `test_NeuroGLMExport` is skipped without
 neuroGLM (its matRegress tests without matRegress or `fminunc`).
 The [iCSD toolbox](https://github.com/dstolz/iCSD) (not bundled; add its
 folder with `methods/` to the path) is called only by `icsdEstimate`, the
-DatasetBrowser's post-processing script
-[`S_DatasetBrowserToICSD.m`](../analysis/browser_scripts/S_DatasetBrowserToICSD.m)
+EphysDatasetBrowser's post-processing script
+[`S_EphysDatasetBrowserToICSD.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToICSD.m)
 and `test_CSDEstimate` (skipped without it); see
 [CSDEstimate](CSDEstimate.md).
 The [mTRF-Toolbox](https://github.com/mickcrosse/mTRF-Toolbox) (not bundled;
-add its `mtrf` folder to the path) is called only by the DatasetBrowser's
+add its `mtrf` folder to the path) is called only by the EphysDatasetBrowser's
 post-processing script
-[`S_DatasetBrowserToMTRF.m`](../analysis/browser_scripts/S_DatasetBrowserToMTRF.m)
+[`S_EphysDatasetBrowserToMTRF.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToMTRF.m)
 (`mTRFcrossval`, `mTRFtrain`, `mTRFpredict`, `mTRFplot`) and by
 `test_MTRFExport` when it is present; the [mTRFExport](mTRFExport.md)
 connector prepares the data without it (`mTRFExport.hasMTRF` reports whether
@@ -551,7 +551,7 @@ no optional toolbox are needed; tests that need one are skipped (reported as
   `test_NWBExport`, `test_OutputTransfer`, `test_PipelineScriptSave`, `test_PlatformSupport`,
   `test_ProgressClock`, `test_Provenance`, `test_ReadNewLines`, `test_RepositoryMetadata`,
   `test_SessionPrecompute`, `test_SpikeCoincidence`, `test_TableSort`, `test_ThresholdScope` and `test_UnitQuality`; in
-  `analysis/`, `test_Auroc`, `test_DatasetBrowser`, `test_DatasetFilter`, `test_DatasetRuns`,
+  `analysis/`, `test_Auroc`, `test_EphysDatasetBrowser`, `test_DatasetFilter`, `test_DatasetRuns`,
   `test_EpochMatrix`, `test_FirstSpikeLatency`, `test_PopulationAnalysis`,
   `test_ResponseStats` and `test_TrialMeasure`. New suites take this form; `test_BinaryReader` is the
   pattern for converting a function-style one (shared fixtures in
@@ -738,7 +738,7 @@ suite's temporary preferences, so close it before the run ends.
 | `test_DatasetFilter` (pipeline/) | `datasetFilter` (the dataset browser, the analysis app's Data tab and the pipeline app's Project table): subjects (case, `*` and `?` wildcards, whole-subject matches, regex characters taken literally), excluded subjects, tags (any / all, excluded, invalid terms), search words, the combinations and the sizes it refuses |
 | `test_DatasetRuns` (analysis/) | `DatasetRuns`: a value reused while its identity (settings and the stamp of the output files) holds, skipped and failed datasets, cancel keeping the finished ones, `forget`, the saved struct, the results of earlier ids (`MaxIds`), `LocalFcn` |
 | `test_EpochMatrix` (analysis/) | `epochMatrixSettings` (defaults, overlay, checks, cache identity, settings files) and `epochMatrix`: the parts against the per-dataset calls, assembly (rows, groups and their order, sessions), the result fields, the labels (`epochMatrixLabels`), the normalization (`epochMatrixNormalize`), the dataset variables (`var_` columns of `R.rows` and `R.datasets`, the exporters' `variables`), `Recompute`, cancel |
-| `test_DatasetBrowser` (analysis/) | `DatasetBrowser`, headless and with its window: scan, filter, ticks, the settings form, `compute` against `epochMatrix`, `forEach`, the progress strip and cancel, the result file, tags (the tag window and `setTags`, written to the manifests), the trial rasters (`epochMatrixRaster`, `TrialRaster`), FieldTrip structures of the epochs and sessions (`epochMatrixFieldTrip`, `sessionDataFieldTrip`), mTRF packages of the epochs, sessions, trials, an AUX stimulus and spikes (`epochMatrixMTRF`, `sessionDataMTRF`), `DatasetBrowser.open` finding the open window, closing keeping the object, the **Cache** menu (`Caching`, `DatasetCache`: data kept in memory between computes) |
+| `test_EphysDatasetBrowser` (analysis/) | `EphysDatasetBrowser`, headless and with its window: scan, filter, ticks, the settings form, `compute` against `epochMatrix`, `forEach`, the progress strip and cancel, the result file, tags (the tag window and `setTags`, written to the manifests), the trial rasters (`epochMatrixRaster`, `TrialRaster`), FieldTrip structures of the epochs and sessions (`epochMatrixFieldTrip`, `sessionDataFieldTrip`), mTRF packages of the epochs, sessions, trials, an AUX stimulus and spikes (`epochMatrixMTRF`, `sessionDataMTRF`), `EphysDatasetBrowser.open` finding the open window, closing keeping the object, the **Cache** menu (`Caching`, `DatasetCache`: data kept in memory between computes) |
 | `test_TrialMeasure` (analysis/) | `trialMeasure` on a hand-built dataset (delays equal to `stopTimes`, before / after, the gap, which, durations, counts cut at the trial's end, trial parameters, labels), `trialGrouping`, `trialStats` against `ranksum` / `kruskalwallis` / `ttest2` / `anova1` / `pAdjust` and the fits against `polyfit` / `fitlm` / `movmean`, and the trial panels' compute |
 | `test_RippleStrf` (analysis/) | `rippleStrf` on hand-made TORC and DMR records and envelopes (no stimgen): a TORC's STRF equal to a direct sum and to the closed form of a neuron following one pixel, its RTF peak at the stimulus ripple, a DMR's STRF, threshold, CRH, energy and phase-locking index, TORC sets averaged or summed, two sets compared, the refusals; on the synthetic dataset `rippleStimuli` matching a presentation log to the Stim onsets (count, intervals, a bank item) and reading the variant from a trial column, and an STRF figure computed and drawn in its three views |
 | `test_FirstSpikeLatency` (analysis/) | `firstSpikeLatency` on planted spike trains (known latencies, both window ends included, none NaN, groups, the stop mask, the errors) and the latency box plot's statistics against `prctile` and Tukey's fences |

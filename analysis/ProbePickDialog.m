@@ -53,7 +53,7 @@ classdef ProbePickDialog < handle
     %   the probe: "site" and a recording channel, "shank" and a kcoords
     %   value), pickAll (All: both blank), ok, cancel, isOpen.
     %
-    %   See also ProbePicker, DatasetBrowser, EphysFigGenApp, parseNumbers, numbersText.
+    %   See also ProbePicker, EphysDatasetBrowser, EphysFigGenApp, parseNumbers, numbersText.
 
     properties (SetAccess = private)
         Fig = []                     % the uifigure

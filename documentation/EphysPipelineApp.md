@@ -212,6 +212,42 @@ Synthetic | Clean up.
 | blue | busy | Run while the pipeline runs; Copy while a copy runs in the background |
 | white | neutral | Copy, Diagram, Run, Review, Visualize, Synthetic and Clean up otherwise; Probe and Trials when there is nothing to judge |
 
+### Button icons
+
+The buttons of the tabs show an icon left of their name, in the toolbar's
+style, so an action is found at a glance and means the same on every tab:
+
+| Icon | Means |
+| --- | --- |
+| a play arrow | run: **Run this step**, **Run pipeline**, **Run now**. Dashed: **Rehearse (no files)** |
+| a red square | stop or cancel a job that is running |
+| an eye | preview: nothing is written |
+| an open folder | browse for a folder or a file |
+| a folder with an arrow | open a folder in the file explorer |
+| two circling arrows | refresh or reload: read it again |
+| an arrow turning back | reset to the defaults, or restore |
+| a plus, a bin | add an entry, remove the selected one |
+| a light bulb | suggest (bad channels, channels to leave out of the reference) |
+| ticked rows with an arrow | apply to the ticked datasets |
+
+On a colored button (blue, green, red) the icon is white. The colored
+buttons, a tab's main actions, always keep their name.
+
+A button shows its icon alone where the icon is one everybody knows and the
+button sits beside what it acts on; its tooltip then starts with its name,
+and this page calls it by that name:
+
+| Button | Where |
+| --- | --- |
+| **Browse** (the open folder) | after a folder or file field, on every tab but Project |
+| **Refresh** (the circling arrows) | the Probe tab's probe folder, the Sorting tab's phy line, the Diagram tab's bar |
+| **Previous** and **Next** (`<` and `>`) | each Dataset box, the Artifacts plot's artifact stepper, the Visualize plot's event stepper |
+| **Page back**, **Page forward**, **Zoom in**, **Zoom out**, **Taller**, **Shorter**, **Auto scale**, **Reset view** | the toolbar above the Visualize plot |
+| **?** | the Artifacts and Visualize plots' help |
+
+The icons are `analysis/icons/buttons/<name>.svg` (`buttonIcon`), shared
+with the analysis app.
+
 ### The status bar
 
 The left side of the status bar shows the last action. The right side
@@ -408,12 +444,12 @@ it on the Artifacts and Visualize tabs) are three buttons:
 
 | Button | What it does |
 | --- | --- |
-| **◀** | makes the dataset above in the box active |
-| **▶** | makes the dataset below in the box active |
-| **Next ○** | makes active the next dataset in the box marked ○ (still to do on that tab); the search starts after the active dataset and wraps around. The status bar names it and how many more are left, or says none is |
+| **Previous** (`<`) | makes the dataset above in the box active |
+| **Next** (`>`) | makes the dataset below in the box active |
+| **Next ○** (*Next* and an arrow at a circle) | makes active the next dataset in the box marked ○ (still to do on that tab); the search starts after the active dataset and wraps around. The status bar names it and how many more are left, or says none is |
 
-A button is grayed out when it has nowhere to go: **◀** on the first
-dataset, **▶** on the last, **Next ○** when no other dataset is marked ○.
+A button is grayed out when it has nowhere to go: **Previous** on the first
+dataset, **Next** on the last, **Next ○** when no other dataset is marked ○.
 The Trials tab's **Approve, next** goes to the same dataset **Next ○** would.
 
 The marks and notes come from what the datasets hold and from the files in
@@ -532,7 +568,7 @@ only with `IncludeUnpaired=true`, never copies an ambiguous row, and with
 | Control | Meaning |
 | --- | --- |
 | Subject ID, From, To | the subjects and an inclusive range of days (To blank = one day). **Subject ID** takes one or more IDs and patterns separated by spaces or commas. An ID is matched exactly: `SUBJ-ID-125` never matches `SUBJ-ID-1255_...`. In a pattern `*` stands for any run of characters and `?` for any one character, matched against the whole names of the subject folders under the roots (case sensitive, as the file names are): `SUBJ-ID-12*` is `SUBJ-ID-120`, `SUBJ-ID-1255`, ..., `SUBJ-ID-12?` only the 10-character ones. Blank (or `*`) is every subject, i.e. every folder directly under the ePsych root and the recording roots. Each subject is paired on its own, and the table lists one subject after another |
-| ePsych root, Recording roots, Destination | defaults `S:/RIG3_Backup_2025/epsych_files/Data`, `S:/RIG3_Backup_2025/intan_files/Data`, `D:/EPHYS`. **Recording roots** is a list separated by `;` (e.g. an Intan share and an Open Ephys share); its **Browse...** adds a folder to the list. Each box is an editable drop-down: type a folder or pick one of the last 10 entered in that box (typed, picked or browsed to; newest first, each folder once whatever its case or slashes; for Recording roots, whole `;` lists). **Forget...** opens that box's list to remove entries from it (the box keeps what it shows, and no folder is touched). The lists are kept with the other Copy tab preferences |
+| ePsych root, Recording roots, Destination | defaults `S:/RIG3_Backup_2025/epsych_files/Data`, `S:/RIG3_Backup_2025/intan_files/Data`, `D:/EPHYS`. **Recording roots** is a list separated by `;` (e.g. an Intan share and an Open Ephys share); its **Browse** (the folder button) adds a folder to the list. Each box is an editable drop-down: type a folder or pick one of the last 10 entered in that box (typed, picked or browsed to; newest first, each folder once whatever its case or slashes; for Recording roots, whole `;` lists). **Forget...** opens that box's list to remove entries from it (the box keeps what it shows, and no folder is touched). The lists are kept with the other Copy tab preferences |
 | Max lead (min), Max lag (min) | an ePsych file is a candidate for a recording when it starts no more than *lead* before it (default 10) and no more than *lag* after it (default 2, for clock skew) |
 | Ambiguity margin (s) | default 30; see below |
 | Min duration (min) | default 2. A recording shorter than this is never paired; see below. 0 pairs every recording |
@@ -715,7 +751,7 @@ curation** panel has them done right after a copy, while nobody waits
 | ICA fit | with ICA on in the config: the bad channels suggested and the ICA model fitted (`<Name>_ica.mat`). With **Selection** `auto` the suggested components are chosen; with `manual` they are left for the ICA components window |
 | Artifact detection | the automatic detection of the config's Artifacts, Reference and ICA settings, kept in `<Name>_artifacts.json` with its per-channel counts (whether or not the config's automatic detection is on). The reference channels and bad channels are settled first. With ICA on and the components not chosen yet (`manual`), the detection waits: the next precompute of the session detects once they are chosen |
 | Overview envelope | the envelope of the recording as stored (`<Name>_envelope_recording.dat`). With ICA on and the dataset's ICA model there (**ICA fit**), also the envelope of the ICA components' activity (`<Name>_envelope_components.dat`), the lines of the strip that show where ICA is active. It never fits a model itself: without one, the message says the components' activity waits for the ICA model |
-| Config + Browse... | the pipeline config (`.json`) the precompute uses. Use the one you curate with: each file is kept with the settings that made it, and one made with other settings is made again when you curate. Blank: this app's config file (save it first: the precompute reads the file, so unsaved edits do not count) |
+| Config + **Browse** | the pipeline config (`.json`) the precompute uses. Use the one you curate with: each file is kept with the settings that made it, and one made with other settings is made again when you curate. Blank: this app's config file (save it first: the precompute reads the file, so unsaved edits do not count) |
 | Time limit (min) | a scheduled run starts no precompute step after this many minutes (default 120, 1 to 720), so it does not hold up the next copies; the step under way finishes, and the next run does what is left. **Copy selected** has no limit |
 | Use process pool | artifact detection on the config's process pool (its Parallel section): faster, but the computer is busier while you curate. Off (default): one chunk at a time |
 | Stop | stops the precompute of the last **Copy selected**. What it has finished is kept; the step under way is dropped |
@@ -894,7 +930,7 @@ with its Epsych2 session.
 | Filter | (right of **Tags...**) one editable dropdown per name-pattern token, listing the values found (`-` = the name does not match). Rows whose token does not match are hidden; type `*` / `?` wildcards or comma-separated alternatives (case-insensitive). Filters are a view only: they are not saved, and ticks on hidden rows stay in the selection (the label shows `showing k of n (m ticked hidden)`) |
 | **Tick Datasets**: **All Visible**, **All Selected**, **Clear all ticks** | **All Visible** ticks every shown row (the filters hide the others); **All Selected** ticks the rows selected in the table (Shift / Ctrl+click selects several; the active dataset's row when none is) and leaves every other tick as it is; **Clear all ticks** unticks every row, shown or hidden, and with no row ticked a run, a plan and every step take all the datasets |
 | **Tags...** | edits the tags of the datasets on the selected rows (Shift / Ctrl+click selects several), ticked or not, or of the active dataset when no row is selected; also **Dataset → Tags...** ([Dataset tags](#dataset-tags)) |
-| Tags: filter | (under the token filters) the tags picked or typed (**any of** / **all of** them), the tags to leave out (**not**) and a search over the name, key and tags, all applied, as in the [dataset browser](DatasetBrowser.md) ([Dataset tags](#dataset-tags)). A view only, like the token filters: not saved, and ticks on hidden rows stay in the selection |
+| Tags: filter | (under the token filters) the tags picked or typed (**any of** / **all of** them), the tags to leave out (**not**) and a search over the name, key and tags, all applied, as in the [dataset browser](EphysDatasetBrowser.md) ([Dataset tags](#dataset-tags)). A view only, like the token filters: not saved, and ticks on hidden rows stay in the selection |
 | Status: filter | (under the **Tags:** filter) a box per state a dataset can be in; ticked, only the datasets in that state show ([Status filter](#status-filter)). A view only, like the other filters |
 | **Source settings** panel (under the table) | the reader options of the **active dataset's** recording system (the [`Acquisition` section](EphysPipeline.md#acquisition)); the panel's title names the system and only its controls show. They are the config's, so they apply to every dataset of that system in the project, and a change rescans the project. **Open Ephys** ([Open Ephys sessions](#open-ephys-sessions)): what a session with several recordings is (**join recordings** = one dataset, **one dataset per recording** = part folders created in the session folder, **single recording only** = refused), **Record node**, **Stream** and **Event stream** (blank = automatic; the event stream is the stream whose TTL events to use when they are recorded on another stream than the continuous data, an NI-DAQ beside Neuropixels). **TDT (Synapse)**: **Stream** (`Acquisition.TDT.Stream`: an editable list of the active block's stream stores, or a typed name; **automatic** = the stream with the most channels, the highest rate among those) and **Gain (µV per unit)** (`Acquisition.TDT.GainToMicrovolts`: blank = 1e6 for float streams, which TDT stores in volts; needed for a stream stored as integers; a value that is not a number is refused in the status bar), and a line saying what the active block reads (its tooltip lists the block's streams). Intan and binary recordings have no source settings; without an active dataset the panel says so. The Open Ephys options therefore show only once an Open Ephys dataset is scanned and active (a config file can set them before a scan) |
 | **Tools** panel (beside the table) | opens datasets in another program. The box on top chooses which: **Active dataset** (the highlighted row) or **Ticked datasets** (the ticked rows, or every dataset when none is ticked, as a run takes them); the label under it names them, and how many of several have sorted output. **Manifest viewer**: each one's `<Name>_manifest.json` in a [manifest viewer](ManifestViewerApp.md), a window each, cascaded (the same as Dataset → View manifest...). **Copy manifests**: each one's `<Name>_manifest.json` on the Windows clipboard as files, as File Explorer's Copy puts them, to paste into a folder, an e-mail or a chat (a dataset without a manifest gets one written first); a message then lists the files the clipboard holds, read back from it, and any not copied with why (`copyFilesToClipboard`). **Analysis app**: one [analysis app](EphysFigGenApp.md) on the project with those datasets selected (a new config in project mode with `Source.Selection = "list"` and their keys: it lists every dataset but ticks only these to run, the first of them active; `"all"` when they are every dataset); needs the repository's `analysis` folder on the path. **phy**: phy's template-gui on each one's associated sorted output, a window each (on only when one of them has `params.py`; the others are skipped). **Output folder**: each one's output folder in the file browser (an alert names those not written yet). Opening more than four windows at once asks first |
@@ -1105,7 +1141,7 @@ leaves out the datasets holding any of the tags picked or typed there (a
 dataset with no tags is never left out by it). **search** keeps the datasets
 whose name, key or tags hold every word typed, ignoring case. The parts are
 combined: a row shows when it passes all of them, and an empty part passes
-every row. It is the [dataset browser](DatasetBrowser.md)'s filter
+every row. It is the [dataset browser](EphysDatasetBrowser.md)'s filter
 (`datasetFilter`) without the subject lists. Both dropdowns list the tags in
 use, and follow every edit. The label counts the tag filter as one filter (`showing k of n (m ticked
 hidden)`).
@@ -1277,6 +1313,12 @@ every pairing that needs no cuts is approved on the way. Only the ones left
 need a look here.
 
 <!-- wiki: ![The Trials tab with an approved pairing: 12 trials, 12 intervals](images/app-trials-clean.png) -->
+
+The buttons take two rows. The first reads: the Dataset box, **Load** and
+**Prefetch ticked**, and at the right end the two **... to workspace**
+buttons. The second decides and writes: **Reset cuts**, **Approve pairing**,
+**Approve, next**, **Mark unreviewed**, then, apart from them, **Write
+behavior .mat**.
 
 | Control | What it does |
 | --- | --- |
@@ -1499,8 +1541,8 @@ A probe map is a Kilosort4 probe `.json`
 
 ### The probe list
 
-- **Probe folder** + **Browse...** + **Refresh** list every probe `*.json` in
-  the folder (not recursive; a probe's `<probe>.ks4.json` parameter file and
+- **Probe folder** + **Browse** + **Refresh** (the folder and the circling
+  arrows after the field) list every probe `*.json` in the folder (not recursive; a probe's `<probe>.ks4.json` parameter file and
   `<probe>.chanmap.json` channel-map sidecar are not listed). The folder is a
   preference (`ProbeFolder`). The **probe table** shows Probe, Ch, Shanks,
   Depth (µm, the span of `yc`) and Notes; the Notes cell is editable and
@@ -1516,12 +1558,13 @@ A probe map is a Kilosort4 probe `.json`
   **Show channel numbers** labels each site with its 1-based channel.
   **Show kcoords** labels each site with its `kcoords` group (`k1`), or
   `12 (k1)` with the channel number when both are ticked.
-- **Design probe (probeinterface)...** opens the
-  [probe designer](#the-probe-designer); **Import probe .json into
-  folder...** copies a probe map into the folder, and its `.ks4.json`
-  parameter file and `.chanmap.json` sidecar too, when it has them (it asks
-  before overwriting); **Edit probe .json...** opens the selected map in the
-  MATLAB editor.
+- Under the table, three buttons add a probe to the folder: **Design
+  probe...** opens the [probe designer](#the-probe-designer) (probeinterface);
+  **Map channels...** opens the channel mapper (below);
+  **Import probe...** copies a probe map `.json` into the folder, and its
+  `.ks4.json` parameter file and `.chanmap.json` sidecar too, when it has them
+  (it asks before overwriting). Apart from them, **Edit probe .json...** opens
+  the selected map in the MATLAB editor.
 - **Map channels...** (also **File → Channel mapper...**) opens
   [`ChannelMapperApp`](ChannelMapperApp.md). It follows each site of a probe
   design through its package (NeuroNexus H32, H64LP ...) and headstage (Intan
@@ -1543,7 +1586,8 @@ A probe map is a Kilosort4 probe `.json`
   lanes); it is not assigned to them. **Save to manifests**
   (`Probe.WriteDefaultToManifest`) makes the run's probe check assign it and
   save it in their manifests.
-- **Probe rules (by subject)**: a table of *Subject* pattern → *Probe file*
+- **Probe rules (by subject)**: a table of *Subject* pattern → *Probe file*, its
+  buttons in a row under it
   (`Probe.RuleSubjects` / `Probe.RuleProbes`). The subject is the `SubjectID`
   token of the dataset name (Project → Name pattern); the pattern takes `*`
   and `?`, is not case sensitive, and `*` matches every dataset in the project.
@@ -1584,7 +1628,7 @@ takes the list too. How exclusions reach each step:
 
 ### The probe designer
 
-**Design probe (probeinterface)...** opens
+**Design probe...** opens
 [`ProbeDesignerApp`](ProbeDesignerApp.md), which builds a probe map from
 [probeinterface](https://github.com/SpikeInterface/probeinterface): from a
 manufactured probe in its library, or from a generated geometry (linear,
@@ -1687,9 +1731,9 @@ and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
 | Components picked: *By hand (a run stops until reviewed)* / *Automatically (suggestion rules)* | `ICA.Selection` (`"manual"` / `"auto"`). By hand: a run stops on a dataset whose components were never reviewed; open **ICA components...**, tick the ones to remove and **Save**. Automatically: a dataset never reviewed takes the components the suggestion rules pick (broad components that follow the average of the channels, and line noise, with the starting thresholds of the config's `ICA.Suggest_*` fields), saved in its manifest; a choice made by hand is kept. A model fitted again as another model (other settings, channels or recording) voids a choice made on the old one: with *By hand* the dataset is then not reviewed; with *Automatically* a voided suggestion is suggested again, but a voided choice made by hand is never replaced by a suggestion, and the dataset waits for you |
 | Fit: *All channels together* / *Each shank on its own* | `ICA.Groups` (`"all"` / `"shank"`). All channels together (the default): one model over every channel fitted. Each shank on its own: a model per shank of the dataset's probe (its own, else its probe rule's or the default probe; the shanks are the probe's `kcoords`), so a component is made from, and removed from, one shank only, and an artifact on one shank cannot leak into the others. The [ICA components window](#ica-components) lists the components of every shank together, with their shank, and the line under these settings says how many shanks were fitted; **Components** is then per shank. Channels off the probe are fitted together, as one more group; without a probe, or with one shank, every channel is fitted together. Another choice fits another model, and its components are picked again |
 | Distance taper (µm): number, *0 = off* | `ICA.TaperUm` (0, the default: off). Off, each removed component is taken out of every channel as fitted. A distance in micrometers: each removed component is taken out in full at the site where it is largest, and less with distance from there (61% at this distance, 14% at twice it, 1% at three times), on the dataset's probe, so its removal stays local. It applies to every removed component, so a broad one (the common reference, line noise) is then left partly in place far from its peak: keep it off, or wider than the probe, when you remove such components. Channels off the probe lose the full share. Changing it keeps the model and the components picked; the ICA components window's *Variance removed per channel* and the Artifacts plot show its effect ([distance taper](EphysDataset.md#ica-denoising)) |
-| **ICA components...** | opens the [ICA components window](#ica-components) on the active dataset (on while ICA is enabled and a dataset is active) |
+| **ICA components...** (with **Fit ticked**, in a row of their own under **Enable ICA denoising**) | opens the [ICA components window](#ica-components) on the active dataset (on while ICA is enabled and a dataset is active) |
 | **Fit ticked** | fits the model of every ticked dataset (Project tab) now, one after another, under one progress dialog, and keeps each in `<Name>_ica.mat`, so that reviewing a batch of datasets needs no fit between them: **ICA components...** then reads each model back. A model already kept for the settings in force is only read back. What the first read does to the choice is done too: a choice made on another model is voided (an alert names those datasets), and with *Automatically* a dataset never reviewed takes the suggestion. The status line says how many models were fitted and how many were already kept, and how many datasets still need their components reviewed; failures are listed in an alert. **Cancel** stops the fit under way (nothing kept for it) and the datasets after it; the models finished stay kept. An open [ICA components window](#ica-components) whose dataset's model was fitted again is closed at the end, its unsaved ticks dropped (the status line adds *The ICA components window was closed: its dataset's model was fitted again, so its ticks no longer apply (nothing was saved).*); a window whose model is still the dataset's stays open. The Artifacts plot then takes the active dataset's new model. On while ICA is enabled and a project is scanned |
-| the line under them | the active dataset's state, read from its properties and its files only; it never fits (see below) |
+| the line under the settings | the active dataset's state, read from its properties and its files only; it never fits (see below) |
 
 `ICA.FitSegmentSec`, `FitSamples`, `LineHz` and the `Suggest_*` rules have no
 control and keep the config's values (a script or the config file sets them;
@@ -1727,7 +1771,7 @@ referenced signal. The Signals tab picks which derived signals take it.
 | Control | Maps to |
 | --- | --- |
 | **Local reference first** | `Reference.Local`, a setting for the whole pipeline: before the common reference, subtract from each channel its dataset's local reference channel, as recorded: one per shank, or one for the whole probe ([Local reference](#local-reference)). The line under it gives the active dataset's references and, while it is ticked, what a run would stop on, in red |
-| **Give new datasets their probe's default** | `Reference.LocalAutoAssign`: a dataset without a local reference of its own takes its probe's default, on its own channels, and keeps it in its manifest, on Scan and when a run starts ([A probe's default](#a-probes-default)). **Save and use for new datasets** in the window makes a probe's default and ticks it |
+| **Give new datasets their probe's default** (under **Local reference first** and **Local reference...**) | `Reference.LocalAutoAssign`: a dataset without a local reference of its own takes its probe's default, on its own channels, and keeps it in its manifest, on Scan and when a run starts ([A probe's default](#a-probes-default)). **Save and use for new datasets** in the window makes a probe's default and ticks it |
 | **Local reference...** | opens the [Local reference window](#local-reference) on the active dataset's probe |
 | Reference: *None (as recorded)* / *CAR: common average* / *CMR: common median* | `Reference.Mode` (`"none"` / `"car"` / `"cmr"`), a setting for the whole pipeline: subtract, sample by sample, the mean or median of the good channels from every channel, once, as each step reads the recording - artifact detection, the noise level of the fill, the sorting `.bin` (Kilosort4's own `do_CAR`, or a SpikeInterface sorter's own common reference, is then turned off, so it is not referenced twice), spike detection, the derived signals ticked on the Signals tab (MUA and SPIKE by default, not the LFP), and the Visualize tab's *As the pipeline*. The preview and the viewer show the referenced signal. A config saved with the adaptive weighted CAR (`"wcar"`, since removed) keeps the reference shown and says so when it is opened. See [Common reference](EphysDataset.md#common-reference-car--cmr) |
 | Good noise (x median): *low* to *high* | `Reference.BadLow`, `BadHigh` (0.3 and 2, Ludwig et al. 2009): a channel whose noise floor lies outside this band, relative to the median across channels, is suggested to stay out of the reference, and is suggested as bad while *Leave out bad channels* is ticked |
@@ -1748,9 +1792,9 @@ outside the tabs.
 | Order channels by probe layout | display only, not saved: the viewer's lanes and the per-channel table in probe order (below). Needs a probe (the dataset's, else the config's default probe), and is ticked by default when there is one |
 | Dataset (above the tabs) | the active dataset, the same choice as the Dataset menu and the other tabs' Dataset boxes |
 | **Detect / Preview** | `analyzeArtifacts` over the active dataset (streamed, read-only; on the process pool when the Run tab's **Parallel** box is ticked): summary + per-channel table, and the detected artifacts in the viewer. With ICA on, the model is worked out first; if that replaces the model an open **ICA components...** window shows (an ICA setting changed), the window is closed, its unsaved ticks dropped, and the status bar says so |
-| Detected artifacts: ◀ / number / ▶, Go to (s), Context (ms), Channels, **Shanks** (with **All**), Color by shank, **Filter** with High-pass (Hz) and Low-pass (Hz), Scale, **Shade artifacts**, **Reset view**, **?** | the artifact viewer (display only, below) |
+| Detected artifacts: **<** / number / **>**, Go to (s), Context (ms), Channels, **Shanks** (with **All**), Color by shank, **Filter** with High-pass (Hz) and Low-pass (Hz), Scale; then the plot's buttons in a row of their own: **Measure**, **Shade artifacts**, **Reset view**, **?** | the artifact viewer (display only, below) |
 | **ICA**, **Follow component**, **Heatmap**, **Traces on top** (the row above the plot, under Channels / Shanks) | the viewer's ICA view and heatmap (display only; the *ICA* list and *Follow component* are kept between sessions, and so are *Heatmap* and *Traces on top*; *ICA and the heatmap*, below) |
-| **Events**, **Lines** (at the right of that row) | display only: the dataset's digital lines on the plot, as on the Visualize tab; **Events** is kept between sessions (*Digital lines*, below) |
+| **Events**, **Lines** (at the right of the Scale row, under it) | display only: the dataset's digital lines on the plot, as on the Visualize tab; **Events** is kept between sessions (*Digital lines*, below) |
 | The strip under the plot | display only: the whole recording, with lines that show where ICA is active; a click shows that time in the plot (*The whole recording*, below) |
 | **Measure**, the **Selection** tab | display only: a stretch dragged over the plot, scored by every detection method (*Measuring a stretch*, below) |
 | **Preview / Selection** | display only, not saved: shows or hides the right column, the **Preview** and **Selection** tabs (hidden when the app opens) |
@@ -1816,7 +1860,7 @@ channels not settled yet) is not shown. A file from before the counts were
 kept is still used by a run, but the tab detects again.
 
 **Artifact viewer.** After a preview, the middle plot shows one
-detected artifact at a time (◀ / ▶ or type its number), with **Context** ms of
+detected artifact at a time (**<** / **>** or type its number), with **Context** ms of
 signal either side (0 = auto: twice the artifact's length, 25 ms to 5 s). It
 draws the signal the detector saw (high-passed when *High-pass before
 detecting* is ticked) for the **Channels** the artifact is largest on, one lane
@@ -1832,7 +1876,7 @@ manual periods always, and detected artifacts only when **Enable automatic
 detection** is ticked together with *Erase in sorting*, *Apply in spike detection* or *Erase in the
 signals*. The line above the plot says which of them apply, and it warns when a detection setting has changed
 since the preview. The plot has no legend and no text under it, so it takes
-the full height: **?** (right of **Reset view**) says what each color means and
+the full height: **?** (at the right end of the row of buttons above the plot) says what each color means and
 lists the mouse and keys (below), and the **Shanks** buttons name the shanks'
 colors (*Probe layout*, below). **Scale** fits the lanes to the whole window, or to the
 kept signal: six robust SDs of the signal outside the artifacts (at most the whole
@@ -1848,15 +1892,21 @@ the viewer.
 **The plot's filter.** **Filter**, at the end of the **Channels** row, sets
 how the plot is filtered, for the display only: detection, the ICA fit and
 every run keep their own filters. *As detected* (the default) draws the signal
-the detector saw, as above. *As the ICA fit* takes the ICA panel's **Fit
+the detector saw, as above. *Raw recording* draws it with no filter at all,
+broadband, even when detection filters (the reference, and the **ICA** menu's
+choice, still apply; *ICA: Original* for none). *As the ICA fit* takes the ICA panel's **Fit
 high-pass (Hz)** and **Fit low-pass (Hz)** as they are set, to look at the
 band the ICA model is fitted on. *Custom* takes the plot's own **High-pass
-(Hz)** and **Low-pass (Hz)**; typing in either switches to it. Each is a
+(Hz)** and **Low-pass (Hz)**; typing in either switches to it. Under them
+are the common EEG bands (`SignalFilter.presets`): *Delta* (1-4 Hz), *Theta*
+(4-8), *Alpha* (8-13), *Beta* (13-30), *Low gamma* (30-60), *High gamma*
+(60-150) and *Ripple* (150-250), then *Spike* (300-6000 Hz, the plots' own),
+each a band-pass between its edges, which the two fields then show. Each is a
 4th-order zero-phase Butterworth: a high-pass, a low-pass, a band-pass between
 the two when both are above 0, broadband when both are 0. The two fields
 always show the cut-offs drawn, and the second line of the plot's subtitle
 names them (`low-passed at 300 Hz, display filter`, `band-passed 1-300 Hz, as
-the ICA fit`). A low-pass not above the high-pass, or a cut-off at or above
+the ICA fit`, `band-passed 4-8 Hz, theta band`, `broadband, raw recording`). A low-pass not above the high-pass, or a cut-off at or above
 half the sample rate, is refused: a typed value goes back, and the status
 line says why. The ICA views, the heatmap and **Measure** take the filter
 drawn too, and so does the time course in the
@@ -1903,7 +1953,7 @@ stays visible over the heatmap. With more than about 40 rows, only some lanes
 are labeled on the y axis. **Heatmap** and **Traces on top** are kept between
 sessions.
 
-**Digital lines.** **Events**, at the right end of the ICA / Heatmap row,
+**Digital lines.** **Events**, at the right end of the Scale row,
 draws the dataset's digital lines (TTL inputs) on the plot as the
 [Visualize tab](#visualize) does, with the same look: *Over the traces* (a
 solid line at each onset and a dotted one at each offset, across the lanes, in
@@ -1943,7 +1993,7 @@ chosen, so there are no dashed bounds; every detected artifact and manual
 period in it is shaded, and the channels drawn are the ones largest in it.
 It works before any preview, so manual periods can be marked anywhere. On a
 stretch, PgDn / PgUp page to the next / previous stretch as wide and End /
-Home go to the recording's end / start; ◀ / ▶ go back to the detected
+Home go to the recording's end / start; **<** / **>** go back to the detected
 artifacts (the last before the stretch, the first after its start).
 
 **The whole recording.** The strip under the plot shows the active
@@ -2469,7 +2519,7 @@ detection*, *Erase in the signals*) is ticked:
 - **Signals** draws a straight line across each before LFP / MUA / SPIKE are
   derived, and records them in every file, while the Signals tab's *Erase the
   artifact periods first* is ticked ([Signals](#signals)). The analysis and
-  the DatasetBrowser (its **Artifacts** selection) then leave out the epochs
+  the EphysDatasetBrowser (its **Artifacts** selection) then leave out the epochs
   that touch one.
 - **Spikes** rejects the events inside them, or erases them before
   detection, as the Spikes tab's *Artifact periods* says; with *Ignore them*
@@ -2590,7 +2640,7 @@ executable to be sorted.
 | a SpikeInterface sorter's parameters (JSON), their descriptions, **Reset to defaults**, SpikeInterface sorter docs link | in place of the Kilosort4 parameters when a SpikeInterface sorter is chosen: `Sorting.SIParams.<sorter>` ([SpikeInterface sorters](#spikeinterface-sorters)) |
 | a Kilosort4 parameter's name (a link) | opens a window of that parameter's definition, function, impact, tuning and defaults ([Parameter details](#parameter-details)) |
 | **Sorted output** panel: Dataset, label, **Use folder...**, **Use auto**, **Open in phy** | the active dataset's sorted-output association ([Sorted output](#sorted-output)) |
-| **Run this step** | `EphysPipeline.runSorting` over the selected datasets |
+| **Run this step** (the last row of the right side, under the log, where every step tab has it) | `EphysPipeline.runSorting` over the selected datasets |
 | progress label + **<sorter> log** (named for the selected sorter) | background runs (`ks4_run.log` or `si_run.log` tail, `ks4_status.json` or `si_status.json`), see [Watching background runs](#watching-background-runs) |
 
 ### SpikeInterface sorters
@@ -2755,7 +2805,7 @@ step, the Review tab, phy and the analysis read the units from there.
 | Control | Effect |
 | --- | --- |
 | Dataset + label | the active dataset, its association (`auto` or `manual`) and folder, its cluster count, and whether it is phy-curated (`cluster_group.tsv`) or not (`cluster_KSLabel.tsv`) |
-| phy lamp + line, **Refresh** | what phy did in that folder ([What phy changed](#what-phy-changed)). **Refresh** reads the folder again, for instance after you save in phy |
+| phy lamp + line, **Refresh** (the circling arrows at its end) | what phy did in that folder ([What phy changed](#what-phy-changed)). **Refresh** reads the folder again, for instance after you save in phy |
 | **Use folder...** | pick any folder holding sorted (phy) output (`params.py`), or a folder whose `kilosort4` subfolder holds it. Saved as `manual`, and kept while that folder is not there (a disk not connected): the steps then report it missing, and no other sort stands in for it. The [Review](#review) tab's **Use this sort** does the same for the sort it shows |
 | **Use auto** | back to automatic: `kilosort4/` in the dataset's output folder, where the step writes |
 | **Open in phy** | opens the associated output in phy with the **Phy command** (set on the [Review](#review) tab). Once the sort is curated in phy (the green state of [What phy changed](#what-phy-changed)) the button is green and reads **Open in phy (curated)**, with the save time in its tooltip |
@@ -2991,7 +3041,7 @@ are on only while it is ([Processing](#processing)).
     signals* is ticked) become a straight line between the levels on either
     side, so no filter or resampler spreads an artifact into the samples
     around it. Every file records them (`info.artifacts`), and the analysis
-    and the DatasetBrowser (its **Artifacts** selection) leave out the epochs
+    and the EphysDatasetBrowser (its **Artifacts** selection) leave out the epochs
     that touch one. AUX is not changed.
   - **Channels**: label field (`custom` / `native` names for channels, aux
     inputs and digital lines; lines renamed on the Trials tab keep their
@@ -3180,9 +3230,9 @@ detection boundaries, so no event is lost or counted twice at a join.
 
 An NWB 2 file per dataset, `Export.*` (`Export.Formats` is `nwb`). The inputs
 of the analysis toolboxes (Chronux, FieldTrip, kCSD-python, ...) and the data
-organized by event are not written here: the [DatasetBrowser](DatasetBrowser.md)
+organized by event are not written here: the [EphysDatasetBrowser](EphysDatasetBrowser.md)
 makes them, with its
-[post-processing scripts](DatasetBrowser.md#the-post-processing-script). The
+[post-processing scripts](EphysDatasetBrowser.md#the-post-processing-script). The
 step reads the Signals step's extract files (`<Name>_extract_<TYPE>.mat`, or
 one `<Name>_extract.mat`), so run **Signals** first; units come from the
 dataset's [sorted output](#sorted-output), which needs a dataset name that
@@ -3219,7 +3269,7 @@ Every group and field of `<Name>.nwb` is in [Files on disk](file-formats.md#nwb-
 For quick-look figures (PSTHs, evoked potentials, tuning) of the same data,
 use the [analysis app](EphysFigGenApp.md).
 
-<!-- wiki: Worked examples of the toolbox inputs the DatasetBrowser makes (trial-aligned spectra, spike-field coherence, FieldTrip trials) are on [Analysis toolbox exports](Analysis-Toolbox-Exports). -->
+<!-- wiki: Worked examples of the toolbox inputs the EphysDatasetBrowser makes (trial-aligned spectra, spike-field coherence, FieldTrip trials) are on [Analysis toolbox exports](Analysis-Toolbox-Exports). -->
 
 ## Analysis
 
@@ -3303,7 +3353,8 @@ nothing then reads. The overview closes the empty rows up and routes the arrows
 afresh; the summary line counts what is hidden. In a script:
 `PipelineDiagram.overview(cfg, [], HideUnused=true)`.
 
-**Refresh** draws it again. The summary line beside the buttons counts the
+**Refresh** (the circling arrows at the left of the bar) draws it again. The
+summary line, between the bar's settings and its two buttons, counts the
 steps enabled and, with an active dataset, names the recording drawn
 (`| recording: <name>`). **Save as HTML...** and **Open in Browser** write
 the drawing out ([below](#data-flow-overview)).
@@ -3522,7 +3573,10 @@ step's own tab.
 
 The line under the panel's switches gives the selection:
 `Selection: 2 of 4 dataset(s) ticked.` (the rows ticked on the Project tab)
-or `Selection: all 4 dataset(s).` (none ticked).
+or `Selection: all 4 dataset(s).` (none ticked). That line and the buttons
+under it ([Validate, plan, run](#validate-plan-run)) stay in view at the
+bottom of the panel; the switches above them scroll when the window is too
+short to show them all.
 
 - **<sorter> runs at once** (under the Sorting box, named for the sorter the Sorting tab picks; default 1):
   `Sorting.MaxConcurrent`. With background execution, a run sorts this many
@@ -3568,6 +3622,10 @@ or `Selection: all 4 dataset(s).` (none ticked).
   [Copying files for the analysis app](#copying-files-for-the-analysis-app).
 
 ### Validate, plan, run
+
+The buttons are at the bottom of the Steps panel, in the order they are
+used: **Validate config** and **Show plan** side by side, **Rehearse (no
+files)** under them, then **Run pipeline** with **Cancel** beside it.
 
 | Button | Does |
 | --- | --- |
@@ -3764,7 +3822,7 @@ saved with it; see
 
 | Control | Setting | Choices |
 | --- | --- | --- |
-| **Copy outputs to:** box and folder (**...** browses) | `Enabled`, `Destination` | a full path; it is created when needed |
+| **Copy outputs to:** box and folder (**Browse**, the folder button, picks it) | `Enabled`, `Destination` | a full path; it is created when needed |
 | first list | `Method` | **copy** (the outputs stay here too), **move** (once copied and checked, the outputs are removed here when the Run is over) |
 | second list | `When` | **after each step**: each output as soon as its step has written it, while the next steps run; **after the run**: all of them once the Run is over |
 | **If it is there:** | `IfExists` | **new version**: when the dataset's folder at the destination already holds anything, this Run's copies go to a new `<session>_v2` (`_v3`, ...), so the earlier copy stays whole; **overwrite**: the files already there are replaced; **skip**: they are left as they are and only the missing ones are copied |
@@ -3883,6 +3941,10 @@ datasets.
 
 <!-- wiki: ![The Visualize tab: the recording around a manual and an automatic artifact period, with sorted units, detected spikes and TTL rows](images/app-visualize-traces.png) -->
 
+The controls are in the panel on the left, but for the lanes drawn
+(**Channels**, **Lanes**, **Shanks**, **Order channels by probe layout**),
+which are in a row of their own above the plot, under the toolbar.
+
 | Control | Meaning |
 | --- | --- |
 | Show | the continuous signal drawn, from the files this dataset has: *Recording* (as every step reads it), *Sorting .bin* (what Kilosort4 sorted: artifact periods filled, the common reference subtracted when one was on, from its JSON sidecar), *LFP* / *MUA* / *SPIKE* / *AUX* (the extract files), or *None (spikes only)*. The line under it says what the signal is (its band, its reference, the periods erased). The kind shown is kept from one dataset to the next |
@@ -3890,6 +3952,7 @@ datasets.
 | Shanks | as on the [Artifacts](#artifacts) plot: a toggle per shank of the probe (the dataset's probe, else the config's default probe), filled in its shank's color with *Traces: By shank* (the plot's legend), else dark. A click hides or shows that shank's lanes, and the units and channels of the spikes' own lanes on it (by the unit's peak channel); one shank at least stays shown, and **All** shows every shank again. Channels off the probe (an AUX input) are always drawn. Without a probe the row says *no probe* |
 | Order channels by probe layout | lanes by shank, top of the shank first, with a dotted line between shanks (`channelLayout`); the units' and channels' own lanes follow the same order. Off and grayed out without a probe, on by default with one |
 | Reference | the recording only: *As the pipeline (Artifacts tab)* (the config's common reference, `Reference.Mode`, over its good channels, as every step reads the recording, and with ICA denoising on the dataset's chosen components taken out first, before it) / *None (as recorded)* (as stored: no ICA either) / *Common average (mean)* / *Common median* across the channels shown, taken on the recording as stored, so one reference at most is ever applied. The other signals carry their own |
+| Band | a common EEG band (`SignalFilter.presets`): *Delta* 1-4 Hz, *Theta* 4-8, *Alpha* 8-13, *Beta* 13-30, *Low gamma* 30-60, *High gamma* 60-150, *Ripple* 150-250; or *Spike* 300-6000 (on the recording or the Sorting .bin: an LFP is sampled too slowly). Picking one sets High-pass and Low-pass to its edges; *Raw (no filter)* clears both, for the signal unfiltered. Typing a cut-off shows the band typed, else *Custom*. A cut-off at or above half the signal's sample rate is not applied (an LFP at 1 kHz: up to 500 Hz) |
 | High-pass / Low-pass, Filter order | a display filter on any signal (`filterContinuous`, zero phase); blank = off, both = band-pass. Each window is read with a margin so the filter settles. A new filter or reference rescales the traces |
 | Remove offset | center each lane on its median in the window drawn |
 | Sorted units | ticks or waveforms, one color per unit (twelve colors, in probe order); *Units*: all but noise / good + MUA / good only, by phy's labels (else Kilosort4's); **Waveforms on every channel of the unit**: with *Waveforms* on *Their channel's lane*, each spike is recolored, in its unit's color, on every channel of the unit's footprint (below), not only on its peak channel |
@@ -4070,8 +4133,10 @@ plots have the action):
 | A, R | auto scale; reset the view (2 s from the current start, top lane, auto scale) |
 | S | shading on / off (**Shade artifact periods**) |
 
-The toolbar above the plot does the same with buttons (**< Page**, **Page >**,
-**Zoom in / out**, **Taller / Shorter**, **Auto scale**, **Reset view**). The
+The toolbar above the plot does the same with buttons, icons whose tooltips name
+them and their keys, in pairs (**Page back** and **Page forward**,
+**Zoom in** and **Zoom out**, **Taller** and **Shorter**, **Auto scale** and
+**Reset view**). The
 strip under the plot shows the whole recording, the view as a blue box, the
 spike rate of the layers shown and the artifact periods, and, once the envelope
 is built, the signal itself: for each pixel column the median, over the lanes'
@@ -4082,7 +4147,7 @@ reaches its edge). Click or drag in it to center the plot there.
 **Stepping through events.** At the right end of the toolbar, before the
 **?**, a box picks an event line (each listed with its number of onsets; at
 first the dataset's trial line, else the first line with an onset), and
-◀ / ▶ show its previous / next onset, a quarter of the way into the window,
+**<** / **>** show its previous / next onset, a quarter of the way into the window,
 the window keeping its width. The status line then says which onset it is
 (`InTrial onset 12 of 240 at 95.3121 s`), or that there is none that way.
 
@@ -4182,10 +4247,10 @@ dataset whose name does not match `Project.NamePattern`, is read with
   read it, and the list marks it **in use**. The folder is pinned to the
   dataset (saved in its manifest), except the run folder of the config's
   **Sorter**, which is the auto association: for it the pin is cleared, as
-  **Use auto** does. A folder from **Browse...** / **Load** that is not one
+  **Use auto** does. A folder from **Browse** / **Load** that is not one
   of the dataset's sorts is used only after you confirm. The button is off
   while no sort is shown or the one shown is already in use.
-- **Browse...** / **Load** accept any sorted-output folder, a dataset
+- **Browse** (the folder button after the field) / **Load** accept any sorted-output folder, a dataset
   folder or a `kilosort4` folder (the folder itself, else its `kilosort4`
   subfolder); one that is not among the dataset's sorts is added to
   **Sort** as **other**. **Open folder in explorer**, **Open in phy** (green, **Open in phy (curated)**, for a sort curated in phy).
@@ -4388,8 +4453,9 @@ Latency + **Duration (ms)** after every **Edge** (onset or offset) of that
 line: a step up (Gain above 1), down (below 1) or to silence (0).
 **Parameter** scales the response by an Epsych2 trial parameter: the rate is
 baseline × (1 + (Gain − 1) × v), v the trial's value normalized to 0..1 over
-the session. Events outside any trial respond fully. **Add unit**,
-**Remove** (the selected rows), **Built-in design** (makeSyntheticRecording's
+the session. Events outside any trial respond fully. Above the table, **Add unit** and
+**Remove** (the selected rows); at the right, apart from them since they replace
+both tables, **Built-in design** (makeSyntheticRecording's
 default for the channel count: units spread over the channels, half of them
 ×5 from 20 to 220 ms after Stim's onset, the third silenced from 0 to 500 ms,
 and an evoked potential) and **Clear**.
@@ -4580,7 +4646,8 @@ checks it once more as it starts (`cleanupMoveTargets`).
   **Search (regexp)** shows the files whose full path matches a regular
   expression, ignoring case (`\.rhd$`, `kilosort4`, `260914`; the field
   turns red when nothing matches), **Subject ID** one subject's files, and
-  **Show the files that remain** hides or shows the Keep rows. **All
+  **Show the files that remain**, at the end of that row, hides or shows the Keep
+  rows. Under the table, **All
   visible** ticks every Remove row shown, **None visible** unticks every row
   shown, **Only visible** ticks every Remove row shown and unticks every
   hidden one (what you see is what goes), and **Invert visible** flips the
@@ -4846,7 +4913,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | File | Role |
 | --- | --- |
 | `EphysPipelineApp.m` | properties, constructor, method declarations |
-| `buildUI.m`, `buildMenus.m`, `buildToolbar.m`, `build*Tab.m` | UI construction (`buildToolbar`: the toolbar, its icons in `pipeline/icons/toolbar`) |
+| `buildUI.m`, `buildMenus.m`, `buildToolbar.m`, `build*Tab.m` | UI construction (`buildToolbar`: the toolbar, its icons in `pipeline/icons/toolbar`; the tabs' button icons are `buttonIcon(name)`, `analysis/buttonIcon.m`, the files `analysis/icons/buttons/<name>.svg` that `tools/makeButtonIcons.py` draws, with a white twin `styleButton` swaps in on a colored button) |
 | `gatherConfig.m`, `applyConfig.m`, `gather*/apply*Section.m`, `gather/applyConvertConfig.m`, `gather/applySortingSection.m`, `setControlValue.m`, `onConfigChanged.m`, `syncStepEnableStates.m`, `updateTitle.m` | config model (`setControlValue`: a config value into a control, noting one it cannot show; numbers in text fields are written with `EphysPipelineConfig.numberText`) |
 | `onNewConfig.m`, `onOpenConfig.m`, `openConfigFile.m`, `onSaveConfig.m`, `onSaveConfigAs.m`, `onExportConfigCopy.m`, `onGenerateScript.m`, `onCreateSyntheticProject.m`, `createSyntheticProject.m`, `onOpenAnalysisApp.m`, `onCopyForAnalysis.m`; `pipeline/AnalysisCopyDialog.m`, `confirmDiscard.m`, `addRecentConfig.m`, `refreshRecentMenu.m` | File menu |
 | `buildPipeline.m`, `runPipeline.m`, `onRunStep.m`, `onCancelRun.m`, `onValidate.m`, `onPlan.m`, `refreshStepPlan.m`, `onPipelineProgress.m`, `runLog.m`, `setRunBar.m`, `showIssues.m`, `onParallelControlsChanged.m`, `projectAtRoot.m`, `refuseWhileRunning.m`, `confirmRun.m`, `alertFailedDatasets.m`, `onIssueActivated.m`, `openSetting.m`, `private/issueTarget.m`, `syncRunBanner.m` | running (`confirmRun`: the question before a run; `alertFailedDatasets`: the end-of-run message; `onIssueActivated`, `openSetting`, `issueTarget`: a double-click on an issue goes to its setting; `syncRunBanner`: the red dry-run banner; `projectAtRoot`: whether the scanned project is the config's; `refuseWhileRunning`: the alert that refuses a dataset edit during a run) |
@@ -4854,7 +4921,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `startResourceMonitor.m`, `stopResourceMonitor.m`, `pollResourceMonitor.m`, `showResourceSample.m`, [`resource_monitor.ps1`](../pipeline/resource_monitor.ps1) | the Run tab's resource monitoring: launching and stopping the sampler, the timer reading it, the display |
 | `buildTrialsTab.m`, `onTrialsLoad.m`, `repairTrials.m`, `refreshTrialsView.m`, `refreshTrialsTable.m`, `refreshTrialsPlot.m`, `trialsColumnOrder.m`, `onTrialsTableMenu.m`, `onTrialsPlotMenu.m`, `onTrialsCutsChanged.m`, `syncTrialsCuts.m`, `onTrialsApprove.m`, `onTrialsApproveNext.m`, `onTrialsPrefetch.m`, `onTrialsWriteBehavior.m`, `onTrialsToWorkspace.m`, `onTrialsSettingsChanged.m`, `clearTrialsView.m`, `fillTrialsLines.m`, `setTrialsLineItems.m`, `syncTrialsButtons.m` | Trials tab |
 | `onScan.m`, `refreshDatasetsTable.m`, `onDatasetCellSelection.m`, `onSelectDatasets.m`, `onRefreshMetadata.m`, `onAssociateBehavior.m`, `onClearBehavior.m`, `onBrowseBehaviorDir.m`, `saveManifests.m` | Project tab (`saveManifests`: the manifests after a per-dataset edit, with an alert for one that could not be written) |
-| `selectDataset.m`, `currentDataset.m`, `populateDatasetPickers.m`, `refreshDatasetMenu.m`, `refreshDatasetPickers.m`, `datasetPicker.m`, `onDatasetStep.m`, `refreshDatasetFacts.m`, `private/datasetPickerItems.m`, `private/datasetFacts.m`, `private/datasetFileFacts.m`, `private/datasetsAfter.m`, `highlightDatasetRow.m` | the active dataset: Dataset menu, every tab's Dataset box, the highlighted table row. [The Dataset boxes](#the-dataset-boxes): a box and its ◀ ▶ **Next ○** buttons (`datasetPicker`, `onDatasetStep`), its items' marks and notes per tab (`datasetPickerItems`), what each dataset's files say (`datasetFileFacts`: one listing of the output folder), kept by dataset key in `DatasetFileFacts` and shared with the Project table's Sorting cell and status filter (`datasetFacts`, read again by `refreshDatasetFacts`), the wrap-around order shared with **Approve, next** (`datasetsAfter`) |
+| `selectDataset.m`, `currentDataset.m`, `populateDatasetPickers.m`, `refreshDatasetMenu.m`, `refreshDatasetPickers.m`, `datasetPicker.m`, `onDatasetStep.m`, `refreshDatasetFacts.m`, `private/datasetPickerItems.m`, `private/datasetFacts.m`, `private/datasetFileFacts.m`, `private/datasetsAfter.m`, `highlightDatasetRow.m` | the active dataset: Dataset menu, every tab's Dataset box, the highlighted table row. [The Dataset boxes](#the-dataset-boxes): a box and its **<** **>** **Next ○** buttons (`datasetPicker`, `onDatasetStep`), its items' marks and notes per tab (`datasetPickerItems`), what each dataset's files say (`datasetFileFacts`: one listing of the output folder), kept by dataset key in `DatasetFileFacts` and shared with the Project table's Sorting cell and status filter (`datasetFacts`, read again by `refreshDatasetFacts`), the wrap-around order shared with **Approve, next** (`datasetsAfter`) |
 | `onViewManifest.m`; `pipeline/ManifestViewerApp.m` | Dataset menu → View manifest... and the viewer it opens |
 | `syncNotesPanel.m`, `onNotesEdited.m` | the Project tab's Notes panel: the active dataset's note read with `DatasetNotes` (the dataset and the text read kept in the box's `UserData`, text not saved yet saved first), an edit written with `DatasetNotes.setNote("dataset", ...)` |
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
@@ -4900,7 +4967,7 @@ trip, the unsaved marker, the Diagram of the loaded config and its refresh on ed
 chart of all the steps points at controls that exist and that clicking one opens its tab and marks
 them, the data-flow overview (its boxes and arrows, that no arrow runs through a box or shares a line
 with another source's and at most five cross, the reads a config leaves off, the arrows into a disabled
-step, the View preference and Layout turned off), the Run checklist ↔ tab sync and its Parallel controls, the Dataset boxes' layout (the ◀ ▶ **Next ○** buttons beside each box, under it on the Artifacts and Visualize tabs), scan + selection ticks (the Sorting tab's phy lamp, its green **Open in phy (curated)**, the table's `phy: <n> good units` and the Sorting Dataset box's `✓ ... (curated in phy: 1 good unit)` for a phy-curated sort, the step buttons off with one dataset)
+step, the View preference and Layout turned off), the Run checklist ↔ tab sync and its Parallel controls, the Dataset boxes' layout (the **<** **>** **Next ○** buttons beside each box, under it on the Artifacts and Visualize tabs), the button icons (1c3: the main buttons of every tab, the white twin on a colored button, a tooltip on every button without text, one icon for every Run and every Browse, Copy selected's stop icon while it reads Cancel copy), scan + selection ticks (the Sorting tab's phy lamp, its green **Open in phy (curated)**, the table's `phy: <n> good units` and the Sorting Dataset box's `✓ ... (curated in phy: 1 good unit)` for a phy-curated sort, the step buttons off with one dataset)
 (and the ticked datasets in the Dataset menu),
 the active dataset's highlight under the token filters, the Source settings panel (the active dataset's system: Intan's
 note, the Open Ephys and TDT options saved and pushed to the datasets, a TDT gain that is not a number refused, a TDT
@@ -5073,7 +5140,7 @@ it loads the recording with its sorted units drawn) and loads the Review tab;
 the Spikes preview runs; the Trials tab pairs the clean dataset, warns about
 the late-start one, resolves it with the expected cuts and records them on
 Approve; the Dataset boxes' marks and notes (Trials prefetched and approved,
-Sorting sorted, Spikes not detected) and their ◀ ▶ **Next ○** buttons (which
+Sorting sorted, Spikes not detected) and their **<** **>** **Next ○** buttons (which
 are on, where each goes, the status bar's line); and a non-empty folder is
 refused unless `Overwrite` is passed.
 

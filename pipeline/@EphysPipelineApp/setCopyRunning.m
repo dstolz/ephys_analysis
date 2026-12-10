@@ -10,6 +10,7 @@ others = others(isvalid(others));
 if running
     set(others, "Enable", "off");
     obj.CopyRunButton.Text = "Cancel copy";
+    obj.CopyRunButton.Icon = buttonIcon("stop");   % before styleButton, which takes its white twin
     styleButton(obj.CopyRunButton, "danger");
     obj.CopyRunButton.Tooltip = "Stop the copy now: the file being copied or checksummed is left part way; " + ...
         "what has been copied is kept, and Copy selected (resume) completes it later.";
@@ -17,6 +18,7 @@ if running
 else
     set(others, "Enable", "on");
     obj.CopyRunButton.Text = "Copy selected";
+    obj.CopyRunButton.Icon = buttonIcon("copyFiles");
     styleButton(obj.CopyRunButton, "primary");
     obj.CopyRunButton.Tooltip = "Copy the ticked sessions in the background, verify them and write session_manifest.json in each. " + ...
         "The app stays usable while they copy; this button becomes Cancel copy.";

@@ -35,10 +35,10 @@ l.Layout.Row = 1; l.Layout.Column = [1 3];
 lb = uilistbox(g, "Items", items, "ItemsData", 1:numel(items), "Multiselect", "on", ...
     "Value", find(items == shown, 1));
 lb.Layout.Row = 2; lb.Layout.Column = [1 3];
-b = uibutton(g, "Text", "Forget selected", "ButtonPushedFcn", @(~,~) finish(true));
+b = uibutton(g, "Text", "Forget selected", "Icon", buttonIcon("forget"), "ButtonPushedFcn", @(~,~) finish(true));
 b.Layout.Row = 3; b.Layout.Column = 2;
 styleButton(b, "primary");
-b = uibutton(g, "Text", "Cancel", "ButtonPushedFcn", @(~,~) finish(false));
+b = uibutton(g, "Text", "Cancel", "Icon", buttonIcon("close"), "ButtonPushedFcn", @(~,~) finish(false));
 b.Layout.Row = 3; b.Layout.Column = 3;
 styleButton(b);
 uiwait(d);

@@ -54,7 +54,7 @@ function X = epochMatrixRaster(R, row, opts)
 %     plot([X.times X.times].', [X.trial - 0.4 X.trial + 0.4].', 'k');
 %     set(gca, 'YDir', 'reverse'); xlabel(R.labels.time); ylabel("Epoch");
 %
-%   See also epochMatrix, epochMatrixSettings, TrialRaster, DatasetBrowser.
+%   See also epochMatrix, epochMatrixSettings, TrialRaster, EphysDatasetBrowser.
 
 arguments
     R

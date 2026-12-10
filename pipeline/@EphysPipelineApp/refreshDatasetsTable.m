@@ -10,7 +10,7 @@ function refreshDatasetsTable(obj, opts)
 %   the rows are put in its order on every rebuild (tableSort "Datasets"),
 %   and rows map to datasets through DatasetIdx. The token filters and the
 %   tag filter above the table hide rows; ticks on hidden rows are kept in
-%   HiddenSelectedKeys. The tag filter, the DatasetBrowser's (datasetFilter),
+%   HiddenSelectedKeys. The tag filter, the EphysDatasetBrowser's (datasetFilter),
 %   keeps the datasets that hold any (or all) of the tags picked or typed,
 %   none of the "not" tags, and every search word somewhere in their name,
 %   key or tags; a typed term that is no valid tag matches nothing, and an
@@ -442,7 +442,7 @@ function [keep, active] = tagFilter(obj, sets, text)
 %tagFilter  Which datasets (SETS, one tag set each) the tag filter keeps.
 %   KEEP (n x 1): holding any / all of the tags picked or typed, none of the
 %   "not" tags, and every search word in TEXT (a string per dataset: its
-%   name, key and tags), as the DatasetBrowser filters (datasetFilter). A
+%   name, key and tags), as the EphysDatasetBrowser filters (datasetFilter). A
 %   typed term that is no valid tag matches nothing. ACTIVE: any part is set.
 keep = true(numel(sets), 1);
 active = false;

@@ -49,14 +49,17 @@ w = 440;
 h = 130 + 22 * min(numel(labels), 8);
 d = uifigure("Name", "Stop sorting runs", "WindowStyle", "modal", ...
     "Position", [p(1) + (p(3) - w) / 2, p(2) + (p(4) - h) / 2, w, h]);
-g = uigridlayout(d, [3 3], "RowHeight", {'fit', '1x', 'fit'}, "ColumnWidth", {'1x', 'fit', 'fit'});
+% The answers at the bottom right, the same size: the action first, Keep
+% running last. styleButton comes after the icon is set: it gives the red
+% button the white one.
+g = uigridlayout(d, [3 3], "RowHeight", {'fit', '1x', 30}, "ColumnWidth", {'1x', 150, 150});
 l = uilabel(g, "Text", "Stop the selected runs? What they have written so far stays in their folders.", ...
     "WordWrap", "on");
 l.Layout.Row = 1; l.Layout.Column = [1 3];
 lb = uilistbox(g, "Items", labels, "ItemsData", 1:numel(labels), "Multiselect", "on", ...
     "Value", 1:numel(labels));
 lb.Layout.Row = 2; lb.Layout.Column = [1 3];
-b = uibutton(g, "Text", "Stop selected", "ButtonPushedFcn", @(~,~) finish(true));
+b = uibutton(g, "Text", "Stop selected", "Icon", buttonIcon("stop"), "ButtonPushedFcn", @(~,~) finish(true));
 b.Layout.Row = 3; b.Layout.Column = 2;
 styleButton(b, "danger");
 b = uibutton(g, "Text", "Keep running", "ButtonPushedFcn", @(~,~) finish(false));

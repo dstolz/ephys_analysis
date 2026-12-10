@@ -5,7 +5,7 @@ function s = numbersText(v)
 %   as "a:b", every other value as itself, apart by spaces ("1 3 7",
 %   "0.5 2", "1:4 7"). [] gives "" (a blank field: all).
 %
-%   See also parseNumbers, DatasetBrowser, ProbePickDialog.
+%   See also parseNumbers, EphysDatasetBrowser, ProbePickDialog.
 v = reshape(double(v), 1, []);
 s = "";
 if isempty(v); return; end

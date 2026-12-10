@@ -194,7 +194,7 @@ its rank among the headstages' channels.
     the sites left out
 - `<probe>.chanmap.json`: the chain, its per-site result and its trust
   ([format](file-formats.md#channel-map-sidecar-probechanmapjson)). The Probe
-  tab does not list it as a probe, and *Import probe .json into folder...*
+  tab does not list it as a probe, and *Import probe...*
   copies it along.
 - `pipeline/hardware/mappings/<name>.json` (**Save mapping**) and bank entries
   (**Save to bank**) ([format](file-formats.md#hardware-bank-pipelinehardware)).

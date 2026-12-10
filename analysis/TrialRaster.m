@@ -1,7 +1,7 @@
 classdef TrialRaster < handle
     %TrialRaster  A window that shows one row of an epochMatrix result trial by trial.
     %   W = TrialRaster() opens the window; W.update(R, ROW) draws row ROW
-    %   of the result R (epochMatrix, or DatasetBrowser's B.Result, made with
+    %   of the result R (epochMatrix, or EphysDatasetBrowser's B.Result, made with
     %   settings.keepEpochs) from its epochs (epochMatrixRaster): a unit's
     %   raster, one line of ticks per epoch, or a channel's epochs as an
     %   image, one line per epoch; and under it the row's trace per group
@@ -42,7 +42,7 @@ classdef TrialRaster < handle
     %     Raster   epochMatrixRaster's struct of the row ([] when none)
     %     Message  what went wrong ("" if nothing)
     %
-    %   See also epochMatrixRaster, epochMatrix, DatasetBrowser, EpochDiagram.
+    %   See also epochMatrixRaster, epochMatrix, EphysDatasetBrowser, EpochDiagram.
 
     properties (SetAccess = private)
         Fig                                     % the window (uifigure)

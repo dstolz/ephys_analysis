@@ -20,9 +20,9 @@ specification** (`buildGLM.initDesignSpec`, `addCovariate*`,
 `compileSparseDesignMatrix`) and leaves the regression to you.
 
 [`sessionDataNeuroGLM`](../analysis/sessionDataNeuroGLM.m) builds the
-experiment struct from one of the [DatasetBrowser](DatasetBrowser.md)'s whole
+experiment struct from one of the [EphysDatasetBrowser](EphysDatasetBrowser.md)'s whole
 sessions (`B.Sessions`), and the bundled post-processing script
-[`S_DatasetBrowserToNeuroGLM.m`](../analysis/browser_scripts/S_DatasetBrowserToNeuroGLM.m)
+[`S_EphysDatasetBrowserToNeuroGLM.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToNeuroGLM.m)
 fits every unit of each dataset and draws the paper's figures.
 
 neuroGLM is needed for everything here; it is not bundled. Clone it and add
@@ -60,7 +60,7 @@ others.
   `expt.binfun(t) = (t == 0) + ceil(t / binSize)`: bin 1 starts at 0.
 - Every input time is a second on the **continuous clock** of the signals
   and spikes (sample `k` at `(k-1)/Fs`); digital-event times are moved there
-  first ([`sessionData`](DatasetBrowser.md#whole-sessions)'s
+  first ([`sessionData`](EphysDatasetBrowser.md#whole-sessions)'s
   `eventsContinuous` / `toContinuous`), as `epochTable` does.
 - A trial's duration is rounded **down to whole bins**; spikes and events at
   or after its end are left out; an event exactly at its start is at 0.
@@ -128,9 +128,9 @@ the same tables with `key`, `name`, `variables` (the dataset's recorded
 variables as a struct of values), `fs`, `binMs`, `window`, `align`,
 `trialLine` and `groups`.
 
-## From the DatasetBrowser
+## From the EphysDatasetBrowser
 
-[`S_DatasetBrowserToNeuroGLM.m`](../analysis/browser_scripts/S_DatasetBrowserToNeuroGLM.m)
+[`S_EphysDatasetBrowserToNeuroGLM.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToNeuroGLM.m)
 is in the browser's post-processing script list. Tick datasets, set **Data**
 to *units* or *detected*, **Raw Data**, pick the script and **Run
 now** (or tick *Run it after each Compute or Load*). For each dataset it

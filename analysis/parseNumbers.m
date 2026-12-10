@@ -7,11 +7,11 @@ function v = parseNumbers(txt, name, opts)
 %   parseNumbers:BadValue, its message starting with NAME (the field's
 %   name), e.g. 'Channels: "x" is not a number or a range a:b.'.
 %   ErrorId=ID raises ID instead (the dataset browser's
-%   DatasetBrowser:BadValue).
+%   EphysDatasetBrowser:BadValue).
 %
 %   numbersText writes a row back so that parseNumbers reads it again.
 %
-%   See also numbersText, DatasetBrowser, ProbePickDialog.
+%   See also numbersText, EphysDatasetBrowser, ProbePickDialog.
 arguments
     txt
     name (1,1) string = "Value"

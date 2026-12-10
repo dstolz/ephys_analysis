@@ -1,7 +1,7 @@
 function [expt, info] = sessionDataNeuroGLM(D, opts)
 %sessionDataNeuroGLM  A neuroGLM experiment struct of one whole-session dataset's spike trains.
 %   [EXPT, INFO] = sessionDataNeuroGLM(D) turns a sessionData struct holding
-%   spike trains (DatasetBrowser's B.Sessions after Load whole sessions with
+%   spike trains (EphysDatasetBrowser's B.Sessions after Load whole sessions with
 %   Data units or detected) into neuroGLM's experiment struct
 %   (NeuroGLMExport.experiment), one trial per kept trial of D.trials:
 %     spike trains   every element of D.spikes, labeled "sp_<unit label>"
@@ -72,7 +72,7 @@ function [expt, info] = sessionDataNeuroGLM(D, opts)
 %   :SignalMismatch, :BadResponse, those of resolveEvents and
 %   NeuroGLMExport's.
 %
-%   See also NeuroGLMExport, sessionData, DatasetBrowser.
+%   See also NeuroGLMExport, sessionData, EphysDatasetBrowser.
 
 arguments
     D (1,1) struct

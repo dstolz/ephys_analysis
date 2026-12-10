@@ -5,7 +5,7 @@ classdef EpochGroupCounts < handle
     %   reference REF (eventRef), the epoch window WIN (epochWindow) and the
     %   trial selection SEL (trialSelection), through epochTable as
     %   epochMatrix does, and counts them by group: grouped by Depth, a bar
-    %   per depth with the number of its epochs. DatasetBrowser opens it
+    %   per depth with the number of its epochs. EphysDatasetBrowser opens it
     %   (the Trials tab's "Epochs per group" button, showGroupCounts); the
     %   analysis app's Alignment tab draws the same bars (drawBars).
     %
@@ -59,7 +59,7 @@ classdef EpochGroupCounts < handle
     %     S = EpochGroupCounts.summary(SRC, E, G)
     %         the count line
     %
-    %   See also epochTable, selectTrials, EpochDiagram, DatasetBrowser,
+    %   See also epochTable, selectTrials, EpochDiagram, EphysDatasetBrowser,
     %   EphysFigGenApp.
 
     properties (SetAccess = private)

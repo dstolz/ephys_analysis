@@ -7,8 +7,8 @@ function p = buttonIcon(name, variant)
 %   itself, and goes back to the dark one when it loses the color, so a
 %   builder always passes the dark one.
 %
-%   EphysFigGenApp, DatasetBrowser, AlignControls and EphysPipelineApp
-%   (the Project tab's Tick Datasets buttons, the Artifacts plot's "?") use them.
+%   EphysFigGenApp, EphysDatasetBrowser, AlignControls and EphysPipelineApp
+%   (the buttons of its tabs and of its small windows) use them.
 %   tools/makeButtonIcons.py draws every icon (16 px, as the toolbar's);
 %   edit them there, not the files. An unknown NAME is an error.
 %

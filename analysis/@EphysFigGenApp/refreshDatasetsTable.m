@@ -21,7 +21,7 @@ function refreshDatasetsTable(obj)
 %   place in the Runner: ticks, clicks and the active row go through it,
 %   never through the row, so any order is safe.
 %
-%   The filter above the table is the DatasetBrowser's and shows only some
+%   The filter above the table is the EphysDatasetBrowser's and shows only some
 %   rows: Subject keeps the datasets whose subject is one of those picked or
 %   typed (comma-separated, * and ? wildcards, case ignored) and "not" drops
 %   those of the subjects given there; Tags keeps those holding any (or all)
@@ -116,7 +116,7 @@ end
 function keep = applyFilter(obj, subject, sets, text)
 %applyFilter  Which datasets (SUBJECT, a column, SETS, a tag set each, and TEXT, what Search looks in) the filters keep.
 %   Subject, "not" subject, Tags (any / all of), "not" tags and Search, as
-%   the DatasetBrowser's (datasetFilter). Their lists are set to '(any)' and
+%   the EphysDatasetBrowser's (datasetFilter). Their lists are set to '(any)' and
 %   the subjects and tags in use first (a typed value is kept by the
 %   editable drop-down), and FilterLabel says how many rows show while any
 %   filter is on.

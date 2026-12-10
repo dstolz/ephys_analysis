@@ -1,9 +1,9 @@
 function L = epochMatrixLabels(R)
 %epochMatrixLabels  Axis labels, legend text and a description of an epochMatrix result, in words.
 %   L = epochMatrixLabels(R) describes the result R of epochMatrix (or of
-%   DatasetBrowser, B.Result) from its settings, group labels and value
+%   EphysDatasetBrowser, B.Result) from its settings, group labels and value
 %   unit, so a script need not spell them out. epochMatrix stores it as
-%   R.labels; DatasetBrowser refreshes it on a result it restores.
+%   R.labels; EphysDatasetBrowser refreshes it on a result it restores.
 %
 %   Fields of L (strings; groups is a column)
 %     value        the axis or color-bar label of R.data: "Firing rate
@@ -46,7 +46,7 @@ function L = epochMatrixLabels(R)
 %     xlabel(R.labels.time); title(R.labels.groups(1)); subtitle(R.labels.description)
 %     cb = colorbar; cb.Label.String = R.labels.value;
 %
-%   See also epochMatrix, epochMatrixSettings, eventRefLabel, DatasetBrowser.
+%   See also epochMatrix, epochMatrixSettings, eventRefLabel, EphysDatasetBrowser.
 
 S = R.settings;
 spikes = ismember(S.data, ["units" "detected"]);

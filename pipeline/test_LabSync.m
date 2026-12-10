@@ -796,7 +796,7 @@ classdef test_LabSync < matlab.unittest.TestCase
             tc.verifySubstring(string(app.StatusBar.Text), "Recursive is on");
             tc.verifySubstring(string(app.StatusBar.Text), "Not found as datasets by the scan: " + fullfile(tc.Top, "elsewhere", "gone"));
 
-            B = DatasetBrowser("", Visible=false, Scan=false);
+            B = EphysDatasetBrowser("", Visible=false, Scan=false);
             tc.addTeardown(@() delete(B));
             msg = B.openFromDatabase(string(ds.outputFolder()));
             tc.verifyEqual(key(B.Root), key(fullfile(tc.Top, "SYNTH-01")));

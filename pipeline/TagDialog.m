@@ -503,7 +503,7 @@ classdef TagDialog < handle
             %   1 over the tag limit."; DETAIL is "" but then: "remove tags
             %   from recB (13 tags, 1 over the limit of 12), then add
             %   again." The apps' status lines (EphysPipelineApp,
-            %   DatasetBrowser) show these.
+            %   EphysDatasetBrowser) show these.
             arguments
                 r (1,1) struct
                 labels (1,:) string

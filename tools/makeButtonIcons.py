@@ -1,4 +1,4 @@
-"""Write the button and section icons of the analysis app, the dataset browser and the pipeline app (Tick Datasets, the Artifacts plot's help) as SVG files.
+"""Write the button and section icons of the analysis app, the dataset browser and the pipeline app's tabs as SVG files.
 
     python tools/makeButtonIcons.py
 
@@ -175,6 +175,89 @@ ICONS = {
     "axes": '<path d="M6 3v15h15"/><path d="M3 6h3M3 10h3M3 14h3M10 18v3M14 18v3M18 18v3"/>',
     "waveform": '<path d="M2 10h5c1 0 1.5 9.5 3 9.5s2.2-14 4-14S15.5 10 22 10" stroke="{a}"/>',
     "annotations": '<path d="M4 5h16v11H9.5L4 20z"/><path d="M8 9h8M8 12.5h5" stroke="{a}"/>',
+    # --- the pipeline app's tabs (EphysPipelineApp build*Tab) ---
+    # stepping, resetting, clearing
+    "prev": '<path d="M15 5l-7 7 7 7"/>',
+    "next": '<path d="M9 5l7 7-7 7"/>',
+    "nextTodo": '<path d="M4 5l7 7-7 7"/><circle cx="18" cy="12" r="3.5" stroke="{a}"/>',
+    "reset": '<path d="M2 4v6h6"/><path d="M4.5 15a8.5 8.5 0 1 0 2-8.9L2 10"/>',
+    "clear": '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6" stroke="{r}"/>',
+    "fitView": '<path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"/><rect x="9" y="9" width="6" height="6" rx="1" stroke="{a}"/>',
+    "zoomIn": '<circle cx="10.5" cy="10.5" r="7"/><path d="M15.6 15.6L21 21"/><path d="M10.5 7.5v6M7.5 10.5h6" stroke="{a}"/>',
+    "zoomOut": '<circle cx="10.5" cy="10.5" r="7"/><path d="M15.6 15.6L21 21"/><path d="M7.5 10.5h6" stroke="{a}"/>',
+    "pagePrev": '<path d="M11 5l-7 7 7 7M19 5l-7 7 7 7"/>',
+    "pageNext": '<path d="M5 5l7 7-7 7M13 5l7 7-7 7"/>',
+    "taller": '<path d="M12 21V3M7.5 7.5L12 3l4.5 4.5M7.5 16.5L12 21l4.5-4.5"/><path d="M3 12h4M17 12h4" stroke="{a}"/>',
+    "shorter": '<path d="M12 3v6M8.5 5.5L12 9l3.5-3.5M12 21v-6M8.5 18.5L12 15l3.5 3.5"/><path d="M3 12h18" stroke="{a}"/>',
+    "autoScale": '<path d="M3 3v18h18"/><path d="M6 13h2.5l1.5-6 2.5 10 2-7 1.5 3H20" stroke="{a}"/>',
+    # folders, files and other windows
+    "openFolder": '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
+                  '<path d="M9.5 16.5l5-5M11 11.5h3.5V15" stroke="{a}"/>',
+    "log": '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'
+           '<path d="M8 13h8M8 17h5" stroke="{a}"/>',
+    "clipboard": '<rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1" fill="{f}"/>'
+                 '<path d="M12 10v7M9 14l3 3 3-3" stroke="{a}"/>',
+    "copyFiles": '<rect x="2" y="3" width="9" height="9" rx="1.5"/><rect x="13" y="12" width="9" height="9" rx="1.5"/>'
+                 '<path d="M14.5 5h1.5a2 2 0 0 1 2 2v2.5M15.5 7.5L18 10l2.5-2.5" stroke="{a}"/>',
+    "copyAnalysis": '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
+                    '<path d="M8 13h8M13 10l3 3-3 3" stroke="{a}"/>',
+    "manifest": '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'
+                '<path d="M8 13h8M8 17h6"/>',
+    "analysisApp": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18"/>'
+                   '<path d="M6.5 17l3.5-4 3 2.5 4.5-5" stroke="{a}"/>',
+    "phy": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 13h3.5l1.5 4 2.5-10 1.5 6H18" stroke="{a}"/>',
+    "browser": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/>'
+               '<path d="M12 3c-3.5 3-3.5 15 0 18M12 3c3.5 3 3.5 15 0 18" stroke="{a}"/>',
+    "toWorkspace": '<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M3 16h18M9 11v10M15 11v10"/>'
+                   '<path d="M12 2v6M9.5 5.5L12 8l2.5-2.5" stroke="{a}"/>',
+    # datasets, tags and schedules
+    "tag": '<path d="M3 4.5v7.2a2 2 0 0 0 .6 1.4l8 8a2 2 0 0 0 2.8 0l6.5-6.5a2 2 0 0 0 0-2.8l-8-8A2 2 0 0 0 11.5 3h-7'
+           'A1.5 1.5 0 0 0 3 4.5z"/><circle cx="7.5" cy="7.5" r="1.2" fill="{a}" stroke="{a}"/>',
+    "variables": '<path d="M8 3H7a2 2 0 0 0-2 2v4.5A2.5 2.5 0 0 1 3 12a2.5 2.5 0 0 1 2 2.5V19a2 2 0 0 0 2 2h1"/>'
+                 '<path d="M16 3h1a2 2 0 0 1 2 2v4.5a2.5 2.5 0 0 0 2 2.5 2.5 2.5 0 0 0-2 2.5V19a2 2 0 0 1-2 2h-1"/>'
+                 '<path d="M9.5 9.5l5 5M14.5 9.5l-5 5" stroke="{a}"/>',
+    "applyTicked": '<path d="M3 5l2 2 3.5-3.5M3 11l2 2 3.5-3.5" stroke="{a}"/><path d="M12 5h9M12 11h9"/>'
+                   '<path d="M4 18h15M15.5 14.5L19 18l-3.5 3.5"/>',
+    "assign": '<path d="M3 12h9M8.5 8l4 4-4 4" stroke="{a}"/><path d="M16 6h5M16 12h5M16 18h5"/>',
+    "unlink": '<path d="M10 13.5a4.5 4.5 0 0 0 6.4.4l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.6 1.6"/>'
+              '<path d="M14 10.5a4.5 4.5 0 0 0-6.4-.4l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.6-1.6"/><path d="M4 4l16 16" stroke="{r}"/>',
+    "schedule": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2" stroke="{a}"/>',
+    "prefetch": '<path d="M12 3v9M8 8.5l4 4 4-4" stroke="{a}"/><path d="M4 13v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'
+                '<path d="M8 22h8"/>',
+    "approveNext": '<path d="M2.5 12.5l4 4L14 8" stroke="{a}"/><path d="M16.5 7l5 5-5 5"/>',
+    "unreviewed": '<circle cx="12" cy="12" r="9" stroke-dasharray="3 3.3"/><path d="M8 12.5l2.5 2.5 5.5-6"/>',
+    "derived": '<circle cx="5" cy="12" r="2"/><path d="M7 12h3c4 0 3-6 7-6M10 12c4 0 3 6 7 6"/>'
+               '<circle cx="19" cy="6" r="2" stroke="{a}"/><circle cx="19" cy="18" r="2" stroke="{a}"/>',
+    "events": '<path d="M2 17h4V7h5v10h4V7h5v10h2" stroke="{a}"/>',
+    # probes, artifacts and sorting
+    "probeDesign": '<path d="M6 2h6v13l-3 7-3-7z"/><circle cx="9" cy="6" r="1" fill="{a}" stroke="{a}"/>'
+                   '<circle cx="9" cy="10" r="1" fill="{a}" stroke="{a}"/><path d="M18.5 4v7M15 7.5h7" stroke="{a}"/>',
+    "channelMap": '<circle cx="4" cy="5" r="1.6" fill="{s}"/><circle cx="4" cy="12" r="1.6" fill="{s}"/>'
+                  '<circle cx="4" cy="19" r="1.6" fill="{s}"/><circle cx="20" cy="5" r="1.6" fill="{s}"/>'
+                  '<circle cx="20" cy="12" r="1.6" fill="{s}"/><circle cx="20" cy="19" r="1.6" fill="{s}"/>'
+                  '<path d="M7.5 5l9 7M7.5 12l9 7M7.5 19l9-14" stroke="{a}"/>',
+    "detect": '<path d="M2 14h4.5L8 12l1.5 2H12l2-10 2 10h6"/><path d="M10.5 19.5h7" stroke="{r}"/>',
+    "manualPeriods": '<rect x="4" y="9" width="8" height="10" fill="{a}" stroke="none" opacity="0.35"/>'
+                     '<path d="M4 9v10M12 9v10" stroke="{a}"/><path d="M2 19h20"/><path d="M15 10l5-5 2 2-5 5h-2z"/>',
+    "shade": '<rect x="8" y="3" width="8" height="18" fill="{a}" stroke="none" opacity="0.35"/>'
+             '<path d="M2 12h4l2-5 3 10 2.5-8 1.5 3H22"/>',
+    "eventLines": '<path d="M2 15h4l1.5-3 2 6 2-4.5 1.5 1.5H22"/><path d="M7 3v18M16 3v18" stroke="{a}"/>',
+    "measure": '<path d="M3 16L16 3l5 5L8 21z"/><path d="M7.5 11.5l2 2M10.5 8.5l2 2M13.5 5.5l2 2" stroke="{a}"/>',
+    "suggest": '<path d="M9.5 19h5M10.5 22h3"/><path d="M12 2a6.5 6.5 0 0 0-3.9 11.7c.7.5 1.1 1.3 1.2 2.3h5.4'
+               'c.1-1 .5-1.8 1.2-2.3A6.5 6.5 0 0 0 12 2z" stroke="{a}"/>',
+    "components": '<path d="M2 6c2-3.5 4-3.5 6 0s4 3.5 6 0 4-3.5 6 0"/>'
+                  '<path d="M2 12c2-3.5 4-3.5 6 0s4 3.5 6 0 4-3.5 6 0" stroke="{a}"/>'
+                  '<path d="M2 18c2-3.5 4-3.5 6 0s4 3.5 6 0 4-3.5 6 0"/>',
+    "neighbors": '<circle cx="12" cy="12" r="9" stroke-dasharray="2 3.65"/>'
+                 '<circle cx="12" cy="12" r="2.5" fill="{a}" stroke="{a}"/>',
+    "allUnits": '<path d="M2 8h4l1.5 3 2.5-7 2 4H22"/><path d="M2 17h7l1.5 3 2.5-7 2 4H22" stroke="{a}"/>',
+    "tune": '<path d="M4 6h9M19 6h1M4 12h2M12 12h8M4 18h8M18 18h2"/><circle cx="16" cy="6" r="2.2" stroke="{a}"/>'
+            '<circle cx="9" cy="12" r="2.2" stroke="{a}"/><circle cx="15" cy="18" r="2.2" stroke="{a}"/>',
+    # running and made-up data
+    "rehearse": '<path d="M7 4l13 8-13 8z" stroke="{a}" stroke-linecap="butt" stroke-dasharray="5 3"/>',
+    "synthetic": '<path d="M10 3l1.8 5.2L17 10l-5.2 1.8L10 17l-1.8-5.2L3 10l5.2-1.8z"/>'
+                 '<path d="M18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z" stroke="{a}"/>',
+    "evoked": '<path d="M2 15h5c2 0 2.5-9 5-9s3 9 5 9h5" stroke="{a}"/><path d="M5 4v16" stroke-dasharray="2 2.5"/>',
 }
 
 

@@ -51,7 +51,7 @@ classdef VariableDialog < handle
     %   setType, setDescription, setValue, fillColumn, clearColumn, ok,
     %   cancel. VariableDialog.describe(ADDED, LABELS) words what an OK
     %   did for a status line. Opened by EphysPipelineApp (onEditVariables),
-    %   EphysFigGenApp (Data tab) and DatasetBrowser (editVariables).
+    %   EphysFigGenApp (Data tab) and EphysDatasetBrowser (editVariables).
     %
     %   See also DatasetVariables, writeManifestVariables, TagDialog.
 

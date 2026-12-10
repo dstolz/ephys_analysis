@@ -90,12 +90,13 @@ obj.CleanupMethodDropDown = uidropdown(cg, "Items", cellstr(ways(:, 2)), "ItemsD
 obj.CleanupMethodDropDown.Layout.Row = 17; obj.CleanupMethodDropDown.Layout.Column = [1 2];
 dg = uigridlayout(cg, [1 2]);
 dg.Layout.Row = 18; dg.Layout.Column = [1 2];
-dg.ColumnWidth = {'1x', 80}; dg.Padding = [0 0 0 0];
+dg.ColumnWidth = {'1x', 32}; dg.Padding = [0 0 0 0];   % the folder and its Browse, icon alone
 obj.CleanupDestField = uieditfield(dg, "text", "Placeholder", "Folder to move the files into", ...
     "Tooltip", "Each file goes to <folder>\<dataset key>\<its path in the dataset folder>. " + ...
     "Not inside the project or output root, where a scan would find the files again.", ...
     "ValueChangedFcn", @(~,~) obj.onCleanupMethodChanged());
-obj.CleanupDestButton = uibutton(dg, "Text", "Browse...", ...
+obj.CleanupDestButton = uibutton(dg, "Text", "", "Icon", buttonIcon("browse"), ...
+    "Tooltip", "Browse: choose the folder to move the removed files into.", ...
     "ButtonPushedFcn", @(~,~) obj.onCleanupBrowseDest());
 xg = uigridlayout(cg, [1 2]);
 xg.Layout.Row = 19; xg.Layout.Column = [1 2];
@@ -115,33 +116,35 @@ obj.CleanupIfExistsDropDown = uidropdown(xg, "Items", cellstr(ifs(:, 2)), "Items
 obj.CleanupMethodNote = uilabel(cg, "Text", "", "WordWrap", "on", "FontColor", [0.4 0.4 0.4]);
 obj.CleanupMethodNote.Layout.Row = 20; obj.CleanupMethodNote.Layout.Column = [1 2];
 
-pb = uigridlayout(og, [1 2]);
+pb = uigridlayout(og, [1 2]);   % Preview, a gap, then the button that removes
 pb.Layout.Row = 2;
 pb.Padding = [10 0 10 0];
-obj.CleanupPreviewButton = uibutton(pb, "Text", "Preview", ...   % primary, and Run danger (buildUI styleButtons)
+pb.ColumnSpacing = 24;
+obj.CleanupPreviewButton = uibutton(pb, "Text", "Preview", "Icon", buttonIcon("preview"), ...   % primary, and Run danger (buildUI styleButtons)
     "Tooltip", "List the files of the selected datasets as Remove or Keep; nothing is changed.", ...
     "ButtonPushedFcn", @(~,~) obj.onCleanupPreview());
-obj.CleanupRunButton = uibutton(pb, "Text", "Delete files...", "Enable", "off", ...
+obj.CleanupRunButton = uibutton(pb, "Text", "Delete files...", "Enable", "off", ...   % its text and icon follow the method (onCleanupMethodChanged)
     "ButtonPushedFcn", @(~,~) obj.onCleanupRun());
 obj.onCleanupMethodChanged();
 
 % =================== right: the files ===================
-% Include ticks which Remove files go (Keep files cannot be ticked); the
-% search, Subject and "Show the files that remain" only filter what is
-% shown, and the select buttons act on the rows shown. A tenth column, In
-% the folder, is shown while a move's folder is checked (refreshCleanupTable).
+% Include ticks which Remove files go (Keep files cannot be ticked). Above
+% the table, the search, Subject and "Show the files that remain" only
+% filter what is shown; below it, the count of the rows shown and the select
+% buttons, which act on those rows. A tenth column, In the folder, is shown
+% while a move's folder is checked (refreshCleanupTable).
 right = uipanel(g, "Title", "Files of the selected datasets");
 right.Layout.Column = 2;
 rg = uigridlayout(right, [5 1]);
-rg.RowHeight   = {'fit', 24, '1x', 24, 90};
+rg.RowHeight   = {'fit', 24, '1x', 28, 90};
 rg.RowSpacing  = 6;
 obj.CleanupSummaryLabel = uilabel(rg, "WordWrap", "on", "FontWeight", "bold", ...
     "Text", "Press Preview to see what would be removed and what would remain.");
 obj.CleanupSummaryLabel.Layout.Row = 1;
 
-fg = uigridlayout(rg, [1 4]);
+fg = uigridlayout(rg, [1 5]);
 fg.Layout.Row = 2;
-fg.ColumnWidth = {'fit', '1x', 'fit', 160};
+fg.ColumnWidth = {'fit', '1x', 'fit', 160, 'fit'};
 fg.Padding = [0 0 0 0];
 uilabel(fg, "Text", "Search (regexp):");
 obj.CleanupSearchField = uieditfield(fg, "text", "Placeholder", "e.g. \.rhd$ or kilosort4", ...
@@ -150,6 +153,8 @@ obj.CleanupSearchField = uieditfield(fg, "text", "Placeholder", "e.g. \.rhd$ or 
 uilabel(fg, "Text", "Subject ID:");
 obj.CleanupSubjectDropDown = uidropdown(fg, "Items", {'All subjects'}, ...
     "Tooltip", "Show only the files of one subject (the SubjectID of Project.NamePattern).", ...
+    "ValueChangedFcn", @(~,~) obj.refreshCleanupTable());
+obj.CleanupShowKeptCheckBox = uicheckbox(fg, "Text", "Show the files that remain", "Value", true, ...
     "ValueChangedFcn", @(~,~) obj.refreshCleanupTable());
 
 obj.CleanupTable = uitable(rg, "RowName", {}, "ColumnSortable", true, ...
@@ -165,22 +170,20 @@ obj.CleanupTable = uitable(rg, "RowName", {}, "ColumnSortable", true, ...
     "ContextMenu", uicontextmenu(obj.Fig, "ContextMenuOpeningFcn", @(m, ~) obj.onTableSortMenu(m, "Cleanup")));
 obj.CleanupTable.Layout.Row = 3;
 
-bg = uigridlayout(rg, [1 6]);
+bg = uigridlayout(rg, [1 5]);
 bg.Layout.Row = 4;
-bg.ColumnWidth = {'fit', '1x', 90, 90, 90, 95};
+bg.ColumnWidth = {'1x', 120, 120, 120, 120};   % the count, then four buttons of one width
 bg.Padding = [0 0 0 0];
-obj.CleanupShowKeptCheckBox = uicheckbox(bg, "Text", "Show the files that remain", "Value", true, ...
-    "ValueChangedFcn", @(~,~) obj.refreshCleanupTable());
 obj.CleanupShownLabel = uilabel(bg, "Text", "", "FontColor", [0.4 0.4 0.4]);
 obj.CleanupSelectButtons = [ ...
-    uibutton(bg, "Text", "All visible", "Tooltip", "Tick every Remove file shown.", ...
+    uibutton(bg, "Text", "All visible", "Icon", buttonIcon("tickVisible"), "Tooltip", "Tick every Remove file shown.", ...
         "ButtonPushedFcn", @(~,~) obj.onCleanupSelect("all"))
-    uibutton(bg, "Text", "None visible", "Tooltip", "Untick every file shown.", ...
+    uibutton(bg, "Text", "None visible", "Icon", buttonIcon("checkNone"), "Tooltip", "Untick every file shown.", ...
         "ButtonPushedFcn", @(~,~) obj.onCleanupSelect("none"))
-    uibutton(bg, "Text", "Only visible", ...
+    uibutton(bg, "Text", "Only visible", "Icon", buttonIcon("checkAll"), ...
         "Tooltip", "Tick every Remove file shown and untick every file hidden by the filters.", ...
         "ButtonPushedFcn", @(~,~) obj.onCleanupSelect("only"))
-    uibutton(bg, "Text", "Invert visible", "Tooltip", "Flip the tick of every Remove file shown.", ...
+    uibutton(bg, "Text", "Invert visible", "Icon", buttonIcon("checkInvert"), "Tooltip", "Flip the tick of every Remove file shown.", ...
         "ButtonPushedFcn", @(~,~) obj.onCleanupSelect("invert"))];
 obj.CleanupLogArea = uitextarea(rg, "Editable", "off", "FontName", "Consolas");
 obj.CleanupLogArea.Layout.Row = 5;

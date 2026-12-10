@@ -17,7 +17,7 @@ function tags = writeManifestTags(target, tags)
 %   new array is spliced into the file's text, as addToManifest splices its
 %   custom block, so nothing else is decoded and encoded again and no
 %   recording is needed (the outputs copied to another disk keep their
-%   manifest beside them). It is how DatasetBrowser edits tags. An app or a
+%   manifest beside them). It is how EphysDatasetBrowser edits tags. An app or a
 %   project holding the dataset reads the new tags back the next time it
 %   writes the manifest (EphysDataset.writeManifest), unless it changed the
 %   dataset's tags itself since it last read the file; a scan
@@ -40,7 +40,7 @@ function tags = writeManifestTags(target, tags)
 %     writeManifestTags(out.ManifestFile, t);
 %
 %   See also TagSet, outputTags, addToManifest, EphysDataset.writeManifest,
-%   DatasetBrowser.setTags.
+%   EphysDatasetBrowser.setTags.
 
 tags = TagSet.require(tags);
 if isa(target, 'EphysDataset')

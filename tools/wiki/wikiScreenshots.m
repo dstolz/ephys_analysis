@@ -407,7 +407,7 @@ if want("app-run-plan.png") || needRun
     shot("app-run-plan.png", 2);
     if needRun
         t0 = tic;
-        app.runPipeline();
+        app.runPipeline(Confirm=false);   % no "Run ... ?" question: nobody is there to answer it
         fprintf('run: %s (%.0f s)\n', app.RunStepLabel.Text, toc(t0));
         waitSample(5);
         % Freeze the panel on its last sample: exportapp has hung while the

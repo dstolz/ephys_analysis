@@ -78,6 +78,12 @@ tab without real data.
   | gray | the step is switched off |
   | blue | busy (a run or a copy is going) |
 
+- **The buttons** show an icon beside their name, the same one for the same
+  thing on every tab: a play arrow runs, a red square stops, an eye previews,
+  circling arrows refresh. The blue button is a tab's main action. A few
+  small buttons show an icon alone: the folder after a field browses for it,
+  **<** and **>** step to the previous and the next one. Hover over any
+  button to read what it does.
 - **The status bar** at the bottom says what was just done on the left, and
   suggests what to do next on the right.
 - **Help → Help for this tab** opens the page for the tab you are on.
@@ -102,7 +108,7 @@ Three ideas make the rest easy:
   that tab's work: ✓ done, ○ still to do, – nothing to do there. On the
   Trials tab, for example, `○ rat12_260101_120000  (prefetched, pairing to
   review)`. Hover over the box to see what its notes mean. The buttons
-  beside it step through the list: **◀** the dataset above, **▶** the one
+  beside it step through the list: **<** the dataset above, **>** the one
   below, **Next ○** the next one still to do on that tab.
 - **The manifest.** What you decide about one recording (its probe, its bad
   channels, the periods you marked, the trials you cut) is saved next to that
@@ -476,10 +482,11 @@ any processing.
 | remove noise that many channels share (movement, the reference electrode) | Artifacts tab, **ICA**: tick **Enable ICA denoising**, press **ICA components...**, tick the noise components and **Save**. [The task](#remove-shared-noise-with-ica) |
 | see what ICA is taking out of the signal | Artifacts tab, with **ICA components...** open: set **Heatmap** to *What ICA removes*, or **ICA** to *What ICA removes*. [The task](#remove-shared-noise-with-ica) |
 | find where a component is active | Artifacts tab, with **ICA components...** open: pick the component. A teal line on the strip under the plot shows where it is active; press **Go to peak** in the window to see where it is largest. [The task](#remove-shared-noise-with-ica) |
-| filter the Artifacts plot another way, such as low-passed to see slow noise | Artifacts tab: set **Filter** above the plot to *As the ICA fit*, or type a **High-pass (Hz)** or **Low-pass (Hz)** next to it (0 = none). Only the plot changes; *As detected* draws it as before. [More](EphysPipelineApp.md#artifacts) |
+| filter the Artifacts plot another way, such as low-passed to see slow noise | Artifacts tab: set **Filter** above the plot to *Raw recording* (no filter), *As the ICA fit*, to an EEG band (*Delta*, *Theta*, *Alpha*, *Beta*, *Low gamma*, *High gamma*, *Ripple*) or to *Spike* (300-6000 Hz). Or type a **High-pass (Hz)** or **Low-pass (Hz)** next to it (0 = none). Only the plot changes; *As detected* draws it as before. [More](EphysPipelineApp.md#artifacts) |
+| look at one EEG band, such as theta, or the spike band on the Visualize tab | Visualize tab: pick the band in **Band** (*Spike* is 300-6000 Hz). It fills in **High-pass** and **Low-pass** for you. *Raw (no filter)* clears them. Only the plot changes. [More](EphysPipelineApp.md#visualize) |
 | see the digital lines (TTL inputs, such as the stimulus) on the Artifacts plot, to tell an artifact that follows a stimulus | Artifacts tab: set **Events** above the plot to *Above the traces (TTL)*, *Over the traces* or *Both*, as on the Visualize tab. **Lines** picks which lines are drawn. If it says *none*, open it and press **Read events** to read them from the recording; this can take a while, and they are kept for next time. [More](EphysPipelineApp.md#artifacts) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
-| look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button under **Channels** to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. Another recording on the same probe keeps the shanks you hid |
+| look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. Another recording on the same probe keeps the shanks you hid |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |
 | see units side by side on their shanks, in a figure of their own | Review tab: select the units in the table (Ctrl+click for more), set Spikes, Mean and the band above the shank plot, then **Plot in new figure** |

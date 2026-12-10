@@ -170,7 +170,7 @@ function [R, T] = epochMatrix(source, S, opts)
 %     Subject and Date come from subjectAndDate: the subject from the
 %     dataset's name (the project's name pattern); the date is the day
 %     the recording started (the project's AcqDate) when that is known,
-%     else the date in the name. DatasetBrowser's table gives the same
+%     else the date in the name. EphysDatasetBrowser's table gives the same
 %     (both use one function with the same inputs).
 %     Group labels: NaN is treated as one label, and groups are matched
 %     across datasets as described above.
@@ -193,7 +193,7 @@ function [R, T] = epochMatrix(source, S, opts)
 %                  outputs a kept part must match (DatasetRuns.run).
 %                  Default: outputsStamp of the runner's DatasetOutputs
 %                  (no file opened; one listing of the sorting folder per
-%                  dataset, cached ones included). DatasetBrowser passes
+%                  dataset, cached ones included). EphysDatasetBrowser passes
 %                  the stamps of its scan. @(key) "" ignores the outputs
 %     Recompute    true: compute every dataset again (default false); the
 %                  kept parts of the datasets are dropped first
@@ -209,7 +209,7 @@ function [R, T] = epochMatrix(source, S, opts)
 %     ReleaseFcn   ReleaseFcn(SRC) after each dataset computed here
 %                  (DatasetRuns.run's). [] (default): its outputs' cache is
 %                  cleared, so one dataset's spikes and signals are held at a
-%                  time; DatasetBrowser passes its DatasetCache's, which keeps
+%                  time; EphysDatasetBrowser passes its DatasetCache's, which keeps
 %                  them for the next compute
 %     LocalFcn     TF = LocalFcn(key): with Workers, true computes the
 %                  dataset here (DatasetRuns.run's; [] = none)
@@ -226,7 +226,7 @@ function [R, T] = epochMatrix(source, S, opts)
 %   in Runs), epochMatrix:UnknownDataset, epochMatrix:BadSource,
 %   epochMatrix:BadPart, and epochMatrixSettings' (SeveralData: S.data
 %   holds several kinds; compute each with epochMatrixSettings(S, Kind=K),
-%   as DatasetBrowser does).
+%   as EphysDatasetBrowser does).
 %
 %   Example
 %     cfg = EphysAnalysisConfig(); cfg.Source.Root = "D:\EPHYS";
@@ -464,7 +464,7 @@ end
 
 function info = datasetInfo(runner, keys)
 %datasetInfo  key, name, subject, date, tags and a var_<name> column per variable of each dataset, without loading a source.
-%   Subject and date come from runnerIdentity, as DatasetBrowser's table.
+%   Subject and date come from runnerIdentity, as EphysDatasetBrowser's table.
 n = numel(keys);
 idx = zeros(n, 1);
 for j = 1:n; idx(j) = runner.index(keys(j)); end

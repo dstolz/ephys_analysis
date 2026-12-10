@@ -3,7 +3,7 @@ function buildExportTab(obj)
 %   Edits the config's Export section (gatherExportSection /
 %   applyExportSection). One checkbox per export format
 %   (EphysPipelineConfig.ExportFormats). The inputs of the analysis
-%   toolboxes and event-organized epochs are the DatasetBrowser's, not
+%   toolboxes and event-organized epochs are the EphysDatasetBrowser's, not
 %   this step's.
 
 g = uigridlayout(obj.TabExport, [1 2]);
@@ -115,30 +115,36 @@ lab(cg, "Output folder:", r);
 obj.ExpOutputDirField = uieditfield(cg, "text", "Placeholder", "blank = each dataset's output folder", ...
     "ValueChangedFcn", changed);
 obj.ExpOutputDirField.Layout.Row = r; obj.ExpOutputDirField.Layout.Column = [2 3];
-obj.ExpBrowseOutputButton = uibutton(cg, "Text", "...", "ButtonPushedFcn", @(~,~) obj.onBrowseExportOutput());
+obj.ExpBrowseOutputButton = uibutton(cg, "Text", "", "Icon", buttonIcon("browse"), ...
+    "Tooltip", "Browse: choose the output folder for the export files.", ...
+    "ButtonPushedFcn", @(~,~) obj.onBrowseExportOutput());
 obj.ExpBrowseOutputButton.Layout.Row = r; obj.ExpBrowseOutputButton.Layout.Column = 4;
 r = r + 1;
 note = uilabel(cg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", ...
-    "The export reads the Signals step's extract file(s) (<Name>_extract.mat, or <Name>_extract_<TYPE>.mat per signal type), so run Signals first. The inputs of the analysis toolboxes (Chronux, FieldTrip, kCSD, ...) and event-organized epochs are made in the DatasetBrowser (its post-processing scripts).");
+    "The export reads the Signals step's extract file(s) (<Name>_extract.mat, or <Name>_extract_<TYPE>.mat per signal type), so run Signals first. The inputs of the analysis toolboxes (Chronux, FieldTrip, kCSD, ...) and event-organized epochs are made in the EphysDatasetBrowser (its post-processing scripts).");
 note.Layout.Row = r; note.Layout.Column = [1 4];
 cg.RowHeight{r} = 56;
 
 % =================== right: plan + run ===================
+% The last row is the step's own, laid out as on every step tab: Run this
+% step (150 px) at the left of a 30 px row, Refresh plan (130 px) beside it.
 runPanel = uipanel(g, "Title", "This step for the selected datasets");
 runPanel.Layout.Column = 2;
 rg = uigridlayout(runPanel, [2 3]);
 rg.RowHeight   = {'1x', 30};
-rg.ColumnWidth = {'fit', '1x', 'fit'};
+rg.ColumnWidth = {150, 130, '1x'};
 obj.ExpTargetsTable = uitable(rg, "ColumnName", {'Step', 'Dataset', 'Subject', 'Date', 'Output file', 'Status', 'Note'}, ...
     "ColumnWidth", {'fit', 'fit', 90, 84, '2x', 130, '1x'}, "RowName", {});
 obj.ExpTargetsTable.Layout.Row = 1; obj.ExpTargetsTable.Layout.Column = [1 3];
 makeSortable(obj, obj.ExpTargetsTable, "ExportPlan");
-obj.RunStepExportButton = uibutton(rg, "Text", "Run this step", ...
+obj.RunStepExportButton = uibutton(rg, "Text", "Run this step", "Icon", buttonIcon("run"), ...
+    "Tooltip", "Run the Export step for the selected datasets (progress on the Run tab).", ...
     "ButtonPushedFcn", @(~,~) obj.onRunStep("export"));
 obj.RunStepExportButton.Layout.Row = 2; obj.RunStepExportButton.Layout.Column = 1;
-obj.ExpRefreshButton = uibutton(rg, "Text", "Refresh plan", ...
+obj.ExpRefreshButton = uibutton(rg, "Text", "Refresh plan", "Icon", buttonIcon("redraw"), ...
+    "Tooltip", "Work out the table above again: what the step would do for each selected dataset.", ...
     "ButtonPushedFcn", @(~,~) obj.refreshStepPlan("export"));
-obj.ExpRefreshButton.Layout.Row = 2; obj.ExpRefreshButton.Layout.Column = 3;
+obj.ExpRefreshButton.Layout.Row = 2; obj.ExpRefreshButton.Layout.Column = 2;
 end
 
 

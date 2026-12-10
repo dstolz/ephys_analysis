@@ -1,9 +1,9 @@
 classdef AlignControls
-    %AlignControls  The event-reference, epoch-window and trial-selection controls of EphysFigGenApp and DatasetBrowser.
+    %AlignControls  The event-reference, epoch-window and trial-selection controls of EphysFigGenApp and EphysDatasetBrowser.
     %   One set of controls edits an event reference (eventRef), an epoch
     %   window (epochWindow) and a trial selection (trialSelection), event
     %   sequences included. The analysis app builds one set in its
-    %   Alignment tab and two in its Figures tab; DatasetBrowser builds one
+    %   Alignment tab and two in its Figures tab; EphysDatasetBrowser builds one
     %   for epochMatrix's settings (FixedWindow=true). Static methods only:
     %
     %     C = AlignControls.build(PARENTS, CHANGED, Name=Value)
@@ -49,7 +49,7 @@ classdef AlignControls
     %                   and the stop rows are hidden); default false
     %
     %   See also eventRef, epochWindow, trialSelection, eventRefLabel,
-    %   EpochDiagram, EphysFigGenApp, DatasetBrowser.
+    %   EpochDiagram, EphysFigGenApp, EphysDatasetBrowser.
 
     methods (Static)
         function C = build(parents, changed, opts)

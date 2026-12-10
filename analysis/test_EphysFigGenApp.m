@@ -474,7 +474,7 @@ if S.sec("1", "build, open the project, scan")
     filterBy(app, s1, 'draft', 'any');
     check(isequal(reshape(app.DatasetsTable.Data.Idx, 1, []), reshape(kF2(subjOf(kF2) == s1), 1, [])), ...
         'Subject and Tags together keep the datasets that pass both');
-    % the DatasetBrowser's other selections: "not" subjects, "not" tags, Search over name, key, subject and tags
+    % the EphysDatasetBrowser's other selections: "not" subjects, "not" tags, Search over name, key, subject and tags
     filterBy(app, '(any)', '(any)', 'any', NotSubject=s1);
     U1 = app.DatasetsTable.Data;
     filterBy(app, '(any)', '(any)', 'any', NotTags='draft');

@@ -28,7 +28,7 @@ inter-trial phase coherence (ITPC) of a signal, and its
 [STRF panel](EphysAnalysisConfig.md#strf-panels-torcs-and-dynamic-moving-ripples) a
 unit's spectrotemporal receptive field from TORC or dynamic moving ripple
 stimuli made by stimgen. For anything further, the
-[DatasetBrowser](DatasetBrowser.md#the-post-processing-script) makes the inputs
+[EphysDatasetBrowser](EphysDatasetBrowser.md#the-post-processing-script) makes the inputs
 of Chronux, FieldTrip and other toolboxes. There are five
 tabs: Data, Alignment, Figures, Export and Log.
 
@@ -196,7 +196,7 @@ inventory, lines, parameters and units, the alignment's trials, the issues and
 the results) sorts on a header click too.
 
 **The filter**, the two rows above the table, shows only some datasets. It is
-the [Dataset browser](DatasetBrowser.md#the-filter)'s filter
+the [Dataset browser](EphysDatasetBrowser.md#the-filter)'s filter
 ([`datasetFilter`](../pipeline/datasetFilter.m)):
 
 | Control | Effect |
@@ -1084,7 +1084,7 @@ channels** (a signal's channels), a fixed layer's **On channels** and **Signal
 channels**, and Probe layout's **Channels**. It opens the *Pick on the probe*
 window (`ProbePickDialog`, modal), which draws the probe of the active dataset
 at its true site positions, as the dataset browser's
-[Channels tab](DatasetBrowser.md#shanks-and-channels) does (`ProbePicker`):
+[Channels tab](EphysDatasetBrowser.md#shanks-and-channels) does (`ProbePicker`):
 
 - **Shanks** and **Channels** at the top hold the pick: the probe map's
   shanks (kcoords) and recording channels (1-based: the map's chanMap + 1),
@@ -3003,7 +3003,7 @@ error `PlotConsole:Gone`. With the app's window closed, every use is
 | Part | Files |
 | --- | --- |
 | command line | `analysis/PlotConsole.m` (`app.Plots`, made in the constructor: the changes kept, `apply`, `discard`, what a change does to a figure), its objects `analysis/PlotFigureNode.m`, `analysis/PlotPanelNode.m` and `analysis/PlotPartNode.m`, and the syntax they share, `analysis/PlotNode.m` (`subsref`, `subsasgn`: a path read or assigned in one line); the app's side is `changeFigures` (a changed config taken as one undo step, the preview following), `figureIndexOf` (a figure by its id, through its renames: `private/followedFigureId`), `figureDrawing` (the preview container holding a figure's drawing) and the static `EphysFigGenApp.current()` (the app found by its window's appdata); a look is a `PlotAesthetics` rule with its `panel`, a value checked by `PlotAesthetics.typedValue` |
-| building | `buildUI`, `buildMenus`, `buildToolbar` (its icons in `analysis/icons/toolbar`), `buttonIcon` (`analysis/buttonIcon.m`, shared with `DatasetBrowser` and `AlignControls`: the buttons' and section headers' icons, `analysis/icons/buttons/<name>.svg` and their white twins in `light/`, all drawn by `tools/makeButtonIcons.py`; `pipeline/styleButton` swaps a button to the white twin while it is colored), `buildDataTab`, `buildAlignTab`, `buildFiguresTab`, `buildExportTab`, `buildLogTab`, `buildAlignControls`; the editor's collapsible sections in `private/` (`formSection`, `formRow`, `formSubheading`, `formShow`, `formLayout`, and `formGroup`, `formRowShown` for the sub-headings) |
+| building | `buildUI`, `buildMenus`, `buildToolbar` (its icons in `analysis/icons/toolbar`), `buttonIcon` (`analysis/buttonIcon.m`, shared with `EphysDatasetBrowser` and `AlignControls`: the buttons' and section headers' icons, `analysis/icons/buttons/<name>.svg` and their white twins in `light/`, all drawn by `tools/makeButtonIcons.py`; `pipeline/styleButton` swaps a button to the white twin while it is colored), `buildDataTab`, `buildAlignTab`, `buildFiguresTab`, `buildExportTab`, `buildLogTab`, `buildAlignControls`; the editor's collapsible sections in `private/` (`formSection`, `formRow`, `formSubheading`, `formShow`, `formLayout`, and `formGroup`, `formRowShown` for the sub-headings) |
 | config model | `gatherConfig` / `applyConfig`, `gather*` / `apply*Section`, `gatherAlignControls` / `applyAlignControls`, `gatherFigureEditor` / `applyFigureEditor`, `onConfigChanged`, `updateTitle`, `confirmDiscard`; the undo history `onUndoRedo` (the Edit menu) over `analysis/FigureEditHistory`, fed by `private/recordFigureEdit` at each path that edits the figures, its labels `private/figureEditLabel`, its menu `private/refreshEditMenu` |
 | data | `openSource`, `onScan`, `refreshDatasetsTable` (and the Subject / Tags filter; which files exist is `private/datasetFileMarks`, read once per scan), `onTickDatasets` (Tick shown only, Untick all), `selectDataset`, `refreshDatasetInfo`; what a scan reads `private/scannedSource`, whether the datasets listed are the source's `private/scanIsCurrent` (Run, Plan, Generate and Test report stop on it) and the scan line `private/showScanLabel`; the ticks a selection gives `private/selectionTicks` (on Scan), `private/tickConfigSelection` (a config opened without its scan), `private/scanOpened`, gathered by `gatherSourceSection`; **Downsample...** `onDownsample` (the window: `analysis/DownsampleDialog.m`) and the Signals row `showDownsample`; the figures read the rates through `EphysAnalysisConfig.figureFor` (a layer's `downsample`), `analysis/private/figureLayerRate`, `figureSignalLayer` and `figureChronuxLayer`, over `selectChannels`' `Rate` and `DatasetOutputs.resampled` (`resampleSignal`); **Filter...** `onSignalFilter` and the Filters row `showSignalFilter` (`private/sourceFilters`, the rates the dialogs draw at `private/signalReadRates`, the signals the figures read `private/figureSignals`), a panel's **Filter...** `editPanelFilter` (its row `private/showPanelFilter`, closed with another panel by `private/closePanelFilterDialog`); the window `analysis/FilterDialog.m`, the filters `pipeline/SignalFilter.m`; the figures read them through `figureFor` (a layer's `filters`), `analysis/private/figureLayerFilters`, over `selectChannels`' `Filter` and `DatasetOutputs.prepared` |
 | favorites | `refreshFavorites`, `onStarToggled`, `onFavoritePicked`, `onFavoritesFilter`, `onDatasetsTableEdited` (the ★ column); `private/loadFavorites` (on Scan), `private/starItem`, `private/starButton`, `private/syncStarButtons`, `private/observedItem`, `private/buildFavorites`, `private/fillFavorites`, `private/favoriteMarks`, `private/markObservations`, `private/listFavorites` (the entries and their labels), `private/datasetSortKey`; the files: `analysis/DatasetFavorites.m` |

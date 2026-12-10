@@ -896,12 +896,12 @@ Pt = populationAnalysis(cfg, AurocGroupBy="TrialType", ...
 `R = epochMatrix(runner, S)` puts every unit (or channel) of the datasets of a runner into one matrix,
 `R.data(row, time, group)`, with a table `R.rows` that says whose each row is. Per dataset it makes the same
 calls as `populationAnalysis` and a figure (`selectUnits`, `epochTable`, `spikePSTH` or `evokedPotential`);
-`S` is `epochMatrixSettings`. `DatasetBrowser` is a window over it: filter and tick the datasets, set the event,
+`S` is `epochMatrixSettings`. `EphysDatasetBrowser` is a window over it: filter and tick the datasets, set the event,
 window and groups, **Compute**. A script waits for the window and reads the result, and each dataset's part is
 kept, so ticking one more dataset computes only that one:
 
 ```matlab
-B = DatasetBrowser(root, Settings="ofc_hit_depth.json");
+B = EphysDatasetBrowser(root, Settings="ofc_hit_depth.json");
 B.wait();
 R = B.Result;
 ```
@@ -909,8 +909,8 @@ R = B.Result;
 `R.labels` holds the result's axis labels, group names and a one-line description in words
 (`R.labels.time`, `R.labels.value`, `R.labels.groups`, `R.labels.description`).
 
-`DatasetBrowser.open(root)` instead returns the window already open on the root, so a script can go on with
-its result and leave the window open for later changes. See [DatasetBrowser](DatasetBrowser.md).
+`EphysDatasetBrowser.open(root)` instead returns the window already open on the root, so a script can go on with
+its result and leave the window open for later changes. See [EphysDatasetBrowser](EphysDatasetBrowser.md).
 
 ## Across sessions
 
@@ -2292,8 +2292,8 @@ coherence panel runs `phaseCoherence`, which takes the same settings and needs
 no Chronux. They take
 the block of a layer's signal or the spike trains the panel has read
 (`figureChronuxLayer`), not a file. To run Chronux on a dataset yourself, use
-[ChronuxDataset](ChronuxDataset.md) or the DatasetBrowser's
-[Chronux script](DatasetBrowser.md#the-post-processing-script).
+[ChronuxDataset](ChronuxDataset.md) or the EphysDatasetBrowser's
+[Chronux script](EphysDatasetBrowser.md#the-post-processing-script).
 
 | Function | Does |
 | --- | --- |

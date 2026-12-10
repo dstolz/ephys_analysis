@@ -143,6 +143,48 @@ says how to cut a release.
 
 ### Changed
 
+- EphysPipelineApp, Visualize tab: **Channels**, **Lanes**, **Shanks** and **Order channels by probe layout** moved
+  from the Display options panel to a row of their own above the plot, under the toolbar, as on the Artifacts plot.
+- The dataset browser's class is renamed `DatasetBrowser` -> `EphysDatasetBrowser`, like the other apps:
+  `EphysDatasetBrowser(root)`, `EphysDatasetBrowser.open(root)`, its error and warning ids
+  (`EphysDatasetBrowser:NoScript`, ...), its test (`test_EphysDatasetBrowser`), its documentation
+  ([EphysDatasetBrowser](documentation/EphysDatasetBrowser.md)) and the bundled post-processing scripts
+  (`S_EphysDatasetBrowserToChronux.m`, `S_EphysDatasetBrowserBasicOutput.m`, ...). Scripts that call the old names
+  must be updated. The default result file is now `<root>\EphysDatasetBrowser_results.mat`; a root that has only
+  `DatasetBrowser_results.mat` keeps using it. The preferences are saved under the `AppPrefs` group
+  `EphysDatasetBrowser`, and the group `DatasetBrowser` is read until then, so the last root, window, scripts and
+  cache settings carry over (a bundled script picked under its old name is picked under its new one).
+- EphysPipelineApp: the buttons of every tab show an icon (`buttonIcon`, 49 new drawings in
+  `tools/makeButtonIcons.py`), one per meaning across the app: a play arrow runs, a red square stops, an eye
+  previews, a folder browses, circling arrows refresh, an arrow turning back resets, a light bulb suggests. Where
+  the icon is one everybody knows and the button sits beside what it acts on, it shows the icon alone and its
+  tooltip names it: every **Browse** after a field (the former **...** and most **Browse...**), the Probe, Sorting
+  and Diagram **Refresh**, the previous / next steppers (the Dataset boxes, the Artifacts and Visualize plots; the
+  ◀ ▶ glyphs before) and the Visualize plot's toolbar (**Page back**, **Page forward**, **Zoom in**, **Zoom out**,
+  **Taller**, **Shorter**, **Auto scale**, **Reset view**). The colored main actions keep their names. **Copy
+  selected** shows the stop square while it reads **Cancel copy**, and **Delete / Recycle / Move files...** an icon
+  for its method. Two Probe buttons are shorter: **Design probe...** (was *Design probe (probeinterface)...*) and
+  **Import probe...** (was *Import probe .json into folder...*); their tooltips give the rest.
+- EphysPipelineApp: buttons are grouped by what they act on, in the order they are used, and fit a 1240 px window.
+  - **Run**: Validate config, Show plan, Rehearse, Run pipeline and Cancel stay in view at the bottom of the Steps
+    panel (they were below its scrolling checklist), with the selection line.
+  - **Sorting, Signals, Spikes, Export, Analysis**: the same last row on each: **Run this step**, then **Refresh
+    plan**, then the step's extras. Sorting's moved out of the Sorted output panel, under the log.
+  - **Trials**: two rows, read (Load, Prefetch ticked, the two *to workspace* buttons) and decide (Reset cuts,
+    Approve pairing, Approve next, Mark unreviewed, then Write behavior .mat); the summary line takes the full width.
+  - **Probe**: the three buttons that add a probe together, **Edit probe .json...** apart; the rules' buttons in a
+    row under their table; Browse and Refresh after the folder field.
+  - **Artifacts**: the plot's buttons (Measure, Shade artifacts, Reset view, ?) in a row of their own and
+    **Events** / **Lines...** on the Scale row, so that every row fits (the third ran off the edge: Lines... was
+    out of view); **Preview / Selection** stays in view with the right column shown; **ICA components...** and
+    **Fit ticked** under *Enable ICA denoising*; *Give new datasets their probe's default* on a row of its own.
+  - **Project**: the behavior panel's step button with its two options, then Associate file... and Clear; **Try
+    with made-up data** apart on the empty card; the top row no longer cuts **Choose...** off.
+  - **Diagram**: Refresh, the view settings and the summary, then Save as HTML... and Open in Browser at the right.
+  - **Visualize**: **Read events** under the Lines list; **Synthetic**: each table's Add / Remove beside it,
+    Built-in design and Clear apart; **Clean up**: *Show the files that remain* with the other filters, four select
+    buttons of one width; **Copy**: Find sessions lined up over the folder rows' buttons.
+
 - EphysPipelineApp: the Artifacts plot is no longer limited to the signal it read (an artifact's **Context**, by
   default twice its length either side and at most 5 s, or the stretch **Go to (s)** read, at most 10 s). Zooming out past it (the
   wheel, Shift+←) reads a wider window, about twice the view asked for and holding what was shown, the artifact
@@ -341,6 +383,14 @@ says how to cut a release.
     reference out (`runKilosort`, `runSpikeInterface`, `run_si.py` now do so for any reference but `"none"`).
 
 ### Added
+
+- The pipeline app's plots pick a common EEG band: the Visualize tab's new **Band** (above High-pass / Low-pass,
+  which it fills in; *Raw (no filter)* clears them) and the Artifacts plot's **Filter**, which now lists the
+  bands after *Custom*. The bands are `SignalFilter.presets`' band-passes: delta 1-4 Hz, theta 4-8, alpha 8-13,
+  beta 13-30, low gamma 30-60, high gamma 60-150 and ripple 150-250, then a spike band, 300-6000 Hz (the plots'
+  own, not a preset). The Artifacts plot's **Filter** also gains *Raw recording*: no filter at all, where *As
+  detected* is filtered whenever detection is (the reference and the ICA menu still apply). The display only, as
+  before.
 
 - ICA denoising, a low-pass of the fit sample: `ICA.FitLowpassHz` (the ICA tab's **Fit low-pass (Hz)**, under
   **Fit high-pass (Hz)**; 0 = none, the default) low-passes the sample the model is fitted on, so the fit can be
@@ -685,7 +735,7 @@ says how to cut a release.
   on this computer and the output folders that hold its present files. The analysis app opens those folders as the
   source (`EphysFigGenApp.openFolders`, the folders mode). The pipeline app makes the folder that holds the
   sessions the project root, scans it and ticks them (`EphysPipelineApp.onOpenFromDatabase`). The dataset browser
-  does the same with their output folders (`DatasetBrowser.openFromDatabase`). `LabLocator.sessions` answers from
+  does the same with their output folders (`EphysDatasetBrowser.openFromDatabase`). `LabLocator.sessions` answers from
   the last search while the database does not answer, with its date; `LabLocator.commonFolder`. A step's outputs,
   and their copies by the output transfer, record their place in the dataset's output folder
   (`attributes.dataset_rel`), from which the output folder is found. The fake backend's `artifacts` honors
@@ -894,13 +944,13 @@ says how to cut a release.
   per signal), in a signal's cache identity only when set, so a new MUA rate keeps the cached LFP parts.
   `sessionData`'s `signalFsFile` is the rate on file. New `resampleSignal` (the body of `mTRFExport.resample`, now
   keeping single and working a block of columns at a time).
-- `S_DatasetBrowserToNeuroGLM.m`: `opts.events` names the events given a kernel (every line edge and `response_time`
+- `S_EphysDatasetBrowserToNeuroGLM.m`: `opts.events` names the events given a kernel (every line edge and `response_time`
   by default), and `opts.auxParts` the AUX columns used as covariates (`magnitude`, `axes`, `slow`).
-- `S_DatasetBrowserToNeuroGLM.m`: `opts.minTrials` (20) passes over a dataset with fewer trials fitted, and
+- `S_EphysDatasetBrowserToNeuroGLM.m`: `opts.minTrials` (20) passes over a dataset with fewer trials fitted, and
   `opts.minSpikes` (100) a unit with fewer spikes in them; each dataset prints where its trials went. The trials tile
   the session by default (`opts.window = [-0.5 Inf]`), so events between trials, such as `Trough_on`, have kernels.
   `sessionDataNeuroGLM`'s `info.nDroppedSignal` counts the trials the signal does not cover.
-- `S_DatasetBrowserToNeuroGLM.m` draws the three figures its header and the documentation describe, which it did not:
+- `S_EphysDatasetBrowserToNeuroGLM.m` draws the three figures its header and the documentation describe, which it did not:
   one unit's kernels as gains with their standard error, four held-out trials (the spikes and the model's rate under
   one 100 ms boxcar, the lines' onsets marked) and the held-out PSTH per trial group. `opts.plots` turns them off. The
   unit is the first dataset's with the most spikes, and the trials are evenly spaced through the held-out block.
@@ -918,7 +968,7 @@ says how to cut a release.
 - `NeuroGLMExport.fit`: `F.converged` (false when `glmfit` stopped at its iteration limit or `fminunc`'s exit flag was
   not positive). A unit's line in the script says so, and says when the ridge the evidence picked is at an end of its
   grid. `NeuroGLMExport.designSpec`: `dspec.covariates`, a table naming each covariate's variable, kind, split and
-  level. `S_DatasetBrowserToNeuroGLM.m`: `opts.historyBases`, and the manifest notes the units not converged and the
+  level. `S_EphysDatasetBrowserToNeuroGLM.m`: `opts.historyBases`, and the manifest notes the units not converged and the
   locked pairs.
 
 ### Changed
@@ -944,11 +994,11 @@ says how to cut a release.
   weights' full covariance, in place of the weights' variances combined without their covariances (neuroGLM's
   tutorial); NaN, not 0, at the lags of a basis function left out as a constant column. With `Method="matRegress"` the
   evidence and the standard errors use the objective and Hessian evaluated at the weights returned.
-- `S_DatasetBrowserToNeuroGLM.m`: the AUX covariate's columns are named in `glm{k}.expt.param.channels` (it listed the
+- `S_EphysDatasetBrowserToNeuroGLM.m`: the AUX covariate's columns are named in `glm{k}.expt.param.channels` (it listed the
   AUX channels, not the columns made from them).
 - `sessionDataNeuroGLM`: `response_time` comes from the digital lines alone, the first `ResponseLine` `ResponseEdge`
   after each `ResponseAfter` onset (before the next trial's onset), on every trial whatever its response word;
-  `ResponseLatency` and the trial-offset fallback on Miss and CR trials are gone. `S_DatasetBrowserToNeuroGLM.m` uses
+  `ResponseLatency` and the trial-offset fallback on Miss and CR trials are gone. `S_EphysDatasetBrowserToNeuroGLM.m` uses
   the first Platform offset after the RespWindow onset (`opts.responseLine`, `opts.responseEdge`, `opts.responseAfter`).
 - Analysis app, Figures tab: the settings editor is regrouped by what each section writes, in sixteen sections under the
   three supersections (17 before). FIGURE (the whole figure): **Observations**, **Alignment** (the event reference, the
@@ -1175,7 +1225,7 @@ says how to cut a release.
   a sorting dry run no longer writes the manifest; a failed Analysis step records an error row for every dataset it
   never reached.
 - `icsdEstimate(Method="standard")` refuses unequally spaced channels, as `"step"` and `"delta"` do.
-- `S_DatasetBrowserToNeuroGLM.m` saves to the workspace only by default (`opts.outDir = ""`), not to one user's
+- `S_EphysDatasetBrowserToNeuroGLM.m` saves to the workspace only by default (`opts.outDir = ""`), not to one user's
   folder.
 - Trial pairing: `pairEpsychTrials` cross-checks the pairing against the Epsych2 `computerTimestamp`: each trial's timestamp must fall, on the recording's clock, after its interval's offset and before the next trial's onset, by one clock offset (0.5 s tolerance); the first trial that breaks the bounds the trials before it set is `P.timingMismatch`, with a `pairEpsychTrials:TimingMismatch` warning when the counts agree. A glitch pulse plus a missing last pulse kept the counts equal and paired every later trial wrongly. (A first version compared the gaps between consecutive timestamps with those between the TTL offsets, 0.5 s tolerance, and flagged every one of 46 correctly paired real sessions: Epsych2 logs a hit 1–3 s after its offset, the odd trial up to 20 s.)
 - `autoApproveTrialPairing` also requires no timing mismatch, no `partial` trial and no dropped interval.
@@ -1438,7 +1488,7 @@ says how to cut a release.
   became `Coincidence="remove"`: the synthetic recordings have no probe. It now takes the sites from
   `DetectOptions.SitePositions` or the recording's probe, and without either keeps every coincident copy, as the
   Spikes step does (`R.settings.coincidence` records it per seed). `test_DetectionBenchmark` runs again.
-- `S_DatasetBrowserToNeuroGLM` ignored the browser's **Artifacts: Exclude epochs**: it always left out every trial
+- `S_EphysDatasetBrowserToNeuroGLM` ignored the browser's **Artifacts: Exclude epochs**: it always left out every trial
   touching an erased period, so on a dataset with many short erased periods (spikes erased every second or so) the
   session-tiling trials all touched one and the run stopped with "no trial is left". It now passes the trial
   selection's **Exclude epochs** and **at least (s)** to `sessionDataNeuroGLM` (new `MinArtifactSec=`: only periods
@@ -1499,8 +1549,8 @@ says how to cut a release.
 - mTRF: `epochMatrixMTRF` failed when a dataset had no epochs left and placed the spike grid off the event by up to
   half a sample; overlapping trials (cross-validation folds sharing samples) warn (`mTRFExport:Overlap`).
 - NWB export: a failure inside nwbinspector deleted the finished file; the check's failure is reported in its
-  findings instead. `S_DatasetBrowserToChronux.m` drops unpaired trials and partial windows before cutting;
-  `S_DatasetBrowserToMTRF.m` skips the trial packaging when a dataset has no paired trials.
+  findings instead. `S_EphysDatasetBrowserToChronux.m` drops unpaired trials and partial windows before cutting;
+  `S_EphysDatasetBrowserToMTRF.m` skips the trial packaging when a dataset has no paired trials.
 - `benchmarkDetection` judged a unit visible on the raw template against a threshold set on the filtered trace, and
   subtracted overlapping artifact margins twice from the scored time.
 - `noiseLevels` left a channel NaN when one chunk's value was, and `filtfilt` failed on a chunk of a few samples.
@@ -1525,7 +1575,7 @@ says how to cut a release.
 
 - Dataset browser: the table's **Session** column, `Datasets.session` and `R.rows.Session` from `epochMatrix` (the
   private `sessionNumbers` in both). A session number can be kept as a dataset variable (`var_` column) instead;
-  `S_DatasetBrowserBasicOutput` sorts by `Date` and no longer leaves `nS`.
+  `S_EphysDatasetBrowserBasicOutput` sorts by `Date` and no longer leaves `nS`.
 - Analysis app, Figures tab: the Panels section's schematic of the grid (with its drag and drop), **Row span**, **Column span**, **Row height**, **Column width**, **Panel size**,
   **Align in cell**, **Spacing** and the Spacing window, and **Move** (`drawFigureSchematic`, `onSchematicPress`,
   `cancelSchematicDrag`, `schematicPixel`, `onMovePanel`, `private/figureSpacingDialog`, the
@@ -1732,13 +1782,13 @@ says how to cut a release.
   legend out in it.
 - The unit correlation panel's `detrend` option (default `true`, as `unitCorrelation`'s `Detrend`) and its
   **Detrend over the session** box in the figures editor.
-- `S_DatasetBrowserToNeuroGLM.m` models the trial's response: a kernel per response word on `opts.responseEvents`
+- `S_EphysDatasetBrowserToNeuroGLM.m` models the trial's response: a kernel per response word on `opts.responseEvents`
   (`response_time__Hit`, `response_time__Miss`, ...), with `response_time` the moment of the response (the response
   window's onset + `RespLatency` on Hit and FA trials, the trial's offset on Miss and CR trials) and its kernels reaching
   `opts.acausalMs` (1000 ms) before it. `sessionDataNeuroGLM` adds the word as the value `response` and, with
   `ResponseLine=`, the event; `NeuroGLMExport.designSpec` takes `AcausalMs=` and several `GroupBy` variables, each
   splitting its own events, and `dspec.groupLevels` is now a cell with one element per variable. See
-  [From the DatasetBrowser](documentation/NeuroGLMExport.md#from-the-datasetbrowser).
+  [From the EphysDatasetBrowser](documentation/NeuroGLMExport.md#from-the-ephysdatasetbrowser).
 - Manifest viewer: a **Flow chart** tab draws how a dataset's outputs were made, from its manifest, with four levels of
   detail: the major steps, the files written, the key settings and every parameter's value, drawn from top to bottom or
   from left to right. No box overlaps another, no arrow runs through one, and a saved page keeps all of it. In a script: the new `PipelineDiagram.manifest`. See
@@ -1750,13 +1800,13 @@ says how to cut a release.
   `custom` block, from a struct, `Name=Value` pairs or both; `target` is a dataset, an array of datasets, a folder or
   the file. `writeManifest` keeps the block. See
   [Dataset manifest](documentation/EphysDataset.md#dataset-manifest).
-- The `S_DatasetBrowserTo*.m` scripts (FieldTrip, Chronux, NeuroGLM, mTRF, iCSD, kCSD) note what they did in the manifest
+- The `S_EphysDatasetBrowserTo*.m` scripts (FieldTrip, Chronux, NeuroGLM, mTRF, iCSD, kCSD) note what they did in the manifest
   of each dataset they processed, in `custom.browser_<tool>`: the time, epochs or sessions and the script's settings
-  (the new `DatasetBrowser.noteInManifest`, which calls `addToManifest`). Their settings now live in one struct, `opts`
+  (the new `EphysDatasetBrowser.noteInManifest`, which calls `addToManifest`). Their settings now live in one struct, `opts`
   (`opts.outDir`, `opts.tapers`, ...), and the whole struct is noted. Because the manifest counts
   in a dataset's cache stamp, the next **Compute** works those datasets out again. See
-  [Noting a script's work in the manifests](documentation/DatasetBrowser.md#noting-a-scripts-work-in-the-manifests).
-- `S_DatasetBrowserToNeuroGLM.m` fits a dataset's units in parallel: `opts.workers` (4 by default, 0 = one after the other)
+  [Noting a script's work in the manifests](documentation/EphysDatasetBrowser.md#noting-a-scripts-work-in-the-manifests).
+- `S_EphysDatasetBrowserToNeuroGLM.m` fits a dataset's units in parallel: `opts.workers` (4 by default, 0 = one after the other)
   process workers, fewer when memory is short (the new `NeuroGLMExport.fitUnits` and `fitWorkers`). The results are the
   same, in unit order; the per-unit lines print as the fits finish. The browser's progress strip follows the units and
   its **Cancel** stops the fits; each dataset is saved to `opts.outDir` as it finishes.
@@ -1765,7 +1815,7 @@ says how to cut a release.
   per depth, in its color with its count on top, and **Show the epochs Pairing and Artifacts exclude**) and a table of
   each group's trials and epochs. It follows every settings edit and row click. The window is the new
   `EpochGroupCounts`; the Alignment tab now draws its bars with `EpochGroupCounts`' static methods. See
-  [Epochs per group](documentation/DatasetBrowser.md#epochs-per-group).
+  [Epochs per group](documentation/EphysDatasetBrowser.md#epochs-per-group).
 - Several kinds of data at once in the dataset browser: **Data** is a box per kind (`units`, `detected`, `LFP`,
   `MUA`, `SPIKE`, `AUX`), and `epochMatrixSettings`' `data` a string row. **Compute** computes each kind on its
   own (`epochMatrixSettings(S, Kind=K)`, cached per kind) into `B.Results`, by kind; `B.Result` stays the first
@@ -1775,7 +1825,7 @@ says how to cut a release.
   script follow every kind. The result file is version 2 (`results` in place of `result`); a version 1 file's
   result is not read. `epochMatrixSettings:SeveralData` when a cache identity is asked of several kinds (so
   `epochMatrix` given several). The exported script now writes a `data` other than the default (it was left
-  out). `S_DatasetBrowserToNeuroGLM.m` takes `withSignal` from `B.Sessions` when that signal was loaded too.
+  out). `S_EphysDatasetBrowserToNeuroGLM.m` takes `withSignal` from `B.Sessions` when that signal was loaded too.
 
 - Current source density connectors for the dataset browser: `laminarColumns` finds the laminar profiles of a
   channel table (a staggered shank merges into one profile, a true two-column shank separates, `"2d"` keeps a
@@ -1785,20 +1835,20 @@ says how to cut a release.
   et al. 2006; delta and step refuse unequal spacing), `kcsdEstimate` runs kCSD-python's KCSD1D /
   KCSD2D in a Python with `kcsd` through `kcsd_estimate.py` (`.npz` in and out; `R` and `lambda` cross-validated
   or by L-curve; the fitted potentials back), both in uA/mm^3. The post-processing scripts
-  `S_DatasetBrowserToICSD.m` and `S_DatasetBrowserToKCSD.m` estimate and draw them per group and shank;
-  `test_CSDEstimate` and `test_DatasetBrowser`'s `csdOfEpochsAndSessions` check them;
+  `S_EphysDatasetBrowserToICSD.m` and `S_EphysDatasetBrowserToKCSD.m` estimate and draw them per group and shank;
+  `test_CSDEstimate` and `test_EphysDatasetBrowser`'s `csdOfEpochsAndSessions` check them;
   [CSDEstimate.md](documentation/CSDEstimate.md) documents them.
 
 - FieldTrip spikes from the dataset browser: `epochMatrixFieldTrip` turns a spike result's epochs into
   `ft_datatype_spike` structures cut into trials (`time`, `trial`, `trialtime`, `trialinfo`; timestamps on the
   recording with `Fs=`), and `sessionDataFieldTrip` whole spike sessions into timestamped spike structures with a
   `cfg.trl` for `ft_spike_maketrials`; new general builders `FieldTripExport.spikeTimes` and `.spikeTrials`. The
-  post-processing script `S_DatasetBrowserLFPToFieldTrip.m` is now `S_DatasetBrowserToFieldTrip.m` and handles
+  post-processing script `S_DatasetBrowserLFPToFieldTrip.m` is now `S_EphysDatasetBrowserToFieldTrip.m` and handles
   signals and spikes (a raster and PSTH per group for spikes). `sessionDataFieldTrip:NoSignal` is now
   `sessionDataFieldTrip:NoData`.
-- Dataset browser: its post-processing scripts (`S_DatasetBrowser*.m`) moved from `analysis/scripts` to their own
+- Dataset browser: its post-processing scripts (`S_EphysDatasetBrowser*.m`) moved from `analysis/scripts` to their own
   folder, `analysis/browser_scripts`. Every script there is always listed, first, found again at each start, and
-  cannot be taken off the list (`DatasetBrowser:BundledScript`); **+** and **−** add and remove scripts from
+  cannot be taken off the list (`EphysDatasetBrowser:BundledScript`); **+** and **−** add and remove scripts from
   elsewhere, and the `Scripts` preference keeps only those.
 
 - neuroGLM connector: `NeuroGLMExport` (`experiment`, `designSpec`, `fit`, `predict`) hands trials to the
@@ -1806,7 +1856,7 @@ says how to cut a release.
   GLM, by neuroGLM's own `matRegress` route (`fminunc`, a ridge prior with the paper's evidence optimization) or by
   `glmfit`; `sessionDataNeuroGLM` builds the experiment from a dataset browser whole session (a trial per
   kept trial, every digital line's edges as events, the trial parameters and group as values, optionally a signal as
-  a continuous covariate); the post-processing script `S_DatasetBrowserToNeuroGLM.m` fits every unit of each dataset and
+  a continuous covariate); the post-processing script `S_EphysDatasetBrowserToNeuroGLM.m` fits every unit of each dataset and
   draws the kernels, held-out trials and PSTHs. See [NeuroGLMExport](documentation/NeuroGLMExport.md).
 - mTRF-Toolbox connector: `mTRFExport` (`resample`, `envelope`, `pulses`, `lines`, `trials`, `segments`, `package`,
   `lagSamples`) prepares stimulus / response pairs for the [mTRF-Toolbox](https://github.com/mickcrosse/mTRF-Toolbox)
@@ -1814,15 +1864,15 @@ says how to cut a release.
   `epochMatrixMTRF` makes a trial per epoch of a browser result (an impulse of unit area on the event, so the TRF is the
   evoked mean), `sessionDataMTRF` the whole sessions (the signal or binned spike trains resampled; a digital line's
   pulses, a trial parameter, an AUX channel's envelope or a function as the stimulus; artifact-free pieces or the kept
-  trials as the folds); the post-processing script `S_DatasetBrowserToMTRF.m` cross-validates, trains, tests and plots
+  trials as the folds); the post-processing script `S_EphysDatasetBrowserToMTRF.m` cross-validates, trains, tests and plots
   a TRF and a decoder. See [mTRFExport](documentation/mTRFExport.md).
-- Dataset browser: a **Help** menu with the wiki page, the documentation home and **About DatasetBrowser** (the
+- Dataset browser: a **Help** menu with the wiki page, the documentation home and **About EphysDatasetBrowser** (the
   version and git commit of the code, the last commits of the browser's files, the result file's and the cache's
   versions, what is loaded; `B.aboutText()`). `showAbout` takes optional detail lines.
 - Dataset browser: **File > Export compute script...** (`B.exportScript(file)`) writes the least code that computes
   the current settings on the ticked datasets without the window or the browser: an `EphysAnalysisConfig` with the
   ticked keys, `epochMatrixSettings` with only the settings that differ from the defaults (the trials are its
-  `selection`), and `epochMatrix`. See [Export a script](documentation/DatasetBrowser.md#export-a-script).
+  `selection`), and `epochMatrix`. See [Export a script](documentation/EphysDatasetBrowser.md#export-a-script).
 - Pipeline: **Leave out bad channels** (Artifacts tab, `Artifacts.ExcludeBadChannels`, off by default) leaves each
   dataset's bad channels out of every step that works on the signals, before any of them: the common reference,
   artifact detection, spike detection, the sorter (dropped from its chanMap; they stay in the `.bin`) and the Signals
@@ -1860,7 +1910,7 @@ says how to cut a release.
   rows; the window follows each new result and closes with the browser. `B.raster(row)`, the new
   `epochMatrixRaster(R, row)`, gives a script the same row: its epochs in the raster's order, each spike's time and
   line, the spike counts per bin of each epoch, or each epoch's trace. See
-  [Trial rasters](documentation/DatasetBrowser.md#trial-rasters).
+  [Trial rasters](documentation/EphysDatasetBrowser.md#trial-rasters).
 - Dataset browser: opening it with a process pool already open sets **Workers** to that pool's size (the
   `Workers` option still wins).
 - Dataset browser: **Keep single trials, not just averages** (above Compute; `epochMatrixSettings`' new `keepEpochs`) keeps every epoch
@@ -1868,7 +1918,7 @@ says how to cut a release.
   in `R.groupLabels`), its rows of `R`, and each row's spike times from the event with their epoch, or each epoch's
   signal trace `data(row, time, epoch)`. These parts are cached apart from those without epochs. The result file
   leaves `R.epochs` out because the kept parts already hold them, and a restore assembles them again. See
-  [The result](documentation/DatasetBrowser.md#the-result).
+  [The result](documentation/EphysDatasetBrowser.md#the-result).
 - Dataset browser: **Keep on top** (`B.OnTop`, remembered) holds the window above the other windows.
 - Dataset browser: the settings form's **Event** and **Trials** tabs are the analysis app's own event, window and
   trial-selection controls (the new `AlignControls`, which the app now builds from too), so the browser sets every
@@ -1876,30 +1926,30 @@ says how to cut a release.
   by* / *not followed by*, **Align to**), **Scope**, **Offset**, **Length**, **Time range**, **Shift by**, the trial
   **Filter**, **Pairing**, two **Group by** parameters, **Max groups** and **Artifacts**. **Epoch Diagram** (and
   `B.showEpochs()`) shows how the settings cut the lists' dataset. The one-step **Then** row is gone. See
-  [The settings form](documentation/DatasetBrowser.md#the-settings-form).
+  [The settings form](documentation/EphysDatasetBrowser.md#the-settings-form).
 - Dataset browser: **Normalize** (`none`, `subtract`, `ratio`, `percent`, `zscore`, `minmax`), **Baseline (s)** and
   *per row* / *per group* normalize each row of the result against its baseline window or to 0 to 1. A change
   normalizes the result in place and computes nothing. `epochMatrixSettings`' new `normalize` field does the same
   in `epochMatrix`, and the new `epochMatrixNormalize(R, N)` normalizes any result again, without stacking. The raw
   values stay in `R.raw`, and `R.labels` names the normalization. See
-  [Normalization](documentation/DatasetBrowser.md#normalization).
-- Dataset browser: `DatasetBrowser(root)` opens a window over a project's datasets. **Subject**, **Tags** and
+  [Normalization](documentation/EphysDatasetBrowser.md#normalization).
+- Dataset browser: `EphysDatasetBrowser(root)` opens a window over a project's datasets. **Subject**, **Tags** and
   **Search** filter the table, **Use** ticks datasets, the **Settings** form sets the event, window, groups and
   **Data** (`units`, `detected`, `LFP`, `MUA`, `SPIKE`, `AUX`), and **Compute** gives one matrix over the ticked
   datasets, `R.data(row, time, group)`, with `R.rows`, `R.t`, `R.groupLabels` and the other fields of
   `epochMatrix`. A script waits for the window with `B.wait()` and reads `B.Result`, or runs headless
   (`setFilter`, `tickShown`, `compute`). A progress strip with **Cancel** serves the scan, the compute, `forEach` and
   a script's own loop (`progressStart`, `progressStep`, `checkCancel`, `progressFinish`). See
-  [DatasetBrowser](documentation/DatasetBrowser.md#the-window).
+  [EphysDatasetBrowser](documentation/EphysDatasetBrowser.md#the-window).
 - New `epochMatrix`, `epochMatrixSettings` (settings in JSON files, `epoch-matrix-settings`) and `DatasetRuns`: each
   dataset's part is kept and reused while the settings and a stamp of the dataset's output files (names, sizes,
   times: `outputsStamp`) are unchanged, so re-sorting a dataset computes it again and ticking one more dataset
   computes only that one. The browser keeps them, with its state and the result, in
-  `<root>\DatasetBrowser_results.mat`; `B.forEach(fn)` caches any per-dataset code the same way. See
-  [The cache and the result file](documentation/DatasetBrowser.md#the-cache-and-the-result-file) and
-  [`forEach`](documentation/DatasetBrowser.md#foreach).
+  `<root>\EphysDatasetBrowser_results.mat`; `B.forEach(fn)` caches any per-dataset code the same way. See
+  [The cache and the result file](documentation/EphysDatasetBrowser.md#the-cache-and-the-result-file) and
+  [`forEach`](documentation/EphysDatasetBrowser.md#foreach).
 - New `datasetFilter`, the subject, tag and text filter shared by the dataset browser and the analysis app's Data
-  tab. See [The filter](documentation/DatasetBrowser.md#the-filter).
+  tab. See [The filter](documentation/EphysDatasetBrowser.md#the-filter).
 - Analysis app, Data tab: a filter over the datasets table. **Subject:** (picked from the subjects in use, or several
   typed, comma-separated, with `*` / `?` wildcards) and **Tags:** (any of / all of the tags picked or typed) show only
   the datasets that pass both; a hidden dataset keeps its **Run** tick, and the line above says *showing k of n (m
@@ -3419,7 +3469,7 @@ says how to cut a release.
   folder for it.
 - Analysis app, Data tab: **Subject:** terms are matched literally apart from the wildcards `*` and `?`; a regular-expression
   character such as `.` or `(` no longer acts as one. See
-  [The filter](documentation/DatasetBrowser.md#the-filter).
+  [The filter](documentation/EphysDatasetBrowser.md#the-filter).
 - Analysis app: **Test report** and the Export tab's **Export preview** swapped places. The Figures tab's column of
   buttons now holds **Export preview** (under **Redraw All**; the one under the preview stays), and the Export tab has
   **Test report** between **Plan** and **Run**. **Ctrl+U** on the Figures tab still runs the Test report.
@@ -3815,7 +3865,7 @@ says how to cut a release.
 
 ### Removed
 
-- The pipeline's analysis-toolbox and epoch exports: the DatasetBrowser and its post-processing scripts
+- The pipeline's analysis-toolbox and epoch exports: the EphysDatasetBrowser and its post-processing scripts
   (`analysis/browser_scripts`) make the Chronux, FieldTrip, kCSD, iCSD, neuroGLM and mTRF inputs and the
   event-organized epochs. The Export step and tab now write NWB 2 only (`EphysPipelineConfig.ExportFormats` is
   `"nwb"`). Gone: the formats `chronux`, `fieldtrip`, `kcsd` and `epochs`; `EphysDataset.exportChronux`,
@@ -3885,7 +3935,7 @@ says how to cut a release.
 
 ### Fixed
 
-- `S_DatasetBrowserToChronux.m`: the spectrogram figure was named from a unit of the wrong dataset (or failed
+- `S_EphysDatasetBrowserToChronux.m`: the spectrogram figure was named from a unit of the wrong dataset (or failed
   without spikes, after drawing an empty figure), and the groups shared one color scale only within the last
   dataset; it now plots nothing without spikes, titles each tile with its dataset and unit, and scales every tile
   alike.

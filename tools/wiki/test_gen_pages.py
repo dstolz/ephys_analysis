@@ -171,11 +171,11 @@ class GenPages(unittest.TestCase):
             for page, anchor in links:
                 self.assertIn(page, built, f"{name}: {page} is made from documentation/")
                 self.assertIn(anchor, g.anchors_by_section(built[page]), f"{name}: {page}#{anchor}")
-        with open(os.path.join(g.REPO, "analysis", "DatasetBrowser.m"), encoding="utf-8") as fid:
+        with open(os.path.join(g.REPO, "analysis", "EphysDatasetBrowser.m"), encoding="utf-8") as fid:
             pages_opened = re.findall(r'openHelp\("([A-Za-z0-9-]+)"\)', fid.read())
-        self.assertTrue(pages_opened, "DatasetBrowser.m opens a page")
+        self.assertTrue(pages_opened, "EphysDatasetBrowser.m opens a page")
         for page in pages_opened:
-            self.assertIn(page, built, f"analysis/DatasetBrowser.m: {page} is made from documentation/")
+            self.assertIn(page, built, f"analysis/EphysDatasetBrowser.m: {page} is made from documentation/")
 
 
 if __name__ == "__main__":

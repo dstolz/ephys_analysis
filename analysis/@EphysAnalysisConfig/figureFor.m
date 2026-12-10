@@ -21,7 +21,7 @@ function spec = figureFor(obj, id)
 %     "unit", or "" where the type does not draw the source),
 %     its units.source set to its source (a complete UnitSelection) and
 %     its downsample added: Source.Downsample's rate (Hz) for its signal
-%     (LFP / MUA / SPIKE / AUX), [] for the rate on file and for any
+%     (LFP / MUA / SPIKE / AUX / CSD), [] for the rate on file and for any
 %     other source (figureSignalLayer and figureChronuxLayer read the
 %     signal at it: selectChannels' Rate), and its filters: the
 %     SignalFilter chain its signal is read through, Source.SignalFilter's

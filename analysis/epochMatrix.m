@@ -19,7 +19,7 @@ function [R, T] = epochMatrix(source, S, opts)
 %           Auroc=S.auroc instead of Measure)
 %   with the rows from P.meta (Auroc.modulatedOnly may drop units). No
 %   Baseline= is passed to epochTable, as in the script. For signals
-%   (S.data "LFP", "MUA", "SPIKE" or "AUX"):
+%   (S.data "LFP", "MUA", "SPIKE", "AUX" or "CSD"):
 %     [Y, fs, meta] = selectChannels(src, S.data)   (AUX: Channels=S.signal.channels)
 %     [Y, fs] = resampleSignal(Y(:, <the columns below>), fs, S.signal.downsample.(S.data))
 %           (only when that rate is set and below fs: anti-aliased, then
@@ -34,7 +34,13 @@ function [R, T] = epochMatrix(source, S, opts)
 %   means are kept, and the epochs only with S.keepEpochs (Raster=true for
 %   spikes, KeepEpochs=true for signals). signal.channels are recording
 %   channels, as units.channels are (AUX: its columns); signal.shanks is
-%   not used for AUX.
+%   not used for AUX. The CSD's rows are its points (label, shank, x, y
+%   from the file's info.CSD, units "uA/mm^3"): a point at a site is
+%   picked by that site's recording channel, every point by its shank,
+%   and a point between sites (the CSD's "step" grid) has no recording
+%   channel, so signal.channels picks none of those (signalColumns). They
+%   come in the CSD's display order: profile by profile (a column; in a 2-D
+%   column, each x), each from the top of the probe down (probeOrder).
 %   A part is a struct: values [time x row x group], t (column), labels
 %   (one per group, column), groupValues (table: one row per group, one
 %   column per groupBy parameter, the group's value; no columns without
@@ -120,7 +126,7 @@ function [R, T] = epochMatrix(source, S, opts)
 %                    "unit" or "channel".
 %     R.valueUnits   string
 %                    The unit of data: "spikes/s", "spikes/bin", "auROC",
-%                    "uV" or "V"; normalized: "z", "%", "x baseline" or
+%                    "uV", "V" or "uA/mm^3" (the CSD); normalized: "z", "%", "x baseline" or
 %                    "0-1" ("subtract" keeps the unit). Use it for axis
 %                    labels.
 %     R.settings     struct
@@ -354,14 +360,7 @@ if S.data == "AUX"
     cols = 1:height(meta);
 else
     [Y, fs, meta] = selectChannels(src, S.data);   % the cached signal, not a copy; evokedPotential takes the columns
-    keep = true(height(meta), 1);
-    if ~isempty(sig.channels); keep = keep & ismember(meta.recordingChannel, sig.channels); end
-    if ~isempty(sig.shanks); keep = keep & ismember(meta.shank, sig.shanks); end
-    cols = reshape(find(keep), 1, []);
-    if isempty(cols)
-        error('epochMatrix:NoChannels', '%s: no %s channel is among recording channel(s) %s on shank(s) %s.', ...
-            src.name, S.data, listText(sig.channels), listText(sig.shanks));
-    end
+    cols = signalColumns(meta, sig, S.data, src.name);   % by recording channel and shank (a CSD's points too)
 end
 rate = sig.downsample.(S.data);
 if ~isempty(rate) && rate < fs   % the channels used, anti-aliased, before anything else
@@ -911,8 +910,3 @@ tf = ismember(d, ["units" "detected"]);
 end
 
 
-function s = listText(v)
-%listText  A channel or shank list for a message: "(all)" when blank.
-s = "(all)";
-if ~isempty(v); s = mat2str(v); end
-end

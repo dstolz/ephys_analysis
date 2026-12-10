@@ -56,6 +56,41 @@ nPass = 0; nFail = 0;
         end
     end
 
+    function checkPlotControls(app, which, b, ax, note, homeMate)
+        % Hide controls (button B) folds the controls above the plot AX
+        % away: the plot taller by about their height, the NOTE above it
+        % kept with Show controls at its right. Pressed again, the column
+        % is as it was: the plot as high as before, B back beside
+        % HOMEMATE, at the right end of its row.
+        block = b.UserData.block;
+        col = block.Parent;
+        drawnow;
+        ax0 = getpixelposition(ax, true);
+        hBlock = getpixelposition(block);
+        hBlock = hBlock(4);
+        shown0 = logical(block.Visible) && b.Parent == homeMate.Parent;
+        b.ButtonPushedFcn(b, []);
+        pos = @() getpixelposition(ax, true);
+        height = @(p) p(4);
+        waitUntil(@() height(pos()) > ax0(4) + 1, 5);   % the layout settles after the callback
+        ax1 = pos();
+        hiddenOK = ~logical(block.Visible) && isequal(col.RowHeight{block.Layout.Row}, 0) ...
+            && b.Parent == col && b.Layout.Row == note.Layout.Row && isequal(b.Layout.Column, 2) ...
+            && endsWith(string(b.Icon), "showControls.svg") && logical(note.Visible);
+        grew = ax1(4) - ax0(4) > hBlock - 40 && abs(ax1(2) - ax0(2)) < 1 && abs(ax1(3) - ax0(3)) < 1;
+        check(shown0 && hiddenOK && grew, sprintf(['%s: Hide controls folds the controls above the plot ' ...
+            'away (%d px), the plot takes their height (%d to %d px), Show controls beside the note'], ...
+            which, round(hBlock), round(ax0(4)), round(ax1(4))));
+        on = app.showPlotControls(which);   % as the button and H: the other way
+        waitUntil(@() max(abs(pos() - ax0)) < 1, 5);
+        ax2 = pos();
+        check(on && logical(block.Visible) && b.Parent == homeMate.Parent ...
+            && isequal(b.Layout.Column, numel(homeMate.Parent.ColumnWidth)) ...
+            && endsWith(string(b.Icon), "hideControls.svg") && max(abs(ax2 - ax0)) < 1, ...
+            sprintf('%s: Show controls brings them back, and the plot is where it was ([%s] px, before [%s])', ...
+            which, num2str(round(ax2)), num2str(round(ax0))));
+    end
+
 % ---- fixture ---------------------------------------------------------------
 Fs = 30000; numAmp = 4; spb = 128; nSamp = 4 * spb;
 rng(5);
@@ -403,6 +438,47 @@ if S.sec("1a", "Diagram: boxes open their settings")
     app.FlowLayoutDropDown.Value = "tree";
     app.onFlowLayoutChanged();
     app.applyConfig(loaded);
+    % the CSD: a branch under the erased periods like the LFP's, with its own estimate box, and the boxes point at controls that exist
+    csdCfg = allOn;
+    csdCfg.Signals.CSD = true; csdCfg.Signals.CSD_Reference = true; csdCfg.Signals.CSD_HighpassOn = true;
+    csdCfg.ICA.Enabled = true;
+    for method = ["spline" "standard" "kcsd"]
+        csdCfg.Signals.CSD_Method = method;
+        csdHtml = string(PipelineDiagram.detail(csdCfg, []));
+        csdOv = string(PipelineDiagram.overview(csdCfg, []));
+        csdTargets = unique(strip(split(join(string(regexp(csdHtml + csdOv, '(?<=data-nav=")[^"]+', 'match')), ","), ",")));
+        csdMissing = csdTargets(arrayfun(@(t) isempty(app.flowNavControls(t)), csdTargets));
+        csdAt = [strfind(csdHtml, ">Erase artifact periods</div>"), strfind(csdHtml, ">CSD</div>"), strfind(csdHtml, ">Estimate the CSD</div>"), ...
+            strfind(csdHtml, ">CSD file</div>")];
+        check(numel(csdAt) == 4 && issorted(csdAt) && isempty(csdMissing) ...
+            && contains(csdHtml, "data-nav=""ConvCSDCheckBox,SigRefCSDCheckBox,SigICACSDCheckBox""") ...
+            && contains(csdHtml, "_CSD.mat") && contains(csdHtml, "uA/mm^3, positive = source") ...
+            && contains(csdOv, "LFP + MUA + SPIKE + AUX + CSD +") && contains(csdOv, "ConvCSDCheckBox") ...
+            && contains(csdOv, "SigOverwriteCSDCheckBox") && contains(csdOv, "ICA: LFP + MUA + SPIKE + CSD"), ...
+            "the Diagram draws a CSD branch (" + method + "): its estimate box, file and ICA / reference notes, and every box points at a control that exists" ...
+            + ternary1(isempty(csdMissing), "", " (missing: " + join(csdMissing, ", ") + ")"));
+    end
+    check(contains(csdHtml, "kCSD") && contains(csdHtml, "R and lambda: cross-validated") ...
+        && contains(string(PipelineDiagram.detail(allOn, [])), ">CSD</div><div class=""d"">not computed</div>"), ...
+        'the kCSD box says how R and lambda are chosen; with CSD off the branch is drawn "not computed"');
+    csdOnly = csdCfg;
+    csdOnly.Signals.LFP = false; csdOnly.Signals.MUA = false; csdOnly.Signals.SPIKE = false; csdOnly.Signals.AUX = false;
+    csdOnly.Signals.BadMode = "manual"; csdOnly.Signals.BadList = "3";
+    csdOnly.Signals.CSD_Method = "spline";
+    hSpl = string(PipelineDiagram.detail(csdOnly, []));
+    csdOnly.Signals.CSD_Method = "standard";
+    hStd = string(PipelineDiagram.detail(csdOnly, []));
+    csdOnly.Signals.BadMode = "none";
+    hNone = string(PipelineDiagram.detail(csdOnly, []));
+    check(contains(hSpl, "bad channels: their potentials are left out, never interpolated") && contains(hSpl, "their sites are still points, estimated from the good sites") ...
+        && contains(hStd, "a column with one stops with an error (use spline or kCSD)") && ~contains(hNone, "never interpolated") ...
+        && ~contains(hSpl, ">Interpolate bad channels</div>") && ~contains(hSpl, ">Bad channels</div>") && ~contains(hSpl, ">Channel remap</div>"), ...
+        'the CSD branch does not interpolate bad channels into its estimate: its box says their potentials are left out, and what the method does');
+    app.onFlowNavigate(struct('HTMLEventName', 'navigate', 'HTMLEventData', ...
+        struct('nav', 'ConvCSDMethodDropDown,ConvCSDGridDropDown', 'title', 'Estimate the CSD')));
+    check(app.Tabs.SelectedTab == app.TabSignals && app.SigSettingsTabs.SelectedTab == app.SigCSDTab, ...
+        'a click on the CSD estimate box opens the Signals tab on its CSD tab');
+    app.SigSettingsTabs.SelectedTab = app.SigLFPTab;
     drift = struct('nav', 'ks4.nblocks,ks4.sig_interp,ks4.binning_depth,ks4.dmin,ks4.dminx', 'title', 'Drift correction');
     app.onFlowNavigate(struct('HTMLEventName', 'navigate', 'HTMLEventData', drift));
     check(app.Tabs.SelectedTab == app.TabSorting && numel(app.FlowHighlight) == 5 ...
@@ -852,7 +928,8 @@ if S.sec("2", "edits and the unsaved marker")
     check(~any(cellfun(inSettings, header)) && inSettings(app.ConvLFPFsField) && inSettings(app.SigRefMUACheckBox) ...
         && app.ConvLFPFsField.Parent.Parent == app.SigLFPTab && app.ConvMUAFsField.Parent.Parent == app.SigMUATab ...
         && app.ConvSpikeFsField.Parent.Parent == app.SigSPIKETab && app.SigICASPIKECheckBox.Parent.Parent == app.SigSPIKETab ...
-        && isequal(string({app.SigSettingsTabs.Children.Title}), ["LFP" "MUA (off)" "SPIKE (off)" "AUX (off)" "Channels & artifacts" "Output"]), ...
+        && isequal(string({app.SigSettingsTabs.Children.Title}), ["LFP" "MUA (off)" "SPIKE (off)" "AUX (off)" "CSD (off)" "Channels & artifacts" "Output"]) ...
+        && ~inSettings(app.ConvCSDCheckBox) && ~inSettings(app.SigOverwriteCSDCheckBox), ...
         'Signals tab: Enable, Compute and Overwrite above a tab per signal type ("(off)" while not computed), then the shared tabs');
     app.ConvMUACheckBox.Value = true; app.SigOverwriteMUACheckBox.Value = true;
     app.onConvertControlsChanged();
@@ -864,6 +941,149 @@ if S.sec("2", "edits and the unsaved marker")
     cfgOw = app.Config; cfgOw.Signals.LFP_Overwrite = true; cfgOw.Signals.MUA_Overwrite = false;
     app.applyConvertConfig(cfgOw.Signals);
     check(app.SigOverwriteLFPCheckBox.Value && ~app.SigOverwriteMUACheckBox.Value, 'a config''s per-signal Overwrite shows in the boxes');
+    % the CSD: its tab holds the potentials' rate and filters, the estimate and the kCSD settings; every CSD_ field round-trips
+    cs = EphysPipelineConfig.defaults("Signals");
+    cs.CSD = true; cs.CSD_Overwrite = true; cs.CSD_Reference = true; cs.CSD_ICA = false;
+    cs.CSD_Fs = 500; cs.CSD_HighpassOn = true; cs.CSD_HighpassHz = 2; cs.CSD_LowpassOn = true; cs.CSD_LowpassHz = 200;
+    cs.CSD_NotchOn = true; cs.CSD_NotchHz = "50, 100"; cs.CSD_NotchBW = 3;
+    cs.CSD_Method = "kcsd"; cs.CSD_Layout = "2d"; cs.CSD_Columns = "separate"; cs.CSD_Grid = "step"; cs.CSD_StepUm = 40;
+    cs.CSD_Cond = 0.4; cs.CSD_CondTop = 0.2; cs.CSD_DiamMm = 0.7; cs.CSD_SmoothMm = 0.05; cs.CSD_ThreePoint = false;
+    cs.CSD_Vaknin = false; cs.CSD_SurfaceMm = 0.15; cs.CSD_KSelect = "lcurve"; cs.CSD_KR = 0.3; cs.CSD_KLambda = 1e-3;
+    cs.CSD_KRs = "0.1, 0.2"; cs.CSD_KLambdas = "0, 1e-3"; cs.CSD_KSampleN = 1500; cs.CSD_KH = 2; cs.CSD_KNSources = 800;
+    cs.CSD_KSrcType = "step"; cs.CSD_KExtMm = 0.1;
+    csdNames = string(fieldnames(cs)); csdNames = csdNames(startsWith(csdNames, "CSD"));
+    app.ApplyRejected = strings(1, 0);
+    app.applyConvertConfig(cs);
+    gc = app.gatherConvertConfig();
+    differs = csdNames(~arrayfun(@(n) isequaln(gc.(n), cs.(n)), csdNames));
+    check(isempty(differs) && isempty(app.ApplyRejected) && numel(csdNames) == 34 ...
+        && app.SigCSDTab.Title == "CSD" && app.ConvCSDFsField.Parent.Parent == app.SigCSDTab ...
+        && app.SigRefCSDCheckBox.Parent.Parent == app.SigCSDTab && app.SigICACSDCheckBox.Parent.Parent == app.SigCSDTab ...
+        && app.ConvCSDMethodDropDown.Parent.Parent == app.SigCSDTab && app.ConvCSDKRsField.Parent.Parent == app.SigCSDTab, ...
+        'the CSD tab: every Signals.CSD* field (' + string(numel(csdNames)) + ') goes into its control and back out unchanged' + ...
+        ternary1(isempty(differs), "", " (differs: " + join(differs, ", ") + ")"));
+    cn = cs; cn.CSD_CondTop = NaN; cn.CSD_SurfaceMm = NaN; cn.CSD_Method = "spline";
+    app.applyConvertConfig(cn);
+    gn = app.gatherConvertConfig();
+    check(isnan(gn.CSD_CondTop) && isnan(gn.CSD_SurfaceMm) && app.ConvCSDCondTopField.Value == "" && app.ConvCSDSurfaceField.Value == "" ...
+        && gn.CSD_Method == "spline", 'a blank Above / Surface depth field is NaN (the tissue''s conductivity; one channel spacing) and back');
+    app.ConvCSDSurfaceField.Value = ' 0.25 ';
+    app.ConvCSDCondTopField.Value = 'abc';
+    check(app.gatherConvertConfig().CSD_SurfaceMm == 0.25 && isnan(app.gatherConvertConfig().CSD_CondTop), ...
+        'a number typed in those fields is kept, text that is not a number reads as blank');
+    % the method decides what is live
+    live = @() reshape(arrayfun(@(c) string(c.Enable) == "on", [app.ConvCSDLayoutDropDown app.ConvCSDColumnsDropDown app.ConvCSDStepUmField ...
+        app.ConvCSDCondTopField app.ConvCSDSurfaceField app.ConvCSDDiamField app.ConvCSDSmoothField app.ConvCSDThreePointCheckBox ...
+        app.ConvCSDVakninCheckBox app.ConvCSDKSelectDropDown app.ConvCSDKRField app.ConvCSDKLambdaField app.ConvCSDKRsField ...
+        app.ConvCSDKLambdasField app.ConvCSDKSampleNField app.ConvCSDKHField app.ConvCSDKNSourcesField app.ConvCSDKSrcTypeDropDown ...
+        app.ConvCSDKExtField app.ConvCSDKFolderField app.ConvCSDKPythonField app.ConvCSDKBrowseFolderButton app.ConvCSDKBrowsePythonButton]), [], 1);
+    %           Layout Cols Step  CondTop Surf Diam Smooth 3pt Vak | KSel R Lam Rs Lams SampleN H NSrc SrcType Ext Folder Python Browse Browse
+    app.applyConvertConfig(cs);   % kCSD, (x, depth) layout, step grid, L-curve
+    L1 = live();
+    cs2 = cs; cs2.CSD_Method = "kcsd"; cs2.CSD_Layout = "1d"; cs2.CSD_Grid = "sites"; cs2.CSD_KSelect = "fixed";
+    app.applyConvertConfig(cs2);
+    L2 = live();
+    cs3 = cs; cs3.CSD_Method = "spline"; cs3.CSD_Grid = "sites";
+    app.applyConvertConfig(cs3);
+    L3 = live();
+    cs4 = cs3; cs4.CSD_Method = "standard"; cs4.CSD_Grid = "step";
+    app.applyConvertConfig(cs4);
+    L4 = live();
+    cs5 = cs3; cs5.CSD_Method = "delta";
+    app.applyConvertConfig(cs5);
+    L5 = live();
+    cs6 = cs3; cs6.CSD_Method = "step";
+    app.applyConvertConfig(cs6);
+    L6 = live();
+    cs7 = cs; cs7.CSD = false;
+    app.applyConvertConfig(cs7);
+    L7 = live();
+    check(isequal(L1, logical([1 0 1  0 0 0 0 0 0  1 0 0 1 1 1 1 1 1 1 1 1 1 1])') ...
+        && isequal(L2, logical([1 1 0  0 0 0 0 0 0  1 1 1 0 0 0 1 1 1 0 1 1 1 1])') ...
+        && isequal(L3, logical([0 1 0  1 1 1 1 0 0  0 0 0 0 0 0 0 0 0 0 0 0 0 0])') ...
+        && isequal(L4, logical([0 1 1  1 1 0 0 1 1  0 0 0 0 0 0 0 0 0 0 0 0 0 0])') ...
+        && isequal(L5, logical([0 1 0  1 1 1 0 1 0  0 0 0 0 0 0 0 0 0 0 0 0 0 0])') ...
+        && isequal(L6, logical([0 1 0  1 1 1 1 0 0  0 0 0 0 0 0 0 0 0 0 0 0 0 0])') ...
+        && ~any(L7) && app.SigCSDTab.Title == "CSD (off)", ...
+        'the CSD tab: each estimate setting is live only for the method, layout, grid and R / lambda choice that uses it; all off while CSD is not computed');
+    app.applyConvertConfig(cs);
+    app.onConvertControlsChanged();
+    check(app.SigCSDTab.Title == "CSD" && strcmp(app.SigOverwriteCSDCheckBox.Enable, 'on') ...
+        && strcmp(app.SigRefCSDCheckBox.Enable, 'on') && strcmp(app.SigICACSDCheckBox.Enable, ternary1(app.ICAEnableCheckBox.Value, 'on', 'off')) ...
+        && contains(app.SigSummaryLabel.Text, "CSD") && contains(app.SigSummaryLabel.Text, "CSD replaced") ...
+        && app.Config.Signals.CSD && app.Config.Signals.CSD_Method == "kcsd" && startsWith(app.Fig.Name, "*"), ...
+        'CSD ticked: its tab is titled "CSD", its Overwrite, reference and ICA ticks are live, the summary names it, and the config holds it');
+    % the machine's kCSD-python folder and Python are AppPrefs ("CSD"), not config
+    app.ConvCSDKFolderField.Value = 'C:\src\kCSD-python';
+    app.ConvCSDKFolderField.ValueChangedFcn(app.ConvCSDKFolderField, []);
+    app.ConvCSDKPythonField.Value = ' C:\py\python.exe ';
+    app.ConvCSDKPythonField.ValueChangedFcn(app.ConvCSDKPythonField, []);
+    gm = app.gatherConvertConfig();
+    app.onResetConvertConfig();
+    gr = app.gatherConvertConfig();
+    dflt = EphysPipelineConfig.defaults("Signals");
+    check(string(AppPrefs.getpref("CSD", "KCSDFolder")) == "C:\src\kCSD-python" && ischar(AppPrefs.getpref("CSD", "KCSDFolder")) ...
+        && string(AppPrefs.getpref("CSD", "KCSDPython")) == "C:\py\python.exe" ...
+        && ~any(contains(fieldnames(gm), ["KCSDFolder" "KCSDPython"]), 'all') && isequal(sort(fieldnames(gm)), sort(fieldnames(dflt))), ...
+        'the kCSD-python folder and Python are machine settings (AppPrefs group CSD, KCSDFolder / KCSDPython), kept out of the config');
+    check(all(arrayfun(@(n) isequaln(gr.(n), dflt.(n)), csdNames)) && ~gr.CSD && app.SigCSDTab.Title == "CSD (off)" ...
+        && app.ConvCSDKFolderField.Value == "C:\src\kCSD-python", ...
+        'Reset to defaults puts every CSD setting back (the machine''s kCSD-python settings stay)');
+    % an issue of the config check about a CSD setting opens the CSD tab on its control (Run tab > issues; EphysPipelineConfig.validate)
+    csdBad = {"CSD_Fs", -1, "ConvCSDFsField"; "CSD_Method", "bogus", "ConvCSDMethodDropDown"; "CSD_Layout", "2d", "ConvCSDLayoutDropDown"; ...
+        "CSD_Columns", "x", "ConvCSDColumnsDropDown"; "CSD_Grid", "x", "ConvCSDGridDropDown"; "CSD_StepUm", 1, "ConvCSDStepUmField"; ...
+        "CSD_Cond", -1, "ConvCSDCondField"; "CSD_CondTop", -1, "ConvCSDCondTopField"; "CSD_DiamMm", 0, "ConvCSDDiamField"; ...
+        "CSD_SmoothMm", -1, "ConvCSDSmoothField"; "CSD_SurfaceMm", -1, "ConvCSDSurfaceField"; "CSD_KSelect", "x", "ConvCSDKSelectDropDown"; ...
+        "CSD_KR", 0, "ConvCSDKRField"; "CSD_KLambda", -1, "ConvCSDKLambdaField"; "CSD_KRs", "a", "ConvCSDKRsField"; ...
+        "CSD_KLambdas", "-1", "ConvCSDKLambdasField"; "CSD_KSampleN", 0, "ConvCSDKSampleNField"; "CSD_KH", 0, "ConvCSDKHField"; ...
+        "CSD_KNSources", 0, "ConvCSDKNSourcesField"; "CSD_KSrcType", "x", "ConvCSDKSrcTypeDropDown"; "CSD_KExtMm", -1, "ConvCSDKExtField"};
+    issueOk = true; issueMsg = "";
+    for k = 1:size(csdBad, 1)
+        cfgI = EphysPipelineConfig(); cfgI.Signals.Enabled = true; cfgI.Signals.CSD = true;
+        cfgI.Signals.(csdBad{k, 1}) = csdBad{k, 2};
+        II = cfgI.validate();
+        II = II(II.Step == "signals" & II.Field == csdBad{k, 1}, :);
+        if isempty(II); issueOk = false; issueMsg = issueMsg + " " + csdBad{k, 1} + " (no issue)"; continue; end
+        app.showIssues(II(1, :));
+        app.selectTab(app.TabRun);
+        app.onIssueActivated(struct('InteractionInformation', struct('Row', 1, 'Column', 1)));
+        ctl = app.(csdBad{k, 3});
+        if ~(app.Tabs.SelectedTab == app.TabSignals && app.SigSettingsTabs.SelectedTab == app.SigCSDTab ...
+                && ctl.Parent.Parent == app.SigCSDTab && ctl.FontWeight == "bold")
+            issueOk = false; issueMsg = issueMsg + " " + csdBad{k, 1};
+        end
+        app.clearFlowHighlight();
+    end
+    cfgI = EphysPipelineConfig(); cfgI.Signals.Enabled = true; cfgI.Signals.CSD = true; cfgI.Signals.CSD_LowpassOn = true; cfgI.Signals.CSD_LowpassHz = 600;
+    II = cfgI.validate(); II = II(II.Step == "signals" & startsWith(II.Field, "CSD"), :);   % CSDNyquist
+    cfgI = EphysPipelineConfig(); cfgI.Signals.Enabled = true; cfgI.Signals.CSD = true; cfgI.Signals.CSD_NotchOn = true; cfgI.Signals.CSD_NotchHz = "";
+    I2 = cfgI.validate(); II = [II; I2(I2.Step == "signals" & startsWith(I2.Field, "CSD"), :)];   % CSDNotch
+    for k = 1:height(II)
+        app.showIssues(II(k, :));
+        app.selectTab(app.TabRun);
+        app.onIssueActivated(struct('InteractionInformation', struct('Row', 1, 'Column', 1)));
+        if ~(app.Tabs.SelectedTab == app.TabSignals && app.SigSettingsTabs.SelectedTab == app.SigCSDTab)
+            issueOk = false; issueMsg = issueMsg + " " + II.Field(k);
+        end
+        app.clearFlowHighlight();
+    end
+    check(issueOk && ~isempty(II) && all(ismember(["CSDNyquist" "CSDNotch"], II.Field)), ...
+        'a config check issue about a CSD setting (the rate and filters, the method, the tissue, the kCSD settings, the two list fields) opens the CSD tab and marks its control' + issueMsg);
+    app.showIssues(table('Size', [0 4], 'VariableTypes', {'string', 'string', 'string', 'string'}, ...
+        'VariableNames', {'Step', 'Field', 'Severity', 'Message'}));
+    app.selectTab(app.TabSignals);
+    % a saved config keeps every CSD_ field (NaN ones too), and the tab shows it again when loaded
+    cfgS = EphysPipelineConfig(); cfgS.Signals = cs; cfgS.Signals.CSD_CondTop = NaN;
+    fS = fullfile(root, 'csd_roundtrip.json');
+    cfgS = cfgS.save(fS);
+    cL = EphysPipelineConfig.load(fS);
+    app.applyConvertConfig(cL.Signals);
+    gS = app.gatherConvertConfig();
+    cmp = cs; cmp.CSD_CondTop = NaN;
+    differs = csdNames(~arrayfun(@(n) isequaln(cL.Signals.(n), cmp.(n)) && isequaln(gS.(n), cmp.(n)), csdNames));
+    check(isempty(differs) && isnan(gS.CSD_CondTop) && app.ConvCSDCondTopField.Value == "", ...
+        'a saved config round-trips every CSD_ field (NaN included) through the file and back into the tab' + ...
+        ternary1(isempty(differs), "", " (differs: " + join(differs, ", ") + ")"));
     app.applyConvertConfig(sig0);
     app.onConvertControlsChanged();
     app.SortEnableCheckBox.Value = true;
@@ -1285,6 +1505,25 @@ if S.sec("3a-1", "tables: Subject and Date columns, sorting")
     check(istable(Pc) && all(ismember(["Dataset" "Subject" "Date"], string(Pc.Properties.VariableNames))) ...
         && numel(app.ConvTargetsTable.ColumnName) == width(Pc) && string(app.ConvTargetsTable.ColumnName{4}) == "Output file", ...
         'a step''s plan table carries Subject and Date too, under the headers it had');
+    % the CSD is planned like the other signals: its own file in the Signals plan, and in the plan with every step on
+    sigPlan0 = app.Config.Signals;
+    app.ConvCSDCheckBox.Value = true;
+    app.onConvertControlsChanged();
+    app.refreshStepPlan("signals");
+    Pcsd = app.ConvTargetsTable.Data;
+    check(istable(Pcsd) && any(contains(string(Pcsd{:, 4}), "_CSD.mat")) ...
+        && contains(app.SigSummaryLabel.Text, "CSD"), ...
+        'the Signals plan table names the CSD file when CSD is computed');
+    rowC = find(contains(string(Pcsd{:, 4}), "_CSD.mat"), 1);
+    app.ConvTargetsTable.SelectionChangedFcn(app.ConvTargetsTable, struct('Selection', [rowC 6]));
+    detail1 = string(app.ConvPlanDetailLabel.Text);
+    app.refreshStepPlan("signals");
+    check(contains(detail1, string(Pcsd.Dataset(rowC)) + ": " + string(Pcsd.Status(rowC))) && contains(detail1, string(Pcsd.Note(rowC))) ...
+        && string(app.ConvPlanDetailLabel.Text) == "", ...
+        'the selected plan row''s status and note are said in full under the table (a cell shows one line), and cleared when the plan is worked out again');
+    app.applyConvertConfig(sigPlan0);
+    app.onConvertControlsChanged();
+    app.refreshStepPlan("signals");
 
     CS = table(["s2"; "s1"; "s3"], ["x\r2"; "x\r1"; "x\r3"], datetime(2026, 1, [2; 1; 3], 10, 0, 0), strings(3, 1), NaT(3, 1), ...
         seconds(NaN(3, 1)), ["paired"; "paired"; "recording_only"], strings(3, 1), strings(3, 1), seconds(NaN(3, 1)), ...
@@ -1330,7 +1569,7 @@ if S.sec("3a0", "Artifacts tab: the artifact viewer")
     app.ArtApplySortingCheckBox.Value = false; app.ArtApplySpikesCheckBox.Value = false;
     app.onArtifactControlsChanged();
     check(nKept() == numAmp * (nSamp - nnz(allMask)) ...
-        && contains(app.ArtViewNoteLabel.Text, "removes: erased in the signals (LFP / MUA / SPIKE)."), ...
+        && contains(app.ArtViewNoteLabel.Text, "removes: erased in the signals (LFP / MUA / SPIKE / CSD)."), ...
         'with the signals the one use ticked, a run still removes the detected artifacts');
     app.SigBlankArtifactsCheckBox.Value = false;
     app.onArtifactControlsChanged();
@@ -1624,6 +1863,7 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     app.ArtResultsButton.ValueChangedFcn(app.ArtResultsButton, []);
     check(shown && ~app.ArtResultTabs.Visible && isequal(artGrid.ColumnWidth{3}, 0), ...
         'Preview / Selection shows the column, and hides it again');
+    checkPlotControls(app, "artifacts", app.ArtControlsButton, app.ArtViewAxes, app.ArtViewNoteLabel, app.ArtMeasureButton);
     dA = app.Project.Datasets(1);
     dA.ProbeFile = probe2;   % two shanks, the channels crossing between them (the setup)
     L = dA.channelLayout();
@@ -1699,7 +1939,24 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     keyEvt = @(k, mods) struct('Key', k, 'Modifier', {mods});
     xFull = ax.XLim; yFull = diff(ax.YLim);
     check(app.onArtViewInput("key", keyEvt('uparrow', {})) && app.ArtView.gain > 1 && diff(ax.YLim) < yFull ...
-        && contains(ax.YLabel.String, "clipped"), 'up arrow scales the voltage up (the lanes fewer microvolts apart)');
+        && ~contains(ax.YLabel.String, "clipped"), 'up arrow scales the voltage up (the lanes fewer microvolts apart), nothing cut by default');
+    % Clip to lanes (off by default): ticked, the lanes are cut at their edges
+    % (each line within a lane, 2 x spacing / 2.1 tall), the spacing kept; unticked, as before.
+    laneY = @() arrayfun(@(h) h.YData, findobj(ax, 'Type', 'line', 'Tag', ''), 'UniformOutput', false);
+    yUncut = laneY();
+    tickUncut = ax.YTick;
+    clipOff = ~app.ArtViewClipCheckBox.Value && app.ArtViewClipCheckBox.Enable == "on";
+    app.ArtViewClipCheckBox.Value = true;
+    app.ArtViewClipCheckBox.ValueChangedFcn(app.ArtViewClipCheckBox, []);
+    yCut = laneY();
+    laneH = 2 * app.ArtView.drawn.spacing / 2.1;
+    check(clipOff && contains(ax.YLabel.String, "larger values clipped") && isequal(ax.YTick, tickUncut) ...
+        && numel(yCut) == numel(yUncut) && ~isequaln(yCut, yUncut) ...
+        && all(cellfun(@(v) max(v) - min(v) <= laneH * (1 + 1e-9), yCut)), ...
+        'Clip to lanes: off by default; ticked, the larger values are cut at the lane''s edges (the y label says so), the spacing kept');
+    app.ArtViewClipCheckBox.Value = false;
+    app.ArtViewClipCheckBox.ValueChangedFcn(app.ArtViewClipCheckBox, []);
+    check(isequaln(laneY(), yUncut) && ~contains(ax.YLabel.String, "clipped"), 'Clip to lanes unticked: the lanes are drawn whole again');
     check(app.onArtViewInput("key", keyEvt('rightarrow', {'shift'})) && diff(ax.XLim) < diff(xFull), 'Shift+right zooms time in');
     xz = ax.XLim;
     app.onArtViewInput("key", keyEvt('rightarrow', {}));
@@ -4119,9 +4376,22 @@ if S.sec("3c", "Sorting tab: optimize for probe, reset to defaults")
     writeJsonFile(groupsFile, struct('chanMap', (0:3).', 'xc', [0; 25; 0; 25], 'yc', [0; 0; 25; 25], 'kcoords', [0; 0; 1; 1]));
     app.refreshProbeList();
     app.selectProbeRow(find(app.ProbePaths == string(groupsFile), 1));
-    siteLabels = @() sort(string(get(findobj(app.ProbePreviewAxes, 'Type', 'text'), {'String'})));
+    siteLabels = @() sort(strtrim(string(get(findobj(app.ProbePreviewAxes, 'Tag', 'siteLabel'), {'String'}))));
+    PP = app.ProbePreview;
+    C = PP.siteColors();
+    check(isa(PP, 'ProbePicker') && PP.Axes == app.ProbePreviewAxes && isequal(PP.Sites.channel, (1:4).') ...
+        && numel(PP.BodyChannels) == 1 && isequal(C(1, :), C(2, :)) && isequal(C(3, :), C(4, :)) ...
+        && ~isequal(C(1, :), C(3, :)) && ~any(all(C == 1, 2)) && isempty(PP.Crossed), ...
+        'the Probe plot draws the probe as the ICA window does (ProbePicker): one shank body, its sites colored by kcoords group');
     check(~app.ShowKCoordsCheckBox.Value && isequal(siteLabels(), ["1"; "2"; "3"; "4"]), ...
         'the Probe plot labels sites with their channel numbers by default, kcoords off');
+    dS.ExcludeChannels = 3;
+    app.onProbeSelected();
+    C = PP.siteColors();
+    check(isequal(PP.Crossed, 3) && isequal(C(3, :), [1 1 1]) && ~isequal(C(4, :), [1 1 1]), ...
+        'the active dataset''s excluded channel is white and crossed out on the Probe plot');
+    dS.ExcludeChannels = double.empty(1, 0);
+    app.onProbeSelected();
     app.ShowChanNumbersCheckBox.Value = false;
     app.ShowKCoordsCheckBox.Value = true;
     app.onProbeSelected();
@@ -4133,7 +4403,7 @@ if S.sec("3c", "Sorting tab: optimize for probe, reset to defaults")
     app.ShowChanNumbersCheckBox.Value = false;
     app.ShowKCoordsCheckBox.Value = false;
     app.onProbeSelected();
-    check(isempty(findobj(app.ProbePreviewAxes, 'Type', 'text')), 'with both unticked the Probe plot has no site labels');
+    check(isempty(findobj(app.ProbePreviewAxes, 'Tag', 'siteLabel')), 'with both unticked the Probe plot has no site labels');
     app.ShowChanNumbersCheckBox.Value = true;
     delete(groupsFile);
     app.refreshProbeList();
@@ -4149,7 +4419,28 @@ if S.sec("3c", "Sorting tab: optimize for probe, reset to defaults")
     mapper = app.onOpenChannelMapper();
     check(isa(mapper, 'ChannelMapperApp') && mapper.App == app && isvalid(mapper.Fig) && ~isempty(mapper.Result), ...
         'Map channels opens a ChannelMapperApp with this app as its parent');
+    mapper.loadMapping(fullfile(here, 'testdata', 'channelmapper', 'H32_A1x32_RHD2132.json'));
+    check(mapper.probeFolder() == string(root) && mapper.SaveToProbeFolderButton.Text == "Save to probe folder", ...
+        'the mapper''s Save to probe folder writes to the Probe tab''s folder');
+    mapped = mapper.saveToProbeFolder("mapped32");
+    row = find(app.ProbePaths == string(mapped), 1);
+    check(mapped == string(fullfile(root, 'mapped32.json')) && isfile(mapped) && ~isempty(row) ...
+        && app.selectedProbeFile() == string(mapped) && contains(app.ProbeInfoLabel.Text, "mapped32.json") ...
+        && contains(string(app.StatusBar.Text), "mapped32.json") && contains(string(mapper.StatusLabel.Text), "Probe tab"), ...
+        'Save to probe folder: the Probe tab lists the new probe and selects it, and both status lines say so');
     delete(mapper);
+    handMade = fullfile(root, 'handmade4.json');
+    writeJsonFile(handMade, struct('chanMap', (0:3).', 'xc', [0; 25; 0; 25], 'yc', [0; 0; 25; 25], 'kcoords', zeros(4, 1)));
+    shownTab = app.Tabs.SelectedTab;
+    app.Tabs.SelectedTab = app.TabProbe;
+    app.onTabChanged();
+    check(any(app.ProbePaths == string(handMade)) && app.selectedProbeFile() == string(mapped), ...
+        'showing the Probe tab lists a probe saved since, and keeps the one selected');
+    app.Tabs.SelectedTab = shownTab;
+    app.onTabChanged();
+    delete(handMade);
+    delete(mapped);
+    delete(ChannelMap.sidecarFile(mapped));
     app.ProbeFolderField.Value = probeFolder;
     app.refreshProbeList();
     delete(paramsFile);
@@ -5306,6 +5597,8 @@ if S.sec("5", "save and reopen")
     app.ArtViewShadeButton.Value = false;
     app.ArtViewScaleDropDown.Value = 'manual';
     app.ArtViewLanesField.Value = 150;
+    app.ArtViewClipCheckBox.Value = true;
+    app.VizClipCheckBox.Value = true;
     app.ArtViewFilterDropDown.Value = 'custom';
     app.ArtViewHighpassField.Value = 2;
     app.ArtViewLowpassField.Value = 400;
@@ -5335,8 +5628,8 @@ if S.sec("5", "save and reopen")
         && ~app2.ArtViewShankColorCheckBox.Value && ~app2.ArtViewShadeButton.Value ...
         && app2.ArtViewScaleDropDown.Value == "manual" && app2.ArtViewLanesField.Value == 150 ...
         && app2.ArtViewFilterDropDown.Value == "custom" && app2.ArtViewHighpassField.Value == 2 ...
-        && app2.ArtViewLowpassField.Value == 400, ...
-        'the Artifacts viewer options are recalled by a new window (Shade artifacts drawn off, the plot''s Filter)');
+        && app2.ArtViewLowpassField.Value == 400 && app2.ArtViewClipCheckBox.Value && app2.VizClipCheckBox.Value, ...
+        'the Artifacts viewer options are recalled by a new window (Shade artifacts drawn off, the plot''s Filter, Clip to lanes on both plots)');
     check(app2.ArtThresholdField.Value == app.ArtThresholdField.Value ...
         && strcmp(app2.ArtMethodDropDown.Value, app.ArtMethodDropDown.Value), ...
         'the detection settings come back with the config');
@@ -5346,6 +5639,7 @@ if S.sec("5", "save and reopen")
     app.clearTableSort("Trials");
     app.ArtViewContextField.Value = 0; app.ArtViewChannelsField.Value = 8; app.ArtViewShankColorCheckBox.Value = true;
     app.ArtViewShadeButton.Value = true; app.ArtViewScaleDropDown.Value = 'artifact'; app.ArtViewLanesField.Value = 0;
+    app.ArtViewClipCheckBox.Value = false; app.VizClipCheckBox.Value = false;
 end
 
 if S.sec("6", "a config for another root; a rescan; the Visualize tab")
@@ -5476,6 +5770,26 @@ if S.sec("6", "a config for another root; a rescan; the Visualize tab")
     [~, iPk] = max(y);
     check(app.Viewer.LastRender.bin == 1 && abs(x(iPk) - tSpike / Fs) < 1e-9 && app.VizStartField.Value == app.Viewer.TStart, ...
         'zoomed in, the spike is drawn at its own sample, (row-1)/Fs, and the Start field follows the view');
+    % Clip to lanes, off by default: the spike two lanes tall crosses into the
+    % next lane; ticked, it is cut at its lane's edge (half a lane); not for the heatmap.
+    clipOff = ~app.VizClipCheckBox.Value && ~app.Viewer.ClipTraces && app.VizClipCheckBox.Enable == "on";
+    spacing0 = app.Viewer.Spacing;
+    app.VizSpacingField.Value = spacing0 * double(max(abs(y))) / 2;   % the trace's points may be single
+    app.onVizControlsChanged("spacing");
+    [~, yTall] = vizTrace(app.VizAxes);
+    app.VizClipCheckBox.Value = true;
+    app.VizClipCheckBox.ValueChangedFcn(app.VizClipCheckBox, []);
+    [~, yCut] = vizTrace(app.VizAxes);
+    app.VizModeDropDown.Value = 'heatmap';
+    app.onVizControlsChanged("mode");
+    clipHeat = app.VizClipCheckBox.Enable;
+    app.VizModeDropDown.Value = 'traces';
+    app.VizClipCheckBox.Value = false;
+    app.onVizControlsChanged("mode");
+    app.Viewer.setSpacing(spacing0);
+    check(clipOff && abs(max(abs(yTall)) - 2) < 1e-9 && app.Viewer.ClipTraces == false ...
+        && abs(max(abs(yCut)) - 0.5) < 1e-12 && clipHeat == "off" && app.VizClipCheckBox.Enable == "on", ...
+        'Clip to lanes: off by default (a trace crosses into the next lanes), ticked it cuts the trace at half a lane, off for the heatmap');
     pp = getpixelposition(app.VizAxes, true);
     app.Fig.CurrentPoint = pp(1:2) + pp(3:4) / 2;   % the pointer over the plot
     t0 = app.Viewer.TStart;
@@ -5504,6 +5818,12 @@ if S.sec("6", "a config for another root; a rescan; the Visualize tab")
         'N / P step a window, as on the Artifacts plot; Ctrl+R is the menu''s, not reset');
     check(sh1 == ~sh0 && app.VizShadingCheckBox.Value == sh0, ...
         'S turns the shading off and on, as on the Artifacts plot');
+    vizBlock = app.VizControlsButton.UserData.block;
+    vKey('h', {});
+    hid = ~vizBlock.Visible;
+    vKey('h', {});
+    check(hid && vizBlock.Visible, 'H over the plot hides the toolbar and the lanes'' row, and H again shows them');
+    checkPlotControls(app, "visualize", app.VizControlsButton, app.VizAxes, app.VizStatusLabel, app.VizHelpButton);
     app.Fig.CurrentPoint = [1 1];
     w2 = app.Viewer.TWidth;
     app.Fig.WindowScrollWheelFcn(app.Fig, struct('VerticalScrollCount', 1));
@@ -5901,6 +6221,184 @@ if S.sec("6e", "Source settings for a TDT block")
     app.onAcquisitionChanged();
 end
 
+if S.sec("6f", "the Visualize tab: the CSD signal")
+    % A 16-channel recording on a two-shank probe (8 sites a shank, shanks numbered 0 and 1, the top of
+    % a shank at its largest y) with its LFP and CSD written as the Signals step writes them (iCSD).
+    proj4 = fullfile(root, 'proj4');
+    probeCsd = fullfile(root, 'probe16_csd.json');
+    pr16 = makeSyntheticProbe(16);
+    writeJsonFile(probeCsd, pr16);
+    writeCsdRecording(fullfile(proj4, 'recQ001_260106_120000'), pr16, 10000, 3);
+    app.RootPathField.Value = char(proj4);
+    app.ProbeDefaultField.Value = char(probeCsd);
+    app.onConfigChanged();
+    app.onScan();
+    app.selectDataset(1);
+    dQ = app.currentDataset();
+    sigOpt = @(grid) struct('dataTypeOut', ["LFP" "CSD"], 'probeFile', probeCsd, ...
+        'csd', struct('Method', "spline", 'Grid', grid, 'StepUm', 10));
+    dQ.toMat(SeparateFiles=true, SignalOptions=sigOpt("sites"));
+    app.selectTab(app.TabVisualize);
+    app.onPlotVisualization();                      % Reload data: finds the files
+    app.Viewer.RenderDelay = 0;
+    app.VizChannelsField.Value = 'all';
+    iCsd = find(string(app.VizSourceDropDown.ItemsData) == "CSD");
+    check(app.VizDataset == dQ && ~isempty(iCsd) && string(app.VizSourceDropDown.Items{iCsd}) == "CSD (1000 Hz, 16 points)" ...
+        && any(string(app.VizSourceDropDown.ItemsData) == "LFP") && string(app.VizSourceDropDown.Items{string(app.VizSourceDropDown.ItemsData) == "LFP"}) == "LFP (1000 Hz, 16 ch)", ...
+        'a dataset with a CSD file offers "CSD" in the Show box beside its other signals, its columns counted as points');
+    csdSpacingLabel = @() string(findobj(app.VizSpacingField.Parent, 'Tag', 'VizSpacingLabel').Text);
+    check(csdSpacingLabel() == "Spacing (" + char(181) + "V):", 'the voltage signals'' Spacing is labeled in microvolts');
+    app.VizSourceDropDown.Value = 'CSD';
+    app.onVizControlsChanged("source");
+    vw = app.Viewer;
+    src = vw.Source;
+    app.VizSortByProbeCheckBox.Value = true;
+    app.onVizControlsChanged("channels");
+    lbl = src.ChannelNames(vw.Channels);
+    gm = src.Geometry;
+    pickedShank = gm.shank(vw.Channels);
+    pickedY = gm.y_um(vw.Channels);
+    check(src.Name == "CSD" && src.Units == "uA/mm^3" && numel(vw.Channels) == 16 && isequal(string(flipud(app.VizAxes.YTickLabel(:))).', lbl) ...
+        && csdSpacingLabel() == "Spacing (uA/mm^3):" && contains(string(app.VizSourceNoteLabel.Text), "current source density"), ...
+        'choosing CSD draws a lane per point named by the CSD''s own labels, with the Spacing in uA/mm^3');
+    check(issorted(pickedShank) && all(diff(pickedY(pickedShank == 0)) < 0) && all(diff(pickedY(pickedShank == 1)) < 0) ...
+        && isequal(vw.LaneBreaks, 8), ...
+        'its lanes run down each shank, the top of the shank first, a dotted line between the shanks');
+    scaleTxt = string(get(findall(app.VizAxes, 'Type', 'text', 'Visible', 'on'), 'String'));
+    check(any(endsWith(scaleTxt, " uA/mm^3")) && ~any(contains(scaleTxt, "uV")), 'the scale bar is in uA/mm^3, not microvolts');
+    % Channels: the recording channel under each point ("sites" grid); the probe order puts the top of each shank first.
+    app.VizChannelsField.Value = '9 1 16 8';
+    app.onVizControlsChanged("channels");
+    chOrder = src.RecordingChannels(vw.Channels);
+    app.VizSortByProbeCheckBox.Value = false;
+    app.onVizControlsChanged("channels");
+    chTyped = src.RecordingChannels(vw.Channels);
+    check(isequal(chOrder, [8 1 16 9]) && isequal(chTyped, [1 8 9 16]), ...
+        'Channels picks the CSD''s points by the recording channel at their site; Order by probe layout puts each shank''s top first');
+    app.VizChannelsField.Value = 'all';
+    app.VizSortByProbeCheckBox.Value = true;
+    app.onVizControlsChanged("channels");
+    % The Shanks buttons filter the CSD's lanes by the points' own shank.
+    sb = app.VizShankButtons(isvalid(app.VizShankButtons));
+    sb(2).Value = false;
+    sb(2).ValueChangedFcn(sb(2), []);
+    shown = src.Geometry.shank(vw.Channels);
+    check(numel(sb) == 2 && numel(vw.Channels) == 8 && all(shown == sb(1).UserData), 'hiding a shank hides its points'' lanes');
+    sb(2).Value = true;
+    sb(2).ValueChangedFcn(sb(2), []);
+    check(numel(vw.Channels) == 16, 'every shank shown again');
+    % Detected spikes (channels 3 and 12, one each at 1 s): with the sites grid they sit on their channel's lane.
+    det = struct('ts', {{1.0, 1.0}}, 'wf', {{[], []}}, 'channels', [3 12], 'channelNames', ["A-2" "A-11"], ...
+        'info', struct('windowMs', [-0.05 0.05], 'waveformTimeMs', [-0.05 0 0.05]));
+    app.VizData.layers = EphysTraceViewer.detectedLayer(det);
+    app.VizData.detected = det;
+    app.VizDetectedStyleDropDown.Value = 'ticks';
+    app.VizPlacementDropDown.Value = 'channels';
+    app.applyVizSettings("all");
+    vw.setView(0, 2);
+    [tx, ty] = vizTicks(app.VizAxes);
+    lane3 = find(src.RecordingChannels(vw.Channels) == 3);
+    check(app.VizPlacementDropDown.Enable == "on" && vw.NumLanes == 16 && any(abs(tx - 1.0) < 1e-9) ...
+        && any(ty > -(lane3 - 1) - 0.5 & ty < -(lane3 - 1) + 0.5), ...
+        'with the sites grid and detected spikes: they sit on their channel''s lane of the CSD');
+    % The CSD's lanes in a view of the dataset's time: events and artifact periods work as for any signal.
+    app.VizEventsDropDown.Value = 'both';
+    app.VizData.events = EphysTraceViewer.eventLines(struct('TTL1', [1.0 1.5]), 1000);
+    app.VizEventLinesListBox.Items = {'TTL1'};
+    app.VizEventLinesListBox.Value = {'TTL1'};
+    app.onVizControlsChanged("events");
+    dQ.ManualArtifacts = [0.2 0.3];
+    app.refreshVizShading();
+    vw.setView(0, 2);
+    check(strcmp(app.VizAxes.YTickLabel{end}, 'TTL1') && isscalar(findall(app.VizAxes, 'Type', 'patch', 'Visible', 'on')), ...
+        'the events and the artifact periods are drawn over the CSD as over any signal');
+    dQ.ManualArtifacts = zeros(0, 2);
+    app.refreshVizShading();
+    % The envelope: <Name>_envelope_CSD.dat, built in the background.
+    waitUntil(@() isempty(vw.Envelope) || vw.Envelope.State ~= "building", 120);
+    check(~isempty(vw.Envelope) && vw.Envelope.State == "ready" ...
+        && isfile(fullfile(dQ.outputFolder(), dQ.Name + "_envelope_CSD.dat")), ...
+        'the CSD''s envelope is built in the background and kept as <Name>_envelope_CSD.dat');
+    % Back to a voltage: the unit, the Channels tooltip and the spikes placement as before.
+    app.VizSourceDropDown.Value = 'LFP';
+    app.onVizControlsChanged("source");
+    check(vw.Source.Name == "LFP" && csdSpacingLabel() == "Spacing (" + char(181) + "V):" ...
+        && isequal(string(app.VizChannelsField.Tooltip), string(app.VizChannelsField.UserData)) ...
+        && vw.Source.Units == "uV", 'the LFP is as before: microvolts, the Channels tooltip restored');
+    % The "step" grid (in a -v7 file): no channel under a point, the shank and the depth still order the lanes.
+    dQ.toMat(SeparateFiles=true, MatVersion="-v7", Overwrite=true, SignalOptions=sigOpt("step"));
+    app.onPlotVisualization();
+    app.VizSourceDropDown.Value = 'CSD';
+    app.onVizControlsChanged("source");
+    vw = app.Viewer;
+    src = vw.Source;
+    nPt = src.NumChannels;
+    check(nPt > 16 && all(isnan(src.RecordingChannels)) && ~isempty(src.Geometry) && numel(vw.Channels) == nPt ...
+        && string(app.VizSourceDropDown.Items{string(app.VizSourceDropDown.ItemsData) == "CSD"}) == "CSD (1000 Hz, " + nPt + " points)", ...
+        'a CSD on the "step" grid (-v7 file): a lane per point, none with a recording channel');
+    app.VizChannelsField.Value = sprintf('%d %d %d %d', nPt - 1, 2, nPt, 1);   % points by number
+    app.onVizControlsChanged("channels");
+    gm = src.Geometry;
+    pk = gm.shank(vw.Channels);
+    py = gm.y_um(vw.Channels);
+    expect = sortrows([gm.shank([nPt - 1 2 nPt 1]).', -gm.y_um([nPt - 1 2 nPt 1]).', [nPt - 1 2 nPt 1].']);
+    check(isequal(vw.Channels, expect(:, 3).') && issorted(pk) && all(diff(py(pk == pk(1))) <= 0), ...
+        'Channels takes the points by number there, and the probe order is still by shank, then the top first');
+    app.VizChannelsField.Value = 'all';
+    app.onVizControlsChanged("channels");
+    sb = app.VizShankButtons(isvalid(app.VizShankButtons));
+    sb(1).Value = false;
+    sb(1).ValueChangedFcn(sb(1), []);
+    check(~isempty(vw.Channels) && numel(vw.Channels) < nPt && all(src.Geometry.shank(vw.Channels) == sb(2).UserData), ...
+        'the Shanks buttons filter the step grid''s points as well');
+    sb(1).Value = true;
+    sb(1).ValueChangedFcn(sb(1), []);
+    app.VizData.layers = EphysTraceViewer.detectedLayer(det);   % the reload dropped the layer set above
+    app.VizData.detected = det;
+    app.applyVizSettings("all");
+    vw.setView(0, 2);
+    check(app.VizPlacementDropDown.Enable == "off" && contains(string(app.VizPlacementDropDown.Tooltip), "Off for this CSD") ...
+        && contains(string(app.VizChannelsField.Tooltip), "by their number") && vw.NumLanes == nPt + 2, ...
+        'spikes cannot sit on a channel''s lane here: that choice is off, with a tooltip saying why, and they get lanes of their own');
+    app.VizSourceDropDown.Value = 'LFP';
+    app.onVizControlsChanged("source");
+    check(app.VizPlacementDropDown.Enable == "on" && vw.NumLanes == 16 ...
+        && isequal(string(app.VizPlacementDropDown.Tooltip), string(app.VizPlacementDropDown.UserData)), ...
+        'and back on a voltage signal the choice is as before');
+    % A three-shank probe whose middle shank (2 sites) has no CSD column: the lanes of the shanks the CSD has are
+    % in the colors of their own Shanks buttons (by shank), not shifted by the shank the CSD lacks.
+    probe3 = fullfile(root, 'probe16_three.json');
+    writeJsonFile(probe3, struct('chanMap', 0:15, 'xc', [zeros(1, 6), 200 * ones(1, 2), 400 * ones(1, 8)], ...
+        'yc', [(0:5) * 25, (0:1) * 25, (0:7) * 25], 'kcoords', [zeros(1, 6), ones(1, 2), 2 * ones(1, 8)], 'n_chan', 16));
+    sig3 = sigOpt("sites");
+    sig3.probeFile = probe3;
+    dQ.toMat(SeparateFiles=true, Overwrite=true, SignalOptions=sig3);
+    app.ProbeDefaultField.Value = char(probe3);
+    app.onConfigChanged();
+    app.onPlotVisualization();
+    app.VizTraceColorDropDown.Value = 'shank';
+    app.VizSourceDropDown.Value = 'CSD';
+    app.onVizControlsChanged("source");
+    vw = app.Viewer;
+    gm = vw.Source.Geometry;
+    sb = app.VizShankButtons(isvalid(app.VizShankButtons));
+    laneShank = gm.shank(vw.Channels);
+    laneColor = vw.LaneColors;
+    colorOf = @(k) sb([sb.UserData] == k).BackgroundColor;
+    check(isequal(sort(unique(gm.shank)), [0 2]) && isequal([sb.UserData], [0 1 2]) && size(laneColor, 1) == numel(vw.Channels) ...
+        && all(abs(laneColor(laneShank == 0, :) - colorOf(0)) < 1e-9, 'all') ...
+        && all(abs(laneColor(laneShank == 2, :) - colorOf(2)) < 1e-9, 'all'), ...
+        'three shanks, none of the CSD on the middle one: each lane has the color of its own shank''s button');
+    sb(1).Value = false;
+    sb(1).ValueChangedFcn(sb(1), []);
+    check(~isempty(vw.Channels) && all(vw.Source.Geometry.shank(vw.Channels) == 2), ...
+        'and the Shanks buttons filter that CSD''s lanes by shank (shank 0 hidden: shank 2 left)');
+    sb(1).Value = true;
+    sb(1).ValueChangedFcn(sb(1), []);
+    app.ProbeDefaultField.Value = '';
+    app.onConfigChanged();
+end
+
 if S.sec("7", "deleting the figure (not Close) stops the timers")
     never = fullfile(root, 'never_run');
     app.KSRuns = EphysPipeline.sortRun("never", struct('statusFile', fullfile(never, 'ks4_status.json'), ...
@@ -6091,6 +6589,35 @@ function waitUntil(cond, timeout)
 t = tic;
 while ~cond() && toc(t) < timeout
     pause(0.05);
+end
+end
+
+
+function writeCsdRecording(folder, probe, Fs, seconds)
+% A float32 universal-format recording on PROBE (a makeSyntheticProbe map): noise and a
+% slow wave that varies with depth, so the CSD of its columns is not zero.
+mkdir(folder);
+[~, name] = fileparts(folder);
+nCh = numel(probe.xc);
+nS = round(seconds * Fs);
+rng(4);
+t = (0:nS - 1).' / Fs;
+X = 30 * randn(nS, nCh) + 100 * sin(2 * pi * 7 * t) .* ((probe.yc - 87) / 50) .^ 2 ...
+    + 40 * sin(2 * pi * 3 * t + 2) .* probe.kcoords;
+fid = fopen(fullfile(folder, 'data.bin'), 'w', 'ieee-le');
+fwrite(fid, single(X.'), 'single');
+fclose(fid);
+BinaryReader.writeDescriptor(folder, struct('data_file', "data.bin", 'dtype', "float32", ...
+    'n_chan', nCh, 'fs', Fs, 'gain_to_uV', 1, 'name', name));
+end
+
+
+function [x, y] = vizTicks(ax)
+% Every vertex of the Visualize plot's spike tick lines.
+x = []; y = [];
+for h = findall(ax, 'Tag', 'TickLines', 'Visible', 'on').'
+    in = ~isnan(h.XData);
+    x = [x; h.XData(in).']; y = [y; h.YData(in).']; %#ok<AGROW>
 end
 end
 

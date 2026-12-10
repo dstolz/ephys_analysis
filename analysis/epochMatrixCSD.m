@@ -42,7 +42,9 @@ function P = epochMatrixCSD(R, opts)
 %   both in uA/mm^3 with z (G.x) in mm below the top channel.
 %
 %   Errors: epochMatrixCSD:NoEpochs, epochMatrixCSD:NotSignal (a spike
-%   result), epochMatrixCSD:NoPositions (R.rows has no x, y),
+%   result), epochMatrixCSD:AlreadyCSD (a result of data "CSD": the CSD
+%   the pipeline's Signals step saved, a CSD already; this function
+%   estimates one after the fact), epochMatrixCSD:NoPositions (R.rows has no x, y),
 %   epochMatrixCSD:NoColumn (no column of MinChannels placed channels),
 %   epochMatrixCSD:Units (a unit that is not uV, mV or V).
 %
@@ -63,6 +65,11 @@ end
 if R.rowKind ~= "channel"
     error('epochMatrixCSD:NotSignal', ...
         'A CSD is estimated from a signal (data LFP, MUA, SPIKE or AUX), not from spikes (data %s).', R.settings.data);
+end
+if isfield(R, 'settings') && isfield(R.settings, 'data') && any(string(R.settings.data) == "CSD")
+    error('epochMatrixCSD:AlreadyCSD', ['The result is of the CSD the Signals step saved (data CSD): it is a current ' ...
+        'source density already, in uA/mm^3, with a row per point (R.rows: label, shank, x, y). Use R.data as it is; ' ...
+        'a CSD is estimated here from potentials (data LFP).']);
 end
 if ~all(ismember(["x" "y"], string(R.rows.Properties.VariableNames)))
     error('epochMatrixCSD:NoPositions', 'R.rows has no x and y: the datasets have no probe positions.');

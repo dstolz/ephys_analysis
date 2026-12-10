@@ -14,6 +14,9 @@ switch step
     otherwise; return
 end
 if isempty(tbl) || ~isvalid(tbl); return; end
+if step == "signals" && ~isempty(obj.ConvPlanDetailLabel) && isvalid(obj.ConvPlanDetailLabel)
+    obj.ConvPlanDetailLabel.Text = "";   % the table is filled again: no row is selected
+end
 if obj.RunActive || isempty(obj.Project) || obj.Project.NumDatasets == 0
     tbl.Data = {};
     return

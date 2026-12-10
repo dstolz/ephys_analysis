@@ -156,7 +156,7 @@ without a manifest on disk is named in the status line.
 | **Subject**, **Date** | from `subjectAndDate`, the same function and inputs `epochMatrix` uses, so the table and `R.rows` agree: the subject from the name pattern; the date is the acquisition date (the day the recording started) when known, else the date in the name |
 | **Tags** | the manifest's tags; click the cell to edit them |
 | **Units**, **Detected**, **Behavior** | a check mark when the sorting, the spikes file or the behavior file exists |
-| **Signals** | the derived signals the dataset has (`LFP`, `MUA`, `SPIKE`, `AUX`) |
+| **Signals** | the derived signals the dataset has (`LFP`, `MUA`, `SPIKE`, `AUX`, `CSD`) |
 | **Cached** | the dataset's part for the current **Data** and settings: `✓ 62 units` (kept and current; the units, or for signals the channels, the dataset adds to the result: one matrix row each, so `✓ 8 channels` for signals), `skipped: no sorted units` (nothing to compute, with the reason; kept so), `error` (the last **Compute** failed on it with these settings and outputs: tried again next time), `old` (kept, but either the settings or the stamp of the dataset's output files differ: computed again next time), or blank. A `skipped` or `error` cell is in red text; **Details...** has the whole message. With several kinds of **Data** ticked: `✓ 62 units, 32 LFP` once every kind is kept and current (a kind the dataset lacks reads `AUX skipped`), `old` when one kind is, `skipped: <reason>` when all are, else blank. The whole row is tinted to match: pale green (cached), pale yellow (`old`), pale red (`skipped` or `error`), none (blank) |
 
 #### Editing tags
@@ -257,7 +257,7 @@ mode and its stop event.
 
 | Control | Sets |
 | --- | --- |
-| **Data** | `data`: a box per kind, `units`, `detected`, `LFP`, `MUA`, `SPIKE` and `AUX`; tick one or more ([Several kinds of data](#several-kinds-of-data)). Only the blocks of the **Measure** tab that apply are on |
+| **Data** | `data`: a box per kind, `units`, `detected`, `LFP`, `MUA`, `SPIKE`, `AUX` and `CSD` (the current source density the pipeline's Signals step estimated, µA/mm³, a row per point along the probe: [The CSD](#the-csd)); tick one or more ([Several kinds of data](#several-kinds-of-data)). Only the blocks of the **Measure** tab that apply are on |
 | **Data**: **Downsample...** | `signal.downsample`: a rate per signal in the *Downsample signals* window (also `B.editDownsample()`); see [Downsampling the signals](#downsampling-the-signals). Amber while any signal has a rate |
 | **Event** tab: **Event reference** | `ref`: **Line**, **Edge**, **Which** and **n**, **Scope**, **Offset (s)**, **Length (s)**, **Stitch gaps (s)** and **Refractory** (`stitchGapSec`, `refractorySec`: [stitching and the refractory period](EphysAnalysisConfig.md#stitching-and-the-refractory-period)), **Time range (s)**, **Shift by** and its unit, and **Sequence** |
 | **Event** tab: **Sequence** **Edit...** | `ref.sequence` and `ref.alignStep` in the *Event sequence* window: any number of steps, each *followed by* or *not followed by* a line's onset or offset (its **n**, **Within (s)**, **Min / Max length (s)**, **Stitch gaps (s)**, **Refractory (s)**), and **Align to** the start or any *followed by* step (aligned to the start, the steps are conditions only). For example *Trial offset then Trough onset*: the first Trough onset after each trial ends. **Apply** checks the steps |
@@ -314,8 +314,9 @@ and with it which block of the **Measure** tab applies:
 - `units` (the sorted units of the sorting folder) and `detected` (the Spikes
   step's threshold detections, one train per channel) use the **Spikes** block.
   The result is a rate, a count or an auROC per bin.
-- `LFP`, `MUA`, `SPIKE` and `AUX` (derived signals) use the **Signals**
-  block. The result is the group mean or median of each channel.
+- `LFP`, `MUA`, `SPIKE`, `AUX` and `CSD` (derived signals) use the **Signals**
+  block. The result is the group mean or median of each channel (of each point,
+  for the CSD).
 
 The controls of a block no ticked kind uses are off. A note above the boxes
 counts, for each kind ticked, the ticked datasets that cannot give it (*3 of
@@ -341,13 +342,44 @@ them together, with one event, window, trial selection and normalization:
   its **Signals** block to the signals.
 - The [Channels tab](#shanks-and-channels) is one pick for every probe kind.
   `AUX`, which has no probe, keeps all its columns, and **Magnitude (AUX)**
-  applies to `AUX` only.
+  applies to `AUX` only (ticking `CSD` alone clears it).
+
+### The CSD
+
+The **CSD** data box is the current source density the pipeline's Signals step
+estimated ([the CSD tab](EphysPipelineApp.md#csd-current-source-density)),
+in µA/mm³, positive for a source. It is a probe kind, with these differences
+from a channel signal:
+
+- **Rows** are the points the CSD was estimated at, each with a label, a
+  shank and a place (`x`, `y`) on the probe (`R.rows`), and `R.valueUnits` is
+  `"uA/mm^3"`. They are always in the CSD's display order, whatever the sort
+  settings: each column of the CSD (a shank, and within it each x position) as one
+  run from the top of the probe down. The same order holds in `Raw Data`. The result's rows are called *CSD points*.
+- **Picking.** On the [Channels tab](#shanks-and-channels), **Channels** keeps
+  the points *at those channels' sites* (a CSD estimated at the electrode sites
+  has a point at each site), and **Shanks** keeps every point on a shank by the
+  point's own shank. A point between sites (a CSD estimated every N µm) has no
+  channel, so a **Channels** pick keeps none of those: leave **Channels**
+  blank to keep them (**Shanks** still picks).
+- **Magnitude** is not for the CSD: ticking `CSD` alone clears it, and
+  `signal.magnitude` with the CSD is an error.
+- A dataset without a CSD (not switched on, or its probe has no column of 3 or
+  more sites) is skipped: the line above the Data boxes says *N of M ticked lack
+  CSD (skipped)*, and its **Cached** cell says *skipped: no CSD extract* (**Details...**
+  has the whole message, *<name> has no CSD extract.*). If **Channels** keeps no point, the reason is
+  `epochMatrix:NoChannels`, which names the channels and shanks asked for.
+- A point whose site averages two channels (*A+B*) is kept by either channel.
+- `epochMatrixCSD`, `sessionDataCSD` and the two CSD scripts estimate a CSD
+  from potentials and refuse this data (`epochMatrixCSD:AlreadyCSD`,
+  `sessionDataCSD:AlreadyCSD`): it is one already, to use as it is
+  ([CSDEstimate](CSDEstimate.md)).
 
 ### Downsampling the signals
 
 **Downsample...**, at the end of the **Data** row, opens the *Downsample
 signals* window ([`DownsampleDialog.m`](../analysis/DownsampleDialog.m)). It
-has a row per signal, `LFP`, `MUA`, `SPIKE` and `AUX`, each with its own rate:
+has a row per signal, `LFP`, `MUA`, `SPIKE`, `AUX` and `CSD`, each with its own rate:
 
 | Column | Shows |
 | --- | --- |
@@ -406,7 +438,7 @@ kinds keeps all its columns (`epochMatrixSettings(S, Kind="AUX")` clears
 - **Channels**: recording channels, 1-based (the probe map's `chanMap` + 1,
   the numbers drawn beside the sites), e.g. `1:16` or `3 7 12`. For `AUX`,
   which has no probe, they are the AUX columns, and **Shanks** and the probe
-  are off.
+  are off. For `CSD` they pick points: see [The CSD](#the-csd).
 - **All** clears both fields: every shank and every channel.
 
 A site is computed with when both fields hold it (blank = all). This is how
@@ -486,7 +518,7 @@ kind ticked:
 
 - **units**, **detected**: the spike times of the units **Compute** would use
   (classes, shanks, channels, merge, quality and response filters).
-- **LFP**, **MUA**, **SPIKE**, **AUX**: the whole signal, of the channels the
+- **LFP**, **MUA**, **SPIKE**, **AUX**, **CSD**: the whole signal, of the channels the
   [Channels tab](#shanks-and-channels) keeps, at the rate
   [Downsample...](#downsampling-the-signals) sets for it (else its rate on
   file). A MUA at 2 kHz × 64 channels × 1 h is about 1.8 GB (0.45 GB at
@@ -515,7 +547,7 @@ dataset.
 | `fs`, `durationSec` | the recording's rate and length |
 | `data` | the entry's kind of **Data**; `"trials"` from **Trials Only** |
 | `spikes`, `units` | `{nUnits x 1}` spike times, s, on the continuous clock, and one row per unit (`selectUnits`' table); `{}` and `table()` for a signal |
-| `signal`, `signalFs`, `channels` | `[nSamples x nChannels]` single (µV; AUX: V), row `k` at `(k-1)/signalFs`, its rate (the **Downsample...** rate when one is set below the rate on file) and one row per column (`selectChannels`' table); `[]`, `NaN` and `table()` for spikes |
+| `signal`, `signalFs`, `channels` | `[nSamples x nChannels]` single (µV; AUX: V; CSD: µA/mm³, a column per point), row `k` at `(k-1)/signalFs`, its rate (the **Downsample...** rate when one is set below the rate on file) and one row per column (`selectChannels`' table; the CSD's points by label, shank, `x`, `y` and a recording channel only for a point at a site); `[]`, `NaN` and `table()` for spikes |
 | `signalFsFile` | the signal's rate on file: `signalFs` unless downsampled; `NaN` for spikes |
 | `events` | line → `[k x 2]` `[t_on t_off]` s on the digital clock (polarity applied, derived events included) |
 | `eventsContinuous` | the same on the continuous clock |
@@ -635,7 +667,10 @@ standard methods (`icsdEstimate`, `csdEpochs` / `csdSessions` with
 `csd.<method>`) or kCSD-python's kernel CSD with `R` and `lambda`
 cross-validated (`kcsdEstimate`, run in a Python with `kcsd`), and draw the
 CSD images with the potentials overlaid; see
-[CSDEstimate](CSDEstimate.md). The
+[CSDEstimate](CSDEstimate.md). Both find the iCSD toolbox bundled in
+`toolboxes/iCSD` themselves, and both leave out data that is a CSD already (the
+saved CSD, **Data** `CSD`); they also no longer stop when there are epochs
+but no whole sessions. The
 list, the script picked and the box are preferences.
 
 Each of these scripts ends by noting what it did in the manifest of every
@@ -1147,7 +1182,7 @@ unit fields; any other option replaces its field.
 
 | Field | Meaning |
 | --- | --- |
-| `data` | what is computed, one kind or several (a string row, each kind once, in the order given; the fields of every kind are checked): `"units"` (default; the sorted units of the sorting folder), `"detected"` (the Spikes step's threshold detections, one train per channel), `"LFP"`, `"MUA"`, `"SPIKE"` or `"AUX"` (a derived signal) |
+| `data` | what is computed, one kind or several (a string row, each kind once, in the order given; the fields of every kind are checked): `"units"` (default; the sorted units of the sorting folder), `"detected"` (the Spikes step's threshold detections, one train per channel), `"LFP"`, `"MUA"`, `"SPIKE"`, `"AUX"` or `"CSD"` (a derived signal; the CSD's rows are its points, in µA/mm³) |
 | `ref` | `eventRef`: the event each epoch is aligned to |
 | `window` | `epochWindow`; its mode must be `"fixed"` (default [-1 1] s) |
 | `selection` | `trialSelection`: the trials kept and their groups |
@@ -1158,7 +1193,7 @@ unit fields; any other option replaces its field.
 | `auroc` | spikes: the Auroc section (`aurocCurves`' settings), with `cutoff` `"none"` by default |
 | `normalize` | every kind: a struct of `method` (`"none"` default, `"subtract"`, `"ratio"`, `"percent"`, `"zscore"` or `"minmax"`), `baseline` ([b0 b1] s, b0 < b1; default [-0.5 0]; must overlap the window for a method that uses it) and `scope` (`"row"` default, or `"group"`). Applied after assembly, so not in the cache identity; see [Normalization](#normalization) |
 | `keepEpochs` | every kind: `false` (default) or `true`, keep every epoch in `R.epochs` ([Each epoch](#each-epoch-repochs)). In the cache identity only when `true`, with parts kept under `"epochMatrix/<data>/epochs"` |
-| `signal` | signals: a struct of `channels` (recording channels kept, 1-based: the probe map's `chanMap` + 1, as `units.channels`; for AUX its 1-based columns; `[]` = all), `shanks` (probe shanks kept; `[]` = all; not used for AUX), `baseline` ([b0 b1] s: each epoch's mean over it is subtracted per channel; `[]` = none), `detrend` (remove each epoch's linear trend; false), `rectify` (the absolute value before the average; false), `magnitude` (the channels' vector magnitude, one row, e.g. AUX's accelerometer; false), `statistic` (`"mean"` default, or `"median"`) and `downsample` (a struct with a field per signal, `LFP`, `MUA`, `SPIKE` and `AUX`: the rate in Hz that signal is brought to first, anti-aliased, or `[]` for the rate on file, the default; fields left out are `[]`; see [Downsampling the signals](#downsampling-the-signals)) |
+| `signal` | signals: a struct of `channels` (recording channels kept, 1-based: the probe map's `chanMap` + 1, as `units.channels`; for AUX its 1-based columns, for CSD its points at those channels' sites; `[]` = all), `shanks` (probe shanks kept; `[]` = all; not used for AUX; for CSD the points' own shank), `baseline` ([b0 b1] s: each epoch's mean over it is subtracted per channel; `[]` = none), `detrend` (remove each epoch's linear trend; false), `rectify` (the absolute value before the average; false), `magnitude` (the channels' vector magnitude, one row, e.g. AUX's accelerometer; false; an error for the CSD), `statistic` (`"mean"` default, or `"median"`) and `downsample` (a struct with a field per signal, `LFP`, `MUA`, `SPIKE`, `AUX` and `CSD`: the rate in Hz that signal is brought to first, anti-aliased, or `[]` for the rate on file, the default; fields left out are `[]`; see [Downsampling the signals](#downsampling-the-signals)) |
 
 Fields that do not apply to `data` are kept in `S`, unchecked beyond their
 form, and left out of the cache identity, so a change to an LFP option keeps
@@ -1170,7 +1205,7 @@ that kind of `S.data` alone (`data` = the kind; `units.source` = the kind for
 spikes), with its cache identity and parts' name. Among other kinds, `AUX`
 takes all its columns (its `signal.channels` and `signal.shanks` are cleared:
 they are the probe's pick), and `signal.magnitude` is `AUX`'s (cleared for a
-probe signal when `AUX` is in `data`). A signal keeps only its own
+probe signal when `AUX` is in `data`, and always for `CSD`, whose points are no vector's axes). A signal keeps only its own
 `signal.downsample` rate (the others become `[]`), and its cache identity
 holds that rate only when it is set. Asking for `ID` or `NAME` with several
 kinds and no `Kind` raises `epochMatrixSettings:SeveralData`.

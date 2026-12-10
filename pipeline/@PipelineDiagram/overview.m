@@ -243,21 +243,21 @@ if S.Sorter ~= "kilosort4"; folder = "si_" + S.Sorter + "/"; end
 sorting.outs = pill("out", "Sorted units", folder + " (phy-ready)", "SortDatasetDropDown,SortUseFolderButton,SortPhyButton", true);
 
 G = cfg.Signals;
-types = ["LFP" "MUA" "SPIKE" "AUX"];
-types = types([G.LFP G.MUA G.SPIKE G.AUX]);
+types = ["LFP" "MUA" "SPIKE" "AUX" "CSD"];
+types = types([G.LFP G.MUA G.SPIKE G.AUX G.CSD]);
 if isempty(types)
     lines = "no signal ticked: events only";
 else
     lines = join(types, " + ") + " + digital events";
 end
 lines(end+1) = ternary(G.BlankArtifacts, "artifact periods erased first", "artifact periods left in");
-ica = ["LFP" "MUA" "SPIKE"];
-ica = ica([G.LFP G.MUA G.SPIKE] & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA]);
+ica = ["LFP" "MUA" "SPIKE" "CSD"];
+ica = ica([G.LFP G.MUA G.SPIKE G.CSD] & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA G.CSD_ICA]);
 if cfg.ICA.Enabled && ~isempty(ica)
     lines(end+1) = "ICA: " + join(ica, " + ");
 end
 signals = step("signals", 2, 1, "Signals", G.Enabled, lines, ...
-    "SigEnableCheckBox,ConvLFPCheckBox,ConvMUACheckBox,ConvSPIKECheckBox,ConvAUXCheckBox");
+    "SigEnableCheckBox,ConvLFPCheckBox,ConvMUACheckBox,ConvSPIKECheckBox,ConvAUXCheckBox,ConvCSDCheckBox");
 if G.SeparateFiles && ~isempty(types)
     file = dsName + G.Suffix + "_<TYPE>.mat";
 else
@@ -265,7 +265,7 @@ else
 end
 signals.outs = pill("out", "Signal files", file, ...
     "ConvOutputDirField,ConvSuffixField,ConvSeparateFilesCheckBox,ConvMatVersionDropDown," + ...
-    "SigOverwriteLFPCheckBox,SigOverwriteMUACheckBox,SigOverwriteSPIKECheckBox,SigOverwriteAUXCheckBox", true);
+    "SigOverwriteLFPCheckBox,SigOverwriteMUACheckBox,SigOverwriteSPIKECheckBox,SigOverwriteAUXCheckBox,SigOverwriteCSDCheckBox", true);
 
 K = cfg.Spikes;
 lines = "threshold detection";
@@ -386,7 +386,7 @@ E = [ ...
     edge("signals", "export", true, "the extract: signals and events", NaN), ...
     edge("sorting", "export", X.IncludeUnits, ternary(X.IncludeUnits, "the sorted units", "off: Export.IncludeUnits is off"), NaN), ...
     edge("behavior", "analysis", true, "the paired trials: alignment, selection, grouping, tuning"), ...
-    edge("signals", "analysis", true, "the extract: the events, and the LFP / MUA / SPIKE / AUX the figures read"), ...
+    edge("signals", "analysis", true, "the extract: the events, and the LFP / MUA / SPIKE / AUX / CSD the figures read"), ...
     edge("sorting", "analysis", use.units, ternary(use.units, "the sorted units", "off: no figure of the analysis config reads sorted units")), ...
     edge("spikes", "analysis", use.detected, ternary(use.detected, "the detected spikes", "off: no figure of the analysis config reads detected spikes"), 3)];
 

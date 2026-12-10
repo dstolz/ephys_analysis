@@ -23,7 +23,7 @@ function T = figureSessionObservations(sources, spec, opts)
 %                            key, SRC.key) among the units it keeps
 %     channel                one row per recording channel of the observed
 %                            extract present in at least minSessions
-%                            sessions (an AUX channel, which has none, by
+%                            sessions (an AUX channel or a CSD point between sites, which have none, by
 %                            its label), labeled as the first holder's
 %     dataset                one row, labeled "<n> sessions"
 %   Rows follow the first session's probe order, then the channels or
@@ -95,7 +95,7 @@ end
 
 
 function T = byChannel(per, proto, ss, how)
-%byChannel  Rows by recording channel (an AUX channel by its label): sites of units, or channels of an extract.
+%byChannel  Rows by recording channel (an AUX channel, a CSD point between sites, by its label): sites of units, or channels of an extract.
 nS = numel(per);
 keys = strings(0, 1);
 rowsOf = cell(0, nS);
@@ -204,7 +204,7 @@ end
 
 
 function key = channelKey(row)
-%channelKey  A row's recording channel as text ("ch7"), or an AUX channel's label; "" for none.
+%channelKey  A row's recording channel as text ("ch7"), or the label of an AUX channel or a CSD point between sites; "" for none.
 key = "";
 if isfinite(row.channel)
     key = "ch" + row.channel;

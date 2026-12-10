@@ -17,12 +17,12 @@ function [html, summary] = detail(cfg, d, opts)
 %   the local and the common reference: every step subtracts it once from its own read of the
 %   recording (the Signals it leaves out, such as the LFP, say so on their
 %   own branch). The tree then branches into Artifacts, Signals (LFP / MUA /
-%   SPIKE / AUX / digital events) and Spikes (threshold detection), and runs
+%   SPIKE / AUX / CSD / digital events) and Spikes (threshold detection), and runs
 %   each through its stages, with their filter and detection parameters, to
 %   what the step writes. Sorting (the selected sorter on a .bin), Signals and Spikes
 %   hang from the artifact periods when they erase them from the recording
 %   before they read it: the .bin always, the amplifier data the LFP / MUA /
-%   SPIKE are derived from while Signals.BlankArtifacts, the trace spikes
+%   SPIKE / CSD are derived from while Signals.BlankArtifacts, the trace spikes
 %   are detected on while Spikes.ArtifactMode is "erase"; otherwise the step
 %   hangs from the reference.
 %   Export and Analysis read outputs rather than the recording, so they
@@ -304,11 +304,11 @@ lines(end+1) = "taken out of each read as stored, before the references";
 if I.TaperUm > 0   % no taper otherwise: not said, as before the option
     lines(end+1) = sprintf("tapered with distance from each component's peak (%g µm)", I.TaperUm);
 end
-types = ["LFP" "MUA" "SPIKE"];
-off = types([G.LFP G.MUA G.SPIKE] & ~[G.LFP_ICA G.MUA_ICA G.SPIKE_ICA]);
+types = ["LFP" "MUA" "SPIKE" "CSD"];
+off = types([G.LFP G.MUA G.SPIKE G.CSD] & ~[G.LFP_ICA G.MUA_ICA G.SPIKE_ICA G.CSD_ICA]);
 if ~isempty(off)
     lines(end+1) = "not Signals' " + join(off, " / ");
-    target = target + ",SigICALFPCheckBox,SigICAMUACheckBox,SigICASPIKECheckBox";
+    target = target + ",SigICALFPCheckBox,SigICAMUACheckBox,SigICASPIKECheckBox,SigICACSDCheckBox";
 end
 if ~isempty(d)
     if ~isempty(d.ICARemove)
@@ -366,13 +366,13 @@ if R.Local
         end
     end
 end
-types = ["LFP" "MUA" "SPIKE"];
-ticked = [G.LFP G.MUA G.SPIKE];
-referenced = [G.LFP_Reference G.MUA_Reference G.SPIKE_Reference];
+types = ["LFP" "MUA" "SPIKE" "CSD"];
+ticked = [G.LFP G.MUA G.SPIKE G.CSD];
+referenced = [G.LFP_Reference G.MUA_Reference G.SPIKE_Reference G.CSD_Reference];
 if n.kind ~= "op"
     return
 end
-n.target = n.target + ",SigRefLFPCheckBox,SigRefMUACheckBox,SigRefSPIKECheckBox";
+n.target = n.target + ",SigRefLFPCheckBox,SigRefMUACheckBox,SigRefSPIKECheckBox,SigRefCSDCheckBox";
 n.detail(end+1) = "as each step reads the recording";
 off = types(ticked & ~referenced);
 if ~isempty(off)
@@ -540,8 +540,8 @@ function n = signalsTree(cfg, dsName, downstream)
 %   from the read as they are.
 G = cfg.Signals;
 A = cfg.Artifacts;
-types = ["LFP" "MUA" "SPIKE" "AUX"];
-host = types(find([G.LFP G.MUA G.SPIKE G.AUX], 1));
+types = ["LFP" "MUA" "SPIKE" "AUX" "CSD"];
+host = types(find([G.LFP G.MUA G.SPIKE G.AUX G.CSD], 1));
 kids = @(type) downstreamUnder(host, type, downstream);
 stage = @(type, on) ampHead(cfg.Reference.Mode, type, on, cfg.Reference.Local, cfg.ICA.Enabled, G.(type + "_ICA"));
 
@@ -555,20 +555,9 @@ else
     chan = node("op", "Channel selection", sel, chanTarget);
 end
 
-branches = cell(1, 5);
+branches = cell(1, 6);   % LFP, MUA, SPIKE, AUX, the events, CSD
 if G.LFP
-    bandTarget = "ConvLFPHighpassCheckBox,ConvLFPHighpassField,ConvLFPLowpassCheckBox,ConvLFPLowpassField";
-    if G.LFP_HighpassOn && G.LFP_LowpassOn
-        band = node("op", "Butterworth bandpass", [sprintf("%g - %g Hz, order 4", G.LFP_HighpassHz, G.LFP_LowpassHz), "zero-phase at LFP rate"], bandTarget);
-    elseif G.LFP_HighpassOn
-        band = node("op", "Butterworth high-pass", [sprintf("%g Hz, order 4", G.LFP_HighpassHz), "zero-phase at LFP rate"], bandTarget);
-    elseif G.LFP_LowpassOn
-        band = node("op", "Butterworth low-pass", [sprintf("%g Hz, order 4", G.LFP_LowpassHz), "zero-phase at LFP rate"], bandTarget);
-    else
-        band = node("off", "Band filter", "none (resample anti-aliasing only)", bandTarget);
-    end
-    notch = onOff(G.LFP_NotchOn, "Notch", [G.LFP_NotchHz + " Hz", sprintf("width %g Hz, order 2, zero-phase", G.LFP_NotchBW)], "off", ...
-        "ConvLFPNotchCheckBox,ConvLFPNotchField,ConvLFPNotchBWField");
+    [band, notch] = rateFilterNodes(G, "LFP", "LFP rate");
     branches{1} = chain([stage("LFP", G.LFP_Reference), { ...
         node("op", "Resample", sprintf("-> %g Hz (anti-aliased)", G.LFP_Fs), "ConvLFPFsField"), band, notch}, ampTail(G, "LFP", dsName, kids("LFP"))]);
 else
@@ -600,6 +589,14 @@ if G.AUX
 else
     branches{4} = node("off", "AUX", "not computed", "ConvAUXCheckBox");
 end
+if G.CSD
+    [band, notch] = rateFilterNodes(G, "CSD", "the CSD potentials' rate");
+    branches{6} = chain([stage("CSD", G.CSD_Reference), { ...
+        node("op", "Resample", sprintf("-> %g Hz (anti-aliased)", G.CSD_Fs), "ConvCSDFsField"), band, notch, ...
+        csdEstimateNode(G), outNode(G, "CSD", dsName, kids("CSD"))}]);
+else
+    branches{6} = node("off", "CSD", "not computed", "ConvCSDCheckBox");
+end
 ev = "[t_on t_off] s per line";
 if ~isempty(G.InvertedLines); ev(end+1) = "inverted: " + join(G.InvertedLines, ", "); end
 named = G.LabelField + " names";
@@ -617,7 +614,7 @@ if G.BlankArtifacts
 else
     erase = node("off", "Erase artifact periods", "off (as recorded)", eraseTarget);
 end
-erase.children = branches(1:3);
+erase.children = branches([1:3 6]);
 chan.children = {erase};
 read = node("op", "Read whole recording", "single precision, uV", "SigEnableCheckBox");
 read.children = [{chan}, branches(4:5)];
@@ -659,8 +656,87 @@ if isequal(host, type); k = downstream; else; k = {}; end
 end
 
 
-function tail = ampTail(G, type, dsName, kids)
-%ampTail  Bad-channel interpolation, remap and the file of one amplifier signal.
+function [band, notch] = rateFilterNodes(G, type, rateText)
+%rateFilterNodes  The band filter and the notch boxes of an LFP-like signal
+%   (TYPE "LFP" or "CSD": <TYPE>_HighpassOn ... <TYPE>_NotchBW); RATETEXT
+%   names the rate the zero-phase filters are designed at.
+on = [G.(type + "_HighpassOn"), G.(type + "_LowpassOn")];
+hz = [G.(type + "_HighpassHz"), G.(type + "_LowpassHz")];
+bandTarget = "Conv" + type + "HighpassCheckBox,Conv" + type + "HighpassField,Conv" + type + "LowpassCheckBox,Conv" + type + "LowpassField";
+if all(on)
+    band = node("op", "Butterworth bandpass", [sprintf("%g - %g Hz, order 4", hz), "zero-phase at " + rateText], bandTarget);
+elseif on(1)
+    band = node("op", "Butterworth high-pass", [sprintf("%g Hz, order 4", hz(1)), "zero-phase at " + rateText], bandTarget);
+elseif on(2)
+    band = node("op", "Butterworth low-pass", [sprintf("%g Hz, order 4", hz(2)), "zero-phase at " + rateText], bandTarget);
+else
+    band = node("off", "Band filter", "none (resample anti-aliasing only)", bandTarget);
+end
+notch = onOff(G.(type + "_NotchOn"), "Notch", [G.(type + "_NotchHz") + " Hz", ...
+    sprintf("width %g Hz, order 2, zero-phase", G.(type + "_NotchBW"))], "off", ...
+    "Conv" + type + "NotchCheckBox,Conv" + type + "NotchField,Conv" + type + "NotchBWField");
+end
+
+
+function n = csdEstimateNode(G)
+%csdEstimateNode  The box that estimates the CSD from the potentials: the
+%   method, how R and lambda are chosen (kCSD), the tissue (iCSD) and the
+%   depths it is estimated at (Signals.CSD_Method ... CSD_KExtMm).
+target = "ConvCSDMethodDropDown";
+lines = strings(1, 0);
+switch G.CSD_Method
+    case "spline";   title = "iCSD spline";
+    case "delta";    title = "iCSD delta source";
+    case "step";     title = "iCSD step";
+    case "standard"; title = "iCSD standard (second difference)";
+    otherwise;       title = "kCSD";
+end
+if G.CSD_Method == "kcsd"
+    if G.CSD_Layout == "2d"
+        lines(end+1) = "(x, depth) over each shank";
+    else
+        lines(end+1) = "a depth profile per column";
+    end
+    switch G.CSD_KSelect
+        case "cv";     lines(end+1) = sprintf("R and lambda: cross-validated on %g samples", G.CSD_KSampleN);
+        case "lcurve"; lines(end+1) = sprintf("R and lambda: L-curve on %g samples", G.CSD_KSampleN);
+        otherwise;     lines(end+1) = sprintf("R %g mm, lambda %g (fixed)", G.CSD_KR, G.CSD_KLambda);
+    end
+    target = target + ",ConvCSDLayoutDropDown,ConvCSDKSelectDropDown";
+else
+    lines(end+1) = sprintf("conductivity %g S/m", G.CSD_Cond);
+    switch G.CSD_Method
+        case "spline"; lines(end+1) = sprintf("diameter %g mm, smoothing %g mm", G.CSD_DiamMm, G.CSD_SmoothMm);
+        case "step";   lines(end+1) = sprintf("diameter %g mm, smoothing %g mm", G.CSD_DiamMm, G.CSD_SmoothMm);
+        case "delta";  lines(end+1) = sprintf("diameter %g mm, %s", G.CSD_DiamMm, ternary(G.CSD_ThreePoint, "3-point smoothing", "no smoothing"));
+        otherwise;     lines(end+1) = ternary(G.CSD_ThreePoint, "3-point smoothing", "no smoothing") + ...
+                           ternary(G.CSD_Vaknin, ", Vaknin end channels", "");
+    end
+    target = target + ",ConvCSDCondField";
+end
+if G.CSD_Grid == "step"
+    lines(end+1) = sprintf("every %g um (at most a column's spacing)", G.CSD_StepUm);
+else
+    lines(end+1) = "at the electrode sites";
+end
+bad = G.BadMode ~= "none" || G.ExcludeHandling == "interpolate";   % the channels the step would interpolate for the other signals
+if bad
+    lines(end+1) = "bad channels: their potentials are left out, never interpolated";
+    if ismember(G.CSD_Method, ["delta" "step" "standard"])
+        lines(end+1) = "a column with one stops with an error (use spline or kCSD)";
+    elseif G.CSD_Grid == "sites"
+        lines(end+1) = "their sites are still points, estimated from the good sites";
+    end
+    target = target + ",ConvBadModeDropDown,ConvBadListField";
+end
+lines(end+1) = "uA/mm^3, positive = source";
+target = target + ",ConvCSDGridDropDown,ConvCSDStepUmField";
+n = node("op", "Estimate the CSD", [title, lines], target);
+end
+
+
+function n = badNode(G)
+%badNode  The bad-channel interpolation box of an amplifier signal.
 lines = strings(1, 0);
 switch G.BadMode
     case "manual"; lines(end+1) = "list: " + G.BadList;
@@ -669,12 +745,17 @@ end
 if G.ExcludeHandling == "interpolate"; lines(end+1) = "+ manifest exclusions"; end
 badTarget = "ConvBadModeDropDown,ConvBadThresholdField,ConvBadListField";
 if isempty(lines)
-    bad = node("off", "Bad channels", "none interpolated", badTarget);
+    n = node("off", "Bad channels", "none interpolated", badTarget);
 else
-    bad = node("op", "Interpolate bad channels", [lines, "from the nearest probe sites", "(makima across columns without a probe)"], badTarget);
+    n = node("op", "Interpolate bad channels", [lines, "from the nearest probe sites", "(makima across columns without a probe)"], badTarget);
 end
+end
+
+
+function tail = ampTail(G, type, dsName, kids)
+%ampTail  Bad-channel interpolation, remap and the file of one amplifier signal.
 remap = onOff(G.ChannelRemap ~= "", "Channel remap", G.ChannelRemap, "off", "ConvRemapField");
-tail = {bad, remap, outNode(G, type, dsName, kids)};
+tail = {badNode(G), remap, outNode(G, type, dsName, kids)};
 end
 
 

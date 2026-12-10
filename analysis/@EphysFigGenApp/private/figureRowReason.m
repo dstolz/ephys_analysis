@@ -53,7 +53,7 @@ switch key
     case "obsRaTest"
         tail = "is a setting of the auROC response test with the per-unit test cutoff.";
     case "obsChannels"
-        tail = "is for a signal: pick LFP, MUA, SPIKE or AUX in Observe.";
+        tail = "is for a signal: pick LFP, MUA, SPIKE, AUX or CSD in Observe.";
     case "obsPerGroup"
         tail = "is not used by a figure across datasets (its Trial groups row, Sessions, decides) or on the probe (Probe layout): see Pages.";
     case {"prbLayout" "prbOverlap" "prbLanes" "prbShanks" "prbChannels" "prbDepth" "prbMaxTiles" "prbPerSite" "prbTileWidth" ...
@@ -98,7 +98,7 @@ switch key
     case {"layerIds" "layerQuality" "layerMaxUnits" "layerShanks" "layerUnitChannels"}
         tail = "is for a fixed layer of sorted units or detected spikes.";
     case "layerChannels"
-        tail = "is for a fixed signal layer (LFP, MUA, SPIKE or AUX).";
+        tail = "is for a fixed signal layer (LFP, MUA, SPIKE, AUX or CSD).";
     case "layerAggregate"
         tail = "is for a fixed spike or signal layer of a raster, PSTH, continuous signal, firing rate or tuning curve panel.";
     case {"evLine" "evEdge" "evSeqText" "evDrawAs"}
@@ -182,7 +182,7 @@ T.trialCount = o("psth", "");
 T.heatRows = o("heatmap", "");
 for f = ["contTrials" "statistic"]; T.(f) = o("continuous", ""); end
 for f = ["filterText" "filterEdit"]
-    T.(f) = o(["continuous" "heatmap" "spectrum" "spectrogram" "coherence" "itpc"], "on a heat map, one of a signal (its first layer LFP, MUA, SPIKE or AUX)");
+    T.(f) = o(["continuous" "heatmap" "spectrum" "spectrogram" "coherence" "itpc"], "on a heat map, one of a signal (its first layer LFP, MUA, SPIKE, AUX or CSD)");
 end
 T.errorType = o(["psth" "continuous" "rate" "tuning" EphysAnalysisConfig.TrialPanelTypes], "on a PSTH with Draw as: trace");
 T.errFace = o(["psth" "continuous" "spectrum" "coherence" "itpc" "waveforms" "probemap"], ...

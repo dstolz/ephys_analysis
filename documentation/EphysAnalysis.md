@@ -152,7 +152,7 @@ analysis needs. **No signal and no spike time is loaded**: `selectUnits` and
 | `artifacts` | `[k x 2]` `[tStart tEnd)` s on the continuous clock (row r at `(r − 1)/fs`): the artifact periods the Signals step erased (that file's `info.artifacts.intervals`; `zeros(0,2)` when none). `epochTable` drops the epochs that touch one, for spike figures too, unless the selection's `excludeArtifacts` is off (only periods of at least its `minArtifactSec` count). Only these periods count: with `Signals.BlankArtifacts` off (or `Artifacts.ApplyToSignals` off while sorting or detection used the automatic periods) the periods erased before sorting or detection are not here |
 | `invertedLines`, `lines` | lines inverted; table `Line, Count, MeanDurationSec, First, Last, Inverted, Derived` (a derived event's description, `""` for a recorded line) |
 | `labels` | amplifier channel labels (`info.labels`) |
-| `signals`, `signalFs` | `LFP / MUA / SPIKE / AUX` → extract present, and its rate |
+| `signals`, `signalFs` | `LFP / MUA / SPIKE / AUX / CSD` → extract present, and its rate |
 | `hasBehavior`, `hasTrials` | a behavior file was found; it carries the trial pairing (`TrialOnset`, `TrialEvents`, ...) |
 | `pairingStatus` | the pairing's status, `"approved"` or `"unreviewed"` (`""` when the file records none); a pairing that is not approved warns when the source is loaded (`loadAnalysisSource:UnreviewedPairing`): a mispaired trial gives its epochs another trial's values, so review it on the pipeline app's Trials tab first. The pairing and the extract must also describe the same digital lines: the source warns (`loadAnalysisSource:PairingMismatch`) when the extract's `invertedLines` differ from the pairing's, or its sample rate (`origFs`) or its length (a signal's `nSamples` over its rate) differ from the pairing's `Fs` and `nSamples`, since the trial times and the extract's events are then on different versions of the lines |
 | `trials`, `nTrials`, `pairing` | `behavior.trials` (text columns as `string`), `behavior.pairing` |
@@ -392,11 +392,18 @@ aurocPhasic, aurocP, aurocQ, aurocDirection, aurocModulated`. `maxUnits`
 applies after the test.
 
 `[Y, fs, meta] = selectChannels(src, "LFP", Channels=...)` loads one derived
-signal (`LFP`, `MUA`, `SPIKE` or `AUX`) through the outputs' cache: `Y` is
-`[nSamples x nChannels]` single µV (AUX volts). `meta` has `label, channel`
+signal (`LFP`, `MUA`, `SPIKE`, `AUX` or `CSD`) through the outputs' cache: `Y` is
+`[nSamples x nChannels]` single µV (AUX volts; CSD µA/mm³, positive = source). `meta` has `label, channel`
 (extract column), `recordingChannel` (`keepAmpChannels(channelRemap(c))`),
 `shank, x, y, units`. With every channel in order, `Y` is the cached signal
 itself, not a copy, and `evokedPotential` reads only the epochs' rows from it.
+The CSD's columns are the points it was estimated at, not channels: `meta` comes from the file's
+`info.CSD` (`label` its labels, `shank`, `x` and `y` the point's own place on the probe, `units` `"uA/mm^3"`),
+and `recordingChannel` is the channel at the point when the CSD was estimated at the electrode sites (the first, for a point whose site averages channels `A+B`; `meta.siteChannels` lists them all, and a pick finds the point by any), `profile` numbers the vertical profile the point lies on,
+`NaN` for a point between sites (a CSD estimated every N µm). That one rule is the CSD's everywhere: what
+picks, names, matches, stars or follows a column by its recording channel takes a point at a site as that
+site's channel and a point between sites as one without (as for an AUX channel); a shank pick, and the
+probe order (shank, then top first), work from the points' own places on every grid.
 A MUA at 2 kHz × 64 channels × 1 h is about 1.8 GB, so
 load one signal at a time and `clearCache()` between datasets (the runner
 does). `Rate=R` brings the channels asked for to the lower rate `R` Hz first,

@@ -23,8 +23,8 @@ outer.Padding = [8 8 8 8];
 outer.RowSpacing = 6;
 
 % ---------------------------------------------------------------- toolbar
-tb = uigridlayout(outer, [1 9]);
-tb.ColumnWidth = {'fit', 380, 'fit', 'fit', 'fit', '1x', 'fit', 'fit', 'fit'};
+tb = uigridlayout(outer, [1 10]);
+tb.ColumnWidth = {'fit', 380, 'fit', 'fit', 'fit', '1x', 'fit', 'fit', 'fit', 'fit'};
 tb.Padding = [0 0 0 0];
 uilabel(tb, 'Text', 'Bank:');
 obj.BankFolderField = uieditfield(tb, 'text', 'Editable', 'off', ...
@@ -42,8 +42,12 @@ obj.SaveMappingButton = uibutton(tb, 'Text', 'Save mapping...', ...
     'Tooltip', 'Save this chain to the bank''s mappings folder.', ...
     'ButtonPushedFcn', @(~, ~) obj.onSaveMapping(false));
 obj.ExportButton = uibutton(tb, 'Text', 'Export Kilosort4 probe .json...', ...
-    'Tooltip', 'Write the probe map (chanMap = each site''s 0-based recording row) and its .chanmap.json sidecar.', ...
+    'Tooltip', 'Write the probe map (chanMap = each site''s 0-based recording row) and its .chanmap.json sidecar to a file you choose.', ...
     'ButtonPushedFcn', @(~, ~) obj.onExportKS4());
+obj.SaveToProbeFolderButton = uibutton(tb, 'Text', 'Save to probe folder', ...
+    'Tooltip', ['Save the probe for the pipeline app: write the Kilosort4 probe map and its .chanmap.json sidecar ' ...
+    'into the pipeline app''s probe folder, no file dialog. Its Probe tab lists the new probe and selects it.'], ...
+    'ButtonPushedFcn', @(~, ~) obj.onSaveToProbeFolder());
 
 % ---------------------------------------------------------------- main
 main = uigridlayout(outer, [1 2]);
@@ -220,7 +224,7 @@ obj.ProblemsLabel.Layout.Row = 4; obj.ProblemsLabel.Layout.Column = [1 2];
 obj.StatusLabel = uilabel(outer, 'Text', 'Ready.');
 
 styleButton(findall(obj.Fig, 'Type', 'uibutton'));
-styleButton(obj.ExportButton, 'primary');
+styleButton(obj.SaveToProbeFolderButton, 'primary');
 styleButton(obj.SaveMappingButton, 'confirm');
 end
 
@@ -232,7 +236,8 @@ uimenu(fm, 'Text', 'New mapping', 'MenuSelectedFcn', @(~, ~) obj.onNewMapping())
 uimenu(fm, 'Text', 'Open mapping...', 'MenuSelectedFcn', @(~, ~) obj.onLoadMapping());
 uimenu(fm, 'Text', 'Save mapping', 'Separator', 'on', 'MenuSelectedFcn', @(~, ~) obj.onSaveMapping(false));
 uimenu(fm, 'Text', 'Save mapping as...', 'MenuSelectedFcn', @(~, ~) obj.onSaveMapping(true));
-uimenu(fm, 'Text', 'Export Kilosort4 probe .json...', 'Separator', 'on', 'MenuSelectedFcn', @(~, ~) obj.onExportKS4());
+uimenu(fm, 'Text', 'Save to probe folder', 'Separator', 'on', 'MenuSelectedFcn', @(~, ~) obj.onSaveToProbeFolder());
+uimenu(fm, 'Text', 'Export Kilosort4 probe .json...', 'MenuSelectedFcn', @(~, ~) obj.onExportKS4());
 uimenu(fm, 'Text', 'Export CSV...', 'MenuSelectedFcn', @(~, ~) obj.onExportCSV());
 uimenu(fm, 'Text', 'Close', 'Separator', 'on', 'MenuSelectedFcn', @(~, ~) obj.onClose());
 

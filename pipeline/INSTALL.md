@@ -26,6 +26,8 @@ steps can run before Python is installed.
 | NVIDIA GPU + driver | Kilosort4 runs dramatically faster on GPU | Recommended, not required |
 | `phy` conda env (phy) | Manual curation of sorting results | Optional |
 | A Python with pynwb and nwbinspector | The NWB export (`Export.Formats` `nwb`, `EphysDataset.exportNWB`) | Only for the NWB export |
+| [iCSD](https://github.com/dstolz/iCSD) (bundled in `toolboxes/iCSD`) | The current source density of the Signals step with an iCSD method (the default, *iCSD spline*) | Only for the CSD; nothing to install |
+| A Python with numpy, scipy and [kcsd](https://github.com/Neuroinflab/kCSD-python) | The current source density with *kCSD* (Signals tab, CSD tab) | Only for kCSD |
 | [FieldTrip](https://www.fieldtriptoolbox.org/) on the MATLAB path | Validates the dataset browser's FieldTrip structures; analyzing them | Optional |
 | [Chronux](http://chronux.org) (bundled in `toolboxes/chronux`) | The analysis app's spectral panels; the dataset browser's Chronux connector | Optional |
 | [Picard](https://github.com/pierreablin/picard) (bundled in `toolboxes/picard_matlab`) | ICA denoising with its default method, `Picard` (`ICA.Method`); the `RICA` method needs only MATLAB's Statistics and Machine Learning Toolbox | Optional |
@@ -185,6 +187,28 @@ Known to work: pynwb 4.2.0, hdmf 6.2.0, nwbinspector 0.7.2, h5py 3.16.0,
 numpy 2.4.6 (Python 3.11). On the Export tab, set **Python (NWB)** to that
 env's `python.exe` (`Export.NWB.PythonExe`). Left blank, the Sorting tab's
 Python is used.
+
+### (Optional) kCSD-python, for the CSD's kCSD method
+
+The Signals step's current source density (the **CSD** tab) has five methods.
+The four iCSD methods run in MATLAB with the iCSD toolbox that comes with this
+repository in `toolboxes/iCSD`: nothing to install. **kCSD** runs in Python
+with the kCSD-python package, which does not come with it. Install it in an
+env of its own, or in one you have (from Anaconda Prompt):
+
+```bat
+conda create -n kcsd python=3.11 -y
+conda activate kcsd
+pip install numpy scipy kcsd
+```
+
+(Or `pip install -e <your kCSD-python checkout>`.) Then, on the Signals tab's
+**CSD** tab, under **kCSD-python on this computer**, set **Python** to that
+env's `python.exe`, and **kCSD folder** to the checkout if you did not
+install the package. Both are settings of this computer: they are not saved
+in the config. Left blank, the app looks for them (an environment variable
+`KCSD_PYTHON`, MATLAB's `pyenv`, a miniconda3 or anaconda3 install, the PATH;
+a `kCSD-python` folder beside this repository).
 
 ### (Optional) Picard, for ICA denoising
 

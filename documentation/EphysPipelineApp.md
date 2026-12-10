@@ -182,7 +182,7 @@ The tabs, in workflow order:
 | [Probe](#probe) | pick probe maps, assign them, exclude bad channels |
 | [Artifacts](#artifacts) | set the common reference, set up and preview automatic artifact detection, mark manual periods |
 | [Sorting](#sorting) | configure Kilosort4, associate sorted output, open phy |
-| [Signals](#signals) | derive LFP / MUA / SPIKE / AUX signals |
+| [Signals](#signals) | derive LFP / MUA / SPIKE / AUX / CSD signals |
 | [Spikes](#spikes) | detect spikes by threshold |
 | [Export](#export) | write an NWB 2 file |
 | [Analysis](#analysis) | run an analysis config from the analysis app over the selected datasets: its figures and report |
@@ -244,6 +244,7 @@ and this page calls it by that name:
 | **Previous** and **Next** (`<` and `>`) | each Dataset box, the Artifacts plot's artifact stepper, the Visualize plot's event stepper |
 | **Page back**, **Page forward**, **Zoom in**, **Zoom out**, **Taller**, **Shorter**, **Auto scale**, **Reset view** | the toolbar above the Visualize plot |
 | **?** | the Artifacts and Visualize plots' help |
+| **Hide controls** / **Show controls** (an arrow up to a line / down from it) | the Artifacts and Visualize plots: at the right end of the controls above the plot, and beside the note above the plot while they are hidden |
 
 The icons are `analysis/icons/buttons/<name>.svg` (`buttonIcon`), shared
 with the analysis app.
@@ -286,7 +287,7 @@ copy and what is missing (no behavior file, no sorted units, ...).
 | Choice | Copies |
 | --- | --- |
 | always | `<Name>_manifest.json`, `<Name>_behavior.mat`, `<Name>_favorites.json` (when the dataset has stars), and the smallest extract file (the digital events are in it) |
-| Signal files | the extract files holding LFP, MUA, SPIKE and / or AUX (a file with several is copied once). Default: LFP, MUA and AUX |
+| Signal files | the extract files holding LFP, MUA, SPIKE, AUX and / or CSD (a box each; a file with several is copied once). Default: LFP, MUA, AUX and CSD. A dataset without one of the AUX or CSD files is copied without it, the note saying *no AUX file* or *no CSD file* (a preference saved earlier keeps its boxes) |
 | Detected spikes | `<Name>_spikes.mat`, for figures that observe or read detected spikes |
 | Sorted units | *Essential files* (default): spike times, clusters and templates, the channel files, `params.py`, `settings.json` and the `cluster_*.tsv` tables, without the large feature files; *Whole folder*; or *None* |
 | Sorted binary | the `.bin` / `temp_wh.dat` the sort read (large). Without it the unit waveforms are drawn from the templates |
@@ -517,16 +518,31 @@ different PCs and clocks):
 
 | Artifact | Source path |
 | --- | --- |
-| ePsych behavior file | `<ePsych root>/<SUBJ>/<SUBJ>_<yyMMdd>T<HHmmss>.mat` |
+| ePsych behavior file | `<ePsych root>/<SUBJ>/<name>.mat`, e.g. `SUBJ-ID-1026_03-Jan-2026_4Hr.mat` |
 | Intan RHX recording folder | `<recording root>/<SUBJ>/<SUBJ>_<yyMMdd>_<HHmmss>/` |
 | Open Ephys GUI session folder | `<recording root>/<SUBJ>/<SUBJ>_<yyyy-MM-dd>_<HH-mm-ss>[<appended text>]/` (holding `Record Node <id>`) |
 | TDT Synapse block | `<recording root>/<SUBJ>/<SUBJ>-<yyMMdd>-<HHmmss>/` (a tank named by the subject, holding the block's `.tsq` / `.tev`) |
 
-A recording folder is recognized by its name (the name patterns
-`{SubjectID}_{Date:yyMMdd}_{Time:HHmmss}`,
+An ePsych file's start time is read from the file (`Info.StartTime`), since
+ePsych names its files by the day only; a file named
+`<SUBJ>_<yyMMdd>T<HHmmss>.mat` starts at the time in its name instead. A
+`.mat` in the subject's folder that is not an ePsych session, belongs to
+another subject (`Info.Name`) or has no start time is skipped, and the log
+says why. A file last written before the days asked for is not read: it
+started before them. When the ePsych root has no folder for the subject, the
+files named `<SUBJ>_*.mat` directly in the root are used.
+
+A recording folder is recognized by its name, with the subject ID matched
+exactly: first by the **Name pattern** (the [Project](#project) tab's, shown
+on this tab too; so
+`{SubjectID}_*_{Date:yyMMdd}_{Time:HHmmss}` finds
+`SUBJ-ID-1026_Psychometric_251231_113438`), then by the formats' own
+patterns `{SubjectID}_{Date:yyMMdd}_{Time:HHmmss}`,
 `{SubjectID}_{Date:yyyy-MM-dd}_{Time:HH-mm-ss}*` and
-`{SubjectID}-{Date:yyMMdd}-{Time:HHmmss}` (TDT), with the subject ID matched
-exactly), and read by whichever reader claims it. A session is copied to
+`{SubjectID}-{Date:yyMMdd}-{Time:HHmmss}` (TDT). A Name pattern without a
+`SubjectID`, `Date` and `Time` is left out, and the log says so. A folder
+that matches none is skipped, and the log names the patterns tried. The
+folder is read by whichever reader claims it. A session is copied to
 `<Destination>/<SUBJ>/<recording folder name>/`: the recording folder's
 whole contents (for Open Ephys, the Record Nodes and everything under them),
 the ePsych file under its original name,
@@ -569,6 +585,7 @@ only with `IncludeUnpaired=true`, never copies an ambiguous row, and with
 | --- | --- |
 | Subject ID, From, To | the subjects and an inclusive range of days (To blank = one day). **Subject ID** takes one or more IDs and patterns separated by spaces or commas. An ID is matched exactly: `SUBJ-ID-125` never matches `SUBJ-ID-1255_...`. In a pattern `*` stands for any run of characters and `?` for any one character, matched against the whole names of the subject folders under the roots (case sensitive, as the file names are): `SUBJ-ID-12*` is `SUBJ-ID-120`, `SUBJ-ID-1255`, ..., `SUBJ-ID-12?` only the 10-character ones. Blank (or `*`) is every subject, i.e. every folder directly under the ePsych root and the recording roots. Each subject is paired on its own, and the table lists one subject after another |
 | ePsych root, Recording roots, Destination | defaults `S:/RIG3_Backup_2025/epsych_files/Data`, `S:/RIG3_Backup_2025/intan_files/Data`, `D:/EPHYS`. **Recording roots** is a list separated by `;` (e.g. an Intan share and an Open Ephys share); its **Browse** (the folder button) adds a folder to the list. Each box is an editable drop-down: type a folder or pick one of the last 10 entered in that box (typed, picked or browsed to; newest first, each folder once whatever its case or slashes; for Recording roots, whole `;` lists). **Forget...** opens that box's list to remove entries from it (the box keeps what it shows, and no folder is touched). The lists are kept with the other Copy tab preferences |
+| Name pattern | the Project tab's [Name pattern](#name-pattern-and-token-columns), shown here too: one setting, saved with the config (not a Copy tab preference), so editing it on either tab changes both. **Find sessions** matches recording folder names with it first, then with the formats' own names (above); **Save schedule** saves it with the schedule |
 | Max lead (min), Max lag (min) | an ePsych file is a candidate for a recording when it starts no more than *lead* before it (default 10) and no more than *lag* after it (default 2, for clock skew) |
 | Ambiguity margin (s) | default 30; see below |
 | Min duration (min) | default 2. A recording shorter than this is never paired; see below. 0 pairs every recording |
@@ -811,8 +828,9 @@ MATLAB has to be open, so sessions keep arriving in the destination for as long
 as the computer is on.
 
 A schedule copies with the roots, destination, pairing options, **Verify** and
-**If it exists** above, as they are when it is saved. The panel holds only what
-is its own:
+**If it exists** above, and the Project tab's **Name pattern**, as they are
+when it is saved: after changing the Name pattern, save the schedule again.
+The panel holds only what is its own:
 
 | Control | Meaning |
 | --- | --- |
@@ -1050,6 +1068,9 @@ else itself; the whole name must match
 ([syntax](EphysPipeline.md#dataset-name-tokens)). Fixed text belongs in the
 pattern: `SUBJ-ID-{SubjectID}_{Date:yyMMdd}_{Time:HHmmss}` gives
 `SubjectID = 1255` for that name, the default `SUBJ-ID-1255`.
+
+The [Copy](#copy) tab shows the same **Name pattern**: editing it on either
+tab changes both, and **Find sessions** finds recording folders named by it.
 
 The tokens are used in two places:
 
@@ -1544,7 +1565,9 @@ A probe map is a Kilosort4 probe `.json`
 - **Probe folder** + **Browse** + **Refresh** (the folder and the circling
   arrows after the field) list every probe `*.json` in the folder (not recursive; a probe's `<probe>.ks4.json` parameter file and
   `<probe>.chanmap.json` channel-map sidecar are not listed). The folder is a
-  preference (`ProbeFolder`). The **probe table** shows Probe, Ch, Shanks,
+  preference (`ProbeFolder`), and it is read again each time the tab is shown,
+  so a probe saved there since (by a channel mapper opened on its own, or by
+  hand) is listed; the selected probe stays selected. The **probe table** shows Probe, Ch, Shanks,
   Depth (µm, the span of `yc`) and Notes; the Notes cell is editable and
   written back into the file, where only the `notes` text changes.
 - **Probe info** shows the file, `n_chan`, `chanMap` length, shank count,
@@ -1554,7 +1577,14 @@ A probe map is a Kilosort4 probe `.json`
   read the probe (`probeMapProblems`: no `kcoords`, an extra list, ...), the
   check line says why in red instead; `runKilosort` refuses the probe with the
   same reasons.
-- The **preview plot** shows sites by shank; excluded sites are gray `x`.
+- The **preview plot** draws the probe as the ICA and Local reference windows
+  do: each shank as a body with a tip, named under it (`Shank 1`), and each
+  site as a dot colored by its `kcoords` group. When the probe has more than
+  one group, a shank whose sites are all in one group is tinted that group's
+  color. The active dataset's excluded channels are white, crossed out with a
+  gray `x`; the check line above counts them. Sites the map marks as not
+  connected are left out, and a map that cannot be drawn says why in the
+  plot's place.
   **Show channel numbers** labels each site with its 1-based channel.
   **Show kcoords** labels each site with its `kcoords` group (`k1`), or
   `12 (k1)` with the channel number when both are ticked.
@@ -1569,9 +1599,11 @@ A probe map is a Kilosort4 probe `.json`
   [`ChannelMapperApp`](ChannelMapperApp.md). It follows each site of a probe
   design through its package (NeuroNexus H32, H64LP ...) and headstage (Intan
   RHD2132, RHD2164 ...) to its recording row. It shows the map as a table you
-  can copy and as pictures of the mated connectors, and exports the Kilosort4
-  probe `.json` into this folder. Recording rows can come from the active
-  dataset's channel numbers.
+  can copy and as pictures of the mated connectors. Its **Save to probe
+  folder** writes the Kilosort4 probe `.json` (and its `.chanmap.json`
+  sidecar) into this folder, no file dialog: the probe table lists the new
+  probe at once and selects it, and the status bar says so. Recording rows
+  can come from the active dataset's channel numbers.
 
 ### Assigning probes
 
@@ -1644,7 +1676,7 @@ downstream depends on probeinterface. The designer runs
 
 Artifact periods are stretches of a recording that the steps leave out:
 Sorting erases them in the `.bin` Kilosort4 sorts, Signals in the data it
-derives LFP / MUA / SPIKE from, and Spikes rejects the events inside them or
+derives LFP / MUA / SPIKE / CSD from, and Spikes rejects the events inside them or
 erases them before detection ([In a run](#in-a-run)). The recording files are
 never changed. A period comes from one of two sources:
 
@@ -1787,12 +1819,12 @@ outside the tabs.
 | Method, Threshold, RMS window, Stitch gap, Pad, Min channels | `Artifacts.Method`, `Threshold`, `RmsWindowMs`, `MergeGapMs`, `PadMs`, `MinChannels` |
 | High-pass before detecting, High-pass (Hz) | `Artifacts.Filter`, and `FilterCutoff`: a high-pass filter's cut-off, or a band-pass filter's lower edge. `FilterType`, `FilterOrder` and a band's upper edge have no control and keep the config's values; with a low-pass filter (a config written by hand or by a script) the field is off. They apply to runs as well as the preview |
 | Erase with: *Gaussian noise (recording level)* / *Zeros* | `Artifacts.Fill` (`"noise"` / `"zero"`): what replaces the artifact samples, manual periods included. Noise by default - Kilosort4 reads a block of zeros across every channel as a signal discontinuity. Each period becomes a straight line between the signal's levels on either side plus that noise; its level is measured on up to 16 chunks spread over the recording, above `Artifacts.NoiseBandHz` (300 Hz), and `Artifacts.NoiseSeed` makes a rerun repeat; neither has a control here |
-| Erase in sorting (in the .bin the selected sorter sorts) / Apply in spike detection (reject or erase: Spikes tab) / Erase in the signals (LFP / MUA / SPIKE, before filtering) | `Artifacts.ApplyToSorting`, `ApplyToSpikes`, `ApplyToSignals`: whether the detected artifacts reach those steps (manual periods always do). The signals take any periods only while the Signals tab's *Erase the artifact periods first* is ticked, and spike detection only while the Spikes tab's *Artifact periods* does not ignore them |
+| Erase in sorting (in the .bin the selected sorter sorts) / Apply in spike detection (reject or erase: Spikes tab) / Erase in the signals (LFP / MUA / SPIKE / CSD, before filtering) | `Artifacts.ApplyToSorting`, `ApplyToSpikes`, `ApplyToSignals`: whether the detected artifacts reach those steps (manual periods always do). The signals take any periods only while the Signals tab's *Erase the artifact periods first* is ticked, and spike detection only while the Spikes tab's *Artifact periods* does not ignore them |
 | Cache intervals | `Artifacts.CacheIntervals` (`<Name>_artifacts.json`) |
 | Order channels by probe layout | display only, not saved: the viewer's lanes and the per-channel table in probe order (below). Needs a probe (the dataset's, else the config's default probe), and is ticked by default when there is one |
 | Dataset (above the tabs) | the active dataset, the same choice as the Dataset menu and the other tabs' Dataset boxes |
 | **Detect / Preview** | `analyzeArtifacts` over the active dataset (streamed, read-only; on the process pool when the Run tab's **Parallel** box is ticked): summary + per-channel table, and the detected artifacts in the viewer. With ICA on, the model is worked out first; if that replaces the model an open **ICA components...** window shows (an ICA setting changed), the window is closed, its unsaved ticks dropped, and the status bar says so |
-| Detected artifacts: **<** / number / **>**, Go to (s), Context (ms), Channels, **Shanks** (with **All**), Color by shank, **Filter** with High-pass (Hz) and Low-pass (Hz), Scale; then the plot's buttons in a row of their own: **Measure**, **Shade artifacts**, **Reset view**, **?** | the artifact viewer (display only, below) |
+| Detected artifacts: **<** / number / **>**, Go to (s), Context (ms), Channels, **Shanks** (with **All**), Color by shank, **Filter** with High-pass (Hz) and Low-pass (Hz), Scale; then the plot's buttons in a row of their own: **Measure**, **Shade artifacts**, **Reset view**, **?**, **Hide controls** | the artifact viewer (display only, below). **Hide controls** (or H over the plot) folds every row above the plot away, so that the plot takes their height; **Show controls**, then at the right of the note above the plot, brings them back. Not saved |
 | **ICA**, **Follow component**, **Heatmap**, **Traces on top** (the row above the plot, under Channels / Shanks) | the viewer's ICA view and heatmap (display only; the *ICA* list and *Follow component* are kept between sessions, and so are *Heatmap* and *Traces on top*; *ICA and the heatmap*, below) |
 | **Events**, **Lines** (at the right of the Scale row, under it) | display only: the dataset's digital lines on the plot, as on the Visualize tab; **Events** is kept between sessions (*Digital lines*, below) |
 | The strip under the plot | display only: the whole recording, with lines that show where ICA is active; a click shows that time in the plot (*The whole recording*, below) |
@@ -1880,10 +1912,14 @@ the full height: **?** (at the right end of the row of buttons above the plot) s
 lists the mouse and keys (below), and the **Shanks** buttons name the shanks'
 colors (*Probe layout*, below). **Scale** fits the lanes to the whole window, or to the
 kept signal: six robust SDs of the signal outside the artifacts (at most the whole
-window's fit), so the artifact and any leftover of it are clipped and you can
-check that none of it is left on either side. **Manual** takes the lane spacing typed in **Lanes
+window's fit), so the lanes are scaled to the clean signal and you can
+check that none of the artifact is left on either side. **Manual** takes the lane spacing typed in **Lanes
 (uV)**; otherwise that field shows the spacing drawn, and typing in it switches
-to Manual (0 goes back to fitting). Every built-in reader reads just the
+to Manual (0 goes back to fitting). Values larger than the lanes cross into the
+neighboring lanes. **Clip to lanes** (beside **Lanes**, off by default) cuts
+each lane's signal at the lane's edges instead, so a large artifact stays in
+its lane; the y-axis label then says *larger values clipped*. It does not apply
+to a heatmap drawn alone. Every built-in reader reads just the
 window shown (an Intan traditional file block by block); a third-party reader
 without random access reads the chunk that holds the artifact once and keeps
 it while you step through that chunk's artifacts. A new active dataset clears
@@ -2085,6 +2121,7 @@ here, through the recording there.
 | S, **Shade artifacts** | shading on / off |
 | I | **ICA** flips between *Original (no ICA)* and the ICA view shown before it |
 | R, **Reset view** | show the whole window at the Scale fit |
+| H, **Hide controls** / **Show controls** | fold the controls above the plot away, so that the plot takes their height, and bring them back |
 | Ctrl+drag | move the artifact's onset or offset (below) |
 | drag, click (with **Mark artifacts** on) | mark a manual period; remove the one clicked (below) |
 | M, **Measure** | Measure on / off |
@@ -2115,8 +2152,8 @@ and a redraw (a voltage key, the shading) goes over all of it, so a wide window
 redraws more slowly. The pans (drag, ← / →) stay inside the window read, and
 **Reset view** shows all of it.
 
-The y-axis label gives the lane spacing in µV and says when larger values are
-clipped. On other tabs the wheel and keys work
+The y-axis label gives the lane spacing in µV and, with **Clip to lanes**
+ticked, says when larger values are clipped. On other tabs the wheel and keys work
 as before (on the Visualize tab, its own shortcuts).
 
 **Moving a detected artifact's bounds.** Hold **Ctrl** with the pointer over
@@ -2516,7 +2553,7 @@ detection*, *Erase in the signals*) is ticked:
   worker of the process pool, so the next dataset's artifacts are found
   while it is written
   ([With the artifacts step](EphysPipeline.md#with-the-artifacts-step)).
-- **Signals** draws a straight line across each before LFP / MUA / SPIKE are
+- **Signals** draws a straight line across each before LFP / MUA / SPIKE / CSD are
   derived, and records them in every file, while the Signals tab's *Erase the
   artifact periods first* is ticked ([Signals](#signals)). The analysis and
   the EphysDatasetBrowser (its **Artifacts** selection) then leave out the epochs
@@ -2961,13 +2998,16 @@ parsed ([Kilosort4 parameters](#kilosort4-parameters)).
 
 ## Signals
 
-Derived LFP / MUA / SPIKE / AUX `.mat` files with `EphysDataset.toMat`
+Derived LFP / MUA / SPIKE / AUX / CSD `.mat` files with `EphysDataset.toMat`
 ([intan2matlab](intan2matlab.md)), `Signals.*`:
 
 - **LFP**: the local field potential, resampled to a low rate;
 - **MUA**: the multi-unit activity envelope;
 - **SPIKE**: the spike band;
-- **AUX**: the headstage's auxiliary (accelerometer) inputs, as recorded.
+- **AUX**: the headstage's auxiliary (accelerometer) inputs, as recorded;
+- **CSD**: the current source density along the probe's columns of sites,
+  estimated from potentials the step derives for it, in µA/mm³
+  ([CSD](#csd-current-source-density)).
 
 Every file also holds the digital-input events. The [Export](#export) step
 reads these files.
@@ -2979,12 +3019,15 @@ tab is open:
 
 - **Enable the Signals step**, and **Reset to defaults**, which puts every
   Signals setting back but this box.
-- **Compute**: LFP, MUA, SPIKE, AUX (accelerometer): `Signals.LFP` /
-  `MUA` / `SPIKE` / `AUX`, the signals the step derives. LFP is ticked by
-  default.
+- **Compute**: LFP, MUA, SPIKE, AUX (accelerometer), CSD: `Signals.LFP` /
+  `MUA` / `SPIKE` / `AUX` / `CSD`, the signals the step derives. LFP is ticked by
+  default. Ticking **CSD**, or changing a setting only the CSD uses, leaves
+  the LFP, MUA, SPIKE and AUX files up to date: the CSD file has a hash of its
+  own ([below](#csd-current-source-density)). With CSD off nothing differs: the
+  same files, the same option records.
 - **Overwrite existing**: one box per signal, `Signals.LFP_Overwrite` /
-  `MUA_Overwrite` / `SPIKE_Overwrite` / `AUX_Overwrite` (all off by
-  default). Off: an existing file of that signal is kept; on: it is written
+  `MUA_Overwrite` / `SPIKE_Overwrite` / `AUX_Overwrite` / `CSD_Overwrite` (all
+  off by default). Off: an existing file of that signal is kept; on: it is written
   again. A box is live only while its signal is computed. With one file per
   signal type (the **Output** tab), each signal's box decides its own file:
   with LFP's ticked and MUA's not, a run replaces `<Name>_extract_LFP.mat`,
@@ -2995,17 +3038,17 @@ tab is open:
   is replaced when any computed signal's box is ticked. A line under the
   boxes sums it up, e.g. *Computes LFP, MUA. Existing files: LFP replaced;
   MUA kept.* A config saved before the per-signal boxes, with
-  `"Overwrite": true`, opens with all four ticked.
+  `"Overwrite": true`, opens with every signal's box ticked.
 
 Below them, one tab per signal type, then the settings they share. A
 signal's tab is titled *LFP (off)* while it is not computed, and its fields
 are on only while it is ([Processing](#processing)).
 
-- **LFP**, **MUA**, **SPIKE**: what the signal is, then, under *Before
+- **LFP**, **MUA**, **SPIKE**, **CSD**: what the signal is, then, under *Before
   deriving*, its two ticks for what is taken out first:
   - **Common reference: Subtract it from the &lt;TYPE&gt;**:
-    `Signals.LFP_Reference` / `MUA_Reference` / `SPIKE_Reference` (off / on /
-    on by default), whether the common reference (the config's `Reference`
+    `Signals.LFP_Reference` / `MUA_Reference` / `SPIKE_Reference` /
+    `CSD_Reference` (off / on / on / off by default), whether the common reference (the config's `Reference`
     section, set on the Artifacts tab's **Reference** tab: CAR or CMR) is
     subtracted from this signal, once, before it is derived. It
     suits MUA and SPIKE, which it rids of the noise every channel shares; the
@@ -3014,7 +3057,7 @@ are on only while it is ([Processing](#processing)).
     *None*. Every file records what its signal took
     (`info.<TYPE>.reference`).
   - **ICA denoising: Remove the chosen components from the &lt;TYPE&gt;**:
-    `Signals.LFP_ICA` / `MUA_ICA` / `SPIKE_ICA` (on by default), whether the
+    `Signals.LFP_ICA` / `MUA_ICA` / `SPIKE_ICA` / `CSD_ICA` (on by default), whether the
     ICA denoising of the Artifacts tab's ICA tab takes effect on this signal:
     the components chosen for each dataset are removed from the amplifier
     data first, as stored, before the common reference and before the signal
@@ -3030,13 +3073,13 @@ are on only while it is ([Processing](#processing)).
 
   Then the signal's own settings: LFP `LFP_Fs`, high-pass, low-pass, notch +
   width; MUA `MUA_Fs`, integration, band; SPIKE keep original rate /
-  `SPIKE_Fs`, band.
+  `SPIKE_Fs`, band; CSD, [below](#csd-current-source-density).
 - **AUX**: what it is. AUX has no settings: the reference, ICA denoising and
   the erasing of artifact periods leave it as recorded.
 - **Channels & artifacts**, what every signal shares:
   - **Erase the artifact periods first (a line across each), and record them
     in every file**: `Signals.BlankArtifacts` (on by default). Before LFP /
-    MUA / SPIKE are derived, the dataset's artifact periods (the manual ones,
+    MUA / SPIKE / CSD are derived, the dataset's artifact periods (the manual ones,
     plus the automatic detection when the Artifacts tab's *Erase in the
     signals* is ticked) become a straight line between the levels on either
     side, so no filter or resampler spreads an artifact into the samples
@@ -3058,12 +3101,15 @@ are on only while it is ([Processing](#processing)).
   - The tab's note gives the order: ICA denoising (the signals ticked for
     it, while it is on) → keep channels → common reference, CAR / CMR
     (the signals ticked for it; taken over every channel) → erase artifact
-    periods → LFP (resample, then filters) / MUA / SPIKE → interpolate bad
-    channels → remap.
+    periods → LFP (resample, then filters) / MUA / SPIKE / the CSD's potentials
+    (resample, then filters) → interpolate bad channels (LFP / MUA / SPIKE; the
+    CSD leaves a bad channel's potentials out and, on the electrode sites,
+    estimates its site from the good ones) → estimate the CSD from its
+    potentials → remap (LFP / MUA / SPIKE only).
 - **Output**: folder (blank = the dataset's output folder), suffix
   (`_extract`), MAT version (`-v7.3`, any size, or `-v7`, under 2 GB per
   variable), **one file per signal type** (on by default:
-  `<Name>_extract_LFP.mat`, `_MUA.mat`, `_SPIKE.mat`, `_AUX.mat`; one plan /
+  `<Name>_extract_LFP.mat`, `_MUA.mat`, `_SPIKE.mat`, `_AUX.mat`, `_CSD.mat`; one plan /
   result row per file. Off: one `<Name>_extract.mat` holding every signal).
 - Bad channels are interpolated from the probe geometry (the dataset's
   probe, else the config's default): each is replaced by the
@@ -3079,9 +3125,15 @@ are on only while it is ([Processing](#processing)).
   (the dataset's subject ID and the day it was recorded), **Output file**,
   **Status** (`ready`, `exists: skip`, `exists: overwrite`, `exists: up to
   date`, `skip: no aux inputs recorded` for the `_AUX` file of a recording an
-  earlier run found without aux inputs, `no recording files`,
+  earlier run found without aux inputs, `skip: no probe column for CSD` for
+  the `_CSD` file of a recording whose probe gives it no column ([CSD](#csd-current-source-density)),
+  `no recording files`,
   `error: ...` for a setting that cannot apply to the
-  dataset, which blocks the run) and **Note**. It is planned again on every edit while the
+  dataset, such as `error: CSD_Fs above the recording rate`, which blocks the run) and **Note**. A cell shows one line, so a line under the
+  table repeats the selected row's dataset, status and note in full (the CSD's notes
+  can be long). **Output file** is 100 px wide, **Status** fits its text and
+  **Note** takes the rest; the Run tab's results table uses the same widths.
+  It is planned again on every edit while the
   tab is shown; **Refresh plan** does it by hand. **Run this step** runs
   `EphysPipeline.runSignals` on the Run tab.
 
@@ -3093,6 +3145,7 @@ are on only while it is ([Processing](#processing)).
 | MUA | `MUA_Fs` 2000 Hz, integration 1000 Hz, band 300–5000 Hz | after Lakatos et al. (2005): 4th-order Butterworth band-pass, rectified, then a 4th-order Butterworth low-pass at the integration frequency (at most `MUA_Fs / 2`), both zero-phase at the recording rate, then resampled to `MUA_Fs` |
 | SPIKE | the recording rate kept (else `SPIKE_Fs`, 20000 Hz), band 300–5000 Hz | resampled to `SPIKE_Fs` unless the rate is kept, then a 4th-order Butterworth band-pass (zero-phase) |
 | AUX | none | the auxiliary inputs as recorded, in volts at their own rate. A recording without them writes none, with a warning |
+| CSD | `CSD_Fs` 1000 Hz, filters as the LFP's (each off); `spline` at the electrode sites | potentials resampled to `CSD_Fs` and filtered like the LFP's, zero-phase, at that rate; then one linear estimator per column of the probe's sites (the iCSD toolbox, or kCSD-python) applied to the whole session: µA/mm³, positive = source. The potentials are not kept. A probe without a column of 3 or more sites writes none, with a warning |
 
 - **Notch** takes a list, such as `60, 120, 180`. Each notch must fit inside
   (0, `LFP_Fs`/2): `f − width/2 > 0` and `f + width/2 < LFP_Fs/2`. The width
@@ -3111,17 +3164,137 @@ are on only while it is ([Processing](#processing)).
 
 The full processing order and options are in [intan2matlab](intan2matlab.md).
 
+### CSD: current source density
+
+The CSD is the current flowing out of the tissue (a *source*, positive) or
+into it (a *sink*, negative), in µA/mm³, estimated along each column of
+sites of a shank: a shank's sites from the top down, a column needing 3 or
+more sites with positions on the probe
+([`laminarColumns`](../analysis/laminarColumns.m)). It is estimated over the
+whole session from potentials the step derives for it, with their own rate,
+filters, **Common reference** box and **ICA denoising** box, apart from the
+LFP tab's. Those potentials are not saved: the file holds the CSD. It has its
+own box under **Compute** and under **Overwrite existing**, its own tab and
+its own file, `<Name><Suffix>_CSD.mat`.
+
+The **CSD** tab has, from the top:
+
+| Group | Controls (config field) |
+| --- | --- |
+| Before deriving | **Common reference** (`CSD_Reference`, off) and **ICA denoising** (`CSD_ICA`, on), as the other signals' |
+| Potentials: rate and filters | `CSD_Fs` (1000 Hz), **High-pass** (`CSD_HighpassOn`, `CSD_HighpassHz` 1), **Low-pass** (`CSD_LowpassOn`, `CSD_LowpassHz` 300), **Notch** (`CSD_NotchOn`, `CSD_NotchHz` `"60"`, `CSD_NotchBW` 2): as the LFP's, 4th-order Butterworth and 2nd-order band-stop, zero-phase |
+| Estimate | **Method** (`CSD_Method`): *iCSD spline* `spline` (default), *iCSD delta source* `delta`, *iCSD step* `step`, *iCSD standard (second difference)* `standard`, or *kCSD* `kcsd`. **Layout** (`CSD_Layout`): *a depth profile per column* `1d` (default) or *(x, depth) over each shank* `2d` (kCSD only). **Shank columns** (`CSD_Columns`): *automatic* `auto` (one column per shank when no two of its sites share a depth, as on a staggered design, else one per x position), *one column per x position* `separate` or *one column per shank* `merged` (a depth profile only). **Depths** (`CSD_Grid`) with N (`CSD_StepUm`, 20): *at the electrode sites* `sites` (default), a point per site, or *every N um* `step`, a point every N µm from each column's top site down; N is at least 5 and at most the column's own spacing of sites (a larger N is that spacing) |
+| Tissue and smoothing (iCSD) | **Conductivity (S/m)** (`CSD_Cond`, 0.3; kCSD too), **Above (S/m)** (`CSD_CondTop`: the medium above the surface; blank = the tissue's; the step method takes one medium only), **Diameter (mm)** (`CSD_DiamMm`, 0.5; delta, step, spline), **Smoothing (mm)** (`CSD_SmoothMm`, 0.1, the Gaussian smoothing of spline and step; 0 = none), **3-point smoothing** (`CSD_ThreePoint`, on; delta and standard), **Vaknin end channels** (`CSD_Vaknin`, on: standard duplicates the end sites so it has a value at every site; off = the inner sites only), **Surface depth (mm)** (`CSD_SurfaceMm`: the top site's depth below the surface; blank = one spacing of the sites) |
+| kCSD | **R and lambda** (`CSD_KSelect`): *cross-validate on a sample* `cv` (default), *L-curve on a sample* `lcurve` or *fixed values* `fixed`. **R (mm)** (`CSD_KR`, 0.23) and **Lambda** (`CSD_KLambda`, 0) for fixed values. **R values (mm)** (`CSD_KRs`) and **Lambda values** (`CSD_KLambdas`): the lists tried, e.g. `0.1, 0.2, 0.4`; blank = 1, 2, 3, 4 and 6 times each column's spacing of sites, and kCSD's own lambdas. **Sample size** (`CSD_KSampleN`, 2000). **Thickness (mm)** (`CSD_KH`, 1), **Sources** (`CSD_KNSources`, 1000), **Source type** (`CSD_KSrcType`: `gauss`, `step`, `gauss_lim`) and **Extend (mm)** (`CSD_KExtMm`, 0: how far the estimate runs past the end sites, for *every N um*) |
+| kCSD-python on this computer | **kCSD folder** and **Python**, each with a Browse button: not in the config |
+
+A control is live only while the CSD is computed and only for the method that
+uses it; the others are grayed out (the iCSD settings for kCSD, the kCSD ones
+for iCSD, **Layout** for iCSD, **Step** for the sites grid).
+
+- **How the estimate is made.** Every method is linear in the potentials. For
+  each column the step builds one matrix from the method and its settings
+  (`csdEstimator`), then applies it to the whole session (`csdApply`). The
+  iCSD methods are those of the [iCSD toolbox](https://github.com/dstolz/iCSD)
+  (Pettersen et al. 2006), bundled in `toolboxes/iCSD`, so they need no setup.
+  kCSD (Potworowski et al. 2012) runs in Python. Its R and lambda are
+  chosen once per column, on `CSD_KSampleN` samples of the session evenly
+  spread outside the artifact periods, by leave-one-electrode-out
+  cross-validation or by the L-curve (blank lists: kCSD's own lambdas; the
+  L-curve's 20 are log-spaced from the smallest singular value of kCSD's kernel to the
+  standard deviation of its diagonal), or are the fixed values; the one estimator that results is applied to every
+  sample.
+- **kCSD-python on this computer.** Its folder and its Python are settings of
+  the computer, not of the config: the `AppPrefs` group `CSD`, keys
+  `KCSDFolder` (a kCSD-python checkout) and `KCSDPython` (the `python.exe`
+  that runs it), which the two fields on the tab write as you edit them.
+  Blank, the app looks for them ([the order](CSDEstimate.md#kcsdestimate)); a
+  Python with no kCSD stops the run with *No Python imports numpy, scipy and
+  kcsd*.
+- **Points.** The CSD's columns are points, not channels. On the *at the
+  electrode sites* grid there is a point per site, named by its channel's
+  label (channels at one site, within 1 µm, are averaged into one point
+  named `a+b`); on *every N um*, `sh<shank> z<depth µm>` (with ` x<x µm>`
+  when a shank has several columns or the layout is 2-D). The probe's own
+  coordinates, and the recording channel under each point of the sites grid,
+  are in the file ([Files on disk](file-formats.md#derived-signal-mat-ephysdatasettomat-the-signals-step)). The
+  channel remap does not apply to the CSD.
+- **Gaps.** A channel the step drops before the estimate (the dataset's bad
+  channels, **Manifest exclusions** on *drop*, a channel left out of **Keep amp
+  channels**) leaves a gap in its column. The delta, step and standard methods
+  need equally spaced sites and stop with an error that names the column
+  (`csdEstimator:NotUniform`) and the remedy: use *iCSD spline* or *kCSD*, which
+  take uneven spacing.
+- **Bad channels.** The potentials of a channel the step interpolates (**Bad
+  channels** *Manual list* or *Auto*, **Manifest exclusions** on *interpolate*)
+  are a mean of its neighbors' and never feed the CSD: that channel's input to
+  the estimator is zero. On the *at the electrode sites* grid its site is still
+  a point, estimated from the good sites (`E.columns(k).bad` lists the channels;
+  the manifest's `processing.signals.csd.bad_channels` too). *iCSD spline* and
+  *kCSD* do this; *delta*, *step* and *standard* stop with
+  `csdEstimator:BadChannel`, whose message names the column and the channels and
+  says to use *iCSD spline* or *kCSD*. A bad channel at the very top or bottom of
+  a column gets the spline model's boundary value (0), not a real estimate.
+  A column left with fewer than 3 good sites has no estimate: its channels are
+  in `info.CSD.skipped`.
+- **Which datasets.** The probe is the dataset's own, a probe rule's, or the
+  config's default. The plan and the run decide from the channels the run
+  keeps (**Keep amp channels**, dropped exclusions, the dataset's bad
+  channels) placed on that probe. One whose kept channels give no column writes
+  no `_CSD` file: its row says `skip: no probe column for CSD`, and the Note says
+  no probe file, a probe file that is not there, a probe that places none of
+  the channels, or no shank with a column of 3 or more channels with positions
+  (with the number kept, when not all). A `_CSD` file already there is kept, not
+  deleted, its Note saying it was made with other settings, and is never called
+  up to date. `CSD_Overwrite` does not change any of it, since the probe and the
+  channels decide. The run logs `the kept channels give the CSD no column on the
+  probe ...; CSD not written`, the file's result row is *skipped* (*no CSD: the
+  kept channels give it no column ...; nothing written*), `deriveSignals` warns
+  `EphysDataset:deriveSignals:NoCSD`, and the other files are written. With
+  one file for every signal the CSD is left out of it and the Note says so.
+- **A CSD that fails.** An error in the estimate (an iCSD method on a column with a
+  gap, no Python for kCSD) is the `_CSD` file's *error* row with the
+  estimator's message, the log says `[signals] <name>: CSD ERROR <message>; the
+  other signals are written`, and the other signals' files are written all the
+  same (with one file for every signal, it is written without the CSD, the row
+  saying *the CSD left out*). The CSD is derived only on a run that writes its
+  file (it feeds no other signal), except for that one combined file. From a
+  script, `deriveSignals` returns the error as its optional fourth output,
+  `csdError` (without it the error is raised), and `toMat` as `out.csdError`.
+- **Up to date.** The CSD file is stale on its own settings: the CSD's rate,
+  filters, reference and ICA ticks and the estimator's options, the settings
+  every signal shares (artifact erasing, the channels kept and bad, bad-channel
+  settings, line noise), the reference and ICA while they apply, the artifact
+  periods and the probe. The LFP, MUA, SPIKE and AUX files are stale on theirs
+  alone, so ticking CSD or changing a CSD-only setting turns none of them
+  stale, and a CSD file the step has just written reads `exists: up to date`
+  (`Processing.signals.csd_hash`). A setting every signal shares stales every
+  file; one file holding the CSD and the others is stale when either part is.
+- **Automatic bad channels** (**Bad channels** *Auto*) still need the LFP
+  ticked, as before.
+- **Seen in** the Visualize tab (*Show*: *CSD*), the Diagram tab (a CSD
+  branch with no bad-channel interpolation box, and an *Estimate the CSD* box that
+  says what happens to bad channels: their potentials are left out and never
+  interpolated; a column with one stops with an error for *delta*, *step* and
+  *standard* (use *spline* or *kCSD*), and with *at the electrode sites* the
+  site is still a point, estimated from the good sites), the manifest viewer's
+  Flow chart (the Signals card's CSD rows, [there](ManifestViewerApp.md#flow-chart)), the Export step (an NWB
+  `CSD`), the [analysis app](EphysFigGenApp.md) (a CSD column, layers and
+  heat maps) and the [dataset browser](EphysDatasetBrowser.md) (a **CSD** data
+  box).
+
 ### The files
 
 Each `<Name>_extract_<TYPE>.mat` holds `Y` (the signal,
-`[nSamples x nChannels]` single, as `Y.LFP`, `Y.MUA`, ...), `events` (one
+`[nSamples x nChannels]` single, as `Y.LFP`, `Y.MUA`, ...; `Y.CSD` is
+`[nSamples x nPoints]`, µA/mm³), `events` (one
 field per digital line: `[k x 2]` onset / offset times, seconds), `info` (the channel
 labels, the recording rate, each signal's rate, filters, sample count and
 common reference, and `info.artifacts`, the periods erased) and `conversion`
 (provenance). Row k of a signal is at `(k − 1) / Fs`. See the
 [file format](file-formats.md#derived-signal-mat-ephysdatasettomat-the-signals-step).
 
-<!-- wiki: Load them with [`DatasetOutputs`](Loading-Outputs): `out.LFP`, `out.MUA`, `out.AUX`. -->
+<!-- wiki: Load them with [`DatasetOutputs`](Loading-Outputs): `out.LFP`, `out.MUA`, `out.AUX`, `out.CSD`. -->
 
 ### Signals from a script
 
@@ -3129,7 +3302,13 @@ common reference, and `info.artifacts`, the periods erased) and `conversion`
 ds  = EphysDataset("D:\EPHYS\SUBJ-ID-1255\SUBJ-ID-1255_260908_103949");
 [Y, events, info] = ds.deriveSignals(dataTypeOut=["LFP" "MUA"], LFP_Fs=1000, LFP_NotchHz=60);
 out = ds.toMat(SeparateFiles=true, SignalOptions=struct('dataTypeOut', ["LFP" "AUX"]));
+% the current source density along the probe's columns, at the electrode sites (iCSD spline)
+[Y, ~, info] = ds.deriveSignals(dataTypeOut="CSD", csd=struct('Method', "spline", 'Grid', "sites"));
 ```
+
+`Y.CSD` is `[nSamples x nPoints]`, µA/mm³; the points are `info.CSD.labels` and `info.CSD.points`. `csd` takes
+the config's `CSD_` settings without the prefix ([`csdOptions`](CSDEstimate.md#estimating-a-csd-from-a-script)),
+and a run without a probe that gives a column warns `EphysDataset:deriveSignals:NoCSD` and returns an empty `Y.CSD`.
 
 `intan2matlab(folder, ...)` runs the same processing as a function of its
 own.
@@ -3250,8 +3429,11 @@ matches the [name pattern](#name-pattern-and-token-columns).
   **Check with nwbinspector**. Anything left blank is not written, and
   nwbinspector reports a subject without species, sex or age.
 - What to include: signals (`Export.Signals`, e.g. `LFP, MUA`; blank = every
-  signal in the extract: LFP, MUA, SPIKE, AUX), sorted units (+ groups, `good,
-  mua` by default) and digital-input events.
+  signal in the extract: LFP, MUA, SPIKE, AUX, CSD), sorted units (+ groups, `good,
+  mua` by default) and digital-input events. The CSD goes in as a time series
+  of its own, in µA/mm³, with a table of its points ([EphysDataset → NWB](EphysDataset.md#neurodata-without-borders-nwb)).
+  Named with other signals for a dataset that has no CSD, it is left out
+  with a warning (`EphysDataset:exportNWB:NoCSD`); named alone, it is an error.
 - Output folder and overwrite; **Run this step** runs
   `EphysPipeline.runExport`.
 - The targets table lists one row per dataset (step `export:nwb`) with the
@@ -3425,7 +3607,7 @@ top-down from its own colored step box to the files it writes:
 - **Sorting**, **Signals** and **Spikes** hang from those artifact periods
   when they erase them from the recording before reading it: Sorting always
   (the `.bin`), Signals while `Signals.BlankArtifacts` is on (the amplifier
-  data LFP / MUA / SPIKE are derived from), Spikes while
+  data LFP / MUA / SPIKE / CSD are derived from), Spikes while
   `Spikes.ArtifactMode` is `"erase"` (the trace it detects on). Otherwise
   they hang from the common reference. Sorting: the blanked artifact
   periods (noise-filled or zeroed), the `.bin` write, the probe map
@@ -3445,7 +3627,10 @@ top-down from its own colored step box to the files it writes:
   common reference (*common CMR referenced*) or not (*as recorded (no common reference)*); the AUX and digital-event branches hang from the read
   beside the channel selection, since neither is referenced or
   channel-selected. The amplifier branches end with bad-channel
-  interpolation, the channel remap and the output file. Export and Analysis
+  interpolation, the channel remap and the output file. The CSD branch (when
+  ticked) runs resample, band filter and notch like the LFP's, then bad-channel
+  interpolation, an *Estimate the CSD* box (the method, kCSD's R and lambda
+  choice or the iCSD tissue settings, the depths) and its file, with no remap. Export and Analysis
   hang from the first signal file (from the digital events when no amplifier
   signal is computed). Export shows its inputs, then the NWB branch.
   Analysis shows what it reads, the analysis
@@ -3567,7 +3752,7 @@ step's own tab.
 | `behavior` | *Behavior: match Epsych2 sessions* | matches the Epsych2 sessions, pairs the trials, writes `<Name>_behavior.mat` ([Behavior (Epsych2) sessions](#behavior-epsych2-sessions), [Trials](#trials)) |
 | `artifacts` | *Artifacts: automatic detection* | detects the artifact periods and caches them ([Artifacts](#in-a-run)) |
 | `sorting` | *Sorting: Kilosort4* | writes the `.bin` and runs Kilosort4 ([Sorting](#sorting)) |
-| `signals` | *Signals: LFP / MUA / SPIKE / AUX .mat* | the derived signals ([Signals](#signals)) |
+| `signals` | *Signals: LFP / MUA / SPIKE / AUX / CSD .mat* | the derived signals ([Signals](#signals)) |
 | `spikes` | *Spikes: detected spikes .mat* | threshold spike detection ([Spikes](#spikes)) |
 | `export` | *Export: NWB files* | the NWB file ([Export](#export)) |
 
@@ -3655,7 +3840,10 @@ a **Go to Project tab** button (`alertNoProject`).
 **Double-click** a row of **Issues (Validate)** to go to the setting it is
 about: its tab is shown and the control scrolled into view, marked and
 focused (`issueTarget`, `openSetting`; an issue with no control of its own
-shows its tab).
+shows its tab). An issue about a CSD setting (`Signals.CSD_*`, including
+`CSDNyquist` and `CSDNotch` for its potentials' filters) opens the Signals tab on
+its **CSD** tab, at the control concerned (the **Method** list for a field with
+none of its own).
 
 The tab also always shows a diagram of the run beside the progress bars
 ([The run diagram](#the-run-diagram)) and the computer's load under the Steps
@@ -3933,7 +4121,7 @@ periods window).
 The tab loads the active dataset when it opens, and again whenever the active
 dataset changes while it is open (`onPlotVisualization`). It finds what the
 dataset has on disk with `EphysDataset.outputs`: the recording (when its files
-can be read), the Sorting `.bin`, the Signals step's LFP / MUA / SPIKE / AUX,
+can be read), the Sorting `.bin`, the Signals step's LFP / MUA / SPIKE / AUX / CSD,
 the associated sorted units and the Spikes step's detected spikes. **Reload
 data** finds them again after a run has written new files. While the tab is
 hidden the plot keeps the dataset it shows; the status line then names both
@@ -3947,7 +4135,7 @@ which are in a row of their own above the plot, under the toolbar.
 
 | Control | Meaning |
 | --- | --- |
-| Show | the continuous signal drawn, from the files this dataset has: *Recording* (as every step reads it), *Sorting .bin* (what Kilosort4 sorted: artifact periods filled, the common reference subtracted when one was on, from its JSON sidecar), *LFP* / *MUA* / *SPIKE* / *AUX* (the extract files), or *None (spikes only)*. The line under it says what the signal is (its band, its reference, the periods erased). The kind shown is kept from one dataset to the next |
+| Show | the continuous signal drawn, from the files this dataset has: *Recording* (as every step reads it), *Sorting .bin* (what Kilosort4 sorted: artifact periods filled, the common reference subtracted when one was on, from its JSON sidecar), *LFP* / *MUA* / *SPIKE* / *AUX* / *CSD* (the extract files), or *None (spikes only)*. The line under it says what the signal is (its band, its reference, the periods erased; for the CSD, its unit, method and depths: *CSD: current source density in uA/mm^3, positive = source: spline iCSD at the electrode sites*; on the every-N-um grid it gives the step each column used, *every 10 um* or *every 10 to 20 um (by column)*, and with bad channels *; 3 points estimated at bad channels' sites*). The CSD is listed as *CSD (1000 Hz, 24 points)*: its lanes are points, not channels (see the CSD rows below) The kind shown is kept from one dataset to the next |
 | Channels, Lanes | recording channels to draw (`all`, or e.g. `1:16`, `1 3 5`; for a signal whose columns were kept or reordered, its columns are matched to recording channels through its `importOptions`); lanes shown at once |
 | Shanks | as on the [Artifacts](#artifacts) plot: a toggle per shank of the probe (the dataset's probe, else the config's default probe), filled in its shank's color with *Traces: By shank* (the plot's legend), else dark. A click hides or shows that shank's lanes, and the units and channels of the spikes' own lanes on it (by the unit's peak channel); one shank at least stays shown, and **All** shows every shank again. Channels off the probe (an AUX input) are always drawn. Without a probe the row says *no probe* |
 | Order channels by probe layout | lanes by shank, top of the shank first, with a dotted line between shanks (`channelLayout`); the units' and channels' own lanes follow the same order. Off and grayed out without a probe, on by default with one |
@@ -3955,6 +4143,8 @@ which are in a row of their own above the plot, under the toolbar.
 | Band | a common EEG band (`SignalFilter.presets`): *Delta* 1-4 Hz, *Theta* 4-8, *Alpha* 8-13, *Beta* 13-30, *Low gamma* 30-60, *High gamma* 60-150, *Ripple* 150-250; or *Spike* 300-6000 (on the recording or the Sorting .bin: an LFP is sampled too slowly). Picking one sets High-pass and Low-pass to its edges; *Raw (no filter)* clears both, for the signal unfiltered. Typing a cut-off shows the band typed, else *Custom*. A cut-off at or above half the signal's sample rate is not applied (an LFP at 1 kHz: up to 500 Hz) |
 | High-pass / Low-pass, Filter order | a display filter on any signal (`filterContinuous`, zero phase); blank = off, both = band-pass. Each window is read with a margin so the filter settles. A new filter or reference rescales the traces |
 | Remove offset | center each lane on its median in the window drawn |
+| Spacing | the signal between neighboring lanes, in the signal's unit: the label reads *Spacing (µV)*, *Spacing (V)* for AUX, *Spacing (uA/mm^3)* for the CSD, and the scale bar says it |
+| the CSD's lanes | one lane per point, labeled by the point (the channel at its site on the *at the electrode sites* grid). **Shanks** and **Order channels by probe layout** use the points' own shank and depth, so the lanes of an *every N um* CSD are in shank and depth order too. A CSD lane's color always matches its shank's button. **Channels** takes the recording channel under each point on the sites grid, and on any other grid the point's number in the list. Sorted units and detected spikes sit on their channel's lane when the CSD is at the sites; with no channel under the points they are drawn on lanes of their own, and **Draw on** is grayed out |
 | Sorted units | ticks or waveforms, one color per unit (twelve colors, in probe order); *Units*: all but noise / good + MUA / good only, by phy's labels (else Kilosort4's); **Waveforms on every channel of the unit**: with *Waveforms* on *Their channel's lane*, each spike is recolored, in its unit's color, on every channel of the unit's footprint (below), not only on its peak channel |
 | Detected spikes | ticks or waveforms, one color per channel |
 | Draw on | *Their channel's lane* (a unit on its peak channel) or *Lanes of their own* (a raster lane per unit / channel after the traces). With *None* they always get their own lanes |
@@ -3962,6 +4152,7 @@ which are in a row of their own above the plot, under the toolbar.
 | Start, Window, Spacing | the view, which follows every pan and zoom; type to jump. Spacing is the voltage between neighboring lanes (the scale bar at the top right) |
 | Plot, Colors | traces, or a heatmap of each bin's extreme per lane (color range ± Spacing) |
 | Traces | trace color: **By shank** (the default: the Shanks buttons' and the Artifacts plot's colors; needs a probe, else black), a solid color (black, blue, red, green, magenta, orange, gray), or **By depth** (position on the probe, top first) / **By channel** (lane order) in the Colors colormap |
+| Clip to lanes | off (the default): a trace larger than half the Spacing crosses into the neighboring lanes. Ticked: each trace is cut at its lane's edges, half the Spacing above and below its center (the spikes' waveforms recolored on it too, and the SVG). Traces only: the heatmap's colors stop at ± Spacing anyway |
 | Shade artifact periods | orange (detected) and purple (manual), see below |
 | Save view as SVG... | saves what the plot shows as an SVG of vectors, see below |
 
@@ -4132,11 +4323,14 @@ plots have the action):
 | Home / End | the recording's start / end |
 | A, R | auto scale; reset the view (2 s from the current start, top lane, auto scale) |
 | S | shading on / off (**Shade artifact periods**) |
+| H | fold the toolbar and the lanes' row away, so that the plot takes their height, and bring them back (**Hide controls** / **Show controls**) |
 
 The toolbar above the plot does the same with buttons, icons whose tooltips name
 them and their keys, in pairs (**Page back** and **Page forward**,
 **Zoom in** and **Zoom out**, **Taller** and **Shorter**, **Auto scale** and
-**Reset view**). The
+**Reset view**). **Hide controls**, at its right end after **?**, folds the
+toolbar and the lanes' row under it away; **Show controls**, then at the
+right of the status line, brings them back (not saved). The
 strip under the plot shows the whole recording, the view as a blue box, the
 spike rate of the layers shown and the artifact periods, and, once the envelope
 is built, the signal itself: for each pixel column the median, over the lanes'
@@ -4840,7 +5034,7 @@ of a config lives here:
 | `TrialsParamColumns`, `TrialsColumnOrder` | the trial parameters shown in the Trials table, and its column order (table variable names; a parameter column is `Param_<name>`) |
 | `TrialsLabelParams` | the trial parameters written as trial labels in the Trials plot |
 | `VizOptions` | the Visualize tab's display settings |
-| `ArtifactViewOptions` | the Artifacts tab's viewer options: Context, Channels, Scale (and Lanes when Manual), Color by shank, Filter (and its High-pass and Low-pass), Shade artifacts, ICA, Follow component, Heatmap, Traces on top, Events. The detection settings and the reference are the config's; Order by probe and the Shanks buttons follow the dataset's probe |
+| `ArtifactViewOptions` | the Artifacts tab's viewer options: Context, Channels, Scale (and Lanes when Manual), Clip to lanes, Color by shank, Filter (and its High-pass and Low-pass), Shade artifacts, ICA, Follow component, Heatmap, Traces on top, Events. The detection settings and the reference are the config's; Order by probe and the Shanks buttons follow the dataset's probe |
 | `ReviewShankOptions` | the Review tab's shank plot: Spikes (`spikes`), the count of spikes read (`count`), Mean ± (`mean`) and its band (`band`: `SD`, `SEM` or `none`). The Shanks buttons follow the sort's shanks |
 | `CopyOptions` | the Copy tab's subject, roots, pairing and copy options (not the dates) |
 | `SynthOptions` | the Synthetic tab's settings and its design (as `SyntheticDesign` JSON in `design`; a design saved by an older generator is not restored) |
@@ -4850,6 +5044,9 @@ of a config lives here:
 | `KeptSortingQueue` | the sorting queues kept at Close (**Keep the queue for next time**), one element per project root: `root`, `saved` (when), `runs` (`Name`, `key`: the dataset's folder relative to the root, `prepared`: the run `launchSorting` starts). Offered back, then removed, once that root is scanned ([Run](#run)) |
 | `KeptSortingRuns` | the background Kilosort4 runs going at Close (`EphysPipeline.emptyRuns` shape), followed again, then removed, at the next launch |
 | `CleanupOptions` | the Clean up tab's kinds of file and steps to remove, **Removed files go** and its folder, and **Show the files that remain** |
+
+The Signals tab's **kCSD folder** and **Python** are kept in their own group, `'CSD'`, as `KCSDFolder` and
+`KCSDPython` (this computer's kCSD-python checkout and `python.exe`; `kcsdEstimate` reads them too, so a script finds the same ones).
 
 To reset: `AppPrefs.rmpref('EphysPipelineApp')` with the app closed. Older
 preference groups are not read. The [scheduled copy](#scheduled-copy) is not a
@@ -4925,7 +5122,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `onViewManifest.m`; `pipeline/ManifestViewerApp.m` | Dataset menu → View manifest... and the viewer it opens |
 | `syncNotesPanel.m`, `onNotesEdited.m` | the Project tab's Notes panel: the active dataset's note read with `DatasetNotes` (the dataset and the text read kept in the box's `UserData`, text not saved yet saved first), an edit written with `DatasetNotes.setNote("dataset", ...)` |
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
-| `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab |
+| `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab; the Probe info plot is the analysis app's `ProbePicker` (`analysis/ProbePicker.m`: its `Labels`, `paintGroups` colors and `crossOut`), drawn by `onProbeSelected` |
 | `syncArtSettingsTabs.m`, `private/stateGlyph.m` | Artifacts tab: the signs on its settings tabs (Bad channels, ICA, Reference, Detection), from the config's issues about each tab's fields and the tab's red lines; the sign after a tab's name, shared with the tab strip (`stateGlyph`) |
 | `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `onManualArtifacts.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/closeManualArtifactsDialog.m`, `private/artifactColors.m`, `private/artViewFilter.m`, `showArtResults.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`), drawn with the plot's **Filter** (`artViewFilter`) from the Manual periods window (`onManualArtifacts`: built when first opened, its controls the app's `ArtManual*` and `ArtMarkButton`; closed by `closeManualArtifactsDialog`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`); the right column shown or hidden (`showArtResults`) |
 | `onLocalReference.m`, `saveLocalReference.m`, `refreshReferencePanel.m`; `pipeline/LocalReferenceDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [local reference](#local-reference) (the window on the active dataset's probe, saving the map on it or on the ticked datasets, the Reference tab's line); the window draws the probe with the analysis app's `ProbePicker` (its `OnClick` hook and `paintGroups` colors) |
@@ -4973,7 +5170,8 @@ the active dataset's highlight under the token filters, the Source settings pane
 note, the Open Ephys and TDT options saved and pushed to the datasets, a TDT gain that is not a number refused, a TDT
 block's stream list and status, an integer stream asking for a gain), plan, the Sorting tab's Optimize for probe (each answer to the offer to generate a
 missing parameter file, including a probe map without positions, loading the
-file, the default-probe fallback, the Probe tab's listing and info) and Reset to defaults, one step through the pipeline,
+file, the default-probe fallback, the Probe tab's listing and info, the channel mapper's **Save to probe folder**
+listing and selecting its probe, the tab reading its folder again when shown) and Reset to defaults, one step through the pipeline,
 the run diagram (always shown, its quarter of the right side, the last run, a run's steps and percentages
 event by event, a cancel, Artifacts and background Sorting underway together, the preview that follows the checklist),
 resource monitoring (the panel always shown, a sample's figures and colors, n/a readings, the sampler starting when the Run tab is shown, live samples from it, the sampler

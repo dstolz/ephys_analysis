@@ -10,6 +10,12 @@ classdef test_NWBExport < matlab.unittest.TestCase
     %   that has pynwb and nwbinspector (NWB_PYTHON, else MATLAB's pyenv)
     %   the file is written and read back with h5read, and DatasetOutputs
     %   finds it; without one that test is skipped.
+    %   The CSD (a spline iCSD of the six channels, on the grid "sites" and
+    %   "step"): what is staged and what the file holds (a TimeSeries in
+    %   A/m^3, conversion 1e3, with the CSD_points table beside it, read
+    %   back and checked by the driver), a dataset without a CSD and an
+    %   extract without the Y.CSD field (as before), and Signals choosing
+    %   or leaving out the CSD, from a struct and from per-type files.
     %
     %   Usage:  runtests("test_NWBExport")
 
@@ -150,6 +156,272 @@ classdef test_NWBExport < matlab.unittest.TestCase
             tc.verifyTrue(contains(txt, "PY_OK"), txt);
         end
 
+        function stagedCSDAtTheSites(tc)
+            D = tc.Data;
+            [S, E] = withCSD(D, "sites");
+            out = D.ds.exportNWB(Extract=S, Units=false, ProbeFile=D.probe, StageOnly=true, Metadata=D.meta);
+            tc.verifyEqual(out.signals, ["LFP" "MUA" "AUX" "CSD"], 'Export.Signals empty: every signal of the extract, the CSD too');
+            [st, A] = tc.readStage(out);
+            tc.verifyEqual(readNPY(fullfile(out.stage, "signal_CSD.npy")), S.Y.CSD.', 'the CSD as the extract holds it: uA/mm^3, no scaling');
+            tc.verifyEqual(A.CSD_rate, 500);
+            tc.verifyEqual(A.CSD_conversion, 1e3, 'uA/mm^3 x 1e3 = A/m^3, not the volts'' 1e-6');
+            tc.verifyFalse(isfield(A, 'CSD_electrodes'), 'no electrode region: the CSD is no voltage at an electrode');
+            sig = tc.signalOf(st, "CSD");
+            tc.verifyEqual(string(sig.kind), "csd");
+            tc.verifyEqual(string(sig.unit), "A/m^3");
+            tc.verifyTrue(contains(string(sig.description), ["spline" "iCSD toolbox" "grid sites" "uA/mm^3" "CSD_points" "reference: car"]), ...
+                'the description says how it was made');
+            tc.verifyTrue(contains(string(sig.description), "Hz, filter: " + string(S.info.CSD.filter)), 'the potentials'' filter');
+            c = jsondecode(char(sig.comments));
+            tc.verifyEqual(string(c.method), "spline");
+            tc.verifyEqual(string(c.grid), "sites");
+            tc.verifyEqual(c.potentials.Fs, 500);
+            tc.verifyEqual(string(c.potentials.reference), "car");
+            tc.verifyEqual(string(c.options.Method), "spline", 'the options as run');
+            tc.verifyEqual(string(c.units), "uA/mm^3");
+            % the point table: one row per column of the series, the electrode under each point
+            pts = sig.points;
+            tc.verifyEqual(pts.count, 6);
+            names = string(cellfun(@(x) x.name, tc.asCell(pts.columns), 'UniformOutput', false));
+            tc.verifyEqual(names(:).', ["label" "column" "shank" "x_um" "y_um" "depth_mm" "electrode"]);
+            lab = tc.asCell(pts.columns); lab = lab{1};
+            tc.verifyEqual(string(lab.values), string(E.labels(:)));
+            tc.verifyEqual(A.csd_points_electrode, int64([5; 4; 3; 2; 1; 0]), 'the rows of the electrodes table, top site first');
+            tc.verifyEqual(A.csd_points_y_um, E.points.y_um(:));
+            tc.verifyEqual(A.csd_points_depth_mm, E.points.depth_mm(:));
+            tc.verifyEqual(A.csd_points_shank, int64(zeros(6, 1)));
+            tc.verifyEqual(A.csd_points_column, int64(ones(6, 1)));
+            % a CSD alone: the channels under its points are the electrodes
+            out = D.ds.exportNWB(Extract=S, Units=false, Signals="CSD", ProbeFile=D.probe, StageOnly=true, Metadata=D.meta);
+            tc.verifyEqual(out.signals, "CSD");
+            [~, A] = tc.readStage(out);
+            tc.verifyEqual(A.electrodes_recording_channel, int64(1:6).', 'the electrodes table holds the channels under the points');
+            tc.verifyEqual(A.electrodes_rel_y, (0:5).' * 50);
+            tc.verifyEqual(A.csd_points_electrode, int64([5; 4; 3; 2; 1; 0]));
+            tc.verifyEqual(out.nElectrodes, 6);
+        end
+
+        function descriptionStatesTheGrid(tc)
+            D = tc.Data;
+            args = {'Units', false, 'ProbeFile', D.probe, 'StageOnly', true, 'Metadata', D.meta, 'Signals', "CSD"};
+            desc = @(S) string(tc.signalOf(tc.readStage(D.ds.exportNWB('Extract', S, args{:})), "CSD").description);
+            noStepUm = @(d) tc.verifyEmpty(regexp(d, 'step\s+um', 'once'), 'no "step um" without the number: ' + d);
+            % sites: the points are at the electrode sites
+            S = withCSD(D, "sites");
+            d = desc(S);
+            tc.verifyTrue(contains(d, "at the electrode sites") && contains(d, "(grid sites)"), d);
+            noStepUm(d);
+            tc.verifyFalse(contains(d, "requested"), 'no step to request on the grid "sites"');
+            tc.verifyFalse(contains(d, "bad channel"), 'no bad channel: no sentence about it');
+            % step: the step used (25 um, the request) is in the text
+            S = withCSD(D, "step");
+            d = desc(S);
+            tc.verifyTrue(contains(d, "every 25 um along each column") && contains(d, "requested 25 um"), d);
+            noStepUm(d);
+            % the request larger than the spacing: what was asked and what the column used
+            S.info.CSD.options.StepUm = 80;
+            S.info.CSD.columns(1).step_um = 50;
+            d = desc(S);
+            tc.verifyTrue(contains(d, "every 50 um along each column") && contains(d, "requested 80 um"), d);
+            noStepUm(d);
+            % columns that used different steps: each is named
+            S.info.CSD.columns(2) = S.info.CSD.columns(1);
+            S.info.CSD.columns(2).step_um = 30;
+            d = desc(S);
+            tc.verifyTrue(contains(d, "column 1 (shank 0) 50 um") && contains(d, "column 2 (shank 0) 30 um") ...
+                && contains(d, "requested 80 um"), d);
+            noStepUm(d);
+            % the JSON comments carry the step each column used, and the request
+            [st, ~] = tc.readStage(D.ds.exportNWB('Extract', S, args{:}));
+            c = jsondecode(char(tc.signalOf(st, "CSD").comments));
+            cc = tc.asCell(c.columns);
+            tc.verifyEqual(cellfun(@(x) x.step_um, cc).', [50 30]);
+            tc.verifyEqual(c.options.StepUm, 80);
+            tc.verifyTrue(~isfield(cc{1}, 'bad') || isempty(cc{1}.bad), 'no bad channel: none in the JSON');
+            % bad channels left out of the estimate (a column's "bad"): the points are model estimates
+            S = withCSD(D, "sites");
+            S.info.CSD.columns(1).bad = 3;
+            d = desc(S);
+            tc.verifyTrue(contains(d, "left out of the estimate") && contains(d, "column 1: recording channel(s) 3") ...
+                && contains(d, "model estimates"), d);
+            [st, ~] = tc.readStage(D.ds.exportNWB('Extract', S, args{:}));
+            cc = tc.asCell(jsondecode(char(tc.signalOf(st, "CSD").comments)).columns);
+            tc.verifyEqual(cc{1}.bad, 3, 'the JSON lists the bad channels of the column');
+            S.info.CSD.columns(1).bad = zeros(0, 1);
+            tc.verifyFalse(contains(desc(S), "model estimates"), 'an empty list: no sentence');
+        end
+
+        function stagedCSDOnAStepGrid(tc)
+            D = tc.Data;
+            [S, E] = withCSD(D, "step");
+            nPts = numel(E.labels);
+            tc.verifyGreaterThan(nPts, 6, 'points between the sites');
+            out = D.ds.exportNWB(Extract=S, Units=false, Signals="CSD", ProbeFile=D.probe, StageOnly=true, Metadata=D.meta);
+            [st, A] = tc.readStage(out);
+            tc.verifyEqual(readNPY(fullfile(out.stage, "signal_CSD.npy")), S.Y.CSD.');
+            tc.verifyEqual(A.csd_points_electrode, int64(-ones(nPts, 1)), 'no point is at an electrode');
+            tc.verifyEqual(out.nElectrodes, 0, 'a CSD between the sites needs no electrode');
+            tc.verifyEqual(string(tc.signalOf(st, "CSD").unit), "A/m^3");
+            lab = tc.asCell(tc.signalOf(st, "CSD").points.columns); lab = lab{1};
+            tc.verifyEqual(string(lab.values), string(E.labels(:)), 'the labels made from shank and depth');
+            tc.verifyEqual(A.csd_points_depth_mm, E.points.depth_mm(:));
+        end
+
+        function exportsWithoutACSDAsBefore(tc)
+            D = tc.Data;
+            % an extract of before the CSD existed: no Y.CSD field at all
+            tc.verifyFalse(isfield(D.S.Y, 'CSD'));
+            out = D.ds.exportNWB(Extract=D.S, Units=false, ProbeFile=D.probe, StageOnly=true, Metadata=D.meta);
+            tc.verifyEqual(out.signals, ["LFP" "MUA" "AUX"]);
+            tc.verifyFalse(isfile(fullfile(out.stage, "signal_CSD.npy")));
+            [st, A] = tc.readStage(out);
+            tc.verifyEqual(string(cellfun(@(s) s.name, tc.asCell(st.signals), 'UniformOutput', false)).', ["LFP" "MUA" "AUX"]);
+            tc.verifyEmpty(intersect(fieldnames(A), {'CSD_rate'; 'CSD_conversion'; 'csd_points_electrode'}));
+            % a dataset the Signals step gave no CSD: Y.CSD empty, no info.CSD
+            S = D.S;
+            S.Y.CSD = single([]);
+            out2 = D.ds.exportNWB(Extract=S, Units=false, ProbeFile=D.probe, StageOnly=true, Metadata=D.meta);
+            tc.verifyEqual(out2.signals, ["LFP" "MUA" "AUX"]);
+            [~, A2] = tc.readStage(out2);
+            tc.verifyEqual(A2.electrodes_recording_channel, A.electrodes_recording_channel);
+            % "CSD" named among other signals: left out with a warning; alone: an error
+            tc.verifyWarning(@() D.ds.exportNWB(Extract=S, Units=false, Signals=["LFP" "CSD"], ProbeFile=D.probe, ...
+                StageOnly=true, Metadata=D.meta), 'EphysDataset:exportNWB:NoCSD');
+            ws = warning('off', 'EphysDataset:exportNWB:NoCSD');
+            restore = onCleanup(@() warning(ws));
+            out3 = D.ds.exportNWB(Extract=S, Units=false, Signals=["LFP" "CSD"], ProbeFile=D.probe, StageOnly=true, Metadata=D.meta);
+            tc.verifyEqual(out3.signals, "LFP");
+            tc.verifyError(@() D.ds.exportNWB(Extract=S, Units=false, Signals="CSD", ProbeFile=D.probe, StageOnly=true, ...
+                Metadata=D.meta), 'EphysDataset:exportNWB:SignalMissing');
+        end
+
+        function signalsOptionChoosesTheCSD(tc)
+            D = tc.Data;
+            S = withCSD(D, "sites");
+            args = {'Extract', S, 'Units', false, 'ProbeFile', D.probe, 'StageOnly', true, 'Metadata', D.meta};
+            o = D.ds.exportNWB(args{:}, 'Signals', ["LFP" "MUA"]);
+            tc.verifyEqual(o.signals, ["LFP" "MUA"], 'CSD left out of Export.Signals: not exported though the extract holds it');
+            tc.verifyFalse(isfile(fullfile(o.stage, "signal_CSD.npy")));
+            o = D.ds.exportNWB(args{:}, 'Signals', ["LFP" "CSD"]);
+            tc.verifyEqual(o.signals, ["LFP" "CSD"], 'named: exported with the other');
+            tc.verifyTrue(isfile(fullfile(o.stage, "signal_CSD.npy")) && ~isfile(fullfile(o.stage, "signal_MUA.npy")));
+            % the per-type files of toMat(SeparateFiles=true): only those of Signals are read
+            f = fullfile(tc.Root, "split");
+            mkdir(f);
+            names = string(D.ds.Name) + "_extract_" + ["LFP" "CSD" "MUA"] + ".mat";
+            for k = 1:3
+                T = S;
+                sig = extractBefore(extractAfter(names(k), "_extract_"), ".mat");
+                T.Y = struct(sig, S.Y.(sig));
+                T.info = rmfield(T.info, setdiff(["LFP" "MUA" "AUX" "CSD"], sig));
+                save(fullfile(f, names(k)), '-struct', 'T');
+            end
+            files = fullfile(f, names);
+            o = D.ds.exportNWB('Extract', files, 'Units', false, 'ProbeFile', D.probe, 'StageOnly', true, ...
+                'Metadata', D.meta, 'Signals', "CSD");
+            tc.verifyEqual(o.signals, "CSD");
+            o = D.ds.exportNWB('Extract', files, 'Units', false, 'ProbeFile', D.probe, 'StageOnly', true, ...
+                'Metadata', D.meta);
+            tc.verifyEqual(sort(o.signals), sort(["LFP" "CSD" "MUA"]), 'the files merged, the CSD file too');
+            % the default extract: the per-type files beside the dataset's outputs
+            if ~isfolder(D.ds.outputFolder()); mkdir(D.ds.outputFolder()); end
+            for k = 1:3; copyfile(files(k), D.ds.outputFolder()); end
+            o = D.ds.exportNWB('Units', false, 'ProbeFile', D.probe, 'StageOnly', true, 'Metadata', D.meta);
+            tc.verifyEqual(sort(o.signals), sort(["LFP" "CSD" "MUA"]), 'found by the dataset''s name');
+        end
+
+        function writesTheCSDAndReadsItBack(tc)
+            py = nwbPython();
+            tc.assumeTrue(py ~= "", "no Python with pynwb and nwbinspector (set NWB_PYTHON)");
+            D = tc.Data;
+            for grid = ["sites" "step"]
+                [S, E] = withCSD(D, grid);
+                nPts = numel(E.labels);
+                target = fullfile(tc.Root, "csd_" + grid + ".nwb");
+                out = D.ds.exportNWB(File=target, Extract=S, Units=false, ProbeFile=D.probe, Metadata=D.meta, PythonExe=py);
+                f = char(out.file);
+                tc.verifyEqual(out.verified, "verified", out.verifiedMessage);
+                tc.verifyTrue(contains(out.verifiedMessage, sprintf("CSD of 500 samples x %d points", nPts)), out.verifiedMessage);
+                tc.verifyEqual(h5read(f, '/processing/ecephys/CSD/data').', S.Y.CSD, 'the CSD, sample for sample');
+                tc.verifyEqual(string(h5readatt(f, '/processing/ecephys/CSD/data', 'unit')), "A/m^3");
+                tc.verifyEqual(h5readatt(f, '/processing/ecephys/CSD/data', 'conversion'), 1e3);
+                tc.verifyEqual(h5read(f, '/processing/ecephys/CSD/starting_time'), 0);
+                tc.verifyEqual(h5readatt(f, '/processing/ecephys/CSD/starting_time', 'rate'), 500);
+                tc.verifyEqual(string(h5readatt(f, '/processing/ecephys/CSD', 'neurodata_type')), "TimeSeries", ...
+                    'a TimeSeries, not an ElectricalSeries (volts)');
+                desc = string(h5readatt(f, '/processing/ecephys/CSD', 'description'));
+                tc.verifyTrue(contains(desc, ["spline" "grid " + grid "uA/mm^3" "reference: car" "filter:"]), desc);
+                tc.verifyEqual(string(h5readatt(f, '/processing/ecephys/CSD_points', 'neurodata_type')), "DynamicTable");
+                tc.verifyEqual(string(h5read(f, '/processing/ecephys/CSD_points/label')), string(E.labels(:)));
+                tc.verifyEqual(h5read(f, '/processing/ecephys/CSD_points/depth_mm'), E.points.depth_mm(:));
+                tc.verifyEqual(h5read(f, '/processing/ecephys/CSD_points/y_um'), E.points.y_um(:));
+                tc.verifyEqual(double(h5read(f, '/processing/ecephys/CSD_points/shank')), zeros(nPts, 1));
+                el = double(h5read(f, '/processing/ecephys/CSD_points/electrode'));
+                if grid == "sites"
+                    tc.verifyEqual(el, [5; 4; 3; 2; 1; 0], 'the electrode under each site');
+                    rec = double(h5read(f, '/general/extracellular_ephys/electrodes/recording_channel'));
+                    tc.verifyEqual(rec(el + 1), E.points.channel(:), 'the electrodes row is the point''s recording channel');
+                else
+                    tc.verifyEqual(el, -ones(nPts, 1), 'between the sites: no electrode');
+                end
+                % the other signals are as without a CSD
+                tc.verifyEqual(h5read(f, '/processing/ecephys/LFP/LFP/data').', S.Y.LFP);
+                I = out.inspector;
+                tc.verifyFalse(any(ismember(I.importance, ["ERROR" "PYNWB_VALIDATION" "CRITICAL"])), ...
+                    strjoin(I.importance + " " + I.check + ": " + I.message, newline));
+                tc.verifyFalse(any(contains(I.objectName, "CSD")), ...
+                    "nwbinspector's findings on the CSD: " + strjoin(I.check(contains(I.objectName, "CSD")), ", "));
+            end
+        end
+
+        function csdReadBackCheck(tc)
+            % nwb_export.py's staged CSD summary and its comparison with the file's, with any Python that has numpy
+            py = numpyPython();
+            tc.assumeTrue(py ~= "", "no Python with numpy");
+            tmp = tc.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            X = single(reshape(1:60, 12, 5)) / 7;                  % (samples, points)
+            writeNPY(fullfile(tmp.Folder, "signal_CSD.npy"), X, "", Shape="transpose");
+            script = fullfile(tmp.Folder, "check.py");
+            lines = [
+                "import sys, json, copy, numpy as np"
+                "import importlib.util"
+                "spec = importlib.util.spec_from_file_location('nwb_export', sys.argv[1])"
+                "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)"
+                "folder = sys.argv[2]"
+                "labels = ['a', 'b', 'c', 'd', 'e']"
+                "pts = {'count': 5, 'columns': [{'name': 'label', 'kind': 'text', 'values': labels},"
+                "        {'name': 'shank', 'kind': 'int', 'key': 'p_shank'}, {'name': 'depth_mm', 'kind': 'number', 'key': 'p_depth'}]}"
+                "st = {'signals': [{'name': 'CSD', 'kind': 'csd', 'file': 'signal_CSD.npy', 'unit': 'A/m^3',"
+                "       'rate_key': 'CSD_rate', 'conversion_key': 'CSD_conversion', 'points': pts}]}"
+                "arrays = {'CSD_rate': np.array(500.0), 'CSD_conversion': np.array(1e3),"
+                "          'p_shank': np.array([0, 0, 1, 1, 1], dtype=np.int64), 'p_depth': np.array([0.0, 0.1, 0.2, np.nan, 0.4])}"
+                "e = m.staged_csd(st, folder, arrays)"
+                "assert e['shape'] == [12, 5] and len(e['sha256']) == 64 and e['unit'] == 'A/m^3' and e['rate'] == 500.0, e"
+                "assert m.staged_csd({'signals': [{'name': 'LFP', 'kind': 'lfp'}]}, folder, arrays) is None"
+                "assert m.staged_csd({}, folder, arrays) is None"
+                "assert e['sha256'] == m.chunk_digest([X.astype('<f4') for X in [np.load(folder + '/signal_CSD.npy').T]])"
+                "assert e['sha256'] == m.chunk_digest(np.load(folder + '/signal_CSD.npy').T[a:a + 5] for a in range(0, 12, 5)), 'chunking does not change it'"
+                "g = copy.deepcopy(e)"
+                "g['points'] = {'label': labels, 'shank': np.array([0, 0, 1, 1, 1.0]), 'depth_mm': arrays['p_depth'].copy()}"
+                "assert m.compare_csd(e, g) == [], m.compare_csd(e, g)"
+                "assert m.compare_csd(None, None) == [] and m.compare_csd(e, None) != [] and m.compare_csd(None, g) != []"
+                "h = copy.deepcopy(g); h['unit'] = 'volts'; assert any('unit' in p for p in m.compare_csd(e, h))"
+                "h = copy.deepcopy(g); h['conversion'] = 1e-6; assert any('conversion' in p for p in m.compare_csd(e, h))"
+                "h = copy.deepcopy(g); h['rate'] = 250.0; assert any('rate' in p for p in m.compare_csd(e, h))"
+                "h = copy.deepcopy(g); h['sha256'] = '0' * 64; assert any('differ' in p for p in m.compare_csd(e, h))"
+                "h = copy.deepcopy(g); h['shape'] = [12, 4]; assert any('samples' in p for p in m.compare_csd(e, h))"
+                "h = copy.deepcopy(g); h['points']['label'] = labels[::-1]; assert any('label' in p for p in m.compare_csd(e, h))"
+                "h = copy.deepcopy(g); h['points']['depth_mm'][0] = 9.0; assert any('depth_mm' in p for p in m.compare_csd(e, h))"
+                "h = copy.deepcopy(g); del h['points']['shank']; assert any('shank' in p for p in m.compare_csd(e, h))"
+                "h = copy.deepcopy(g); h['points'] = None; assert any('point table' in p for p in m.compare_csd(e, h))"
+                "print('PY_OK')"];
+            fid = fopen(script, 'w'); fprintf(fid, '%s\n', lines); fclose(fid);
+            nwbScript = fullfile(fileparts(mfilename('fullpath')), '@EphysDataset', 'nwb_export.py');
+            [stt, txt] = system(sprintf('"%s" -I "%s" "%s" "%s"', py, script, nwbScript, tmp.Folder));
+            tc.verifyEqual(stt, 0, txt);
+            tc.verifyTrue(contains(txt, "PY_OK"), txt);
+        end
+
         function errors(tc)
             D = tc.Data;
             tc.verifyError(@() D.ds.exportNWB(Extract=D.S, Units=false, ProbeFile=D.probe, Metadata=D.meta), ...
@@ -173,6 +445,25 @@ classdef test_NWBExport < matlab.unittest.TestCase
             fid = fopen(f, 'w'); fclose(fid);
             tc.verifyError(@() D.ds.exportNWB(Extract=D.S, Units=false, StageOnly=true, Metadata=D.meta), ...
                 'EphysDataset:exportNWB:Exists');
+        end
+    end
+
+    methods (Access = private)
+        function [st, A] = readStage(~, out)
+            %readStage  The staged structure and numbers of a StageOnly export.
+            st = readJsonFile(fullfile(out.stage, "stage.json"));
+            A = readNPZ(fullfile(out.stage, "stage.npz"));
+        end
+
+        function c = asCell(~, x)
+            %asCell  A decoded JSON list as a cell (jsondecode makes a struct array of one that is uniform).
+            if iscell(x); c = x; else; c = num2cell(x); end
+        end
+
+        function s = signalOf(tc, st, name)
+            %signalOf  The staged entry of signal NAME.
+            c = tc.asCell(st.signals);
+            s = c{cellfun(@(x) string(x.name) == name, c)};
         end
     end
 end
@@ -230,6 +521,31 @@ B = struct('trials', T, 'pairing', struct('Fs', origFs, 'status', "approved"), '
 meta = struct('SessionStartTime', "2026-09-08 10:39:49", 'TimeZone', "America/New_York", 'Location', "CA1", ...
     'Species', "Mus musculus", 'Sex', "F", 'Age', "P90D", 'SubjectId', "S1", 'Experimenter', "Doe, Jane");
 D = struct('ds', ds, 'probe', string(probe), 'S', S, 'U', U, 'B', B, 'meta', meta);
+end
+
+
+function [S, E] = withCSD(D, grid)
+%withCSD  The fixture's extract with a CSD: spline iCSD (no Python for the estimate) over the six channels.
+%   GRID "sites" (a point per channel) or "step" (every 25 um). E is the estimator; info.CSD is
+%   what deriveSignals writes (its potentials' Fs, filter and reference, and every field of E).
+lay = D.ds.channelLayout(ProbeFile=D.probe);
+keep = (1:6).';
+chan = table(double(keep), string(D.S.info.labels(:)), reshape(lay.x(keep), [], 1), reshape(lay.y(keep), [], 1), reshape(lay.shank(keep), [], 1), ...
+    'VariableNames', {'channel', 'label', 'x', 'y', 'shank'});
+E = csdEstimator(chan, struct('Method', "spline", 'Grid', grid, 'StepUm', 25));
+rng(5);
+POT = 50 * randn(500, 6);                              % uV, 500 samples at 500 Hz
+S = D.S;
+S.Y.CSD = csdApply(E, POT);
+C = struct('Fs', 500, 'bpLoHi', [1 Inf], 'NotchHz', zeros(1, 0), 'NotchBW', 2, ...
+    'filter', "zero-phase (filtfilt) at 500 Hz: high-pass 1 Hz (butter order 4)", 'nSamples', 500, ...
+    'reference', "car", 'ica', false);
+for f = string(fieldnames(E)).'
+    C.(f) = E.(f);
+end
+S.info.CSD = C;
+S.info.importOptions.CSD_Fs = 500;
+S.info.importOptions.CSD_bpLoHi = [1 Inf];
 end
 
 

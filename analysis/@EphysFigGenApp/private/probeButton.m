@@ -5,8 +5,8 @@ function b = probeButton(field, fcn)
 %   B (Tag "probePick", UserData FIELD) at its right, as colorSwatch does.
 %   Pressing it calls FCN(): the app's pickChannels, which opens the
 %   ProbePickDialog on the active dataset's probe. The button is enabled
-%   with what the field picks (syncFigureEditor: not for AUX, which has no
-%   probe).
+%   with what the field picks (syncFigureEditor, probePicks: not for AUX,
+%   which has no probe, nor the CSD, whose channels are its points).
 %
 %   See also EphysFigGenApp.pickChannels, ProbePickDialog, colorSwatch, buildFiguresTab.
 arguments

@@ -21,6 +21,13 @@ function test_EphysPipeline()
 %   that is the method's own); the "error: ICA" plan rows of a dataset never
 %   reviewed under Selection "manual" (none under "auto"), checkRun and
 %   prepareICAFor refusing it, the dry run's text.
+%   The CSD: while Signals.CSD is off every hash is that of a config without
+%   any CSD field (no output turns stale); on, the signals hash changes with
+%   its options and the probe, not with CSD_Overwrite or the options its
+%   estimator does not use. Its file (<Name><Suffix>_CSD.mat), plan rows,
+%   per-file Overwrite, staleness, manifest record and DatasetOutputs; a
+%   dataset without a probe ("skip: no probe column for CSD"); one combined
+%   file (needs csdEstimator).
 %   Steps needing the Signal Processing Toolbox (toMat) are checked only when
 %   it is licensed.
 %
@@ -371,6 +378,50 @@ check(~pipe.prepareICAFor(d1, @hearICA, [0 1]) && numel(logs) == nLog && heardIC
     'ICA off: prepareICAFor does nothing, reports and logs nothing (WORKED false)');
 d1.ICARemove = keepICA{1}; d1.ICARemoveSource = keepICA{2}; d1.ICAModelKey = keepICA{3};
 pipe.reset();
+
+fprintf('\n== 2b. the CSD: no hash changes while it is off ==\n');
+% The config as it was before the CSD existed: no CSD tick, no CSD_* field.
+fS = string(fieldnames(cfg.Signals));
+csdNames = cellstr(fS(fS == "CSD" | startsWith(fS, "CSD_")));
+noCSD = struct('Probe', cfg.Probe, 'Reference', cfg.Reference, 'Artifacts', cfg.Artifacts, ...
+    'Signals', rmfield(cfg.Signals, csdNames), 'Spikes', cfg.Spikes, 'Sorting', cfg.Sorting, 'Export', cfg.Export);
+noCSDon = noCSD; noCSDon.Signals = rmfield(cfgOn.Signals, csdNames); noCSDon.ICA = cfgOn.ICA;
+hOff = hashes(cfg);
+check(~cfg.Signals.CSD && numel(csdNames) > 20 && isequal(hOff, hashes(noCSD)) && isequal(hashes(cfgOn), hashes(noCSDon)), ...
+    ['CSD off: the sorting, signals and spikes hashes are those of the config without any CSD field, ICA off ' ...
+     'and on (no output made before the CSD existed turns stale)']);
+cfgCx = cfg; cfgCx.Signals.CSD_Method = "kcsd"; cfgCx.Signals.CSD_Fs = 500; cfgCx.Signals.CSD_ICA = false;
+cfgCx.Signals.CSD_Overwrite = true;
+check(isequal(hashes(cfgCx), hOff) ...
+    && isequal(pipe.outputPathFor("signals", d1), EphysPipeline(cfgCx, Project=pipe.Project, Refresh=false).outputPathFor("signals", d1)), ...
+    'CSD off: its settings change no hash and no file');
+csdHash = @(c) EphysPipeline.configHash(c, "signals:csd", d1);
+cfgCon = cfg; cfgCon.Signals.CSD = true;
+hCon = csdHash(cfgCon);
+cfgCo2 = cfgCon; cfgCo2.Signals.CSD_Overwrite = true;
+cfgCk = cfgCon; cfgCk.Signals.CSD_KR = 0.5; cfgCk.Signals.CSD_KRs = "0.1"; cfgCk.Signals.CSD_StepUm = 10;
+cfgCm = cfgCon; cfgCm.Signals.CSD_Method = "standard";
+cfgCf = cfgCon; cfgCf.Signals.CSD_Fs = 500;
+cfgCl = cfgCon; cfgCl.Signals.LFP_Fs = 500; cfgCl.Signals.MUA = true; cfgCl.Signals.ChannelRemap = "2 1";
+cfgCs = cfgCon; cfgCs.Signals.BlankArtifacts = false;
+check(isequal(hashes(cfgCon), hOff) && isequal(hashes(cfgCm), hOff) && startsWith(hCon, "cfg-") ...
+    && ~ismember(hCon, hOff), ...
+    ['CSD on, or a setting only it uses: the sorting, signals and spikes hashes are as without it (no other file ' ...
+     'turns stale); the CSD file has a hash of its own ("signals:csd")']);
+check(csdHash(cfgCo2) == hCon && csdHash(cfgCk) == hCon && csdHash(cfgCl) == hCon ...
+    && csdHash(cfgCm) ~= hCon && csdHash(cfgCf) ~= hCon && csdHash(cfgCs) ~= hCon, ...
+    ['the CSD file''s hash: not CSD_Overwrite, what its estimator does not use (kCSD''s settings with iCSD, the ' ...
+     'step on the "sites" grid) nor the other signals'' own settings (the LFP''s rate, MUA, the remap); its method, ' ...
+     'rate and a setting every signal shares do']);
+cfgCa = cfgCon; cfgCa.Signals.BadMode = "auto";
+cfgCa2 = cfgCa; cfgCa2.Signals.LFP_Fs = 500;
+check(csdHash(cfgCa2) ~= csdHash(cfgCa), ...
+    'BadMode "auto": the LFP''s own settings count for the CSD file too (its bad channels, left out, are found on the LFP)');
+ownP = d1.ProbeFile;
+d1.ProbeFile = bigProbe;
+check(csdHash(cfgCon) ~= hCon && EphysPipeline.configHash(cfgCon, "signals", d1) == hOff(2), ...
+    'another probe changes the CSD file''s hash (its columns are the probe''s), not the signals hash');
+d1.ProbeFile = ownP;
 
 fprintf('\n== 3. probe + behavior preflights ==\n');
 pP.checkProbes();
@@ -1056,6 +1107,92 @@ if license('test', 'Signal_Toolbox')
     Mo = load(pipe.Results.Output(1));
     check(height(pipe.Results) == 1 && isequal(Mo.Y.LFP, Ml.Y.LFP) && isequal(Mo.Y.MUA, Mm.Y.MUA), ...
         'SeparateFiles=false writes one combined file with the same data');
+    % The CSD: its own file and Overwrite, stale like the others, found by
+    % DatasetOutputs; a dataset whose probe gives it no column says so in the plan.
+    if exist('csdEstimator', 'file') == 2
+        cfgC = cfgM; cfgC.Signals.CSD = true; cfgC.Signals.CSD_Method = "standard";
+        cfgC.Signals.LFP_Overwrite = false; cfgC.Signals.MUA_Overwrite = false; cfgC.Signals.CSD_Overwrite = false;
+        cfgC.Signals.SPIKE_Overwrite = false; cfgC.Signals.AUX_Overwrite = false;
+        pipe.Config = cfgC;
+        filesC = pipe.outputPathFor("signals", d1);
+        Tc = pipe.plan(Steps="signals");
+        check(numel(filesC) == 3 && isequal(filesC(1:2), files) && endsWith(filesC(3), "M1_260101_120000_extract_CSD.mat") ...
+            && Tc.Status(3) == "ready" && all(Tc.Status(1:2) == "exists: stale (options changed)"), ...
+            'CSD ticked: a third file, <Name><Suffix>_CSD.mat, ready; the files there are stale (the record is of one combined file)');
+        cfgC.Signals.OverwriteStale = true;
+        pipe.Config = cfgC; pipe.reset(); logs = strings(0, 1); pipe.runSignals();
+        R = pipe.Results;
+        Mc = load(filesC(3));
+        check(height(R) == 3 && all(R.Status == "done") && ~isempty(Mc.Y.CSD) && isempty(Mc.Y.LFP) ...
+            && isfield(Mc.info, 'CSD') && ~isfield(Mc.info, 'LFP') && size(Mc.Y.CSD, 2) == numel(Mc.info.CSD.labels) ...
+            && Mc.info.CSD.Fs == 1000 && Mc.info.CSD.nSamples == size(Mc.Y.CSD, 1) && isfield(Mc, 'events') ...
+            && isfield(Mc, 'conversion') && any(contains(logs, "CSD (standard)")), ...
+            'runSignals writes the CSD file: Y.CSD and info.CSD (its potentials'' rate, the estimator), the events, the log says so');
+        Ml2 = load(filesC(1));
+        check(isequal(Ml2.Y.LFP, Ml.Y.LFP) && ~isfield(Ml2.info, 'CSD') && isempty(Ml2.Y.CSD), ...
+            'the LFP file beside it is as without the CSD (its Y.CSD empty)');
+        ps = d1.Processing.signals;
+        check(any(string(ps.types) == "CSD") && isfield(ps, 'csd') && ps.csd.method == "standard" && ps.csd.fs == 1000 ...
+            && ps.csd.reference == "none" && iscell(ps.csd.columns) && numel(ps.csd.columns) == 1 ...
+            && ps.csd.columns{1}.channels == "1-4" && ~contains(string(jsonencode(ps)), """W""") && ps.csd.bad_channels == "" ...
+            && ps.csd_hash == EphysPipeline.configHash(cfgC, "signals:csd", d1), ...
+            'Processing.signals.csd: how the CSD was made, compact (method, rate, reference, each column''s channels, none left out), no W; csd_hash its own hash');
+        out = pipe.outputsFor(d1);
+        Sc = out.load("CSD");
+        check(out.has("CSD") && out.signalFile("CSD") == filesC(3) && isequal(Sc.Y.CSD, Mc.Y.CSD) ...
+            && isequal(fieldnames(Sc.Y), {'CSD'}) && isequal(out.CSD.Y.CSD, Mc.Y.CSD) && isfield(Sc.info, 'CSD'), ...
+            'DatasetOutputs: has, signalFile, load and the CSD property find the CSD file, trimmed to it');
+        cfgC.Signals.OverwriteStale = false;
+        pipe.Config = cfgC;
+        check(all(pipe.plan(Steps="signals").Status == "exists: up to date"), 'then every file, the CSD''s too, is up to date');
+        save(filesC(1), 'keptMark', '-append'); save(filesC(3), 'keptMark', '-append');
+        cfgC2 = cfgC; cfgC2.Signals.CSD_Overwrite = true;
+        pipe.Config = cfgC2;
+        Tc2 = pipe.plan(Steps="signals");
+        pipe.reset(); pipe.runSignals();
+        check(Tc2.Status(3) == "exists: overwrite" && all(Tc2.Status(1:2) == "exists: up to date") ...
+            && ~hasMark(filesC(3)) && hasMark(filesC(1)) && any(pipe.Results.Status == "done" & pipe.Results.Output == filesC(3)) ...
+            && any(pipe.Results.Status == "skipped" & pipe.Results.Output == filesC(1)), ...
+            'CSD_Overwrite alone replaces the CSD file and keeps the others');
+        cfgC3 = cfgC; cfgC3.Signals.CSD_Method = "delta";
+        pipe.Config = cfgC3;
+        Tc3 = pipe.plan(Steps="signals");
+        cfgC4 = cfgC; cfgC4.Signals.CSD_KR = 0.5; cfgC4.Signals.CSD_StepUm = 10;
+        pipe.Config = cfgC4;
+        check(Tc3.Status(3) == "exists: stale (options changed)" && all(Tc3.Status(1:2) == "exists: up to date") ...
+            && all(pipe.plan(Steps="signals").Status == "exists: up to date"), ...
+            ['a CSD option changed: the CSD file is stale, the others not; one the estimator does not use (kCSD''s ' ...
+             'with iCSD, the step on the "sites" grid): up to date']);
+        % no probe: mouse2 has none, and no default probe
+        cfgN2 = cfgC; cfgN2.Project.Datasets = "mouse2/M1_260101_120030";
+        p2c = EphysPipeline(cfgN2, Project=pipe.Project);
+        Tn = p2c.plan(Steps="signals");
+        check(height(Tn) == 3 && Tn.Status(3) == "skip: no probe column for CSD" && contains(Tn.Note(3), "no probe") ...
+            && all(Tn.Status(1:2) == "ready"), ...
+            'a dataset without a probe: its CSD row says so before the run; its other files are ready');
+        cfgN3 = cfgN2; cfgN3.Signals.LFP = false; cfgN3.Signals.MUA = false;
+        p2c.Config = cfgN3; p2c.reset(); p2c.runSignals();
+        fN3 = p2c.outputPathFor("signals", p2c.selected());
+        cfgN4 = cfgN2; cfgN4.Signals.SeparateFiles = false;
+        p2c.Config = cfgN4;
+        Tn4 = p2c.plan(Steps="signals");
+        check(height(p2c.Results) == 1 && p2c.Results.Status(1) == "skipped" && contains(p2c.Results.Message(1), "no CSD") ...
+            && isscalar(fN3) && endsWith(fN3, "_CSD.mat") && ~isfile(fN3) && Tn4.Status(1) == "ready" ...
+            && contains(Tn4.Note(1), "the CSD is left out"), ...
+            'the CSD alone: the run skips the dataset, no file; one combined file: ready, its note says the CSD is left out');
+        check(isequal(EphysDataset.recordedSignalFiles([filesC(1), string(fullfile(root, 'none_extract_CSD.mat'))]), filesC(1)), ...
+            'a _CSD file never written is no missing extract (recordedSignalFiles, the Export step)');
+        pipe.Config = cfgM;
+        % one combined file holds the CSD too
+        cfgCo = cfgC; cfgCo.Signals.SeparateFiles = false; cfgCo.Signals.LFP_Overwrite = true;
+        pipe.Config = cfgCo; pipe.reset(); pipe.runSignals();
+        Mco = load(pipe.Results.Output(1));
+        check(height(pipe.Results) == 1 && isequal(Mco.Y.CSD, Mc.Y.CSD) && isequal(Mco.Y.LFP, Ml.Y.LFP) ...
+            && isfield(Mco.info, 'CSD') && isfield(Mco.info, 'MUA'), ...
+            'SeparateFiles=false: the one file holds the CSD too, the same data');
+    else
+        fprintf('  (CSD: skipped, no csdEstimator)\n');
+    end
     pipe.Config = cfg;
     cfgQ = cfg; cfgQ.Signals.ExcludeHandling = "drop";
     d1.ExcludeChannels = 2;
@@ -1074,6 +1211,122 @@ if license('test', 'Signal_Toolbox')
     d1.ExcludeChannels = [];
 else
     fprintf('  (skipped: no Signal Processing Toolbox)\n');
+end
+
+fprintf('\n== 9a. the CSD''s file on its own: its staleness, a CSD that cannot be made or fails ==\n');
+if license('test', 'Signal_Toolbox') && exist('csdEstimator', 'file') == 2
+    % One recording (8 channels, aux inputs) on one shank of 8 sites, the default probe.
+    projC = fullfile(root, 'projCSD');
+    makeSyntheticRecording(fullfile(projC, 'SYN-03_260103_100000'), Subject="SYN-03", Fs=20000, NumChannels=8, ...
+        NumTrials=4, FileSeconds=10, SortedOutput=false, WriteManifest=false, Artifacts=false);
+    probeC = fullfile(root, 'probeCSD.json');
+    makeSyntheticProbe(8, SitesPerShank=8, File=probeC);
+    cC = EphysPipelineConfig();
+    cC.Name = "csd files"; cC.Project.Root = projC; cC.Project.OutputRoot = fullfile(root, 'outCSD');
+    cC.Probe.DefaultProbeFile = probeC; cC.Artifacts.Enabled = false;
+    cC.Signals.Enabled = true; cC.Signals.MUA = true; cC.Signals.AUX = true;
+    pS = EphysPipeline(cC);
+    pS.LogFcn = @(m) appendLog(m);
+    pS.runSignals();
+    dC = pS.selected();
+    T0 = pS.plan(Steps="signals");
+    check(height(T0) == 3 && all(pS.Results.Status == "done") && all(T0.Status == "exists: up to date"), ...
+        'fixture: the LFP, MUA and AUX files, up to date');
+    % Ticking the CSD stales none of them; the CSD file is up to date once written.
+    cC1 = cC; cC1.Signals.CSD = true;
+    pS.Config = cC1;
+    T1 = pS.plan(Steps="signals");
+    fC = pS.outputPathFor("signals", dC);
+    check(numel(fC) == 4 && endsWith(fC(4), "_CSD.mat") && all(T1.Status(1:3) == "exists: up to date") && T1.Status(4) == "ready", ...
+        'CSD ticked on a project whose files are up to date: they stay up to date; the CSD file is ready');
+    logs = strings(0, 1);
+    pS.reset(); pS.runSignals();
+    T1b = pS.plan(Steps="signals");
+    check(isfile(fC(4)) && sum(pS.Results.Status == "done") == 1 && any(pS.Results.Status == "done" & pS.Results.Output == fC(4)) ...
+        && all(T1b.Status == "exists: up to date"), ...
+        'the run writes the CSD file alone; right after it every file, the CSD''s too, is up to date');
+    check(~any(contains(logs, "no aux")), ...
+        'no "no aux inputs recorded" line when only the CSD file is written (the recording has aux inputs)');
+    % A setting only the CSD uses stales only the CSD file.
+    mark = true; %#ok<NASGU> a variable only the files as they are now hold
+    for f = fC; save(f, 'mark', '-append'); end
+    marked = @() arrayfun(@(f) ismember('mark', who('-file', f)), fC);
+    cC2 = cC1; cC2.Signals.CSD_SmoothMm = 0.05;
+    pS.Config = cC2;
+    T2 = pS.plan(Steps="signals");
+    check(all(T2.Status(1:3) == "exists: up to date") && T2.Status(4) == "exists: stale (options changed)", ...
+        'a setting only the CSD uses changed: only the CSD file is stale');
+    cC2.Signals.CSD_Overwrite = true;
+    pS.Config = cC2; pS.reset(); pS.runSignals();
+    cC2.Signals.CSD_Overwrite = false;
+    pS.Config = cC2;
+    T2b = pS.plan(Steps="signals");
+    check(isequal(marked(), [true true true false]) && all(T2b.Status == "exists: up to date"), ...
+        'CSD_Overwrite writes the CSD file alone; then every file is up to date');
+    cC3 = cC2; cC3.Signals.BlankArtifacts = false;
+    pS.Config = cC3;
+    check(all(pS.plan(Steps="signals").Status == "exists: stale (options changed)"), ...
+        'a setting every signal shares stales every file, the CSD''s too');
+    % A CSD that would fail costs the LFP nothing; one written and failing is its own error row.
+    cC4 = cC2; cC4.Signals.CSD_Method = "delta"; cC4.Signals.ExcludeHandling = "drop"; cC4.Signals.LFP_Overwrite = true;
+    dC.ExcludeChannels = 4;   % a gap in the column, which the delta iCSD cannot take
+    pS.Config = cC4; pS.reset(); pS.runSignals();
+    R = pS.Results;
+    check(~any(R.Status == "error") && any(R.Status == "done" & R.Output == fC(1)) && isequal(marked(), [false true true false]), ...
+        'only the LFP file to write: the CSD is not derived, its failure cannot stop the LFP');
+    cC4.Signals.CSD_Overwrite = true;
+    pS.Config = cC4; pS.reset(); pS.runSignals();
+    R = pS.Results;
+    rowC = R(R.Output == fC(4), :);
+    check(any(R.Status == "done" & R.Output == fC(1)) && height(rowC) == 1 && rowC.Status == "error" ...
+        && contains(rowC.Message, "not equally spaced"), ...
+        'the CSD written and failing: its row is the estimator''s error, its message intact; the LFP file is written');
+    % A rerun that can no longer make the CSD (2 of 8 channels kept): the old file is kept, never up to date.
+    dC.ExcludeChannels = 1:6;
+    cC5 = cC2; cC5.Signals.ExcludeHandling = "drop"; cC5.Signals.OverwriteStale = true; cC5.Signals.CSD_Overwrite = true;
+    pS.Config = cC5;
+    S0 = dir(fC(4));
+    T5 = pS.plan(Steps="signals");
+    check(T5.Status(4) == "skip: no probe column for CSD" && contains(T5.Note(4), "kept") ...
+        && all(T5.Status(1:3) == "exists: overwrite (stale)"), ...
+        'the plan: no column from the kept channels, the CSD file there kept and said so (not "overwrite")');
+    pS.reset(); pS.runSignals();
+    R = pS.Results;
+    rowC = R(R.Output == fC(4), :);
+    S1 = dir(fC(4));
+    cC5.Signals.OverwriteStale = false; cC5.Signals.CSD_Overwrite = false;
+    pS.Config = cC5;
+    T5b = pS.plan(Steps="signals");
+    check(S1.datenum == S0.datenum && S1.bytes == S0.bytes && height(rowC) == 1 && rowC.Status == "skipped" ...
+        && contains(rowC.Message, "no CSD") && T5b.Status(4) == "skip: no probe column for CSD" ...
+        && all(T5b.Status(1:3) == "exists: up to date"), ...
+        'the run keeps the old CSD file (not deleted, not rewritten) with a row that says why; it never reads up to date');
+    % The CSD alone, from 2 kept channels: the plan and the run agree; nothing derived, the record kept.
+    movefile(fC(4), fC(4) + ".bak");
+    cC6 = cC5; cC6.Signals.LFP = false; cC6.Signals.MUA = false; cC6.Signals.AUX = false;
+    pS.Config = cC6;
+    filesBefore = string(dC.Processing.signals.files);
+    T6 = pS.plan(Steps="signals");
+    pS.reset(); pS.runSignals();
+    R6 = pS.Results;
+    check(height(T6) == 1 && T6.Status == "skip: no probe column for CSD" && height(R6) == 1 && R6.Status == "skipped" ...
+        && contains(R6.Message, "no CSD") && ~isfile(fC(4)) && isequal(string(dC.Processing.signals.files), filesBefore), ...
+        'the CSD alone from 2 kept channels: plan and run say "no CSD" alike, nothing written, the record of the files there kept');
+    movefile(fC(4) + ".bak", fC(4));
+    dC.ExcludeChannels = [];
+    % One combined file: up to date once written, stale when its CSD part is.
+    cC7 = cC2; cC7.Signals.SeparateFiles = false; cC7.Signals.LFP_Overwrite = true;
+    pS.Config = cC7; pS.reset(); pS.runSignals();
+    cC7.Signals.LFP_Overwrite = false;
+    pS.Config = cC7;
+    T7a = pS.plan(Steps="signals");
+    cC7b = cC7; cC7b.Signals.CSD_SmoothMm = 0.2;
+    pS.Config = cC7b;
+    T7b = pS.plan(Steps="signals");
+    check(T7a.Status == "exists: up to date" && T7b.Status == "exists: stale (options changed)", ...
+        'one combined file: up to date once written; stale when its CSD part is');
+else
+    fprintf('  (skipped: no Signal Processing Toolbox or no csdEstimator)\n');
 end
 
 fprintf('\n== 10. Kilosort4 runs already queued or going; a cancel after the hand-off ==\n');

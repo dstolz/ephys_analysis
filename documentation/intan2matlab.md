@@ -2,7 +2,7 @@
 
 These three entry points run the same processing. It reads an Intan recording
 (any layout), concatenates it in time, extracts digital-input events, and
-derives LFP, MUA and/or spike-band signals.
+derives LFP, MUA, spike-band and/or CSD (current source density) signals.
 
 | Entry point | What it is |
 | --- | --- |
@@ -130,8 +130,27 @@ out = ds.toMat(SignalOptions=struct('dataTypeOut', ["LFP" "SPIKE"]));
      Machine Learning Toolbox. With a common reference the detection runs
      before it, on the LFP as recorded, so the flagged channels are left out
      of the reference.
-7. **Remap**, if given: `channelRemap` reorders the columns of every signal (a
-   permutation of all of them in place), and `info.labels` is reordered to
+7. **CSD**, if requested: the potentials derived for it in the same pass as
+   the others (step 3's resample to `CSD_Fs`, then `CSD_bpLoHi` and
+   `CSD_NotchHz`, designed at `CSD_Fs`, all zero-phase), in the state of the
+   `CSD` entries of `icaSignals` and `referenceSignals`, from the recording
+   with the artifact periods erased. A channel interpolated as bad in
+   step 6 is left out of the estimate (its site stays a point, estimated from the
+   good sites; the delta, step and standard iCSD cannot do that and stop with
+   `csdEstimator:BadChannel`). Then `csdEstimator` builds one linear estimator for each
+   column of the probe (`probeFile`; a column needs 3 or more kept
+   channels with positions on a shank) with the options of `csd`
+   (`csdOptions`: the iCSD toolbox's `"spline"`, `"delta"`, `"step"` and
+   `"standard"`, or kCSD-python's `"kcsd"`, which chooses its R and lambda on
+   `csd.KSampleN` samples outside the artifact periods), and `csdApply`
+   applies it to every sample. `Y.CSD` is `[nSamples x nPoints]` single,
+   µA/mm³, positive = source; the potentials are not kept. A recording with
+   no such column gets none, with the warning
+   `EphysDataset:deriveSignals:NoCSD`. With a fourth output (`[Y, events, info, csdError] =
+   deriveSignals(...)`), an error of the estimate is returned there and the other signals are
+   made. [How it is built](CSDEstimate.md#estimating-a-csd-from-a-script).
+8. **Remap**, if given: `channelRemap` reorders the columns of every signal
+   but the CSD and AUX (a permutation of all of them in place), and `info.labels` is reordered to
    match.
 
 **Resampling.** `resample` needs an integer ratio `P/Q`, taken from `rat`:
@@ -146,7 +165,7 @@ the rate actually produced is the one reported in `info.<type>.Fs` and
 
 | Option | Default | Notes |
 | --- | --- | --- |
-| `dataTypeOut` | `"LFP"` | any of `"LFP"`, `"MUA"`, `"SPIKE"`, `"AUX"` |
+| `dataTypeOut` | `"LFP"` | any of `"LFP"`, `"MUA"`, `"SPIKE"`, `"AUX"`, `"CSD"` (needs the probe's positions: `probeFile`, or `ProbeFile` for `intan2matlab`) |
 | `keepAmpChannels` | `[]` (all) | 1-based amplifier channels, read in this order |
 | `channelRemap` | `[]` | final column order, 1-based into the kept channels |
 | `badChannels` | `[]` | column indices (after keep, before remap), interpolated from the probe geometry; or a negative scalar for auto |
@@ -161,11 +180,15 @@ the rate actually produced is the one reported in `info.<type>.Fs` and
 | `MUA_bpLoHi` | `[300 5000]` | high edge < original Fs/2 |
 | `SPIKE_Fs` | `Inf` (original rate) | |
 | `SPIKE_bpLoHi` | `[300 5000]` | high edge < `SPIKE_Fs/2` |
+| `CSD_Fs` | 1000 Hz | the rate of the CSD's potentials, and so of `Y.CSD` |
+| `CSD_bpLoHi` | `[0 Inf]` | the potentials' band, as `LFP_bpLoHi` (finite edges < `CSD_Fs/2`) |
+| `CSD_NotchHz`, `CSD_NotchBW` | `[]`, 2 Hz | the potentials' notches, as the LFP's |
+| `csd` | `struct()` | the estimator's options: the fields of [`csdOptions`](CSDEstimate.md#estimating-a-csd-from-a-script) (`Method`, `Layout`, `Columns`, `Grid`, `StepUm`, `Cond`, ..., `KSelect`, `KSampleN`, ...), the pipeline config's `Signals.CSD_*` without the prefix; missing fields take their defaults. kCSD-python's folder and Python are this computer's settings (`AppPrefs` group `"CSD"`), not options |
 | `labelField` | `""`: the dataset's `TrialConfig.LabelField` (`intan2matlab`: `"custom"`) | `"custom"` or `"native"`; labels `info.labels` (and the aux labels) and names the `events` fields |
 | `lineNames` | `[]`: `TrialConfig.LineNames` (`intan2matlab`: none) | `"native=name"` digital-line names overriding `labelField` (e.g. `"DIGITAL-IN-04=InTrial"`, Open Ephys `"TTL4=InTrial"`) |
 | `invertedLines` | `[]`: `TrialConfig.InvertedLines` (`intan2matlab`: none) | digital lines with inverted TTL polarity (on while low): their `events` rows are the low runs, onset = falling edge; `info.invertedLines` lists the lines inverted |
-| `referenceSignals` | `["MUA" "SPIKE"]` | `deriveSignals` / `toMat`: the signals the dataset's common reference (`ArtifactConfig.Reference`; nothing for `"none"`) is subtracted from, any of `"LFP"`, `"MUA"`, `"SPIKE"` (`[]` = none: the recording as stored). The LFP is taken as recorded by default, since the reference takes out the LFP every channel shares (step 1). Reported in `info.reference` and `info.<TYPE>.reference` |
-| `icaSignals` | `["LFP" "MUA" "SPIKE"]` | `deriveSignals` / `toMat`: the signals that take [ICA denoising](EphysDataset.md#ica-denoising) (`ArtifactConfig.ICA`, the components `ICARemove` names), before the local and the common reference; any of `"LFP"`, `"MUA"`, `"SPIKE"` (`[]` = none). The pipeline sets it from `Signals.LFP_ICA`, `MUA_ICA` and `SPIKE_ICA`. Nothing is done, and nothing recorded, while ICA is off, `ICARemove` is empty or no signal derived is listed. A dataset ICA cannot be applied to (components never chosen, or chosen on another model) is the error `EphysDataset:ICA:Problems`; an unknown name is `EphysDataset:deriveSignals:icaSignals`. A signal that takes the reference but not ICA, next to one that takes ICA, costs a second read of the recording. Reported in `info.ica` and `info.<TYPE>.ica`. Not in `intan2matlab` |
+| `referenceSignals` | `["MUA" "SPIKE"]` | `deriveSignals` / `toMat`: the signals the dataset's common reference (`ArtifactConfig.Reference`; nothing for `"none"`) is subtracted from, any of `"LFP"`, `"MUA"`, `"SPIKE"`, `"CSD"` (`[]` = none: the recording as stored). The LFP and the CSD are taken as recorded by default, since the reference takes out the LFP every channel shares (step 1). Reported in `info.reference` and `info.<TYPE>.reference` |
+| `icaSignals` | `["LFP" "MUA" "SPIKE" "CSD"]` | `deriveSignals` / `toMat`: the signals that take [ICA denoising](EphysDataset.md#ica-denoising) (`ArtifactConfig.ICA`, the components `ICARemove` names), before the local and the common reference; any of `"LFP"`, `"MUA"`, `"SPIKE"`, `"CSD"` (`[]` = none). The pipeline sets it from `Signals.LFP_ICA`, `MUA_ICA`, `SPIKE_ICA` and `CSD_ICA`. Nothing is done, and nothing recorded, while ICA is off, `ICARemove` is empty or no signal derived is listed. A dataset ICA cannot be applied to (components never chosen, or chosen on another model) is the error `EphysDataset:ICA:Problems`; an unknown name is `EphysDataset:deriveSignals:icaSignals`. A signal that takes the reference but not ICA, next to one that takes ICA, costs a second read of the recording. Reported in `info.ica` and `info.<TYPE>.ica`. Not in `intan2matlab` |
 | `artifactIntervals` | `zeros(0,2)` | `[k x 2]` artifact periods, `[tStart tEnd)` seconds from the recording start (half-open, as `EphysDataset.artifactIntervals` gives them), erased before any signal is derived (step 2). Reported in `info.artifacts`, not stored in `info.importOptions` |
 | `lineNoise` | `struct()` | mains interference removed before the reference and every signal (`removeLineNoise`; the artifact periods are left out of its fits). Fields, all optional: `Enabled` (`false`), `Hz` (60), `Harmonics` (`1:3`) and `removeLineNoise`'s `WindowSec`, `MaxDeviationHz`, `Tracking`, `SmoothWindows`, `PerChannel`, `Gate`, `MinSNR`. An unknown field is an error (`EphysDataset:deriveSignals:lineNoise`). Reported in `info.lineNoise` and `info.importOptions.lineNoise`. Not wired to the pipeline's Signals config yet: pass it in `SignalOptions` |
 | `memoryLimit` | `NaN` | bytes the read may need; `NaN` = 80% of MATLAB's largest possible array (Windows only; no check elsewhere). Not stored in `info.importOptions` |
@@ -182,9 +205,12 @@ LFP high-pass, and longer for lower cut-offs.
 
 ## Outputs
 
-**`Y`**: a struct with `LFP`, `MUA`, `SPIKE`, each `[nSamples x nChan]`, and
+**`Y`**: a struct with `LFP`, `MUA`, `SPIKE`, each `[nSamples x nChan]`,
 `AUX` (the aux inputs, `[nSamples x nAux]` volts at their own rate, not
-affected by `keepAmpChannels`, `badChannels` or `channelRemap`). Signals that
+affected by `keepAmpChannels`, `badChannels` or `channelRemap`) and `CSD`
+(`[nSamples x nPoints]` µA/mm³, positive = source, at `CSD_Fs`; its columns
+are the points the CSD was estimated at, named by `info.CSD.labels`, not
+channels, and `channelRemap` does not apply to them). Signals that
 were not requested are `single([])`. Row k of a signal is at
 `(k-1)/info.<type>.Fs`.
 
@@ -214,9 +240,10 @@ base. Onset/offset times are (1-based sample index)/Fs; see
 | `MUA` | `Fs`, `IntegrationHz`, `bpLoHi`, `nSamples`, `reference` |
 | `SPIKE` | `Fs`, `nSamples`, `reference` (each: the common reference subtracted from that signal, `"none"`, `"car"` or `"cmr"`). `LFP`, `MUA` and `SPIKE` each also have `ica` (`true` or `false`) when a signal took ICA |
 | `AUX` | `Fs`, `nSamples`, `labels`, `units` (`"volts"`), when the recording has aux inputs |
-| `importOptions` | the options actually used: the rates produced (`LFP_Fs`, `MUA_Fs`, `SPIKE_Fs`; `SPIKE_Fs` = `origFs` when `Inf`), `badChannels` the columns actually interpolated, and `labelField` / `lineNames` / `invertedLines` as resolved |
+| `CSD` | the potentials' `Fs`, `bpLoHi`, `NotchHz`, `NotchBW`, `filter`, `nSamples`, `reference` and `ica`, then the estimator: `method`, `layout`, `grid`, `units` (`"uA/mm^3"`), `potentialUnits`, `options`, `labels`, `points`, `columns` (with each column's matrix `W`) and `skipped`, when it was made ([the fields](file-formats.md#the-csd-infocsd)). `info.labels` stays the amplifier labels |
+| `importOptions` | the options actually used: the rates produced (`LFP_Fs`, `MUA_Fs`, `SPIKE_Fs`, `CSD_Fs`; `SPIKE_Fs` = `origFs` when `Inf`), `badChannels` the columns actually interpolated, `csd` and `CSD_Fs` when the CSD was asked for (and none of them when it was not, so a run without it is as it was), and `labelField` / `lineNames` / `invertedLines` as resolved |
 
-The `LFP`/`MUA`/`SPIKE`/`AUX` sub-structs exist only for requested signals.
+The `LFP`/`MUA`/`SPIKE`/`AUX`/`CSD` sub-structs exist only for requested signals.
 Row k of a signal is at `(k-1)/Fs`; `nSamples` is the row count (there are no
 time vectors).
 

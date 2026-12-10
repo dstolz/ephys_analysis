@@ -11,7 +11,7 @@ function S = chronuxSettings(s)
 %                   "itpc" (inter-trial phase coherence: phaseCoherence;
 %                   over the moving window when overTime)
 %     signal       the continuous signal: "LFP" (default) | "MUA" |
-%                   "SPIKE" | "AUX"
+%                   "SPIKE" | "AUX" | "CSD" (its columns are its points)
 %     channels      columns of the signal ([] = all)
 %     pairMode      coherence: "seed" (seed against every other channel
 %                   or unit picked) | "pair" (seed against partner)
@@ -130,7 +130,7 @@ end
 
 function S = check(S)
 S.analysis = member(S.analysis, "analysis", ["spectrum" "specgram" "coherence" "spikeSpectrum" "spikeSpecgram" "spikeField" "unitCoherence" "itpc"]);
-S.signal = member(S.signal, "signal", ["LFP" "MUA" "SPIKE" "AUX"]);
+S.signal = member(S.signal, "signal", DatasetOutputs.SignalTypes);   % LFP MUA SPIKE AUX CSD
 S.channels = whole(S.channels, "channels");
 S.pairMode = member(S.pairMode, "pairMode", ["seed" "pair"]);
 S.seed = whole(S.seed, "seed", true);

@@ -111,6 +111,9 @@ if ~isempty(s)
     lines(end+1) = "Subjects: " + CopySchedule.subjectText(s.Subjects);
     lines(end+1) = "From: " + s.EpsychRoot + " (ePsych), " + strjoin(s.RecordingRoots, "; ") + " (recordings)";
     lines(end+1) = "To: " + s.DestRoot;
+    if s.NamePattern ~= ""
+        lines(end+1) = "Recording folders named " + s.NamePattern + ", or as a recording format names them";
+    end
     lines(end+1) = sprintf("Sessions of the last %d day(s), quiet for %g min; Verify %s; If it exists %s%s", ...
         s.LookBackDays, s.QuietMin, s.Verify, s.IfExists, ternary(s.IncludeUnpaired, "; unpaired included", ""));
     if ~isempty(s.Precompute)

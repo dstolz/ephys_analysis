@@ -3,8 +3,8 @@ classdef ChannelMapperApp < handle
     %   ChannelMapperApp() opens the channel mapper on its own;
     %   ChannelMapperApp(APP) opens it from an EphysPipelineApp (the
     %   Probe tab's Map channels button), which supplies the probe folder the
-    %   export goes to, the project's datasets and the Python for
-    %   probeinterface, and lists the exported probe.
+    %   probe is saved to, the project's datasets and the Python for
+    %   probeinterface, and lists the saved probe on its Probe tab.
     %
     %   The window composes a chain from the hardware bank (HardwareBank,
     %   pipeline/hardware): a probe design, its package (NeuroNexus H32,
@@ -17,7 +17,8 @@ classdef ChannelMapperApp < handle
     %   set by hand), saves the chain as a mapping, adds hardware to the bank,
     %   and writes the Kilosort4 probe .json (chanMap = the 0-based recording
     %   row of each site, kcoords = its group) with a <probe>.chanmap.json
-    %   sidecar recording the chain.
+    %   sidecar recording the chain: Save to probe folder puts it in the
+    %   pipeline app's probe folder, Export where you choose.
     %
     %   Options
     %     BankFolder  the hardware bank ("" = the last one used, else
@@ -30,8 +31,9 @@ classdef ChannelMapperApp < handle
     %
     %   The dialog-free methods (selectProbe, selectPackage, selectHeadstage,
     %   setOrientation, setOffset, setRows, setKCoords, resetKCoords, select,
-    %   exportKS4, saveMapping, loadMapping, copyText) do what the controls do; the buttons wrap them
-    %   with the file dialogs and confirmations.
+    %   saveToProbeFolder, exportKS4, saveMapping, loadMapping, copyText) do
+    %   what the controls do; the buttons wrap them with the file dialogs and
+    %   confirmations. probeFolder is the folder Save to probe folder writes to.
     %
     %   See also ChannelMap, HardwareBank, EphysPipelineApp.onOpenChannelMapper.
 
@@ -86,6 +88,7 @@ classdef ChannelMapperApp < handle
         KCoordButtons matlab.ui.control.Button
         ResultTable matlab.ui.control.Table
         ExportButton matlab.ui.control.Button
+        SaveToProbeFolderButton matlab.ui.control.Button   % the probe .json into the pipeline app's probe folder
         SaveMappingButton matlab.ui.control.Button
         TitleLabel matlab.ui.control.Label
         MateTitleLabel matlab.ui.control.Label
@@ -243,6 +246,9 @@ classdef ChannelMapperApp < handle
         onCopyPath(obj)
         [probeFile, sidecar] = exportKS4(obj, file, opts)
         onExportKS4(obj)
+        folder = probeFolder(obj)
+        probeFile = saveToProbeFolder(obj, name, opts)
+        onSaveToProbeFolder(obj)
         onExportCSV(obj)
         file = saveMapping(obj, name, opts)
         onSaveMapping(obj, asNew)

@@ -16,7 +16,16 @@ function test_EphysFigGenApp(opts)
 %   file, a config opened with a rate); the Data tab's Filter... (1g: the
 %   Filters row, the dialog on the config's filters, a cutoff past
 %   Nyquist refused, OK into Source.SignalFilter and the runner, Cancel,
-%   a config opened with a filter); a run's datasets and config (1h: a
+%   a config opened with a filter); the CSD as a signal (1j, run before
+%   Close, on a fixture and an app of its own whose Signals step derived
+%   it: the datasets table's CSD column after AUX, blank on the main
+%   project; Observe offering it as held, its points the observations,
+%   shank by shank from the top down, named by their sites' channels; a
+%   heat map of the CSD of two shanks, a block of rows per shank from the
+%   top down (read back from the image), the blocks named, about 0, its
+%   color bar in µA/mm³; the
+%   following continuous layer in µA/mm³; Downsample... and Filter...
+%   listing it; Probe... off); a run's datasets and config (1h: a
 %   project root changed since the scan stopping Run, Plan, Generate and
 %   Test report with an alert, the scan line back with the root, a tick
 %   no source change; an Export folder typed while a run goes, from a
@@ -922,7 +931,7 @@ if S.sec("1f", "Data tab: Downsample... (the Signals row, the dialog on the conf
     app.selectTab(app.TabData);
     app.selectDataset(1);
     src = app.Runner.source(1);
-    none = struct('LFP', [], 'MUA', [], 'SPIKE', [], 'AUX', []);
+    none = cell2struct(cell(numel(DatasetOutputs.SignalTypes), 1), cellstr(DatasetOutputs.SignalTypes), 1);   % every signal (LFP ... CSD) at its rate on file
     amber = [1 0.8 0.3];
     b = app.DownsampleButton;
     cfg0 = app.Config;
@@ -1724,7 +1733,7 @@ if S.sec("5d.observe", "Observe: the data types, what the active dataset holds f
     app.FigureAutoSlider.Value = 0;   % no redraw per edit (as 5d.add leaves it)
     srcA = app.Runner.source(app.ActiveIdx);
     types = EphysAnalysisConfig.ObserveData;
-    held = [srcA.hasUnits srcA.hasDetected arrayfun(@(s) srcA.signals.(s), types(3:6)) true];
+    held = [srcA.hasUnits srcA.hasDetected arrayfun(@(s) srcA.signals.(s), types(3:end-1)) true];   % every signal (the CSD too: this fixture has none)
     obsItems = string(FE.observe.Items);
     obsData = string(FE.observe.ItemsData);
     check(string(FE.observe.Value) == "units" && obsItems(1) == "Sorted units" && isequal(obsData, [types(held) types(~held)]) ...
@@ -3973,6 +3982,13 @@ if S.sec("5d.spectrum", "a spectrum panel and a spectrogram panel (Chronux: the 
             && app.FigurePreviewState == "drawn" && isstruct(Ra) && isequal(Ra.names, "magnitude of 3 AUX channels") ...
             && endsWith(listed(end), "(magnitude)"), ...
             'a fixed AUX layer on a spectrum panel: Aggregate offers each channel or their vector magnitude, which reaches the config, the Layers list and the preview');
+        FE.layerSource.Value = "CSD";
+        app.onConfigChanged("figure");
+        Lc = app.Config.Figures(1).panels.layers(end);
+        check(Lc.source == "CSD" && Lc.aggregate == "each" && ~shown(FE.layerAggregate) && FE.probeButton.layerChannels.Enable == "off" ...
+            && endsWith(string(FE.layerList.Items{end}), "CSD, fixed: all points"), ...
+            ['the layer switched to the CSD: no Aggregate row (its points are no vector''s axes: the magnitude goes back to each), ' ...
+            'Probe... off (its channels are its points), the Layers list counts points']);
         FE.layerSource.Value = "units";
         app.onConfigChanged("figure");
         check(app.Config.Figures(1).panels.layers(end).aggregate == "each" && ~shown(FE.layerAggregate), ...
@@ -3989,7 +4005,7 @@ if S.sec("5d.spectrum", "a spectrum panel and a spectrogram panel (Chronux: the 
         if isstruct(app.FigurePreviewResult) && isstruct(app.FigurePreviewResult.panels(k2).layers(1).R)
             sgKind = string(app.FigurePreviewResult.panels(k2).layers(1).R.kind);
         end
-        check(isscalar(k2) && isequal(sgSrc, ["LFP" "MUA" "SPIKE" "AUX" "units" "detected" "events"]) && ps(k2).layers(1).source == "units" ...
+        check(isscalar(k2) && isequal(sgSrc, ["LFP" "MUA" "SPIKE" "AUX" "CSD" "units" "detected" "events"]) && ps(k2).layers(1).source == "units" ...
             && ps(k2).layers(1).binding == "observation" && app.FigurePreviewState == "drawn" && sgKind == "chronuxSpikeSpecgram" ...
             && shown(FE.spSpikeFs) && shown(FE.spWin), ...
             sprintf(['a Spectrogram panel offers sorted units and detected spikes after the signals; switched to units, it previews ' ...
@@ -4464,7 +4480,6 @@ if S.sec("5h", "the figure tree, a panel's note and overlays")
     restoreAutoLimit5h = onCleanup(@() resetAutoLimit(app));
     app.FigureAutoSlider.Value = 1;   % the automatic preview, as 5d leaves it
     app.selectTab(app.TabFigures);
-    ftree = app.FiguresTree;
     noFigures();
     app.onAddFigure("rasterPsth");
     app.onAddFigure("continuous");
@@ -4473,43 +4488,50 @@ if S.sec("5h", "the figure tree, a panel's note and overlays")
     kinds = arrayfun(@(f) EphysAnalysisConfig.observeKind(f), app.Config.Figures);
     groupBy = @(by) setGroupBy(app, by);
     groupBy("observe");
-    top = ftree.Children;
+    top = app.FiguresTree.Children;
     check(isequal(kinds, ["unit" "channel" "unit"]) && numel(top) == 2 && string(top(1).Text) == "Per unit  (2)" ...
         && string(top(2).Text) == "Per channel  (1)" && isequal([top(1).Children.NodeData], [1 3]) && top(2).Children.NodeData == 2 ...
-        && string(figureNode(ftree, 2).Text) == fid(2) + "  (1 panel)" && string(ftree.SelectedNodes.NodeData) == "3", ...
+        && string(figureNode(app.FiguresTree, 2).Text) == fid(2) + "  (1 panel)" && string(app.FiguresTree.SelectedNodes.NodeData) == "3", ...
         'the tree groups the figures by what they observe (unit, channel), a leaf "<id>  (<n> panels)", the one in the editor selected');
+    oldTree = app.FiguresTree;
+    treeCell = oldTree.Parent;
+    treeFcns = {oldTree.SelectionChangedFcn, oldTree.NodeExpandedFcn, oldTree.NodeCollapsedFcn, oldTree.ClickedFcn};
     groupBy("status");
-    check(isscalar(ftree.Children) && string(ftree.Children.Text) == "Enabled  (3)" ...
-        && string(figureNode(ftree, 2).Text) == fid(2) + "  (1 panel, per channel)", ...
+    newTree = app.FiguresTree;
+    check(~isvalid(oldTree) && newTree.Parent == treeCell && isscalar(treeCell.Children) && newTree.Multiselect == "off" ...
+        && isequal({newTree.SelectionChangedFcn, newTree.NodeExpandedFcn, newTree.NodeCollapsedFcn, newTree.ClickedFcn}, treeFcns) && contains(string(newTree.Tooltip), "click the box"), ...
+        'groups changed: a new tree in the old one''s cell, its callbacks and tooltip (rows deleted from a tree not drawn yet stayed drawn)');
+    check(isscalar(app.FiguresTree.Children) && string(app.FiguresTree.Children.Text) == "Enabled  (3)" ...
+        && string(figureNode(app.FiguresTree, 2).Text) == fid(2) + "  (1 panel, per channel)", ...
         'grouped by status: one Enabled group, each leaf saying what it observes');
     groupBy("none");
-    check(numel(ftree.Children) == 3 && all(arrayfun(@(n) isnumeric(n.NodeData), ftree.Children)) ...
-        && string(ftree.Children(1).Text) == fid(1) + "  (2 panels, per unit)", 'grouped by none: a flat list in the run order');
+    check(numel(app.FiguresTree.Children) == 3 && all(arrayfun(@(n) isnumeric(n.NodeData), app.FiguresTree.Children)) ...
+        && string(app.FiguresTree.Children(1).Text) == fid(1) + "  (2 panels, per unit)", 'grouped by none: a flat list in the run order');
     groupBy("observe");
-    app.onFigureTreeSelected(figureNode(ftree, 1));
+    app.onFigureTreeSelected(figureNode(app.FiguresTree, 1));
     check(app.SelectedFigure == 1 && string(FE.id.Value) == fid(1), 'picking a leaf of the tree edits that figure');
-    app.onFigureTreeSelected(ftree.Children(2));
-    check(app.SelectedFigure == 1 && ftree.SelectedNodes.NodeData == 1, 'picking a group''s header keeps the figure selected');
+    app.onFigureTreeSelected(app.FiguresTree.Children(2));
+    check(app.SelectedFigure == 1 && app.FiguresTree.SelectedNodes.NodeData == 1, 'picking a group''s header keeps the figure selected');
     % the check boxes: the tree's hit test (a figure's box at level 2, a group's at level 1)
-    clickAt = @(node, x) struct('InteractionInformation', struct('Node', node, 'Location', ftree.Position(1:2) + [x 5]));
-    leafBox = @(k) clickAt(figureNode(ftree, k), 19 + 18 + 8);
-    unitGroup = ftree.Children(1);
-    check(all(arrayfun(@(k) string(figureNode(ftree, k).UserData) == "on" && ~isempty(figureNode(ftree, k).Icon), 1:3)) ...
+    clickAt = @(node, x) struct('InteractionInformation', struct('Node', node, 'Location', app.FiguresTree.Position(1:2) + [x 5]));
+    leafBox = @(k) clickAt(figureNode(app.FiguresTree, k), 19 + 18 + 8);
+    unitGroup = app.FiguresTree.Children(1);
+    check(all(arrayfun(@(k) string(figureNode(app.FiguresTree, k).UserData) == "on" && ~isempty(figureNode(app.FiguresTree, k).Icon), 1:3)) ...
         && string(unitGroup.UserData) == "on", 'every figure starts enabled: its box (and its group''s) ticked');
-    app.onFigureTreeClicked(clickAt(figureNode(ftree, 3), 150));
+    app.onFigureTreeClicked(clickAt(figureNode(app.FiguresTree, 3), 150));
     check(app.Config.Figures(3).enabled, 'a click on a figure''s name, not its box, changes nothing');
     app.onFigureTreeClicked(leafBox(3));
-    check(~app.Config.Figures(3).enabled && app.Config.Figures(1).enabled && string(figureNode(ftree, 3).UserData) == "off" ...
-        && string(ftree.Children(1).UserData) == "mixed" && endsWith(string(figureNode(ftree, 3).Text), "(off)") ...
+    check(~app.Config.Figures(3).enabled && app.Config.Figures(1).enabled && string(figureNode(app.FiguresTree, 3).UserData) == "off" ...
+        && string(app.FiguresTree.Children(1).UserData) == "mixed" && endsWith(string(figureNode(app.FiguresTree, 3).Text), "(off)") ...
         && app.SelectedFigure == 1 && FE.enabled.Value, ...
         'a click on its box unticks a figure: off in the config, its box empty, its group''s half-filled, "(off)" on it, the editor''s figure unchanged');
     app.onFigureTreeClicked(leafBox(1));
-    check(~app.Config.Figures(1).enabled && ~FE.enabled.Value && string(ftree.Children(1).UserData) == "off", ...
+    check(~app.Config.Figures(1).enabled && ~FE.enabled.Value && string(app.FiguresTree.Children(1).UserData) == "off", ...
         'unticking the figure in the editor clears its Enabled box; both of the group off: the group''s box empty');
-    app.onFigureTreeClicked(clickAt(ftree.Children(1), 19 + 8));
-    check(app.Config.Figures(1).enabled && app.Config.Figures(3).enabled && string(ftree.Children(1).UserData) == "on", ...
+    app.onFigureTreeClicked(clickAt(app.FiguresTree.Children(1), 19 + 8));
+    check(app.Config.Figures(1).enabled && app.Config.Figures(3).enabled && string(app.FiguresTree.Children(1).UserData) == "on", ...
         'a click on a group''s box ticks its figures');
-    app.onFigureTreeClicked(clickAt(ftree.Children(1), 19 + 8));
+    app.onFigureTreeClicked(clickAt(app.FiguresTree.Children(1), 19 + 8));
     check(~app.Config.Figures(1).enabled && ~app.Config.Figures(3).enabled && app.Config.Figures(2).enabled, ...
         'and, all ticked, unticks them (the other group''s figure untouched)');
     app.onFigureCheck("all");
@@ -4538,7 +4560,7 @@ if S.sec("5h", "the figure tree, a panel's note and overlays")
     groupBy("status");
     app.onFigureSelected(1);
     app.setFiguresEnabled(2, "off");
-    offGroup = ftree.Children(2);
+    offGroup = app.FiguresTree.Children(2);
     app.onFigureGroupToggled(offGroup, true);
     app.onSaveConfig();
     app2 = EphysFigGenApp();
@@ -6024,7 +6046,6 @@ if S.sec("5m", "each figure's own preview container: kept drawings, the tree's m
     app.FigureAutoSlider.Value = 1;
     autoAlways(app);   % Auto draws every figure shown here, however loaded the machine
     restore5m = onCleanup(@() resetAutoLimit(app));
-    tree = app.FiguresTree;
     lookOf = @(k) app.FigureTreeMarks.look([app.FigureTreeMarks.nodes.NodeData] == k);
     app.onAddFigure("rasterPsth");
     P1 = app.FigurePreviewPanel;
@@ -6044,17 +6065,17 @@ if S.sec("5m", "each figure's own preview container: kept drawings, the tree's m
         && app.FigurePreviewState == "drawn" && app.FigurePreviewResult.id == app.Config.Figures(1).id ...
         && contains(string(app.FigurePreviewLabel.Text), app.Config.Figures(1).id), ...
         sprintf('back to the first figure: its own drawing shows again (the same axes, not drawn again), its badge and status line too (%.2f s)', tSwitch));
-    st = tree.StyleConfigurations;
-    check(isequal(tree.SelectedNodes, figureNode(tree, 1)) && isequal(app.FigureTreeMarks.current, [app.FigureTreeMarks.nodes.NodeData] == 1) ...
+    st = app.FiguresTree.StyleConfigurations;
+    check(isequal(app.FiguresTree.SelectedNodes, figureNode(app.FiguresTree, 1)) && isequal(app.FigureTreeMarks.current, [app.FigureTreeMarks.nodes.NodeData] == 1) ...
         && all(app.FigureTreeMarks.look == "fresh") && height(st) == 1 && st.Style(1).FontWeight == "bold" ...
-        && isequal(st.TargetIndex{1}, figureNode(tree, 1)), ...
+        && isequal(st.TargetIndex{1}, figureNode(app.FiguresTree, 1)), ...
         'the tree selects the figure shown and marks it bold; both previews are current, so nothing else is marked');
     app.FigureAutoSlider.Value = 0;
     FE.title.Value = 'Kept apart';
     app.onConfigChanged("figure", FE.title);
     check(app.FigurePreviewState == "stale" && lookOf(1) == "stale" && lookOf(2) == "fresh" ...
-        && any(arrayfun(@(i) any(tree.StyleConfigurations.TargetIndex{i} == figureNode(tree, 1)) ...
-        && tree.StyleConfigurations.Style(i).FontAngle == "italic", 1:height(tree.StyleConfigurations))), ...
+        && any(arrayfun(@(i) any(app.FiguresTree.StyleConfigurations.TargetIndex{i} == figureNode(app.FiguresTree, 1)) ...
+        && app.FiguresTree.StyleConfigurations.Style(i).FontAngle == "italic", 1:height(app.FiguresTree.StyleConfigurations))), ...
         'an edit of the first figure (Auto off) marks its preview out of date in the tree (amber italic), not the other figure''s');
     app.onFigureSelected(2);
     check(app.FigurePreviewPanel == P2 && isequal(figAxes(), ax2) && app.FigurePreviewState == "drawn" && lookOf(1) == "stale" && lookOf(2) == "fresh", ...
@@ -6175,7 +6196,7 @@ if S.sec("5m", "each figure's own preview container: kept drawings, the tree's m
     % Undo and Redo across figures keep the tree, the containers and the selection together
     n0 = numel(app.Config.Figures);
     app.onUndoRedo("undo");   % the last Add
-    synced = @() isequal(tree.SelectedNodes.NodeData, app.SelectedFigure) && app.FigureViewId == app.Config.Figures(app.SelectedFigure).id ...
+    synced = @() isequal(app.FiguresTree.SelectedNodes.NodeData, app.SelectedFigure) && app.FigureViewId == app.Config.Figures(app.SelectedFigure).id ...
         && all(ismember([app.FigureViews.Id], ["" app.Config.figureIds()])) && app.FigurePreviewPanel.Visible == "on" ...
         && nnz(arrayfun(@(p) p.Visible == "on", [app.FigureViews.Panel])) == 1 && isequal(app.FigureTreeMarks.current, [app.FigureTreeMarks.nodes.NodeData] == app.SelectedFigure);
     check(numel(app.Config.Figures) == n0 - 1 && synced(), 'Undo of an Add: the figure and its container go; the tree, the container shown and the bold node agree');
@@ -7763,6 +7784,89 @@ if S.sec("5z", "the command line (app.Plots): figures, panels and parts as objec
         'a figure that is not shown is changed all the same (on / off from false); once it is removed, its object says it is gone');
     noFigures();
     app.Tabs.SelectedTab = app.TabData;
+end
+
+if S.sec("1j", "the CSD as a signal (a fixture and an app of its own, whose Signals step derived it): the datasets table's CSD column after AUX; Observe offers it as held, its points listed top of the probe first; a heat map of the CSD previewed (a row per point, top first, about 0, in µA/mm³); a following continuous layer; Downsample and Filter list it; Probe... off")
+    % the plain project has none: its column is blank, and Observe marks the CSD as not in the dataset (5d.observe)
+    check(ismember("CSD", string(app.DatasetsTable.ColumnName)) && all(app.DatasetsTable.Data.CSD == ""), ...
+        'the datasets table has a CSD column, blank where the Signals step derived none');
+    rootJ = string(root) + "_csd";
+    cleanJ = onCleanup(@() removeRoot(rootJ)); %#ok<NASGU>
+    FJ = makeAnalysisFixture(rootJ, Scenarios="clean", NumTrials=12, CSD=true, NumChannels=16);   % two shanks
+    appJ = EphysFigGenApp(FJ.proj);
+    closeJ = onCleanup(@() closeApp(appJ)); %#ok<NASGU>
+    namesJ = string(appJ.DatasetsTable.ColumnName);
+    TJ = appJ.DatasetsTable.Data;
+    kCsd = find(namesJ == "CSD");
+    check(isscalar(kCsd) && kCsd == find(namesJ == "AUX") + 1 && numel(namesJ) == width(TJ) ...
+        && string(TJ.Properties.VariableNames{kCsd}) == "CSD" && all(TJ.CSD == "✓") && all(TJ.LFP == "✓") ...
+        && TJ.Properties.VariableNames{end} == "Idx", ...
+        'a project with the CSD: the CSD column right of AUX, ticked for its dataset; the hidden Idx still last');
+    appJ.selectDataset(1);
+    srcJ = appJ.Runner.source(1);
+    [~, ~, mJ] = selectChannels(srcJ, "CSD");
+    cfgJ = appJ.Config;
+    cfgJ.Defaults.EventRef.line = "Stim";
+    cfgJ.Defaults.Window = struct('mode', "fixed", 'pre', -0.1, 'post', 0.4, 'stop', []);
+    cfgJ = cfgJ.addFigure("heatmap", Id="csd_heat");
+    cfgJ.Figures(end).panels.layers.source = "CSD";
+    cfgJ = cfgJ.addFigure("continuous", Id="csd_cont");
+    cfgJ.Figures(end).observe.data = "CSD";
+    cfgJ.Figures(end).panels.layers.source = "CSD";   % following the observation: the observed point
+    appJ.applyConfig(cfgJ);
+    appJ.selectTab(appJ.TabFigures);
+    kH = find([appJ.Config.Figures.id] == "csd_heat", 1);
+    appJ.onFigureSelected(kH);
+    appJ.refreshFigurePreview(Force=true);
+    RJ = [];
+    if isstruct(appJ.FigurePreviewResult); RJ = appJ.FigurePreviewResult.panels(1).layers(1).R; end
+    imJ = findall(appJ.FigurePreviewPanel, 'Type', 'image');
+    cbJ = findall(appJ.FigurePreviewPanel, 'Type', 'colorbar');
+    [~, wantJ] = sortrows([mJ.shank -mJ.y mJ.channel]);   % a column per shank here: the points shank by shank, each from the top down
+    [rowsJ, ticksJ, climJ] = deal(zeros(0, 1), strings(1, 0), [NaN NaN]);
+    if isscalar(imJ) && isstruct(RJ)
+        axJ = ancestor(imJ, 'axes');
+        ticksJ = reshape(string(axJ.YTickLabel), 1, []);
+        climJ = clim(axJ);
+        CJ = double(imJ.CData);
+        MJ = double(RJ.mean(:, :, 1)).';
+        rowsJ = zeros(size(CJ, 1), 1);
+        for q = 1:size(CJ, 1); [~, rowsJ(q)] = min(max(abs(MJ - CJ(q, :)), [], 2)); end
+    end
+    check(appJ.FigurePreviewState == "drawn" && isstruct(RJ) && RJ.units == "uA/mm^3" && size(RJ.mean, 2) == height(mJ) ...
+        && isscalar(imJ) && size(imJ.CData, 1) == height(mJ) && isscalar(cbJ) && string(cbJ.Label.String) == "µA/mm³" ...
+        && climJ(1) < 0 && abs(sum(climJ)) < 1e-9 * max(abs(climJ)) && isequal(ticksJ, ["sh0" "sh1"]) ...
+        && isequal(RJ.meta.channel(rowsJ), mJ.channel(wantJ)), ...
+        sprintf(['a heat map of the CSD of two shanks: a block per shank, each from the top of the probe down (rows read back ' ...
+        'from the image), the blocks named (%s), colored about 0, its color bar in µA/mm³'], strjoin(ticksJ, ", ")));
+    FEJ = appJ.FigureEditor;
+    obsItemsJ = string(FEJ.observe.Items);
+    obsDataJ = string(FEJ.observe.ItemsData);
+    kC = find([appJ.Config.Figures.id] == "csd_cont", 1);
+    appJ.onFigureSelected(kC);
+    appJ.refreshFigurePreview(Force=true);
+    OJ = appJ.FigureObservations;
+    LJ = [];
+    if isstruct(appJ.FigurePreviewResult); LJ = appJ.FigurePreviewResult.panels(1).layers(1); end
+    axC = findall(appJ.FigurePreviewPanel, 'Type', 'axes', '-regexp', 'Tag', '^axes$');
+    yC = "";
+    if ~isempty(axC); yC = strjoin(string(axC(1).YLabel.String), " "); end
+    check(any(obsDataJ == "CSD") && ~contains(obsItemsJ(obsDataJ == "CSD"), "(not in") ...
+        && istable(OJ) && height(OJ) == height(mJ) && all(startsWith(OJ.label, "CSD ch ")) && isequal(OJ.column, mJ.channel(wantJ)) ...
+        && isequal(OJ.channel, mJ.recordingChannel(OJ.column)) && isstruct(LJ) && LJ.skip == "" && LJ.name == "CSD ch " + OJ.channel(1) ...
+        && appJ.FigurePreviewState == "drawn" && contains(yC, "µA/mm³") && FEJ.probeButton.obsChannels.Enable == "off", ...
+        sprintf(['a figure observing the CSD: Observe offers it as held; its points the observations, shank by shank from the top down ("%s"), named by ' ...
+        'their sites'' channels (estimated at the sites); the following layer draws the point in µA/mm³ ("%s"); Probe... off'], OJ.label(1), yC));
+    dlgJ = appJ.onDownsample();
+    kD = find(dlgJ.Signals == "CSD");
+    rateJ = string(dlgJ.Ctl.FileRate(kD).Text);
+    dlgJ.cancel();
+    dlgF = appJ.onSignalFilter();
+    sigF = dlgF.Signals;
+    dlgF.cancel();
+    check(isscalar(kD) && rateJ == srcJ.signalFs.CSD + " Hz" && any(sigF == "CSD"), ...
+        sprintf('Downsample... and Filter... list the CSD, at its rate on file (%s)', rateJ));
+    closeApp(appJ);
 end
 
 if S.sec("6", "close")

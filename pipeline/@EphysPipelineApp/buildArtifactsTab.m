@@ -85,7 +85,10 @@ function buildArtifactsTab(obj)
 %   wheel and keys scale the plot's voltage and time, S or Shade artifacts
 %   turns the shading off and on, and Ctrl+drag moves the chosen artifact's
 %   onset or offset, kept for the dataset (Restore bounds puts them back;
-%   onArtViewInput). On a row of their own, ICA's views (I over the plot
+%   onArtViewInput). Hide controls, at the right end of the plot's buttons
+%   (or H over the plot), folds every row above the plot away, so that the
+%   plot takes their height, and leaves Show controls beside the note
+%   (showPlotControls). On a row of their own, ICA's views (I over the plot
 %   switches to Original and back) and Heatmap: a colored picture of the
 %   channels under the lanes, or alone with Traces on top unticked
 %   (drawArtifactView). At that row's right, Events draws the dataset's
@@ -171,21 +174,32 @@ obj.ArtManualButton.Layout.Row = 5;
 % the recording (showArtifactView reads, drawArtifactView draws); the
 % detected and the manual periods are shaded on it, and marked on it. Under
 % it, the whole recording (drawArtifactOverview): a click goes there.
-mid = uigridlayout(g, [8 1]);
+% The controls above the plot are a block of their own (row 1), which
+% Hide controls (H over the plot) folds away so that the plot takes its
+% height (showPlotControls); the second column is that button's while they
+% are hidden, beside the note (0 wide while they are shown).
+mid = uigridlayout(g, [4 2]);
 mid.Layout.Column = 2;
 mid.Padding = [0 0 0 0];
 mid.RowSpacing = 4;
+mid.ColumnSpacing = 0;
+mid.RowHeight = {'fit', 'fit', '1x', 64};
+mid.ColumnWidth = {'1x', 0};
 % Five rows of controls, one height: the stepper; what is drawn (channels,
 % filter); ICA and the heatmap; the scale and the digital lines; then the
 % plot's buttons in a row of their own. Each fits the plot's width in a
 % 1240 px window with the right column hidden.
-mid.RowHeight = {26, 26, 26, 26, 26, 'fit', '1x', 64};
+ctl = uigridlayout(mid, [5 1]);
+ctl.Layout.Row = 1; ctl.Layout.Column = [1 2];
+ctl.Padding = [0 0 0 0];
+ctl.RowSpacing = 4;
+ctl.RowHeight = {26, 26, 26, 26, 26};
 
 % The top row: the artifact stepper, Go to and Context, then Preview /
 % Selection in a column of its own at the right end, so that it stays in
 % view when the row is too narrow for the rest (the column it shows takes
 % 350 px from the plot, and the button is what hides it again).
-navRow = uigridlayout(mid, [1 2]);
+navRow = uigridlayout(ctl, [1 2]);
 navRow.Padding = [0 0 0 0]; navRow.ColumnSpacing = 6;
 navRow.ColumnWidth = {'1x', 'fit'};
 nav = uigridlayout(navRow, [1 11]);
@@ -228,7 +242,7 @@ obj.ArtResultsButton = uibutton(navRow, "state", "Text", "Preview / Selection", 
     "Hidden, the plot takes its width.", ...
     "ValueChangedFcn", @(src, ~) obj.showArtResults(src.Value));
 
-chans = uigridlayout(mid, [1 12]);
+chans = uigridlayout(ctl, [1 12]);
 chans.Padding = [0 0 0 0]; chans.ColumnSpacing = 4;   % narrow, so that Low-pass stays in view with two shanks
 chans.ColumnWidth = {'fit', 44, 'fit', 60, 'fit', '1x', 'fit', 110, 'fit', 50, 'fit', 50};   % 4: the shanks' (setShankButtons)
 uilabel(chans, "Text", "Channels:");
@@ -274,7 +288,7 @@ obj.ArtViewLowpassField = uieditfield(chans, "numeric", "Value", 0, "Limits", [0
     "ValueChangedFcn", @(src, evt) viewCutoffChanged(obj, src, evt));
 
 % ICA's views and the heatmap under the lanes, a row of their own
-ir = uigridlayout(mid, [1 7]);
+ir = uigridlayout(ctl, [1 7]);
 ir.Padding = [0 0 0 0]; ir.ColumnSpacing = 6;
 ir.ColumnWidth = {'fit', 170, 'fit', 'fit', 170, 'fit', '1x'};
 uilabel(ir, "Text", "ICA:");
@@ -309,16 +323,17 @@ obj.ArtViewHeatTracesCheckBox = uicheckbox(ir, "Text", "Traces on top", "Value",
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
 uilabel(ir, "Text", "");
 
-% Scale and Lanes; at the right the digital lines (Events, Lines), as on
-% the Visualize tab
-sc = uigridlayout(mid, [1 8]);
+% Scale, Lanes and Clip to lanes; at the right the digital lines (Events,
+% Lines), as on the Visualize tab
+sc = uigridlayout(ctl, [1 9]);
 sc.Padding = [0 0 0 0]; sc.ColumnSpacing = 6;
-sc.ColumnWidth = {'fit', 150, 'fit', 70, '1x', 'fit', 170, 'fit'};
+sc.ColumnWidth = {'fit', 150, 'fit', 70, 'fit', '1x', 'fit', 170, 'fit'};
 uilabel(sc, "Text", "Scale:");
 obj.ArtViewScaleDropDown = uidropdown(sc, "Items", {'Fit the artifact', 'Fit the kept signal', 'Manual'}, ...
     "ItemsData", {'artifact', 'kept', 'manual'}, "Value", 'artifact', ...
     "Tooltip", "Fit the kept signal to check that nothing of the artifact is left either side, " + ...
-    "or set the lane spacing by hand (Lanes). Larger values are clipped. " + ...
+    "or set the lane spacing by hand (Lanes). Larger values cross into the neighboring lanes, " + ...
+    "or are cut at the lane's edges with Clip to lanes. " + ...
     "A over the plot fits again (from Manual, Fit the artifact).", ...
     "ValueChangedFcn", @(~,~) scaleChanged(obj));
 uilabel(sc, "Text", "Lanes (µV):", "HorizontalAlignment", "right");
@@ -326,6 +341,10 @@ obj.ArtViewLanesField = uieditfield(sc, "numeric", "Value", 0, "Limits", [0 Inf]
     "ValueDisplayFormat", "%.4g", "Tooltip", ...
     "Microvolts between lanes: shows the spacing drawn; type one to set it by hand (Scale: Manual).", ...
     "ValueChangedFcn", @(~,~) lanesChanged(obj));
+obj.ArtViewClipCheckBox = uicheckbox(sc, "Text", "Clip to lanes", "Value", false, "Enable", "off", ...
+    "Tooltip", "Cut each lane's signal at the lane's edges, so a large deflection stays in its lane " + ...
+    "(the y label then says so). Off (the default): it crosses into the neighboring lanes.", ...
+    "ValueChangedFcn", @(~,~) obj.drawArtifactView());
 uilabel(sc, "Text", "");
 uilabel(sc, "Text", "Events:", "HorizontalAlignment", "right");
 obj.ArtViewEventsDropDown = uidropdown(sc, "Items", {'Off', 'Over the traces', 'Above the traces (TTL)', 'Both'}, ...
@@ -342,10 +361,10 @@ obj.ArtViewEventLinesButton = uibutton(sc, "Text", "Lines...", "Icon", buttonIco
 % The plot's buttons, a row of their own: the two toggles (Measure, Shade
 % artifacts) one width, which holds their longest text ("Measure: ON", and
 % the bold of a toggle that is on), so that nothing moves when one is
-% pressed; then Reset view, and "?" at the right end.
-pb = uigridlayout(mid, [1 5]);
+% pressed; then Reset view, "?" and, at the right end, Hide controls.
+pb = uigridlayout(ctl, [1 6]);
 pb.Padding = [0 0 0 0]; pb.ColumnSpacing = 6;
-pb.ColumnWidth = {136, 136, 'fit', '1x', 30};
+pb.ColumnWidth = {136, 136, 'fit', '1x', 30, 30};
 obj.ArtMeasureButton = uibutton(pb, "state", "Text", "Measure: off", "Icon", buttonIcon("measure"), ...
     "Value", false, "Enable", "off", ...
     "Tooltip", "Drag over the plot to select a stretch and score it with every detection method " + ...
@@ -364,12 +383,17 @@ uilabel(pb, "Text", "");
 obj.ArtViewHelpButton = uibutton(pb, "Text", "", "Icon", buttonIcon("help"), ...
     "Tooltip", "Help: the plot's mouse and keys, and what its colors mean.", ...
     "ButtonPushedFcn", @(~,~) uialert(obj.Fig, plotHelp(), "The artifact plot", "Icon", "info"));
+% Hide controls: here while they are shown, beside the note while they are
+% hidden (showPlotControls moves it)
+obj.ArtControlsButton = plotControlsButton(obj, "artifacts", pb, ctl, 2);
 
 obj.ArtViewNoteLabel = uilabel(mid, "Text", "", "WordWrap", "on");
+obj.ArtViewNoteLabel.Layout.Row = 2; obj.ArtViewNoteLabel.Layout.Column = 1;
 
 % The wheel zoom is onArtViewInput's (time only), so the axes keep just the
 % drag pan (along time) and data tips of their built-in interactions.
 obj.ArtViewAxes = uiaxes(mid);
+obj.ArtViewAxes.Layout.Row = 3; obj.ArtViewAxes.Layout.Column = [1 2];
 obj.ArtViewAxes.Toolbar.Visible = "on";
 obj.ArtViewAxes.Interactions = [panInteraction(Dimensions="x"), dataTipInteraction];
 obj.ArtViewAxes.ContextMenu = uicontextmenu(obj.Fig, ...
@@ -379,6 +403,7 @@ obj.ArtViewAxes.ContextMenu = uicontextmenu(obj.Fig, ...
 % above. The press reaches onArtViewInput first (routeFigureInput), which
 % leaves a press off the plot alone; then the strip's own ButtonDownFcn.
 obj.ArtOverviewAxes = uiaxes(mid);
+obj.ArtOverviewAxes.Layout.Row = 4; obj.ArtOverviewAxes.Layout.Column = [1 2];
 obj.ArtOverviewAxes.FontSize = 9;
 obj.ArtOverview = EphysTraceOverview(obj.ArtOverviewAxes, Caption="whole recording: click to show it above");
 obj.ArtOverviewAxes.ButtonDownFcn = @(~, evt) overviewClick(obj, evt.IntersectionPoint(1));
@@ -451,6 +476,7 @@ s = join([
         "Zooming out past the signal shown reads more of the recording: up to about 17 s of 64 channels at 30 kHz, longer with fewer (10 s at least)."
     "- Ctrl+wheel, " + ua + " / " + da + " or + / " + char(8722) + " scale the voltage (and the heatmap's colors). A fits it again (auto scale), S shades, R resets."
     "- I switches ICA to Original (no ICA) and back to the view shown before."
+    "- H hides the controls above the plot, so that the plot takes their height, and shows them again (as the button at the right end of the plot's buttons)."
     "- PgDn / N and PgUp / P: the next and previous artifact (Shift: ten); End and Home: the last and first. " + ...
         "On a stretch shown with Go to (s) they page through the recording."
     "- Ctrl+drag moves the artifact's nearer bound (dashed); it is saved for the dataset."
@@ -861,7 +887,7 @@ obj.ArtApplySpikesCheckBox = uicheckbox(cg, "Text", "Apply in spike detection (r
     "ValueChangedFcn", changed);
 obj.ArtApplySpikesCheckBox.Layout.Row = row; obj.ArtApplySpikesCheckBox.Layout.Column = [1 2];
 row = row + 1;
-obj.ArtApplySignalsCheckBox = uicheckbox(cg, "Text", "Erase in the signals (LFP / MUA / SPIKE, before filtering)", ...
+obj.ArtApplySignalsCheckBox = uicheckbox(cg, "Text", "Erase in the signals (LFP / MUA / SPIKE / CSD, before filtering)", ...
     "Value", true, "Tooltip", "The Signals step erases the periods in the recording before it derives " + ...
     "any signal, so no filter spreads an artifact into its neighbors, and records them in every " + ...
     "signal file; the analysis and Export's epochs (Artifact periods: drop) drop the epochs that touch one. Manual periods always " + ...

@@ -1,8 +1,8 @@
 function M = datasetFileMarks(obj)
-%datasetFileMarks  Which of each dataset's files exist, as the last scan found them: an N x 7 logical.
+%datasetFileMarks  Which of each dataset's files exist, as the last scan found them: an N x K logical (K kinds).
 %   M = datasetFileMarks(OBJ) has a row per dataset of the Runner and a
 %   column per kind of file the datasets table marks -- LFP, MUA, SPIKE,
-%   AUX, behavior, sorting, spikes (DatasetOutputs.has; datasetFileKinds
+%   AUX, CSD, behavior, sorting, spikes (DatasetOutputs.has; datasetFileKinds
 %   gives the names, in order). Each check is a round trip over a share,
 %   and the table is filled on every star, note, tick and filter edit, so
 %   the answers are kept (DatasetFileMarks) and read again only for another

@@ -2,7 +2,12 @@ function in = resolveExportInputs(obj, opts, who)
 %resolveExportInputs  Input resolution for the export<Format> methods (exportNWB).
 %   Turns the exporter options into concrete data:
 %     in.S         toMat-shaped extract struct (Y, events, info)
-%     in.signals   signals to export (present in in.S.Y)
+%     in.signals   signals to export (present in in.S.Y), among
+%                  DatasetOutputs.SignalTypes (LFP MUA SPIKE AUX CSD). An
+%                  extract without a Y field of a type (older files, a
+%                  dataset without a CSD) holds none of it; "CSD" asked for
+%                  among other signals is then left out with the warning
+%                  EphysDataset:<who>:NoCSD (asked for alone, it is an error)
 %     in.units     readSortedUnits struct or []
 %     in.events   dig-in events struct (or empty struct), with every
 %                  derived event of the behavior file added (whether or not
@@ -51,7 +56,7 @@ elseif isstring(ex) || ischar(ex) || iscellstr(ex)
     if isscalar(f) && f == ""
         f = string(fullfile(obj.outputFolder(), obj.Name + "_extract.mat"));
         if ~isfile(f)
-            perType = EphysDataset.signalFiles(f, ["LFP" "MUA" "SPIKE" "AUX"]);
+            perType = EphysDataset.signalFiles(f, DatasetOutputs.SignalTypes);
             if any(isfile(perType))
                 f = perType(isfile(perType));
             end
@@ -60,7 +65,7 @@ elseif isstring(ex) || ischar(ex) || iscellstr(ex)
     if ~isempty(opts.Signals)
         % the per-type files of other signals are not read (when none is left,
         % every file is, and the missing signal is reported below)
-        keep = ~endsWith(f, "_" + ["LFP" "MUA" "SPIKE" "AUX"] + ".mat", 'IgnoreCase', true) ...
+        keep = ~endsWith(f, "_" + DatasetOutputs.SignalTypes + ".mat", 'IgnoreCase', true) ...
             | endsWith(f, "_" + opts.Signals + ".mat", 'IgnoreCase', true);
         if any(keep); f = f(keep); end
     end
@@ -84,7 +89,7 @@ end
 in.S = S;
 
 present = string.empty(1, 0);
-for sig = ["LFP" "MUA" "SPIKE" "AUX"]
+for sig = DatasetOutputs.SignalTypes   % an extract of before a type existed has no Y field of it: none
     if isfield(S.Y, sig) && ~isempty(S.Y.(sig)) && isfield(S.info, sig)
         present(end+1) = sig; %#ok<AGROW>
     end
@@ -94,6 +99,14 @@ if isempty(want)
     in.signals = present;
 else
     missing = setdiff(want, present);
+    % A CSD exists only for a dataset whose probe gives it a column: asked for among other
+    % signals, a dataset without one is exported without it (a warning), not refused.
+    if any(missing == "CSD") && any(want ~= "CSD")
+        warning(['EphysDataset:' who ':NoCSD'], ...
+            '%s: the extract holds no CSD; the other signals are exported without it.', obj.Name);
+        want = want(want ~= "CSD");
+        missing = setdiff(want, present);
+    end
     if ~isempty(missing)
         error(['EphysDataset:' who ':SignalMissing'], ...
             'The extract holds no %s signal (present: %s).', strjoin(missing, ', '), strjoin(present, ', '));
@@ -156,7 +169,7 @@ function S = mergeExtract(S, T, file, who)
 if ~all(isfield(T, {'Y', 'info'}))
     error(['EphysDataset:' who ':Extract'], '%s has no Y / info variables.', file);
 end
-for sig = ["LFP" "MUA" "SPIKE" "AUX"]
+for sig = DatasetOutputs.SignalTypes
     if isfield(T.Y, sig) && ~isempty(T.Y.(sig)) && isfield(T.info, sig)
         if isfield(S.Y, sig) && ~isempty(S.Y.(sig))
             error(['EphysDataset:' who ':Extract'], ...

@@ -17,6 +17,10 @@ function test_DatasetOutputs()
 %   HDF5 root group) and the OutputFileIndex: what was read is kept, an
 %   unchanged file is classified from it, a changed one is read again.
 %   The suite uses a temporary index (OutputFileIndex.useTemporary).
+%   Last, the CSD: a file made before it existed holds none; its own _CSD
+%   file and a combined file holding it are found and loaded (has,
+%   signalFile, load, the CSD property, Extract), resampled / prepared take
+%   its points, recordingChannels(..., "CSD") and analysisFiles know it.
 %
 %   Usage:  test_DatasetOutputs
 %
@@ -408,8 +412,11 @@ writeJsonFile(DatasetNotes.fileFor(outA, name), struct('schema', "ephys-notes/1"
 check(isequal(Tn.Path(Tn.Kind == "notes"), DatasetNotes.fileFor(outA, name)), ...
     'analysisFiles: <Name>_notes.json is listed (Kind "notes") once it exists');
 check(isequal(T.Path(T.Kind == "extract"), string(fullfile(outA, 'rec1_custom.mat'))) ...
-    && contains(strjoin(notes, "|"), "no AUX file"), ...
-    'LFP and MUA are the one combined file (once); AUX has none (noted)');
+    && any(notes == "no AUX file") && any(notes == "no CSD file"), ...
+    'LFP and MUA are the one combined file (once); AUX and CSD (in the default Signals) have none: a note each, alike');
+[Tx, notesX] = oa.analysisFiles(Signals=["LFP" "MUA" "AUX"]);
+check(isequal(Tx, Tn) && isequal(setdiff(notes, notesX), "no CSD file") && isempty(setdiff(notesX, notes)), ...
+    'a dataset without a CSD file: the same files, and only the note "no CSD file" more (as "no AUX file")');
 sortRows = T(T.Kind == "sorting", :);
 check(all(sortRows.Base == string(outA)) && any(endsWith(sortRows.Path, "params.py")) ...
     && any(endsWith(sortRows.Path, "spike_times.npy")) && any(endsWith(sortRows.Path, "cluster_KSLabel.tsv")), ...
@@ -478,9 +485,72 @@ save(lfp, '-struct', 'S', '-v7.3');   % written again: another modification time
 o9.refresh();
 check(o9.has("LFP") && ~o9.has("spikes"), 'a changed file is read again');
 
+%% ---- 9. the CSD -----------------------------------------------------------
+fprintf('\n== 9. the CSD ==\n');
+cd9 = fullfile(root, 'csd', 'rec7');
+mkdir(cd9);
+% A combined extract made before the CSD existed: its Y has no CSD field.
+S = struct('Y', struct('LFP', single(ones(40, 3)), 'MUA', single([]), 'SPIKE', single([]), 'AUX', single([])), ...
+    'info', struct('LFP', struct('Fs', 1000), 'labels', ["a" "b" "c"]), 'events', ev, 'conversion', conv("rec7"));
+save(fullfile(cd9, 'rec7_extract.mat'), '-struct', 'S');
+o7 = DatasetOutputs(cd9, Name="rec7");
+check(DatasetOutputs.SignalTypes(end) == "CSD" && o7.has("LFP") && ~o7.has("CSD") && isempty(o7.signalFile("CSD")) ...
+    && ~isfield(o7.Extract.Y, 'CSD'), 'a file made before the CSD: it holds none (has, signalFile), and loads as it is');
+check(strcmp(errorId(@() o7.load("CSD")), 'DatasetOutputs:Missing') && strcmp(errorId(@() o7.CSD), 'DatasetOutputs:Missing'), ...
+    'loading the CSD of a dataset without one is DatasetOutputs:Missing');
+% Its own file, <Name><Suffix>_CSD.mat: points, not channels.
+t7 = (0:3999).' / 1000;
+csd7 = single([sin(2*pi*5*t7), cos(2*pi*5*t7), sin(2*pi*80*t7)]);
+pts = struct('column', [1; 1; 1], 'shank', [0; 0; 0], 'x_um', [0; 0; 0], 'y_um', [100; 50; 0], ...
+    'depth_mm', [0; 0.05; 0.1], 'channel', [3; 2; 1]);
+Sc = struct('Y', struct('LFP', single([]), 'MUA', single([]), 'SPIKE', single([]), 'AUX', single([]), 'CSD', csd7), ...
+    'info', struct('CSD', struct('Fs', 1000, 'nSamples', 4000, 'labels', {{'c'; 'b'; 'a'}}, 'units', "uA/mm^3", ...
+    'points', pts), 'labels', ["a" "b" "c"]), 'events', ev, 'conversion', conv("rec7"));
+save(fullfile(cd9, 'rec7_extract_CSD.mat'), '-struct', 'Sc');
+o7.refresh();
+C7 = o7.load("CSD");
+check(o7.has("CSD") && o7.signalFile("CSD") == string(fullfile(cd9, 'rec7_extract_CSD.mat')) ...
+    && isequal(fieldnames(C7.Y), {'CSD'}) && isequal(C7.Y.CSD, csd7) && isfield(C7.info, 'CSD') ...
+    && isequal(o7.CSD.Y.CSD, csd7) && any(o7.Candidates.Signal == "CSD"), ...
+    'the _CSD file: has, signalFile, load and the CSD property (trimmed to it); its candidate row names the signal');
+X7 = o7.Extract;
+check(isequal(X7.Y.CSD, csd7) && isequal(X7.Y.LFP, S.Y.LFP) && isfield(X7.info, 'CSD') && isfield(X7.info, 'LFP'), ...
+    'Extract merges the CSD file with the older one');
+[Yr7, fs7] = o7.resampled("CSD", 250, [1 3]);
+[Yp7, fp7] = o7.prepared("CSD", [1 3], Rate=250);
+check(fs7 == 250 && size(Yr7, 2) == 2 && size(Yr7, 1) == 1000 && isa(Yr7, 'single') && isequal(Yp7, Yr7) && fp7 == fs7 ...
+    && strcmp(errorId(@() o7.resampled("CSD", 250, 4)), 'DatasetOutputs:BadColumns'), ...
+    'resampled / prepared take the CSD''s points as columns (1-based), at its info.CSD.Fs');
+check(isequal(recordingChannels(C7.info, 3, "CSD"), [3; 2; 1]) && all(isnan(recordingChannels(C7.info, 2, "CSD"))) ...
+    && isequal(recordingChannels(C7.info, 3), (1:3).'), ...
+    'recordingChannels(info, n, "CSD"): the channel at each point (NaN when it does not fit); the amplifier rule otherwise');
+[T7, n7] = o7.analysisFiles(Signals=["LFP" "CSD"], Sorting="none", Probe=false, Spikes=false);
+check(any(T7.Path == string(fullfile(cd9, 'rec7_extract_CSD.mat'))) && ~any(contains(n7, "CSD")), ...
+    'analysisFiles(Signals=[... "CSD"]) lists the CSD file');
+% One combined file holding the CSD: found by its info.
+cd9b = fullfile(root, 'csd2', 'rec8');
+mkdir(cd9b);
+Sc.Y.LFP = single(ones(40, 3)); Sc.info.LFP = struct('Fs', 1000); Sc.conversion = conv("rec8");
+save(fullfile(cd9b, 'rec8_extract.mat'), '-struct', 'Sc');
+o8 = DatasetOutputs(cd9b, Name="rec8");
+check(o8.has("CSD") && o8.has("LFP") && o8.signalFile("CSD") == string(fullfile(cd9b, 'rec8_extract.mat')) ...
+    && isequal(o8.load("CSD").Y.CSD, csd7) && ~isfield(o8.load("CSD").info, 'LFP'), ...
+    'a combined file holding the CSD: found by its info, loaded trimmed to it');
+
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0
     error('test_DatasetOutputs:Failures', '%d checks failed.', nFail);
+end
+end
+
+
+function id = errorId(fcn)
+%errorId  The identifier of FCN's error ('' for none).
+id = '';
+try
+    fcn();
+catch ME
+    id = ME.identifier;
 end
 end
 

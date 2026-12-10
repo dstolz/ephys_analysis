@@ -109,6 +109,14 @@ each input or output to every step that reads it. Hover a box to light its
 arrows. The mouse wheel zooms and a drag pans, as on the pipeline app's
 [Diagram tab](EphysPipelineApp.md).
 
+The Signals card has, for a CSD, these rows (**Key settings** and below):
+*CSD method*, *CSD layout*, *CSD depths* (*at the electrode sites* or *every N
+um*), *CSD rate (Hz)*, *CSD filter*, *CSD reference*, *CSD ICA* (*ICA components
+removed* or *no ICA*), *CSD columns* (*n column(s), m point(s)*), *CSD bad (left
+out)* (the channels whose potentials were not used), *CSD in no column*, and, for
+kCSD, a row *kCSD column k* for each column: its shank and channels, how R and lambda
+were chosen (`cv`, `lcurve` or `fixed`) and the *R* (mm) and *lambda* chosen.
+
 The buttons at the top pick how much the chart shows:
 
 | Level | Adds |

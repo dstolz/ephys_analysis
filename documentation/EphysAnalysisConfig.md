@@ -45,7 +45,7 @@ keep the result (`cfg = cfg.addFigure(...)`, `cfg = cfg.save(...)`).
 | `Source`, `Defaults`, `Export`, `Report` | sections (structs), coerced on assignment |
 | `Figures` | struct array, one entry per [figure](#figures): one observation's panels (a unit, a channel or the dataset), each placed freely on the page. Its ids are unique among figures (`EphysAnalysisConfig:DuplicateFigureId`; a figure's panel ids `EphysAnalysisConfig:DuplicatePanelId`); a cell array (what `jsondecode` gives for figures whose fields differ) is accepted too. A run draws the enabled figures, a page per observation ([Export](#export), [Report](#report)); one with `sessions.enabled` is a [session figure](#session-figures), drawn once across the datasets instead |
 | `File`, `LoadWarnings` | transient: where it was loaded from / saved to; the unknown fields `load` dropped |
-| `Schema`, `Version`, `Sections`, `SpikeSources`, `SignalSources`, `FigureSources`, `ObserveData`, `WaveformLocations`, `PanelErrorTypes`, `ListFields` | constants. `Version` is 2 (a version 1 file is [migrated](#loading-a-version-1-config) on load); `FigureSources`: what a figure's layer reads, `ObserveData`: what a figure is drawn for (`observe.data`: `units`, `detected`, `LFP`, `MUA`, `SPIKE`, `AUX`, `dataset`); `Figures` is a list, not one of the four `Sections`. A PSTH's, rate and tuning panel's error (`PanelErrorTypes`: `off`, `sem`, `std`, `ci95`). The continuous panels' and notes' choices: `AuxStatistics`, `AuxTransforms`, `AuxErrorTypes`, `NotePlacements`, `OverlayLayers`, `OverlayLineStyles`. The [session figures'](#session-figures): `SessionSeries`, `SessionErrors`, `SessionTrialGroups`, `SessionFacets`, `SessionColorOrders`, `FigureSessionMatches` (`"site"`, `"mapping"`: a figure observes one matched unit, so no pooling) and `FigureSessionUnmerged` (the panel types that cannot be merged across sessions: `probemap`, `corrmap`, `spectrum`, `spectrogram`, `coherence`). The [probe figures'](#probe-figures): `ProbeLayouts` (`schematic`, `physical`), `ProbeOverlaps` (`nudge`, `lanes`, `shrink`, `allow`) and `ProbeTileLabels` (`short`, `full`, `none`). There are no plot constants (`Kinds`, `AuxModes`, `AuxPlacements`, `AuxDisplays`, `AuxColorBy`, `OverlayPanels`, `SessionKinds`, `SessionMatches`, `SessionData`): the plots are gone |
+| `Schema`, `Version`, `Sections`, `SpikeSources`, `SignalSources`, `FigureSources`, `ObserveData`, `WaveformLocations`, `PanelErrorTypes`, `ListFields` | constants. `Version` is 2 (a version 1 file is [migrated](#loading-a-version-1-config) on load); `FigureSources`: what a figure's layer reads, `ObserveData`: what a figure is drawn for (`observe.data`: `units`, `detected`, `LFP`, `MUA`, `SPIKE`, `AUX`, `CSD`, `dataset`); `Figures` is a list, not one of the four `Sections`. A PSTH's, rate and tuning panel's error (`PanelErrorTypes`: `off`, `sem`, `std`, `ci95`). The continuous panels' and notes' choices: `AuxStatistics`, `AuxTransforms`, `AuxErrorTypes`, `NotePlacements`, `OverlayLayers`, `OverlayLineStyles`. The [session figures'](#session-figures): `SessionSeries`, `SessionErrors`, `SessionTrialGroups`, `SessionFacets`, `SessionColorOrders`, `FigureSessionMatches` (`"site"`, `"mapping"`: a figure observes one matched unit, so no pooling) and `FigureSessionUnmerged` (the panel types that cannot be merged across sessions: `probemap`, `corrmap`, `spectrum`, `spectrogram`, `coherence`). The [probe figures'](#probe-figures): `ProbeLayouts` (`schematic`, `physical`), `ProbeOverlaps` (`nudge`, `lanes`, `shrink`, `allow`) and `ProbeTileLabels` (`short`, `full`, `none`). There are no plot constants (`Kinds`, `AuxModes`, `AuxPlacements`, `AuxDisplays`, `AuxColorBy`, `OverlayPanels`, `SessionKinds`, `SessionMatches`, `SessionData`): the plots are gone |
 | `toStruct()`, `toJson()`, `save(file)` | plain struct; the JSON `save` writes (`Inf` / `-Inf` / `NaN` as `"Inf"` / `"-Inf"` / `"NaN"`) |
 | `EphysAnalysisConfig.load(file)`, `fromStruct(s)` | version 2; a version 1 file (or struct) is [migrated](#loading-a-version-1-config) first. `load` errors `EphysAnalysisConfig:BadSchema` on another schema or any other version |
 | `validate(CheckPaths=true)` | issues table `Section, Field, Severity, Message` ([rules](#validation)) |
@@ -151,8 +151,8 @@ has plots is version 1: [below](#loading-a-version-1-config)).
 | `OutputRoot` | `""` | the project's output root; `""` = outputs next to each recording |
 | `NamePattern` | `EphysDataset.DefaultNamePattern` (`"{SubjectID}_{Date:yyMMdd}_{Time:HHmmss}"`) | [dataset-name tokens](EphysPipeline.md#dataset-name-tokens), as in the pipeline config |
 | `Recordings` | `"concatenate"` | what an Open Ephys session with several recordings is (`"concatenate"`, `"separate"`, `"single"`), as in the pipeline config's `Acquisition.OpenEphys.Recordings`: with `"separate"` the datasets are the part folders |
-| `Downsample` | every field `[]` | the rate, Hz, each signal is brought to before any figure reads it: a field per signal (`LFP`, `MUA`, `SPIKE`, `AUX`), `[]` = the rate on file. Low-pass filtered first, so nothing aliases ([Downsampled signals](#downsampled-signals)) |
-| `SignalFilter` | every field off | the filter each signal is read through by every figure: a field per signal (`LFP`, `MUA`, `SPIKE`, `AUX`), each a [`SignalFilter`](#filtered-signals) (`enabled false` = none). Each channel's whole recording is filtered before the epochs are cut ([Filtered signals](#filtered-signals)) |
+| `Downsample` | every field `[]` | the rate, Hz, each signal is brought to before any figure reads it: a field per signal (`LFP`, `MUA`, `SPIKE`, `AUX`, `CSD`), `[]` = the rate on file. Low-pass filtered first, so nothing aliases ([Downsampled signals](#downsampled-signals)) |
+| `SignalFilter` | every field off | the filter each signal is read through by every figure: a field per signal (`LFP`, `MUA`, `SPIKE`, `AUX`, `CSD`), each a [`SignalFilter`](#filtered-signals) (`enabled false` = none). Each channel's whole recording is filtered before the epochs are cut ([Filtered signals](#filtered-signals)) |
 | `Selection` | `"all"` | `"all"` datasets (under the root, or every folder of `Folders`), or the `"list"` in `Datasets`: the analysis app's **Run** ticks, in either mode |
 | `Datasets` | none | for `"list"`: in project mode root-relative [dataset keys](EphysPipeline.md#dataset-keys) (matched as `EphysProject.findByKey` matches them: `\` or `/`, and on Windows case, alike); in folders mode the folders to run, each one of `Folders` (compared as paths, `EphysAnalysisRunner.selectedFolders`). A key or folder not found is warned about (`EphysAnalysisRunner:UnknownDataset`) and skipped; the analysis app says so on its status bar and in its Log when it scans. In folders mode a list that names no folder of `Folders` and holds no absolute path, while every entry of `Folders` is absolute (as the analysis app writes them), is a project's keys, saved before folders mode had a selection of its own (the analysis app carried them over when the source became output folders, and folders mode then ran every folder): every folder runs, as it did then, with the warning `EphysAnalysisRunner:LegacySelection`; `validate` lists it as a warning, and the analysis app ticks every folder and says so. Tick the folders to run and save the config to replace it |
 | `Folders` | none | dataset output folders (`"folders"` mode) |
@@ -1196,7 +1196,8 @@ unit, for example a raster flush above its PSTH above the LFP of its own
 channel, with the stimulus offset marked on every raster row.
 
 A figure is designed for one *observation*: a sorted unit (or a channel's
-detections), a channel of a signal (`LFP`, `MUA`, `SPIKE` or `AUX`), or the
+detections), a channel of a signal (`LFP`, `MUA`, `SPIKE` or `AUX`) or a point of the
+[CSD](#the-csd), or the
 dataset. Its `observe` block says which data (`observe.data`), and which ones
 there are: the unit filter and the channel list. A panel has a type and one or
 more *layers*; a layer is one data source (the units, the detections, an event
@@ -1292,7 +1293,7 @@ give the fields below; every field exists on every entry.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `data` | `"units"` | what one figure is drawn for (`ObserveData`): `"units"` (each sorted unit), `"detected"` (each channel's threshold detections), `"LFP"`, `"MUA"`, `"SPIKE"` or `"AUX"` (each channel of that extract), or `"dataset"` (one figure per dataset). `EphysAnalysisConfig.observeKind(fig)` names its kind: a *unit* for `units` and `detected`, a *channel* for a signal, the *dataset* |
+| `data` | `"units"` | what one figure is drawn for (`ObserveData`): `"units"` (each sorted unit), `"detected"` (each channel's threshold detections), `"LFP"`, `"MUA"`, `"SPIKE"`, `"AUX"` or `"CSD"` (each channel of that extract, the CSD's each point), or `"dataset"` (one figure per dataset). `EphysAnalysisConfig.observeKind(fig)` names its kind: a *unit* for `units` and `detected`, a *channel* for a signal, the *dataset* |
 | `units` | [UnitSelection](#unitselection) without `source` | `units` and `detected`: the filter that picks the units the figure can be drawn for (classes, quality, response test, ids, channels, shanks, `maxUnits`; classes and quality apply to sorted units only) |
 | `channels` | `[]` | a signal: the extract's columns (`[]` = all) |
 | `starred` | `false` | `true` (*Starred only*): only the starred observations ([favorites](EphysAnalysis.md#favorites-stars), read from `<Name>_favorites.json` beside the data): the starred units of the sort in use, the starred channels (a detection channel by its recording channel), the dataset only when it is starred. Applied after the other filters, everywhere the observations are listed: the preview's picker and **<** **>**, Generate, a run and its scripts. A dataset with no starred observation is skipped with `no starred observation`. A [session figure](#observations-across-sessions) keeps a matched observation starred on any of its sessions, drawn on every session that holds it |
@@ -1467,7 +1468,7 @@ follow its id.
 | --- | --- | --- |
 | `name` | `""` | the legend and aesthetics label; `""` = automatic: the unit's label, `LFP ch 3`, the event's label. It may use [label variables](#label-variables) |
 | `enabled` | `true` | unticked, the layer stays in the config and is not drawn |
-| `source` | `"units"` | one of `FigureSources`: `"units"`, `"detected"`, `"events"` (a digital or derived line's events), `"LFP"`, `"MUA"`, `"SPIKE"`, `"AUX"` or `"trials"` (one number per trial: `measure`); the panel type decides which a panel takes ([source categories](#source-categories)) |
+| `source` | `"units"` | one of `FigureSources`: `"units"`, `"detected"`, `"events"` (a digital or derived line's events), `"LFP"`, `"MUA"`, `"SPIKE"`, `"AUX"`, `"CSD"` or `"trials"` (one number per trial: `measure`); the panel type decides which a panel takes ([source categories](#source-categories)) |
 | `binding` | `"observation"` | `"observation"`: follows the previewed or generated unit or channel ([what a layer reads](#what-a-layer-reads)); `"fixed"`: reads what `units`, `channels`, `event` or `measure` name. Events and trials layers are always fixed |
 | `units` | [UnitSelection](#unitselection) without `source` | fixed point and unit layers: which units (it may keep several). A layer following the observation uses it only for the other spike source, on the observed channel. `source` is taken from the layer's |
 | `channels` | `[]` | fixed signal layers: the extract's columns (`[]` = all) |
@@ -1583,7 +1584,7 @@ What each draws:
   over it; `histStyle`, `fill`, `fillAlpha`, `stack`, `stackSpacing` and
   `yLim` are not used, a merged result's member sessions are not drawn, and
   further items are noted at the bottom left.
-- `continuous`: the epochs' mean of each channel (LFP, MUA, SPIKE or AUX), per
+- `continuous`: the epochs' mean of each channel (LFP, MUA, SPIKE or AUX) or CSD point, per
   trial group, with an error band; `options.stack` `"off"`, `"groups"` (a row
   per trial group) or `"items"` (a row per channel; [Stacks](#stacks)). With `options.trials` `"faint"` every epoch's trace is
   drawn too, in the group's color, paler and thinner than the mean, behind it
@@ -2654,7 +2655,7 @@ it accepts. `EphysAnalysisConfig.sourceCategories()`:
 | Category | Label | Sources | Aligned | Meaning |
 | --- | --- | --- | --- | --- |
 | `point` | Point process | `units`, `detected`, `events` | yes | event times: sorted units, threshold detections, a digital or derived line's events |
-| `continuous` | Continuous signal | `LFP`, `MUA`, `SPIKE`, `AUX` | yes | sampled signals cut around each event |
+| `continuous` | Continuous signal | `LFP`, `MUA`, `SPIKE`, `AUX`, `CSD` | yes | sampled signals cut around each event |
 | `unit` | Unit summary | `units`, `detected` | no | one summary per unit over the recording: its waveform, its place on the probe, its rate |
 | `trial` | Trial measure | `trials` | no | one number per trial from its events or parameters ([Trial measures](#trial-measures)) |
 
@@ -2686,6 +2687,7 @@ A layer that **follows the observation** reads (the private
 | `units` or `detected`, of the other spike source | the layer's `units` on the unit's recording channel | as above |
 | `LFP`, `MUA`, `SPIKE` | the column of the extract whose recording channel is the unit's | the observed column when the layer's signal is the observed one (`observe.data`), else the column of its own extract that records the same channel (validate warns) |
 | `AUX` | skipped: `AUX has no recording channel: bind it to fixed channels` | the observed column when AUX is the observed signal, else skipped with the same reason |
+| `CSD` | the point at the site of the unit's recording channel, when the CSD was estimated at the electrode sites; else skipped (`the CSD's points lie between the sites ...`; validate warns) | the observed point when the CSD is the observed signal; else the point at the observed channel's site (same warning) |
 
 Under a dataset observation there is nothing to follow: a following point or
 signal layer is skipped (`no unit or channel observed`), and validate refuses
@@ -2698,6 +2700,67 @@ channel ...`), `no LFP column records channel 7`, `the observed AUX channel has
 no recording channel for LFP to follow`, and the AUX one above. A layer that finds
 no unit, no event or no usable epoch for the observation is skipped the same
 way.
+
+#### The CSD
+
+The CSD is the Signals step's current source density ([the
+pipeline app's CSD tab](EphysPipelineApp.md#csd-current-source-density)), a
+signal whose columns are *points* along the probe, not channels, in µA/mm³
+(positive = source). A layer or an observation reads it as `"CSD"`, like the
+other signals, with these differences:
+
+- **Points.** A CSD estimated *at the electrode sites* has a point at each
+  site, and a point acts as its site's recording channel: a layer follows,
+  or is followed by, the channel at its site, a pick by channel keeps it, and
+  a star on the channel is the point's. A CSD estimated *every N µm* has
+  points between the sites, which have no recording channel: a point is
+  named by its label (`sh1 z120`), cannot be starred, and neither follows a
+  unit or a channel nor is followed by one (the layer is skipped with the
+  reason, `the CSD's points lie between the sites (it was not estimated at
+  them): none is at channel 7's site; bind the layer to fixed points`, or `the
+  observed CSD point lies between sites: it has no recording channel for LFP
+  to follow`; validate warns). A pick by shank, and the probe order (shank,
+  then the top of the probe first), use each point's own place on the probe in
+  both. `observe.channels` and a layer's `channels` number the columns of the
+  CSD, its points, from 1, the top of each column first; the **Probe...**
+  picker is off for it. Across datasets, a point between sites is matched by
+  its label, as an AUX channel is.
+- **No magnitude.** The vector magnitude (`aggregate "magnitude"`, and a panel
+  option `transform "magnitude"`) joins the axes of an accelerometer, which
+  the CSD's points are not: validate refuses both for a CSD layer, and the
+  layer is skipped if one is set. A spectral panel offers *each* point only for it.
+- **Order and heat map.** The CSD's points are always in the CSD's display
+  order (`probeOrder` of the `profile` column of `selectChannels`' META):
+  profile by profile (a column of the CSD, shank first, and within a 2-D column
+  each x), each from the top of the probe down, whatever `Style.SortShank` and
+  `SortDepth` say. A heat map shows each profile as one contiguous block (the
+  *order by peak* is not used for it); a dark line (role `columnDivider`, the
+  part *CSD column divider* of the aesthetics editor; in a stack, within each
+  group's block too) parts the blocks, and the y axis names each block at its
+  middle (`sh0`, `sh1`, `sh0 x8`; a merged result's ` · <session>` after it)
+  instead of a label per row, each row's own label being the data tip. Its
+  color scale is symmetric about 0 (limits `[-m m]`, `m` the largest
+  magnitude drawn, unless **Color limits** are set) in the design's diverging
+  colormap, else blue-white-red: a sink blue, a source red. The color bar is
+  in µA/mm³. The observation list, stacked traces, browser results and Raw
+  Data follow the same order.
+- **Mixed units.** A continuous panel whose layers have different units (an LFP
+  and a CSD) states no unit: overlaid, its axis is *Amplitude (mixed units)*;
+  stacked by items, each row is on its own scale whatever `yLimMode` says, its name
+  ends in its unit (`CSD ch 7 (µA/mm³)`) and the label is *Channel (each row on
+  its own scale)*; stacked by groups, *<groups> (mixed units: no common scale)*.
+  validate warns: *This panel draws layers in different units (...): overlaid they
+  share one axis that can state no unit ("Amplitude (mixed units)"). Draw each unit
+  in a panel of its own, or stack the panel by items (each row on its own scale,
+  named with its unit).*
+- **Shared sites.** A point whose site averages two channels (its label `A+B`;
+  `meta.siteChannels` lists both) is found by a pick or a following layer through
+  either channel; its `recordingChannel` is the first.
+- **A dataset without a CSD.** The layer is skipped with `no CSD extract`: the
+  Signals step did not write it, or the dataset's probe has no column of 3 or
+  more sites.
+- `Source.Downsample.CSD` and `Source.SignalFilter.CSD` set the rate and the
+  filter every figure reads the CSD through, as for the other signals.
 
 ### Shared time axis
 

@@ -1,5 +1,5 @@
 function runSignals(obj, opts)
-%runSignals  Derived LFP / MUA / SPIKE / AUX .mat for each selected dataset (toMat).
+%runSignals  Derived LFP / MUA / SPIKE / AUX / CSD .mat for each selected dataset (toMat).
 %   The options come from EphysPipelineConfig.signalOptions (with the
 %   dataset's manifest exclusions applied per Signals.ExcludeHandling).
 %   Behavior data is written by the behavior step, not here. The common
@@ -26,6 +26,19 @@ function runSignals(obj, opts)
 %   alone the LFP file is replaced and the MUA file kept. A dataset whose
 %   files are all kept is skipped. A dataset another session works on
 %   (RunLock) is skipped. One result row per output file.
+%   With Signals.CSD the current source density is estimated along the
+%   columns of the dataset's probe (probeFor: its own, a rule, the
+%   default), from potentials derived with the CSD_* settings; a dataset
+%   whose kept channels give it no column gets no _CSD file (signalsDecision's
+%   "skip: no probe column for CSD", decided from the same channels the run
+%   keeps; a _CSD file there is kept, never called up to date). The CSD is
+%   derived only when its file is written (it feeds no other signal). An
+%   estimator error (e.g. an iCSD method on a column with a gap, where a
+%   dropped channel was) is the CSD file's error row, its message as the
+%   estimator gave it, and the other files are written all the same. A
+%   planned file the run does not write has a row saying why. The datasets'
+%   bad channels are settled (prepareBadChannels) before the files are
+%   decided.
 %
 %   Options: Datasets (indices), DryRun (log only).
 
@@ -57,6 +70,13 @@ for k = 1:n
         addRows("skipped", busy);
         continue
     end
+    try
+        d.prepareBadChannels();   % settled before the channels are picked (and the CSD's decided)
+    catch ME
+        obj.log("[signals] %s: ERROR %s", d.Name, ME.message);
+        addRows("error", string(ME.message));
+        continue
+    end
     there = isfile(out);
     [wr, ~, why] = EphysPipeline.signalsDecision(c, d, there);
     if ~any(wr)
@@ -70,18 +90,22 @@ for k = 1:n
     end
     out = out(wr);   % the rows below are the files written
     try
-        d.prepareBadChannels();   % settled before the channels are picked
         [~, bad] = d.excludedChannels();
         sigOpts = EphysPipelineConfig.signalOptions(G, ExcludeChannels=d.ExcludeChannels, ...
             BadChannels=bad, NumChannels=d.NumChannels);
-        if isfield(sigOpts, 'badChannels')
-            sigOpts.probeFile = obj.probeFor(d);   % the geometry for them: its own probe, else the default
-        end
-        takesICA = c.ICA.Enabled && ~isempty(sigOpts.icaSignals);   % a signal takes the ICA projection
         writeTypes = sigOpts.dataTypeOut;   % one file holds them all
         if G.SeparateFiles
             writeTypes = writeTypes(wr);   % the files to write, in outputPathFor's order
+            if ~any(writeTypes == "CSD")   % the CSD feeds no other signal: not derived when its file is not written
+                sigOpts.dataTypeOut = sigOpts.dataTypeOut(sigOpts.dataTypeOut ~= "CSD");
+                sigOpts.referenceSignals = sigOpts.referenceSignals(sigOpts.referenceSignals ~= "CSD");
+                sigOpts.icaSignals = sigOpts.icaSignals(sigOpts.icaSignals ~= "CSD");
+            end
         end
+        if isfield(sigOpts, 'badChannels') || any(sigOpts.dataTypeOut == "CSD")
+            sigOpts.probeFile = obj.probeFor(d);   % the geometry for them, the CSD's columns: its own probe, else the default
+        end
+        takesICA = c.ICA.Enabled && ~isempty(sigOpts.icaSignals);   % a signal takes the ICA projection
         if opts.DryRun
             what = "would write " + strjoin(writeTypes, "+");
             if ~all(wr)
@@ -129,8 +153,18 @@ for k = 1:n
             Types=writeTypes, SignalOptions=sigOpts, MatVersion=G.MatVersion, ...
             Overwrite=any(there(wr)), ProgressFcn=cb, Provenance=prov);
         d.writeManifest();   % its processing block: how the signals were made
-        if any(sigOpts.dataTypeOut == "AUX") && ~any(contains(r.types, "AUX"))
+        derived = string([r.signals.name]);   % the signals the run made (not only the files written)
+        csdFailed = ~isempty(r.csdError);
+        if any(sigOpts.dataTypeOut == "AUX") && ~any(derived == "AUX")
             obj.log("[signals] %s: no aux (accelerometer) inputs recorded; AUX not written", d.Name);
+        end
+        if csdFailed
+            obj.log("[signals] %s: CSD ERROR %s; the other signals are written", d.Name, r.csdError.message);
+        elseif any(sigOpts.dataTypeOut == "CSD") && ~any(derived == "CSD")
+            obj.log("[signals] %s: the kept channels give the CSD no column on the probe (3 or more channels with positions on a shank); CSD not written", d.Name);
+        elseif any(sigOpts.dataTypeOut == "CSD")
+            obj.log("[signals] %s: CSD (%s) along the probe's columns, its potentials at %g Hz", d.Name, ...
+                sigOpts.csd.Method, sigOpts.CSD_Fs);
         end
         if takesICA
             obj.log("[signals] %s: ICA denoising (%s), taken out of %s first", d.Name, ...
@@ -154,9 +188,26 @@ for k = 1:n
         end
         for j = 1:numel(r.file)
             what = r.types(min(j, numel(r.types)));
+            if ~G.SeparateFiles && csdFailed
+                what = what + " (the CSD left out: " + string(r.csdError.message) + ")";
+            end
             obj.log("[signals] %s: wrote %s (%.1f MB, %.1f s)", d.Name, r.file(j), r.bytes(j) / 2^20, r.seconds);
             obj.addResult("signals", d.Name, "done", what + sprintf(", %.1f MB", r.bytes(j) / 2^20) + erased, ...
                 r.file(j), toc(t0));
+        end
+        % A planned file the run did not write: its own row, saying why.
+        for f = out(~ismember(EphysDataset.pathKey(out), EphysDataset.pathKey(r.file)))
+            if endsWith(f, "_CSD.mat", 'IgnoreCase', true) && csdFailed
+                obj.addResult("signals", d.Name, "error", string(r.csdError.message), f, toc(t0));
+            elseif endsWith(f, "_CSD.mat", 'IgnoreCase', true)
+                obj.addResult("signals", d.Name, "skipped", "no CSD: the kept channels give it no column on the probe " + ...
+                    "(3 or more channels with positions on a shank); nothing written", f, toc(t0));
+            elseif endsWith(f, "_AUX.mat", 'IgnoreCase', true)
+                obj.addResult("signals", d.Name, "skipped", "no aux (accelerometer) inputs recorded; nothing written", ...
+                    f, toc(t0));
+            else
+                obj.addResult("signals", d.Name, "skipped", "not written", f, toc(t0));
+            end
         end
     catch ME
         if strcmp(ME.identifier, 'EphysPipeline:Canceled')

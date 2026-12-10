@@ -265,10 +265,41 @@ function test_EphysAnalysisFigures(opts)
 %   column, its unfiltered panel not reused; a ripple band at 200 Hz
 %   skipped with the reason; a spectrum through theta (20-50 Hz against
 %   5-7 Hz); validate's errors and warnings; the preview script's Filter.
+%   The CSD as a signal (20), on two "clean" fixtures of a two-shank probe
+%   (16 channels) whose Signals step derived the CSD: the iCSD spline at
+%   the sites, a column per shank (fixtureC), and every 10 um between the
+%   sites, a column per x, two per shank (fixtureS): selectChannels'
+%   points (labels, recording channels, shank, x, y from info.CSD; at the
+%   sites each its site's channel, place and label); a config saved
+%   without the CSD's Downsample and SignalFilter fields loading with
+%   their defaults; a heat map of the CSD, SortShank off and on (each
+%   column of the CSD one block of rows from the top of the probe down,
+%   read back from the image's data against the file's points, a dark line
+%   between the blocks, the y axis naming them "sh0" or "sh0 x8", each
+%   row's label for the data tips, limits symmetric about 0, a diverging
+%   map, the color bar in µA/mm³) while an LFP heat map keeps its rows and
+%   labels; its observations (column by column, "CSD ch <N>  <y> µm"); a
+%   following continuous layer (its axis in µA/mm³), an LFP layer
+%   following a CSD point and a CSD layer following a unit (by recording
+%   channel; validate's warning); a stack of every point in that order;
+%   LFP and CSD layers on one continuous panel (overlaid "Amplitude (mixed
+%   units)", stacked by items each row on its own scale named with its
+%   unit, by groups "mixed units", validate's warning); the magnitude
+%   refused (no aggregate, validate's errors, the computes' skips); with
+%   Chronux a spectrum in (µA/mm³)²/Hz; "no CSD extract" and its remedy;
+%   epochMatrix and sessionData (a row per point, picked by its site's
+%   channel and by shank; their values the file's Y.CSD, read with load,
+%   row for row); ChronuxDataset on the CSD file; epochMatrixCSD and
+%   sessionDataCSD refusing the saved CSD; the pipeline's step grid (no
+%   recording channel, each point on its column's x; a heat map of four
+%   blocks named by shank and x; observations by label; following layers
+%   skipped with the reason; a pick by channel refused saying what to do,
+%   by shank kept, the file's values).
 %
 %   The sections run on their own after the setup (TestSections): 1-6, 12 and 13 need
 %   no data, 7, 9, 11, 14, 15, 16, 17 and 18 build the "clean" fixture once (fixtureA), 8 needs
-%   7's results (declared), 10 builds its own two-dataset fixture.
+%   7's results (declared), 10 builds its own two-dataset fixture, 20 the two CSD fixtures
+%   (fixtureC, fixtureS).
 %
 %   Usage:  test_EphysAnalysisFigures
 %           test_EphysAnalysisFigures(Sections="8")          % 8 pulls 7 in
@@ -331,6 +362,23 @@ FX = []; cleanFixture = []; %#ok<NASGU>
         froot = string(root) + "_fixture";
         cleanFixture = onCleanup(@() rmdirQuiet(froot));
         FX = makeAnalysisFixture(froot, Scenarios="clean", NumTrials=12);
+    end
+% section 20's: the "clean" dataset of a two-shank probe (16 channels) with the CSD the Signals step derived, made
+% once each: the iCSD spline at the sites (a column per shank, its staggered sites merged: FC), and every 10 um
+% between the sites with a column per x (two per shank: FCS)
+FC = []; cleanFixtureC = []; FCS = []; cleanFixtureS = []; %#ok<NASGU>
+    function fixtureC()
+        if ~isempty(FC); return; end
+        frootC = string(root) + "_csd";
+        cleanFixtureC = onCleanup(@() rmdirQuiet(frootC));
+        FC = makeAnalysisFixture(frootC, Scenarios="clean", NumTrials=12, CSD=true, NumChannels=16);
+    end
+    function fixtureS()
+        if ~isempty(FCS); return; end
+        frootS = string(root) + "_csdstep";
+        cleanFixtureS = onCleanup(@() rmdirQuiet(frootS));
+        FCS = makeAnalysisFixture(frootS, Scenarios="clean", NumTrials=12, CSD=true, NumChannels=16, ...
+            CSDGrid="step", CSDStepUm=10, CSDColumns="separate");
     end
 fig = []; ufig = []; fe1 = []; closeFigs = []; %#ok<NASGU>
     function drawTargets()
@@ -524,7 +572,8 @@ if S.sec("1", "config: defaults and the tables")
     check(isequal(srcCat.Category.', ["point" "continuous" "unit" "trial"]) && isequal(srcCat.Sources{1}, ["units" "detected" "events"]) ...
         && isequal(srcCat.Sources{3}, ["units" "detected"]) && isequal(srcCat.Sources{4}, "trials") && isequal(srcCat.Aligned.', [true true false false]) ...
         && srcCat.Label(4) == "Trial measure", 'sourceCategories: point, continuous, unit and the trial category (trials, not aligned)');
-    check(isequal(EphysAnalysisConfig.FigureSources, ["units" "detected" "events" "LFP" "MUA" "SPIKE" "AUX" "trials"]), 'FigureSources: trials last');
+    check(isequal(EphysAnalysisConfig.FigureSources, ["units" "detected" "events" "LFP" "MUA" "SPIKE" "AUX" "CSD" "trials"]) && isequal(srcCat.Sources{2}, ["LFP" "MUA" "SPIKE" "AUX" "CSD"]) ...
+        && isequal(EphysAnalysisConfig.SignalSources, DatasetOutputs.SignalTypes), 'FigureSources: trials last; the continuous category every signal, the CSD too');
     catOf = @EphysAnalysisConfig.categoryOf;
     check(catOf("units", "raster") == "point" && catOf("detected", "waveforms") == "unit" && catOf("units", "corrmap") == "unit" ...
         && catOf("LFP", "heatmap") == "continuous" && catOf("units", "heatmap") == "point" ...
@@ -723,8 +772,8 @@ if S.sec("1", "config: defaults and the tables")
         && EphysAnalysisConfig.followedData(foff) == "dataset", ...
         'followedData: units, detected, the first signal a following layer reads (spikes first), else the dataset (a disabled layer does not count)');
     kindOf = @(d) EphysAnalysisConfig.observeKind(setfield(fd, 'observe', setfield(fd.observe, 'data', d))); %#ok<SFLD>
-    check(isequal(EphysAnalysisConfig.ObserveData, ["units" "detected" "LFP" "MUA" "SPIKE" "AUX" "dataset"]) ...
-        && kindOf("units") == "unit" && kindOf("detected") == "unit" && all(arrayfun(@(s) kindOf(s) == "channel", ["LFP" "MUA" "SPIKE" "AUX"])) ...
+    check(isequal(EphysAnalysisConfig.ObserveData, ["units" "detected" "LFP" "MUA" "SPIKE" "AUX" "CSD" "dataset"]) ...
+        && kindOf("units") == "unit" && kindOf("detected") == "unit" && all(arrayfun(@(s) kindOf(s) == "channel", ["LFP" "MUA" "SPIKE" "AUX" "CSD"])) ...
         && kindOf("dataset") == "dataset" && kindOf("bogus") == "dataset" && EphysAnalysisConfig.observeKind(fu) == "unit", ...
         'observeKind follows observe.data: units and detected -> unit, a signal -> channel, the dataset (an unknown value too) -> dataset; the layers do not change it');
 end
@@ -7206,7 +7255,7 @@ if S.sec("18", "downsampled signals: Source.Downsample, figureFor's layer rates,
     % the config: a rate per signal, [] (the rate on file) by default; save / load keeps it
     d0 = EphysAnalysisConfig().Source.Downsample;
     check(isequal(string(fieldnames(d0)).', DatasetOutputs.SignalTypes) && all(structfun(@isempty, d0)), ...
-        'Source.Downsample: a field per signal (LFP, MUA, SPIKE, AUX), each [] (the rate on file) by default');
+        'Source.Downsample: a field per signal (LFP, MUA, SPIKE, AUX, CSD), each [] (the rate on file) by default');
     cfg = EphysAnalysisConfig();
     cfg.Source.Root = FX.proj;
     cfg.Defaults.EventRef.line = "Stim";
@@ -7497,6 +7546,307 @@ if S.sec("19", "filtered signals: Source.SignalFilter and a panel's options.filt
     pv0 = EphysAnalysisScript.preview(cfg, "ct", Datasets=rn.Keys(1));
     check(contains(pv, "Filter=struct(") && contains(pv, """60 Hz line noise""") && ~contains(pv0, "Filter="), ...
         'the preview script reads the channel figure''s LFP through the notch (Source.SignalFilter, written out); without one, as recorded');
+end
+
+%% ============================================================================ the CSD
+if S.sec("20", "the CSD as a signal: selectChannels' points, a config without its fields, the observations, a heat map, following layers, a spectrum, the magnitude refused, the skip reason, epochMatrix and sessionData, a CSD between the sites")
+    fixtureC();
+    drawTargets();
+    cc = EphysAnalysisConfig();
+    cc.Source.Root = FC.proj;
+    cc.Defaults.EventRef.line = "Stim";
+    cc.Defaults.Window = struct('mode', "fixed", 'pre', -0.2, 'post', 0.8, 'stop', []);
+    cc = cc.addFigure("heatmap", Id="csd_hm");
+    cc.Figures(cc.figureIndex("csd_hm")).panels.layers.source = "CSD";
+    cc = cc.addFigure("continuous", Id="csd_ct");
+    kCt = cc.figureIndex("csd_ct");
+    cc.Figures(kCt).observe.data = "CSD";
+    cc.Figures(kCt).panels.layers.source = "CSD";   % following the observation: the observed point
+    pCt = cc.Figures(kCt).panels(1).id;
+    rc = EphysAnalysisRunner(cc, LogFcn=[]);
+    srcC = rc.source(1);
+    IC = load(srcC.outputs.signalFile("CSD"), 'info');
+    IC = IC.info.CSD;
+    nP = numel(IC.labels);
+
+    % selectChannels: a column per point, described from info.CSD; at the sites, each point is its site's channel
+    [Yc, fsC, mC] = selectChannels(srcC, "CSD");
+    [~, ~, mL] = selectChannels(srcC, "LFP");
+    [onSite, at] = ismember(mC.recordingChannel, mL.recordingChannel);
+    check(srcC.signals.CSD && fsC == IC.Fs && srcC.signalFs.CSD == IC.Fs && isa(Yc, 'single') && size(Yc, 2) == nP && nP >= 3 ...
+        && isequal(mC.label, string(IC.labels(:))) && isequal(mC.channel, (1:nP).') ...
+        && isequal(mC.recordingChannel, double(IC.points.channel(:))) && isequal(mC.shank, double(IC.points.shank(:))) ...
+        && isequal(mC.x, double(IC.points.x_um(:))) && isequal(mC.y, double(IC.points.y_um(:))) && all(mC.units == "uA/mm^3") ...
+        && all(onSite) && isequal(mC.y, mL.y(at)) && isequal(mC.shank, mL.shank(at)) && isequal(mC.label, mL.label(at)), ...
+        sprintf(['selectChannels of the CSD: a column per point (%d), each described from info.CSD (label, recording channel, ' ...
+        'shank, x, y; uA/mm^3); estimated at the sites, each point has its site''s channel, place and label'], nP));
+
+    % a config saved before the CSD existed (no CSD under Source.Downsample and Source.SignalFilter) loads with its defaults
+    fO = fullfile(root, 'csd_old.json');
+    sO = cc.toStruct();
+    sO.Source.Downsample = rmfield(sO.Source.Downsample, 'CSD');
+    sO.Source.SignalFilter = rmfield(sO.Source.SignalFilter, 'CSD');
+    writeJsonFile(fO, sO, NonFinite="string");
+    cO = EphysAnalysisConfig.load(fO);
+    check(isfield(cO.Source.Downsample, 'CSD') && isempty(cO.Source.Downsample.CSD) && ~cO.Source.SignalFilter.CSD.enabled ...
+        && isempty(cO.LoadWarnings) && cc.isequalConfig(cO) && ~any(figIssues(cc).Severity == "error"), ...
+        'a config saved without the CSD''s Downsample and SignalFilter fields loads with them at their defaults; the CSD figures validate');
+
+    % a heat map of the CSD: each column of the CSD (here a shank) one block of rows from the top of the probe down, whatever
+    % the style's SortShank / SortDepth (its default sorts by depth alone: the shanks' rows would alternate), the blocks
+    % parted by a line and named on the y axis; colored about 0 in a diverging map, in µA/mm³
+    ordC = csdDisplayOrder(IC);   % the points by column, each column from its top down (1-D columns: as the file has them)
+    check(numel(unique(IC.points.shank)) == 2 && numel(IC.columns) == 2 && isequal(ordC(:).', 1:nP), ...
+        sprintf('the CSD fixture: two shanks, a column each, the file''s points column by column from the top down (%d points)', nP));
+    for sortShank = [false true]
+        cH = cc;
+        cH.Figures(cH.figureIndex("csd_hm")).style.SortShank = sortShank;
+        Fh = rc.computeFigure(srcC, cH.figureFor("csd_hm"));
+        Lh = Fh.panels(1).layers(1);
+        clf(fig);
+        hh = renderFigure(Fh, Fh.spec, fig);
+        axH = hh.axes(1);
+        imH = findall(axH, 'Type', 'image');
+        cmH = colormap(axH);
+        climH = clim(axH);
+        gH = min(max(1, round(Fh.spec.panels(1).options.group)), height(Lh.R.groups));
+        rowsH = imageColumns(imH, Lh.R.mean(:, :, gH));
+        [tickH, tickY] = deal(string(axH.YTickLabel(:)), axH.YTick(:));
+        divH = findall(axH, 'Tag', 'columnDivider');
+        check(Lh.skip == "" && Lh.R.units == "uA/mm^3" && Lh.name == "CSD (" + nP + " points)" && isscalar(imH) ...
+            && isequal(rowsH(:), Lh.meta.channel(ordC)) && string(axH.YLabel.String) == "CSD points" ...
+            && isequal(tickH.', ["sh0" "sh1"]) && isequal(round(tickY.'), round([nP / 4 + 0.5, 3 * nP / 4 + 0.5])) ...
+            && numel(divH) == 1 && abs(mean(divH(1).YData) - (nP / 2 + 0.5)) < 1e-9 ...
+            && isequal(string(getappdata(imH, 'RowLabels')), mC.label(ordC)) && string(axH.Colorbar.Label.String) == "µA/mm³" ...
+            && climH(1) < 0 && abs(sum(climH)) <= 1e-9 * max(abs(climH)) && cmH(1, 3) > cmH(1, 1) && cmH(end, 1) > cmH(end, 3) ...
+            && all(cmH(round(end / 2), :) > 0.85), ...
+            sprintf(['a heat map of the CSD (SortShank %d): a block of rows per shank, each from the top of the probe down ' ...
+            '(the image''s rows, read back: %s ...), a line between the blocks, the y axis naming them (%s), each row''s ' ...
+            'label for the data tips; limits symmetric about 0 (%.3g), a diverging map, its color bar in µA/mm³'], sortShank, ...
+            strjoin(mC.label(rowsH(1:3)), " "), strjoin(tickH, ", "), climH(2)));
+    end
+    % an LFP heat map keeps its order: by depth across the shanks (the style's SortDepth), no block, a label per row
+    cL = cc;
+    cL.Figures(cL.figureIndex("csd_hm")).panels.layers.source = "LFP";
+    FhL = rc.computeFigure(srcC, cL.figureFor("csd_hm"));
+    LhL = FhL.panels(1).layers(1);
+    clf(fig);
+    hhL = renderFigure(FhL, FhL.spec, fig);
+    imL = findall(hhL.axes(1), 'Type', 'image');
+    rowsL = imageColumns(imL, LhL.R.mean(:, :, 1));
+    check(isequal(rowsL(:), probeOrder(LhL.meta, height(LhL.meta), FhL.spec.style)) && numel(hhL.axes(1).YTick) == height(LhL.meta) ...
+        && isempty(findall(hhL.axes(1), 'Tag', 'columnDivider')) && string(hhL.axes(1).YLabel.String) == "Channels", ...
+        'an LFP heat map is drawn as before: probeOrder''s rows (the style''s sort), a label per row, no block');
+
+    % the observations of a figure observing the CSD: its points, column by column from the top down, named by their sites' channels
+    sc = cc.figureFor("csd_ct");
+    T = figureObservations(srcC, sc);
+    check(height(T) == nP && all(T.kind == "channel") && isequal(T.channel, mC.recordingChannel(T.column)) ...
+        && isequal(T.column, mC.channel(ordC)) && T.depth(1) == max(mC.y) ...
+        && T.label(1) == "CSD ch " + T.channel(1) + "  " + max(mC.y) + " µm", ...
+        sprintf('figureObservations of the CSD: its points column by column, each from the top down ("%s"), by their sites'' channels', T.label(1)));
+    Fc = rc.computeFigure(srcC, sc, Observation=T(2, :));
+    Lc = Fc.panels(1).layers(1);
+    clf(fig);
+    hc = renderFigure(Fc, Fc.spec, fig);
+    check(Lc.skip == "" && isequal(Lc.meta.channel, T.column(2)) && Lc.name == "CSD ch " + T.channel(2) && Lc.R.units == "uA/mm^3" ...
+        && contains(strjoin(string(hc.axes(1).YLabel.String), " "), "Amplitude (µA/mm³)"), ...
+        'a continuous layer following the observed point: that point, named by its site''s channel, its axis in µA/mm³');
+    % an LFP layer following the observed point (its site's channel), a CSD layer following a unit (the point at its site)
+    sc2 = sc;
+    Lf = sc2.panels(1).layers(1);
+    Lf.source = "LFP";
+    sc2.panels(1).layers(2) = Lf;
+    Fc2 = rc.computeFigure(srcC, sc2, Observation=T(2, :));
+    cU = cc;
+    cU.Figures(kCt).observe.data = "units";
+    specU = cU.figureFor("csd_ct");
+    Tu = figureObservations(srcC, specU);
+    uOn = find(ismember(Tu.channel, mC.recordingChannel), 1);
+    Fu = rc.computeFigure(srcC, specU, Observation=Tu(uOn, :));
+    check(Fc2.panels(1).layers(2).skip == "" && Fc2.panels(1).layers(2).meta.recordingChannel == T.channel(2) ...
+        && ~isempty(uOn) && Fu.panels(1).layers(1).skip == "" && Fu.panels(1).layers(1).meta.recordingChannel == Tu.channel(uOn) ...
+        && has(cU, "csd_ct." + pCt + ".layers(1).source", "warning") ...
+        && any(contains(issueMessages(cU, "csd_ct." + pCt + ".layers(1).source"), "estimated at the sites")), ...
+        ['following by recording channel: an LFP layer takes the observed point''s site''s channel, a CSD layer the point at ' ...
+        'the observed unit''s site (validate warns it needs a CSD estimated at the sites)']);
+
+    % a continuous panel of every CSD point stacked by items: its rows column by column from the top down; with an LFP
+    % layer beside it (two units on one panel): the axis states no unit some traces are not in, a stack of items puts
+    % each row on its own scale and names its unit, validate warns
+    cS0 = cc.addFigure("continuous", Id="csd_mix");
+    kMx = cS0.figureIndex("csd_mix");
+    pMx = cS0.Figures(kMx).panels(1).id;
+    Lcs = layerOf("continuous");
+    Lcs.source = "CSD";
+    Lcs.binding = "fixed";
+    cS0.Figures(kMx).panels(1).layers = Lcs;
+    cS0.Figures(kMx).panels(1).options.stack = "items";
+    cS0.Figures(kMx).panels(1).options.yLimMode = "rows";
+    Fst = rc.computeFigure(srcC, cS0.figureFor("csd_mix"));
+    clf(fig);
+    hst = renderFigure(Fst, Fst.spec, fig);
+    [~, oT] = sort(hst.axes(1).YAxis(1).TickValues, 'descend');
+    rowsSt = string(hst.axes(1).YAxis(1).TickLabels(oT));
+    check(isequal(rowsSt(:), "CSD ch " + mC.recordingChannel(ordC)) && ~any(figIssues(cS0).Field == "csd_mix." + pMx + ".layers"), ...
+        sprintf('a stack of every CSD point: its rows column by column, each from the top down (%s ...); one unit: no warning', ...
+        strjoin(rowsSt(1:3), ", ")));
+    Lfx = Lcs; Lfx.source = "LFP"; Lfx.channels = 1;
+    Lcx = Lcs; Lcx.channels = 1;
+    cMx = cS0;
+    cMx.Figures(kMx).panels(1).layers = [Lfx Lcx];
+    cMx.Figures(kMx).panels(1).options.stack = "off";
+    Fmx = rc.computeFigure(srcC, cMx.figureFor("csd_mix"));
+    clf(fig);
+    hmx = renderFigure(Fmx, Fmx.spec, fig);
+    yOver = strjoin(string(hmx.axes(1).YLabel.String), " ");
+    cMx.Figures(kMx).panels(1).options.stack = "items";
+    Fmi = rc.computeFigure(srcC, cMx.figureFor("csd_mix"));
+    clf(fig);
+    hmi = renderFigure(Fmi, Fmi.spec, fig);
+    yItems = strjoin(string(hmi.axes(1).YAxis(1).Label.String), " ");
+    rowsMi = string(hmi.axes(1).YAxis(1).TickLabels);
+    cMx.Figures(kMx).panels(1).options.stack = "groups";
+    Fmg = rc.computeFigure(srcC, cMx.figureFor("csd_mix"));
+    clf(fig);
+    hmg = renderFigure(Fmg, Fmg.spec, fig);
+    yGroups = strjoin(string(hmg.axes(1).YAxis(1).Label.String), " ");
+    msgMx = issueMessages(cMx, "csd_mix." + pMx + ".layers");
+    check(yOver == "Amplitude (mixed units)" && contains(yItems, "each row on its own scale") && ~contains(yItems, "µ") ...
+        && any(endsWith(rowsMi, "(µV)")) && any(endsWith(rowsMi, "(µA/mm³)")) && ~contains(yGroups, "µ") && contains(yGroups, "mixed units") ...
+        && has(cMx, "csd_mix." + pMx + ".layers", "warning") && any(contains(msgMx, "µV") & contains(msgMx, "µA/mm³")), ...
+        sprintf(['LFP and CSD layers on one continuous panel: overlaid "%s"; stacked by items "%s", each row naming its unit ' ...
+        '(%s); stacked by groups "%s"; validate warns: %s'], yOver, yItems, strjoin(rowsMi, ", "), yGroups, strjoin(msgMx, " | ")));
+
+    % the magnitude (an accelerometer's axes as one) is refused for the CSD: no aggregate, validate's errors, the compute's skip
+    cM = cc.addFigure("spectrum", Id="csd_sp");
+    kSp = cM.figureIndex("csd_sp");
+    pSp = cM.Figures(kSp).panels(1).id;
+    Lsp = layerOf("continuous");
+    Lsp.source = "CSD";
+    Lsp.binding = "fixed";
+    Lsp.channels = [1 2];
+    cM.Figures(kSp).panels(1).layers = Lsp;
+    cM.Figures(kSp).panels(1).layers.aggregate = "magnitude";
+    cM.Figures(kCt).panels(1).options.transform = "magnitude";
+    scM = cM.figureFor("csd_ct");
+    FcM = rc.computeFigure(srcC, scM, Observation=T(1, :));
+    check(isequal(EphysAnalysisConfig.aggregates("spectrum", "CSD"), "each") && isequal(EphysAnalysisConfig.aggregates("spectrum", "LFP"), ["each" "magnitude"]) ...
+        && any(contains(issueMessages(cM, "csd_sp." + pSp + ".layers(1).aggregate"), "no meaning for the CSD's points")) ...
+        && any(contains(issueMessages(cM, "csd_ct." + pCt + ".options.transform"), "no meaning for the CSD's points")) ...
+        && startsWith(FcM.panels(1).layers(1).skip, "the magnitude transform"), ...
+        'the magnitude: not offered for a CSD layer, an error on a spectrum''s CSD layer and a continuous panel''s transform, a skipped layer');
+
+    % a spectrum of CSD points: its power in (µA/mm³)²/Hz; a magnitude layer skipped with the reason (with Chronux)
+    cxAddedC = "";
+    if ~ChronuxDataset.hasChronux() && isfolder(fullfile(repo, 'toolboxes', 'chronux'))
+        cxAddedC = string(genpath(fullfile(repo, 'toolboxes', 'chronux')));
+        addpath(cxAddedC);
+    end
+    cxBackC = onCleanup(@() rmpathQuiet(cxAddedC)); %#ok<NASGU>
+    if ChronuxDataset.hasChronux()
+        cS = cM;
+        cS.Figures(kSp).panels(1).layers.aggregate = "each";
+        Fsp = rc.computeFigure(srcC, cS.figureFor("csd_sp"));   % (its one layer is fixed: whatever the figure observes)
+        Fsm = rc.computeFigure(srcC, cM.figureFor("csd_sp"));
+        Lsp = Fsp.panels(1).layers(1);
+        check(Lsp.skip == "" && Lsp.R.units == "(µA/mm³)²/Hz" && startsWith(Fsm.panels(1).layers(1).skip, "the magnitude aggregate"), ...
+            sprintf('a spectrum of two CSD points: power in %s; the magnitude aggregate skipped with the reason', Lsp.R.units));
+    else
+        fprintf('  SKIP: Chronux is not on the path: the CSD''s spectrum is not tested\n');
+    end
+    rmpathQuiet(cxAddedC);
+
+    % a dataset without the CSD: its figures skipped, the reason worded
+    srcN = srcC;
+    srcN.signals.CSD = false;
+    rN = figureSkipReason(srcN, sc);
+    check(rN == "no CSD extract" && contains(figureSkipRemedy(rN), "switch on CSD in the pipeline's Signals tab"), ...
+        sprintf('without a CSD file: "%s" (%s)', rN, figureSkipRemedy(rN)));
+
+    % epochMatrix and sessionData: a row (a column) per point, picked by its site's channel and by shank, in uA/mm^3
+    Se = epochMatrixSettings([], data="CSD", ref=eventRef(line="Stim"), window=epochWindow(pre=-0.2, post=0.5));
+    Re = epochMatrix(rc, Se, LogFcn=[]);
+    pick = mC.recordingChannel([2 3]).';
+    Re2 = epochMatrix(rc, epochMatrixSettings(Se, signal=struct('channels', pick)), LogFcn=[]);
+    Dc = sessionData(srcC, epochMatrixSettings(Se, signal=struct('channels', pick)));
+    Dsh = sessionData(srcC, epochMatrixSettings(Se, signal=struct('shanks', mC.shank(1))));
+    check(height(Re.rows) == nP && isequal(Re.rows.label, mC.label) && isequal(Re.rows.y, mC.y) && Re.valueUnits == "uA/mm^3" ...
+        && Re.labels.rows == "CSD points" && isequal(Re2.rows.label, mC.label([2 3])) && Dc.data == "CSD" ...
+        && isequal(Dc.channels.label, mC.label([2 3])) && isequal(Dc.signal, Yc(:, [2 3])) && size(Dsh.signal, 2) == nnz(mC.shank == mC.shank(1)), ...
+        'epochMatrix and sessionData of the CSD: a row per point (its label, place, uA/mm^3), picked by its site''s channel and by shank');
+    ReK = epochMatrix(rc, epochMatrixSettings(Se, keepEpochs=true), LogFcn=[]);
+    check(strcmp(errorId(@() epochMatrixCSD(ReK)), 'epochMatrixCSD:AlreadyCSD') && strcmp(errorId(@() sessionDataCSD(Dc)), 'sessionDataCSD:AlreadyCSD'), ...
+        'epochMatrixCSD and sessionDataCSD (a CSD estimated after the fact) say plainly that the saved CSD is one already');
+
+    % the values: epochMatrix's rows and sessionData's columns are Y.CSD's as the file holds it (read here with load), row
+    % for row by each row's channel (its column of the CSD)
+    YF = load(srcC.outputs.signalFile("CSD"), 'Y');
+    YF = YF.Y.CSD;
+    [Ev, Gv] = epochTable(srcC, Se.ref, Window=Se.window, Selection=Se.selection);
+    Pv = evokedPotential(YF, fsC, Ev, Window=[Se.window.pre Se.window.post], Channels=Re.rows.channel.', Groups=Gv, Units="uA/mm^3");
+    dV = max(abs(permute(Re.data, [2 1 3]) - Pv.mean), [], 'all');
+    check(size(YF, 2) == nP && dV <= 1e-9 * max(abs(Pv.mean), [], 'all') && isequal(Dc.signal, YF(:, Dc.channels.channel)) ...
+        && isequal(Dsh.signal, YF(:, Dsh.channels.channel)), ...
+        sprintf(['epochMatrix''s rows and sessionData''s columns are the file''s Y.CSD columns their rows name (epoch means ' ...
+        'within %.2g of evokedPotential on the file''s own Y.CSD)'], dV));
+    % ChronuxDataset on the CSD file itself: Y.CSD, the points' labels, uA/mm^3
+    cxC = ChronuxDataset(string(srcC.outputs.signalFile("CSD")), Signal="CSD");
+    dxC = cxC.continuous();
+    check(isequal(size(dxC), size(YF)) && isequal(dxC, double(YF)) && cxC.Fs == fsC && isequal(cxC.ChannelLabels(:), mC.label) ...
+        && cxC.Info.units == "uA/mm^3", 'ChronuxDataset of the CSD file: Y.CSD at its rate, a column per point with its label, in uA/mm^3');
+
+    % a CSD between the sites, made by the pipeline (its "step" grid, every 10 um; a column per x: two per shank): no point
+    % has a recording channel and each lies on its column's line (its x); the heat map draws a block per column, each from
+    % the top down, named by shank and x; the observations go by label, column by column; following and picking by
+    % channel stop, saying why; picking by shank keeps the shank's points
+    fixtureS();
+    cS = cc;
+    cS.Source.Root = FCS.proj;
+    rS = EphysAnalysisRunner(cS, LogFcn=[]);
+    srcS = rS.source(1);
+    IS = load(srcS.outputs.signalFile("CSD"), 'info');
+    IS = IS.info.CSD;
+    nS = numel(IS.labels);
+    ordS = csdDisplayOrder(IS);
+    [~, ~, mS] = selectChannels(srcS, "CSD");
+    colX = arrayfun(@(c) IS.columns(c).x_um, double(IS.points.column(:)));
+    perCol = accumarray(double(IS.points.column(:)), 1).';
+    check(IS.grid == "step" && numel(IS.columns) == 4 && all(perCol == arrayfun(@(c) numel(IS.columns(c).points), 1:4)) ...
+        && all(isnan(mS.recordingChannel)) && isequal(mS.x, colX) && isequal(mS.shank, double(IS.points.shank(:))) ...
+        && isequal(ordS(:).', 1:nS), ...
+        sprintf(['the pipeline''s step grid, a column per x (%d columns, %s points): no recording channel, each point on its ' ...
+        'column''s x; the file''s points column by column from the top down'], numel(IS.columns), mat2str(perCol)));
+    FhS = rS.computeFigure(srcS, cS.figureFor("csd_hm"));
+    LhS = FhS.panels(1).layers(1);
+    clf(fig);
+    hhS = renderFigure(FhS, FhS.spec, fig);
+    imS = findall(hhS.axes(1), 'Type', 'image');
+    rowsS = imageColumns(imS, LhS.R.mean(:, :, 1));
+    tickS = string(hhS.axes(1).YTickLabel(:)).';
+    namesS = "sh" + [0 0 1 1] + " x" + round(arrayfun(@(c) IS.columns(c).x_um, 1:4));
+    check(isequal(rowsS(:), LhS.meta.channel(ordS)) && isequal(tickS, namesS) ...
+        && numel(findall(hhS.axes(1), 'Tag', 'columnDivider')) == 3, ...
+        sprintf('a heat map of the step grid''s CSD: a block per column, each from the top down, named %s', strjoin(tickS, ", ")));
+    TS = figureObservations(srcS, sc);
+    FuS = rS.computeFigure(srcS, specU, Observation=Tu(uOn, :));
+    Fc2S = rS.computeFigure(srcS, sc2, Observation=TS(1, :));
+    msgS = "";
+    try
+        sessionData(srcS, epochMatrixSettings(Se, signal=struct('channels', pick)));
+    catch ME
+        msgS = string(ME.identifier) + ": " + ME.message;
+    end
+    DshS = sessionData(srcS, epochMatrixSettings(Se, signal=struct('shanks', 1)));
+    YS = load(srcS.outputs.signalFile("CSD"), 'Y');
+    check(height(TS) == nS && all(isnan(TS.channel)) && all(startsWith(TS.label, "CSD sh")) && isequal(TS.column, mS.channel(ordS)) ...
+        && startsWith(FuS.panels(1).layers(1).skip, "the CSD's points lie between the sites") ...
+        && startsWith(Fc2S.panels(1).layers(2).skip, "the observed CSD point lies between sites") ...
+        && startsWith(msgS, "epochMatrix:NoChannels") && contains(msgS, "pick its points by shank alone") ...
+        && all(DshS.channels.shank == 1) && height(DshS.channels) == nnz(mS.shank == 1) ...
+        && isequal(DshS.signal, YS.Y.CSD(:, DshS.channels.channel)), ...
+        sprintf(['the step grid''s CSD: the observations by label, column by column ("%s"); a following layer skipped either ' ...
+        'way; a pick by channel refused with what to do; a pick by shank its points, the file''s values'], TS.label(1)));
 end
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
@@ -7907,4 +8257,30 @@ for i = 1:numel(h.tiles)
     end
 end
 okApart = ~boxesOverlap(B);
+end
+
+
+function ord = csdDisplayOrder(I)
+%csdDisplayOrder  Section 20's oracle: a CSD's points (info.CSD I) column by column (a 2-D column by x within it), each from its top (largest y) down.
+P = I.points;
+n = numel(I.labels);
+col = double(P.column(:));
+x = double(P.x_um(:));
+dim2 = arrayfun(@(c) I.columns(c).dim == 2, col);
+xk = zeros(n, 1);
+xk(dim2) = x(dim2);
+[~, ord] = sortrows([col xk -double(P.y_um(:)) (1:n).']);
+end
+
+
+function cols = imageColumns(im, M)
+%imageColumns  Which column of M ([nTime x nCols], a result's mean) each row of the image IM draws: read back from its CData.
+cols = zeros(0, 1);
+if ~isscalar(im) || ~isgraphics(im); return; end
+C = double(im.CData);
+M = double(M).';
+cols = zeros(size(C, 1), 1);
+for i = 1:size(C, 1)
+    [~, cols(i)] = min(max(abs(M - C(i, :)), [], 2));
+end
 end

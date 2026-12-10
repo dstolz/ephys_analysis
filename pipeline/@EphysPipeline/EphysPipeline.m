@@ -20,7 +20,7 @@ classdef EphysPipeline < handle
     %     artifacts  runArtifacts       compute + cache artifact intervals
     %     sorting    runSorting         Kilosort4 on a .bin (runKilosort), or a
     %                                   SpikeInterface sorter (runSpikeInterface)
-    %     signals    runSignals         derived LFP/MUA/SPIKE/AUX .mat (toMat)
+    %     signals    runSignals         derived LFP/MUA/SPIKE/AUX/CSD .mat (toMat)
     %     spikes     runSpikeDetection  threshold-detected spikes .mat (spikesToMat)
     %     export     runExport          NWB 2 files (Export.Formats)
     %     analysis   runAnalysis        an EphysFigGenApp config's figures and report
@@ -587,8 +587,7 @@ classdef EphysPipeline < handle
                     f = fullfile(dirOr(c.Signals.OutputDir, d), d.Name + string(c.Signals.Suffix) + ".mat");
                 case "signals"
                     f = obj.outputPathFor("signals:base", d);
-                    types = ["LFP" "MUA" "SPIKE" "AUX"];
-                    types = types([c.Signals.LFP c.Signals.MUA c.Signals.SPIKE c.Signals.AUX]);
+                    types = EphysPipelineConfig.signalTypes(c.Signals);   % LFP MUA SPIKE AUX CSD, those ticked
                     if c.Signals.SeparateFiles && ~isempty(types)
                         f = EphysDataset.signalFiles(f, types);
                     end
@@ -620,7 +619,8 @@ classdef EphysPipeline < handle
             %   The Signals step's files (outputPathFor "signals"), or - with
             %   Signals.SeparateFiles and a non-empty Export.Signals - only the
             %   <Name><Suffix>_<TYPE>.mat files of those signal types. An _AUX
-            %   file that was never written is left out (recordedSignalFiles).
+            %   or _CSD file that was never written is left out
+            %   (recordedSignalFiles).
             c = obj.Config;
             if c.Signals.SeparateFiles && ~isempty(c.Export.Signals)
                 f = EphysDataset.signalFiles(obj.outputPathFor("signals:base", d), upper(c.Export.Signals));

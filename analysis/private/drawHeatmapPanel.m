@@ -70,6 +70,7 @@ if stacked
     [~, gName] = rowLabels(R);
     if R.kind == "evoked"
         nR = size(R.mean, 2); what = "channels";
+        if signalUnitText(R.units) == "µA/mm³"; what = "CSD points"; end   % a CSD's rows: the points it was estimated at
     else
         nR = size(R.rate, 2); what = "units";
     end

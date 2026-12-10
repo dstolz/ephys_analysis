@@ -5,7 +5,8 @@ function buildProbeTab(obj)
 %   buttons that add a probe to it or edit the selected one, the
 %   assignment, the active dataset's exclusions and the default probe, and
 %   the probe rules with their buttons in a row under the rules table;
-%   right: the selected probe's info and channel arrangement.
+%   right: the selected probe's info and channel arrangement (a ProbePicker:
+%   the shanks' bodies and sites, as the ICA window draws the probe).
 
 g = uigridlayout(obj.TabProbe, [1 2]);
 g.ColumnWidth = {'1x', 460};
@@ -56,7 +57,7 @@ obj.DesignProbeButton = uibutton(br, "Text", "Design probe...", "Icon", buttonIc
     "ButtonPushedFcn", @(~,~) obj.onDesignProbe());
 obj.DesignProbeButton.Layout.Column = 1;
 obj.ChannelMapperButton = uibutton(br, "Text", "Map channels...", "Icon", buttonIcon("channelMap"), ...
-    "Tooltip", "Channel mapper: probe sites -> package -> headstage channels -> recording rows, from the hardware bank (NeuroNexus packages, Intan headstages). Copy the map or export the Kilosort4 .json.", ...
+    "Tooltip", "Channel mapper: probe sites -> package -> headstage channels -> recording rows, from the hardware bank (NeuroNexus packages, Intan headstages). Copy the map, or press Save to probe folder there: the probe .json lands in this folder and is selected here.", ...
     "ButtonPushedFcn", @(~,~) obj.onOpenChannelMapper());
 obj.ChannelMapperButton.Layout.Column = 2;
 obj.ImportProbeButton = uibutton(br, "Text", "Import probe...", "Icon", buttonIcon("import"), ...
@@ -168,11 +169,11 @@ ig = uigridlayout(infoPanel, [4 1]);
 ig.RowHeight = {'fit', 'fit', '1x', 'fit'};
 obj.ProbeInfoLabel = uilabel(ig, "Text", "Select a probe.", "VerticalAlignment", "top", "WordWrap", "on");
 obj.ProbeCheckLabel = uilabel(ig, "Text", "", "VerticalAlignment", "top", "WordWrap", "on", "FontWeight", "bold");
-obj.ProbePreviewAxes = uiaxes(ig);
+% the selected probe drawn as the ICA and Local reference windows draw it (ProbePicker): shank bodies, sites, labels
+obj.ProbePreview = ProbePicker(ig);
+obj.ProbePreview.Enable = "off";   % shown only: a click picks nothing
+obj.ProbePreviewAxes = obj.ProbePreview.Axes;
 obj.ProbePreviewAxes.Layout.Row = 3;
-title(obj.ProbePreviewAxes, "Channel arrangement");
-xlabel(obj.ProbePreviewAxes, "x (\mum)");
-ylabel(obj.ProbePreviewAxes, "y (\mum)");
 lg = uigridlayout(ig, [1 3]);
 lg.Layout.Row = 4;
 lg.ColumnWidth = {'fit', 'fit', '1x'};

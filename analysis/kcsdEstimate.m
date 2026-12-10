@@ -27,7 +27,12 @@ function [csd, G, info] = kcsdEstimate(posMm, pots, opts)
 %   potEst [nChan x nTime (x nGroups)] V (the potentials the estimate
 %   reproduces at the channels), cv (lambdas, Rs, errors [nRs x nLambdas],
 %   when cross-validated), params (the keyword arguments passed), python,
-%   seconds (the profile's own time in kCSD, Python's start left out).
+%   source (the kCSD-python folder kcsd was imported from; "" = the
+%   installed kcsd), seconds (the profile's own time in kCSD, Python's
+%   start left out), and with Estimator true, estimator: [nGrid x nChan],
+%   uA/mm^3 per V, the linear map kCSD applies with its R and lambda (after
+%   a cross-validation, the chosen ones): CSD(:, t) = estimator * POTS(:, t),
+%   the grid points in the order of CSD(:, t) (2-D: x first, then y).
 %
 %   Options (kCSD's keyword arguments, in its units: mm, S/m)
 %     Sigma        tissue conductivity, S/m (0.3)
@@ -48,14 +53,27 @@ function [csd, G, info] = kcsdEstimate(posMm, pots, opts)
 %     CrossValidate  true: cross-validate with kCSD's defaults when no
 %                  Lambdas or Rs are given (false)
 %     LCurve       true: pick lambda and R by kCSD's L-curve instead
-%                  (k.L_curve, over Lambdas / Rs or its defaults)
-%     Python       the python.exe to run ("" = KCSD_PYTHON, then MATLAB's
-%                  pyenv Executable, a miniconda3 base install, then python
-%                  on the PATH: the first that imports numpy, scipy and
-%                  kcsd; remembered for the session)
+%                  (k.L_curve, over Lambdas and Rs). Without Lambdas, as
+%                  kCSD's L_curve: 20 lambdas log-spaced from the smallest
+%                  singular value of kCSD's kernel (k_pot) to the standard
+%                  deviation of its diagonal (k.suggest_lambda), taken once
+%                  at RInit before the Rs are tried; without Rs, R = RInit
+%     Estimator    true: also return INFO.estimator, the linear map from
+%                  the potentials to the CSD (false)
+%     Python       the python.exe to run ("" = this machine's preference
+%                  AppPrefs "CSD" KCSDPython, then KCSD_PYTHON, MATLAB's
+%                  pyenv Executable, a miniconda3 / anaconda3 base install
+%                  (the user's, then all users' in ProgramData), then
+%                  python on the PATH: the first that imports numpy, scipy
+%                  and kcsd; remembered for the session)
 %     Source       a folder to import kcsd from (a kCSD-python checkout)
-%                  when it is not installed in that Python
+%                  when it is not installed in that Python ("" = this
+%                  machine's preference AppPrefs "CSD" KCSDFolder, else a
+%                  checkout named kCSD-python beside this repository's
+%                  folder, else the kcsd installed in that Python)
 %     Verbose      true: print kCSD's output (false)
+%   An explicit Python or Source is used as given; the preferences and the
+%   search apply only when it is "".
 %
 %   Errors: kcsdEstimate:Size, kcsdEstimate:Dim (POS has more than two
 %   columns), kcsdEstimate:NoPython (no Python imports kcsd),
@@ -63,7 +81,7 @@ function [csd, G, info] = kcsdEstimate(posMm, pots, opts)
 %   message).
 %
 %   See also epochMatrixCSD, sessionDataCSD, icsdEstimate, laminarColumns,
-%   writeNPZ, readNPZ.
+%   csdEstimator, AppPrefs, writeNPZ, readNPZ.
 
 arguments
     posMm {mustBeA(posMm, ["double" "cell"])}
@@ -87,6 +105,7 @@ arguments
     opts.Rs double = []
     opts.CrossValidate (1,1) logical = false
     opts.LCurve (1,1) logical = false
+    opts.Estimator (1,1) logical = false
     opts.Python (1,1) string = ""
     opts.Source (1,1) string = ""
     opts.Verbose (1,1) logical = false
@@ -120,14 +139,19 @@ for i = 1:nJob
         end
     end
     jobs{i} = prepareJob(posMm{i}, pots{i}, o);
+end
+[py, source] = kcsdPython(opts.Python, opts.Source);
+for i = 1:nJob
+    p = jobs{i}.params;
+    if source ~= "" && ~isfield(p, 'source_path'); p.source_path = strrep(source, '\', '/'); end
+    if jobs{i}.estimator; p.estimator = true; end
     A.("ele_pos_" + i) = jobs{i}.ele_pos;
     A.("pots_" + i) = jobs{i}.pots;
-    A.("params_" + i) = string(jsonencode(jobs{i}.params));
+    A.("params_" + i) = string(jsonencode(p));
     shapes.("ele_pos_" + i) = "full";
     shapes.("pots_" + i) = "full";
     shapes.("params_" + i) = "scalar";
 end
-py = kcsdPython(opts.Python, opts.Source);
 
 % in and out through .npz files in a temporary folder
 folder = tempname;
@@ -147,7 +171,7 @@ out = readNPZ(outFile);
 
 csd = cell(size(posMm)); G = cell(size(posMm)); info = cell(size(posMm));
 for i = 1:nJob
-    [csd{i}, G{i}, info{i}] = jobResult(jobs{i}, out, i, py);
+    [csd{i}, G{i}, info{i}] = jobResult(jobs{i}, out, i, py, source);
 end
 if ~many
     csd = csd{1}; G = G{1}; info = info{1};
@@ -196,11 +220,12 @@ if ~any(finiteCol)
     error('kcsdEstimate:NoData', 'POTS holds no finite column (every group without epochs?).');
 end
 J = struct('ele_pos', posMm, 'pots', Y(:, finiteCol) * 1e3, 'params', params, ...   % V -> mV
-    'nChan', nChan, 'dim', dim, 'sz', sz, 'nCol', size(Y, 2), 'finiteCol', finiteCol, 'cv', cv, 'lcurve', o.LCurve);
+    'nChan', nChan, 'dim', dim, 'sz', sz, 'nCol', size(Y, 2), 'finiteCol', finiteCol, 'cv', cv, 'lcurve', o.LCurve, ...
+    'estimator', o.Estimator);
 end
 
 
-function [csd, G, info] = jobResult(J, out, i, py)
+function [csd, G, info] = jobResult(J, out, i, py, source)
 %jobResult  Profile I's estimate from the estimator's output, back in the shapes of its input.
 get = @(name) out.(name + "_" + i);
 x = get("estm_x");
@@ -222,8 +247,11 @@ else
 end
 info = struct('lambd', double(get("lambd")), 'R', double(get("R")), 'nSources', double(get("n_src")), ...
     'potEst', reshape(potEst, J.sz), 'cv', [], 'params', J.params, ...
-    'python', py, 'seconds', double(get("seconds")), ...
+    'python', py, 'source', source, 'seconds', double(get("seconds")), ...
     'units', struct('csd', "uA/mm^3", 'x', "mm", 'y', "mm", 'pots', "V"));
+if J.estimator   % per mV in kCSD -> per V; grid points in the order of csd's
+    info.estimator = reshape(double(get("estimator")), nGrid, J.nChan) * 1e3;
+end
 if J.cv
     lambdas = get("cv_lambdas"); Rs = get("cv_Rs");
     info.cv = struct('lambdas', double(lambdas(:)), 'Rs', double(Rs(:)), ...
@@ -233,16 +261,28 @@ end
 end
 
 
-function py = kcsdPython(given, source)
-%kcsdPython  The first Python that imports numpy, scipy and kcsd (cached per session).
-persistent found
+function [py, source] = kcsdPython(given, source)
+%kcsdPython  The first Python that imports numpy, scipy and kcsd, and the folder kcsd comes from (cached per session).
+%   GIVEN (the Python option) is the only candidate when not ""; SOURCE
+%   (the Source option) is used as given when not "". Otherwise SOURCE is
+%   the AppPrefs "CSD" KCSDFolder preference (when a folder), else a
+%   kCSD-python checkout beside this repository, else "" (the installed
+%   kcsd), and the candidates are the KCSDPython preference, KCSD_PYTHON,
+%   pyenv's Executable, the conda base installs and python on the PATH.
+persistent cache
+if source == ""
+    source = defaultSource();
+end
 if given ~= ""
     candidates = given;
-elseif ~isempty(found) && isfile(found)
-    py = found;
-    return
 else
-    candidates = string(getenv('KCSD_PYTHON'));
+    prefPython = kcsdPref("KCSDPython");
+    key = prefPython + "|" + source;
+    if ~isempty(cache) && cache.key == key && (~contains(cache.py, filesep) || isfile(cache.py))   % "python" on the PATH too
+        py = cache.py;
+        return
+    end
+    candidates = [prefPython, string(getenv('KCSD_PYTHON'))];
     try
         pe = pyenv;
         candidates(end + 1) = string(pe.Executable);
@@ -252,8 +292,13 @@ else
         string(fullfile(getenv('LOCALAPPDATA'), 'miniconda3', 'python.exe')), ...
         string(fullfile(getenv('USERPROFILE'), 'miniconda3', 'python.exe')), ...
         string(fullfile(getenv('LOCALAPPDATA'), 'anaconda3', 'python.exe')), ...
-        string(fullfile(getenv('USERPROFILE'), 'anaconda3', 'python.exe')), ...
-        "python", "python3"];
+        string(fullfile(getenv('USERPROFILE'), 'anaconda3', 'python.exe'))];
+    allUsers = string(getenv('ProgramData'));            % an install for all users (Windows)
+    if allUsers ~= ""
+        candidates = [candidates, string(fullfile(allUsers, 'anaconda3', 'python.exe')), ...
+            string(fullfile(allUsers, 'miniconda3', 'python.exe'))];
+    end
+    candidates = [candidates, "python", "python3"];
 end
 candidates = unique(candidates(candidates ~= "" & ~ismissing(candidates)), 'stable');
 probe = "import numpy, scipy.integrate as si; si.simps = getattr(si, 'simps', si.simpson); import kcsd";
@@ -266,15 +311,45 @@ for c = candidates
     [st, out] = system(sprintf('"%s" -c "%s"', c, probe));
     if st == 0
         py = c;
-        if given == ""; found = c; end
+        if given == ""; cache = struct('key', key, 'py', c); end
         return
     end
     tried(end + 1) = c + ": " + firstLine(out); %#ok<AGROW>
 end
 error('kcsdEstimate:NoPython', ...
-    ['No Python imports numpy, scipy and kcsd. Pass Python= (and Source= for a kCSD-python checkout), or set ' ...
-     'KCSD_PYTHON; pip install kcsd (or pip install -e <kCSD-python>) in that environment.%s'], ...
+    ['No Python imports numpy, scipy and kcsd%s. Pass Python= (and Source= for a kCSD-python checkout), set ' ...
+     'this machine''s kCSD preferences (AppPrefs group "CSD": KCSDPython, KCSDFolder) or KCSD_PYTHON; ' ...
+     'pip install kcsd (or pip install -e <kCSD-python>) in that environment.%s'], ...
+    ternary(source == "", "", " (kcsd from " + source + ")"), ...
     ternary(isempty(tried), "", sprintf('\nTried:\n  %s', strjoin(tried, newline + "  "))));
+end
+
+
+function s = defaultSource()
+%defaultSource  The kCSD-python folder to import from when Source is "": the preference, a checkout beside the repository, or "".
+s = kcsdPref("KCSDFolder");
+if s ~= "" && isfolder(s); return; end
+repo = fileparts(fileparts(mfilename('fullpath')));
+beside = fullfile(fileparts(repo), 'kCSD-python');
+if isfile(fullfile(beside, 'kcsd', 'KCSD.py'))
+    s = string(beside);
+else
+    s = "";
+end
+end
+
+
+function v = kcsdPref(name)
+%kcsdPref  This machine's kCSD preference NAME (AppPrefs group "CSD"), "" when it is not set.
+v = "";
+try
+    if AppPrefs.ispref("CSD", name)
+        p = string(AppPrefs.getpref("CSD", name));
+        if isscalar(p) && ~ismissing(p); v = strtrim(p); end
+    end
+catch
+    % AppPrefs (pipeline/) not on the path: no preferences
+end
 end
 
 

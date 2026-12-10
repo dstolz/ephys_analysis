@@ -25,7 +25,7 @@ if isempty(names)
     obj.SelectedProbeRow = 0;
     obj.ProbeInfoLabel.Text = sprintf("No .json probe files in:\n%s", folder);
     obj.ProbeCheckLabel.Text = "";
-    cla(obj.ProbePreviewAxes);
+    obj.ProbePreview.setProbe([]);
     return
 end
 

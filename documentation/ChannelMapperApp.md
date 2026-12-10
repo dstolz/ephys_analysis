@@ -17,7 +17,8 @@ shows each site's path as a table you can copy and as pictures of the probe
 and the mated connectors. It writes the Kilosort4 probe `.json` the pipeline
 needs (schema in [file-formats.md](file-formats.md#kilosort4-probe-json)),
 with a [`.chanmap.json` sidecar](file-formats.md#channel-map-sidecar-probechanmapjson)
-that records the chain.
+that records the chain. **Save to probe folder** puts it straight into the
+pipeline app's probe folder, where the Probe tab lists it.
 
 The logic lives in two GUI-free classes the window sits on:
 [`ChannelMap`](../pipeline/ChannelMap.m) (parse, mate, resolve, text, export)
@@ -38,7 +39,7 @@ ChannelMapperApp(Mapping="H32_A1x32_RHD2132") % open a saved mapping
 
 | Argument | Meaning |
 | --- | --- |
-| `app` | the parent `EphysPipelineApp`, or `[]`. The mapper uses its probe folder (the export starts there, and the probe list refreshes after an export), its project's datasets (recording rows) and its `runProbeTool` (probeinterface). Nothing is written into the config |
+| `app` | the parent `EphysPipelineApp`, or `[]`. The mapper uses its probe folder (**Save to probe folder** writes there and the Probe tab then lists the new probe and selects it; the export starts there), its project's datasets (recording rows) and its `runProbeTool` (probeinterface). Nothing is written into the config |
 | `BankFolder` | the hardware bank. Default: the last one used, else `pipeline/hardware` |
 | `Dataset` | an `EphysDataset`. Its `ChannelNumbers` become the recording rows |
 | `Mapping` | a saved mapping's name, or a mapping or `.chanmap.json` file to open |
@@ -119,11 +120,32 @@ With no mapping given it reopens the chain it showed when it last closed.
    *File → Export CSV...* writes a file.
 8. **Save mapping...** stores the chain, with any `kcoords` set by hand, in
    the bank's `mappings/` folder. **Load mapping...** reopens a saved mapping,
-   or the chain recorded in an exported probe's `.chanmap.json`.
-9. **Export Kilosort4 probe .json...** writes the probe map. It starts in the
-   parent's probe folder (`pipeline/probes` standalone). With problems it asks
-   first, and sites that reach no recorded channel are left out and named in
-   the notes. The new probe appears in the Probe tab.
+   or the chain recorded in an exported probe's `.chanmap.json`. A saved
+   mapping is for the mapper; the pipeline reads the probe map of step 9.
+9. **Save to probe folder** (also *File → Save to probe folder*) writes the
+   probe map for the pipeline app, with no file dialog:
+   - it asks the file's name (it offers `<design>_<package>_<headstage>`)
+     and writes `<name>.json` and its `.chanmap.json` sidecar into the
+     pipeline app's probe folder. It asks before replacing a probe of that
+     name;
+   - opened from the pipeline app, the folder is its Probe tab's **Probe
+     folder**: the Probe tab lists the new probe at once and selects it (its
+     info and picture), and both status bars say so;
+   - opened on its own, the folder is the one the pipeline app last used
+     (else `pipeline/probes`); the Probe tab lists the probe the next time it
+     is shown, or on **Refresh**.
+
+   With problems it asks first, and sites that reach no recorded channel are
+   left out and named in the notes. The probe is not assigned to datasets:
+   on the Probe tab, press **Assign to selected datasets**, **Assign to all
+   datasets** or **Use selected probe**.
+   **Export Kilosort4 probe .json...** writes the same files where you
+   choose. Its file dialog starts in the same folder; when the file is in the
+   parent's probe folder, the Probe tab lists and selects it too.
+
+   From a script, `m.saveToProbeFolder(NAME)` does the same without dialogs
+   (options `Folder`, `Overwrite`, `Notes`; it refuses to replace a file
+   unless `Overwrite=true`), and `m.probeFolder()` names the folder.
 
 The **trust** label in panel 1 says how far the result can be believed:
 
@@ -184,7 +206,7 @@ its rank among the headstages' channels.
 
 ## What is written
 
-- `<probe>.json`: the Kilosort4 probe map, through `writeProbeMap`:
+- `<probe>.json` (**Save to probe folder**, **Export**): the Kilosort4 probe map, through `writeProbeMap`:
   - `chanMap`: each site's 0-based recording row
   - `xc`, `yc`: the design's site positions
   - `kcoords`: each site's group (step 6): the shank, numbered from 1 as

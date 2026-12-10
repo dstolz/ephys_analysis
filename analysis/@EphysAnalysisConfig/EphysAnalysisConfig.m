@@ -144,7 +144,7 @@ classdef EphysAnalysisConfig
         Version  = 2   % version 1 files (Plots, SessionPlots) are migrated on load (private/legacyMigrate)
         Sections = ["Source" "Defaults" "Export" "Report"]
         SpikeSources  = ["units" "detected"]
-        SignalSources = ["LFP" "MUA" "SPIKE" "AUX"]
+        SignalSources = ["LFP" "MUA" "SPIKE" "AUX" "CSD"]   % the derived signals a layer reads (DatasetOutputs.SignalTypes); the CSD's columns are its points
         % The sorted-unit classes a form offers for UnitSelection.classes (readPhyUnits' class: su good, mua, uns
         % unsorted, noise; a phy label of its own is "other"). Detection channels are all "det", which classes do not
         % filter (selectUnits).
@@ -152,7 +152,7 @@ classdef EphysAnalysisConfig
         % What a figure layer reads (Layer.source): spike times, a digital / derived line's events, a signal, or one
         % number per trial (a trial measure, Layer.measure); sourceCategories groups them, panelTypes says which
         % categories each panel type draws.
-        FigureSources = ["units" "detected" "events" "LFP" "MUA" "SPIKE" "AUX" "trials"]
+        FigureSources = ["units" "detected" "events" "LFP" "MUA" "SPIKE" "AUX" "CSD" "trials"]
         % The panel types that draw trial measures (trials layers only, one value per trial): a distribution per
         % category, a histogram, a scatter of two measures.
         TrialPanelTypes = ["trialDist" "trialHist" "trialScatter"]
@@ -169,7 +169,7 @@ classdef EphysAnalysisConfig
         TrialFits = ["none" "linear" "poly2" "poly3" "movmean" "movmedian"]
         % What a figure is drawn for (Figure.observe.data): each sorted unit, each channel's detections, each channel of
         % a signal's extract, or the dataset once (observeKind: "unit", "channel" or "dataset").
-        ObserveData   = ["units" "detected" "LFP" "MUA" "SPIKE" "AUX" "dataset"]
+        ObserveData   = ["units" "detected" "LFP" "MUA" "SPIKE" "AUX" "CSD" "dataset"]
         % Where in a unit's tile its waveform box sits (a panel's waveform.location).
         WaveformLocations = ["northeast" "north" "northwest" "west" "southwest" "south" "southeast" "east"]
         % The panel types that draw the unit's waveform as an inset (options.waveform, mode not "off"); a waveforms
@@ -670,7 +670,8 @@ classdef EphysAnalysisConfig
             %   KIND = EphysAnalysisConfig.observeKind(FIG) follows
             %   FIG.observe.data: "unit" for units or detected (a sorted
             %   unit, or a channel's detections), "channel" for a signal
-            %   (LFP / MUA / SPIKE / AUX), "dataset" for the dataset (and
+            %   (LFP / MUA / SPIKE / AUX / CSD: a CSD's "channels" are the
+            %   points it was estimated at), "dataset" for the dataset (and
             %   for a value that is none of ObserveData: validate says so).
             d = fig.observe.data;
             if ismember(d, EphysAnalysisConfig.SpikeSources)
@@ -688,7 +689,7 @@ classdef EphysAnalysisConfig
             %   enabled layer following the observation reads sorted units,
             %   else "detected" when one reads detections, else the signal
             %   of the first one that reads a signal (LFP / MUA / SPIKE /
-            %   AUX), else "dataset" (no layer follows).
+            %   AUX / CSD), else "dataset" (no layer follows).
             srcs = strings(1, 0);
             for k = 1:numel(fig.panels)
                 L = fig.panels(k).layers;
@@ -861,8 +862,9 @@ classdef EphysAnalysisConfig
             %   "each" or "magnitude" (the channels as one: their vector
             %   magnitude, each channel's static part out first, as
             %   figureChronuxLayer reads it, e.g. a 3-axis accelerometer's
-            %   AUX channels); any other (a trial panel's trials layer: one
-            %   measure) "each". One list for validate and
+            %   AUX channels; not the CSD, whose points are no vector's
+            %   axes: "each" alone); any other (a trial panel's trials
+            %   layer: one measure) "each". One list for validate and
             %   the figure editor (figureEditorChoices).
             arguments
                 type (1,1) string
@@ -870,7 +872,8 @@ classdef EphysAnalysisConfig
             end
             if ismember(type, ["raster" "psth" "continuous" "rate" "tuning"])
                 a = ["each" "mean"];
-            elseif ismember(type, ["spectrum" "spectrogram" "coherence" "itpc"]) && ismember(source, EphysAnalysisConfig.SignalSources)
+            elseif ismember(type, ["spectrum" "spectrogram" "coherence" "itpc"]) && ismember(source, EphysAnalysisConfig.SignalSources) ...
+                    && source ~= "CSD"
                 a = ["each" "magnitude"];
             else
                 a = "each";

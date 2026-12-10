@@ -4,8 +4,11 @@ function meta = epsychSessionMeta(file)
 %   Data (one struct element per trial) and Info (the session snapshot), reads
 %   only Info, and returns:
 %     file, stem              path and file name without extension
-%     subject                 Info.Subject (its Name field when it is a struct)
-%     startTime               Info.StartTime as a datetime (NaT when absent)
+%     subject                 Info.Subject (its Name field when it is a struct),
+%                             else Info.Name
+%     startTime               Info.StartTime as a datetime: a datetime, a
+%                             datenum, a date vector [y M d H m s] or text
+%                             (NaT when absent)
 %     nTrials                 elements of Data (from the file header)
 %     formatVersion           Info.FormatVersion (NaN when absent)
 %     dataFilename            Info.DataFilename ("" when absent)
@@ -52,6 +55,9 @@ if isfield(Info, 'Subject')
         meta.subject = string(s);
     end
 end
+if meta.subject == "" && isfield(Info, 'Name') && (ischar(Info.Name) || isstring(Info.Name)) && ~isempty(Info.Name)
+    meta.subject = strtrim(string(Info.Name));   % ePsych saves the subject's name at the top of Info
+end
 if isfield(Info, 'StartTime')
     meta.startTime = toDatetime(Info.StartTime);
 end
@@ -72,6 +78,9 @@ try
         t = v;
     elseif isnumeric(v) && isscalar(v)
         t = datetime(v, 'ConvertFrom', 'datenum');
+    elseif isnumeric(v) && numel(v) == 6
+        t = datetime(double(v(:).'));   % a date vector [y M d H m s], as clock gives
+        t.Format = 'yyyy-MM-dd HH:mm:ss';
     elseif ischar(v) || isstring(v)
         t = datetime(string(v));
     end

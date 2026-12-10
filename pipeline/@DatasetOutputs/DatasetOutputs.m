@@ -77,8 +77,10 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
     %   -------
     %     Extract      all signal files merged into one toMat-shaped struct
     %                  (Y, info, events, behavior, conversion); newer files win
-    %     LFP, MUA, SPIKE, AUX   the toMat-shaped struct of the file holding
-    %                  that signal, with Y / info trimmed to it
+    %     LFP, MUA, SPIKE, AUX, CSD   the toMat-shaped struct of the file
+    %                  holding that signal, with Y / info trimmed to it (a
+    %                  file made before the CSD existed has no Y.CSD: it
+    %                  holds no CSD)
     %     Spikes       the file's variables as a struct
     %     NWB         file and notes (the decoded JSON the exporter records:
     %                  dataset, sources, provenance); read the data itself
@@ -99,7 +101,7 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
     %   filtered columns too (clearCache frees it).
     %
     %   What CacheData keeps, by kind ("extract", "LFP", "MUA", "SPIKE",
-    %   "AUX", "spikes", "sorting", "behavior", "manifest", "artifacts",
+    %   "AUX", "CSD", "spikes", "sorting", "behavior", "manifest", "artifacts",
     %   "nwb"; a signal's resampled and filtered columns count as that
     %   signal, a unit's waveforms as "sorting"):
     %     clearCache(out)            drop all of it
@@ -162,6 +164,7 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
         MUA
         SPIKE
         AUX
+        CSD
         Spikes
         Units
         NWB
@@ -173,7 +176,10 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
 
     properties (Constant)
         Kinds = ["extract" "spikes" "nwb" "sorting" "behavior" "manifest" "artifacts"]
-        SignalTypes = ["LFP" "MUA" "SPIKE" "AUX"]
+        % The Signals step's signal types, in the order of its files: the
+        % one list of them (EphysDataset.deriveSignals, toMat,
+        % EphysPipelineConfig.signalTypes, ...)
+        SignalTypes = ["LFP" "MUA" "SPIKE" "AUX" "CSD"]
     end
 
     properties (Constant, Access = private)
@@ -276,7 +282,8 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
         function tf = has(obj, kind)
             %has  True when the file (or folder) for KIND exists.
             %   KIND: "extract" | "spikes" | "nwb" | "sorting" | "behavior" |
-            %   "manifest" | "artifacts" | "LFP" | "MUA" | "SPIKE" | "AUX".
+            %   "manifest" | "artifacts" | "LFP" | "MUA" | "SPIKE" | "AUX" |
+            %   "CSD" (a signal: a file holds it, signalFile).
             kind = string(kind);
             if ismember(upper(kind), DatasetOutputs.SignalTypes)
                 tf = ~isempty(obj.signalFile(upper(kind)));
@@ -366,14 +373,19 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
             if isempty(files) || ~obj.has(kind)
                 obj.missing(kind);
             end
-            switch kind
+            if ismember(kind, DatasetOutputs.SignalTypes)
+                kindOf = "signal";
+            else
+                kindOf = kind;
+            end
+            switch kindOf
                 case "extract"
                     S = [];
                     for f = files
                         T = loadMat(f, vars);
                         if isempty(S); S = T; else; S = mergeExtract(S, T); end
                     end
-                case {"LFP", "MUA", "SPIKE", "AUX"}
+                case "signal"   % LFP, MUA, SPIKE, AUX, CSD
                     S = trimToSignal(loadMat(files, vars), kind);
                 case "spikes"
                     S = loadMat(files, vars);
@@ -459,7 +471,8 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
             %resampled  Columns of a signal at a lower rate, anti-aliased; with CacheData each column is kept once made.
             %   [Y, FS] = out.resampled(SIGNAL, RATE, COLS) is columns COLS
             %   (1-based, [] = all) of SIGNAL ("LFP" | "MUA" | "SPIKE" |
-            %   "AUX") brought to RATE Hz by resampleSignal: low-pass
+            %   "AUX" | "CSD": its columns are its points, labeled by
+            %   info.CSD.labels) brought to RATE Hz by resampleSignal: low-pass
             %   filtered first (a linear-phase FIR, its delay taken out, so
             %   nothing shifts in time), flat to 0.38 x FS, everything that
             %   could fold into that band at least 60 dB down. Y is
@@ -534,7 +547,7 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
             %prepared  Columns of a signal as an analysis reads them: at a lower rate (anti-aliased) and filtered; with CacheData each column is kept once made.
             %   [Y, FS] = out.prepared(SIGNAL, COLS, Rate=R, Filter=F) is
             %   columns COLS (1-based, [] = all) of SIGNAL ("LFP" | "MUA" |
-            %   "SPIKE" | "AUX"), the whole recording of each: brought to R
+            %   "SPIKE" | "AUX" | "CSD"), the whole recording of each: brought to R
             %   Hz first when R is below the rate on file (resampled:
             %   resampleSignal's anti-aliasing, FS the rate reached; [] = the
             %   rate on file), then filtered by F (SignalFilter: one filter
@@ -642,9 +655,13 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
             %   "" keeps the name only) and Bytes. NOTES says in words what
             %   is missing (no behavior file, no sorted units, ...).
             %
-            %     Signals     ["LFP" "MUA" "AUX"]  the extract files holding these
-            %                 signals; the smallest extract file is always
-            %                 there (the digital events live in it)
+            %     Signals     ["LFP" "MUA" "AUX" "CSD"]  the extract files
+            %                 holding these signals (any of SignalTypes); a
+            %                 signal no file holds is a note, "no <TYPE> file"
+            %                 (AUX and CSD are signals many datasets lack: the
+            %                 same note, never an error); the smallest
+            %                 extract file is always there (the digital
+            %                 events live in it)
             %     Spikes      true      the detected spikes, <Name>_spikes.mat
             %     Sorting     "essential" (default): the sorting folder's files
             %                 the readers use (spike times, clusters,
@@ -662,7 +679,7 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
             %   (Kind "notes") are always there.
             arguments
                 obj (1,1) DatasetOutputs
-                opts.Signals (1,:) string = ["LFP" "MUA" "AUX"]
+                opts.Signals (1,:) string = ["LFP" "MUA" "AUX" "CSD"]
                 opts.Spikes (1,1) logical = true
                 opts.Sorting (1,1) string {mustBeMember(opts.Sorting, ["essential" "all" "none"])} = "essential"
                 opts.SortedData (1,1) logical = false
@@ -785,7 +802,7 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
             f = string.empty(1,0);
             for c = obj.resolve("extract")
                 if ~isfile(c); continue; end
-                tok = regexp(c, '_(LFP|MUA|SPIKE|AUX)\.mat$', 'tokens', 'once');
+                tok = regexp(c, signalFilePattern(), 'tokens', 'once');
                 if ~isempty(tok)
                     if tok{1} == type; f = c; return; end
                     continue
@@ -889,6 +906,7 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
         function S = get.MUA(obj);       S = obj.load("MUA");       end
         function S = get.SPIKE(obj);     S = obj.load("SPIKE");     end
         function S = get.AUX(obj);       S = obj.load("AUX");       end
+        function S = get.CSD(obj);       S = obj.load("CSD");       end
         function S = get.Spikes(obj);    S = obj.load("spikes");    end
         function S = get.Units(obj);     S = obj.load("sorting");   end
         function S = get.NWB(obj);      S = obj.load("nwb");       end
@@ -933,7 +951,7 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
                     sources = [sources, sourceOf(owner)]; %#ok<AGROW>
                     sig = "";
                     if kind == "extract"
-                        tok = regexp(m.name, '_(LFP|MUA|SPIKE|AUX)\.mat$', 'tokens', 'once');
+                        tok = regexp(m.name, signalFilePattern(), 'tokens', 'once');
                         if ~isempty(tok); sig = string(tok{1}); end
                     end
                     T = [T; candidateRow(kind, m, sig)]; %#ok<AGROW>
@@ -1300,7 +1318,7 @@ classdef DatasetOutputs < handle & matlab.mixin.CustomDisplay
 
         function s = getFooter(obj)
             if ~isscalar(obj); s = ''; return; end
-            s = sprintf(['  Load on demand: Extract, LFP, MUA, SPIKE, AUX, Spikes, Units, ' ...
+            s = sprintf(['  Load on demand: Extract, LFP, MUA, SPIKE, AUX, CSD, Spikes, Units, ' ...
                 'NWB, Behavior, Manifest, Artifacts\n' ...
                 '  See inventory(), has(kind), load(kind, vars...), readUnits(...), readWaveforms(unitId)\n']);
         end
@@ -1405,6 +1423,12 @@ end
 
 function p = stripSep(p)
 p = regexprep(string(p), '[\\/]+$', '');
+end
+
+
+function p = signalFilePattern()
+%signalFilePattern  The regular expression of a per-signal extract's name end, <...>_<TYPE>.mat, TYPE a token.
+p = ['_(' char(strjoin(DatasetOutputs.SignalTypes, "|")) ')\.mat$'];
 end
 
 

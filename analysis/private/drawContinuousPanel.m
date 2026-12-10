@@ -4,7 +4,7 @@ function hk = drawContinuousPanel(ax, P, look)
 %   (F.panels(k) of EphysAnalysisRunner.computeFigure) into the axes AX,
 %   as renderFigure asks (LOOK: style, colors, W, spec, panel, panelId,
 %   epochs, groups, observation, isTime). Each signal
-%   layer (LFP, MUA, SPIKE, AUX: an evokedPotential result) gives its
+%   layer (LFP, MUA, SPIKE, AUX, CSD: an evokedPotential result) gives its
 %   items: each channel in probe order, or with aggregate "mean" the mean
 %   over its channels (R.layerMean, its band across them). Every item and
 %   trial group is a trace (role "trace"; a channel of a layer that draws
@@ -12,7 +12,7 @@ function hk = drawContinuousPanel(ax, P, look)
 %   R.err, errorPatch, role "sem"), in the group's color (or the layer's)
 %   and the item's line style (the layer's lineStyle, else by order).
 %   options.stack:
-%     "off"      every trace on one axis, y label "Amplitude (<units>)";
+%     "off"      every trace on one axis, y label "Amplitude (<units>)" (µV, V, the CSD's µA/mm³);
 %                options.yLimMode sets it (panelYLimits: "fixed" at
 %                options.yLim, "batch" at the run's range, else from the
 %                traces)
@@ -33,6 +33,14 @@ function hk = drawContinuousPanel(ax, P, look)
 %   <units> per row)" on one scale, "Channel (each row on its own scale)"
 %   else (stackYName; a stack of groups: the groups' parameters). HK.yExtent:
 %   a stack's reach in the signal's units, for a run's batch range.
+%   Items in different units (an LFP and a CSD layer: µV and µA/mm³, as
+%   the spectrum panel's precedent) are never labeled with one unit: on
+%   one axis "Amplitude (mixed units)"; stacked by items each row on its
+%   own scale whatever yLimMode says, its name ending in its unit ("CSD ch
+%   7 (µA/mm³)"), the label "Channel (each row on its own scale)"; stacked
+%   by groups on a shared scale "<groups> (mixed units: no common scale)";
+%   the right axis "Row top" without a unit (validate warns of such a
+%   panel).
 %   options.trials "faint" draws each epoch's trace (R.data, at most
 %   options.maxTrials of them: computeContinuousPanel) of every item and
 %   group as one NaN-joined line (role "trialTrace") in the group's color
@@ -119,6 +127,9 @@ for i = 1:nI
     end
 end
 
+unitsOf = strings(1, nI);   % each item's unit as a label shows it
+for i = 1:nI; unitsOf(i) = unitText(S(i).R.units); end
+mixed = numel(unique(unitsOf)) > 1;   % layers in different units (LFP and CSD): no axis states one unit, no one scale
 stack = "off";   % marks alone (every signal layer skipped): a plain axis for them
 if nI > 0 && isfield(o, 'stack'); stack = string(o.stack); end
 stacked = stack ~= "off";
@@ -133,6 +144,7 @@ if stacked
     if stack == "items"
         rowOf = @(i, g) i;
         rowNames = [S.name];
+        if mixed; rowNames = rowNames + " (" + unitsOf + ")"; end   % each row's own unit
     else   % "groups": a row per trial group, the items overlaid in it
         rowOf = @(i, g) g;
         [rowNames, groupsName] = rowLabels(S(1).R);
@@ -159,6 +171,7 @@ if stacked
         end
     end
     [ymode, ylimits] = panelYLimits(look);
+    if mixed && stack == "items"; [ymode, ylimits] = deal("auto", []); end   % rows in different units: each on its own scale
     L = stackLayout(rlo, rhi, o.stackSpacing, Mode=ymode, Limits=ylimits);
     hk.yExtent = [min(rlo) max(rhi)];
 end
@@ -240,7 +253,7 @@ flat = style;
 flat.XLim = [];
 flat.YLim = [];
 units = "";
-if nI > 0; units = unitText(S(1).R.units); end
+if nI > 0 && ~mixed; units = unitsOf(1); end
 if stacked
     styleAxes(ax, flat);
     rightName = "Row top";
@@ -249,10 +262,12 @@ if stacked
     what = "Channel";
     if stack == "groups"; what = groupsName; end
     hk.yName = stackYName(what, L, units);
+    if mixed && L.shared; hk.yName = what + " (mixed units: no common scale)"; end   % (groups: the layers overlaid in each row)
 else
     [~, flat.YLim] = panelYLimits(look);
     styleAxes(ax, flat);
     if units ~= ""; hk.yName = "Amplitude (" + units + ")"; end
+    if mixed; hk.yName = "Amplitude (mixed units)"; end
 end
 
 nGroups = size(look.colors, 1);
@@ -309,7 +324,7 @@ end
 
 
 function s = unitText(u)
-%unitText  A signal's unit for a label (µV for uV).
-s = replace(string(u), "uV", "µV");
+%unitText  A signal's unit for a label (µV for uV, µA/mm³ for the CSD's uA/mm^3: signalUnitText).
+s = signalUnitText(u);
 end
 

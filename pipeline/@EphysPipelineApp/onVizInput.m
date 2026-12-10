@@ -10,6 +10,9 @@ function tf = onVizInput(obj, kind, evt)
 %     Ctrl+wheel ....... scale the voltage
 %     Shift+wheel ...... scroll the lanes
 %     s ................ shading on / off (Shade artifact periods)
+%     h ................ hide the toolbar and the lanes' row above the
+%                        plot, or show them again (showPlotControls), with
+%                        or without a dataset loaded
 %     keys ............. EphysTraceViewer.handleKey (arrows, Ctrl+arrows,
 %                        Page Up / Down and P / N, Home / End, + / -,
 %                        A auto scale, R reset)
@@ -21,6 +24,12 @@ function tf = onVizInput(obj, kind, evt)
 
 tf = false;
 v = obj.Viewer;
+if kind == "key" && string(evt.Key) == "h" && isempty(evt.Modifier) ...
+        && ~isempty(v) && isvalid(v) && v.isOver(obj.Fig)
+    obj.showPlotControls("visualize");   % with or without a dataset loaded
+    tf = true;
+    return
+end
 if ~obj.vizActive() || ~v.isOver(obj.Fig); return; end
 switch kind
     case "scroll"

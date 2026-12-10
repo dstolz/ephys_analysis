@@ -2,7 +2,7 @@ function dlg = onSignalFilter(obj)
 %onSignalFilter  The signals' Filter dialog (FilterDialog): the filter each signal is read through by every figure.
 %   DLG = obj.onSignalFilter() (the Data tab's Filter... button) opens it
 %   on the config's Source.SignalFilter: a filter per signal (LFP, MUA,
-%   SPIKE, AUX; picked with its Signal drop-down), each drawn at the rate
+%   SPIKE, AUX, CSD; picked with its Signal drop-down), each drawn at the rate
 %   the figures read that signal in the active dataset once the datasets
 %   are scanned (its rate on file, or Source.Downsample's lower one), the
 %   signals the enabled figures read marked (the others "no figure reads

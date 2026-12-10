@@ -116,6 +116,8 @@ switch step
             case "LFP_ICA";      target = "SigICALFPCheckBox";
             case "MUA_ICA";      target = "SigICAMUACheckBox";
             case "SPIKE_ICA";    target = "SigICASPIKECheckBox";
+            otherwise
+                if startsWith(field, "CSD"); target = csdTarget(field); end   % the CSD tab
         end
     case "spikes"
         tabName = "TabSpikes";
@@ -159,5 +161,51 @@ switch step
         target = "RunAnalysisCopyCheckBox";
     otherwise
         tabName = "";
+end
+end
+
+
+function target = csdTarget(field)
+%csdTarget  The CSD tab's control for a validation issue of Signals field FIELD:
+%   CSD_<Name> for every setting EphysPipelineConfig.signalOptions checks (the
+%   estimator's options, csdOptions, with the prefix), and CSDNyquist /
+%   CSDNotch for the potentials' filters. The first control named decides
+%   what is focused. A field with no control of its own (CSD_Input, CSD_Field:
+%   a config that is not a section of settings) opens the tab at its Method.
+switch field
+    case "CSD";          target = "ConvCSDCheckBox";
+    case "CSD_Reference"; target = "SigRefCSDCheckBox";
+    case "CSD_ICA";      target = "SigICACSDCheckBox";
+    case "CSD_Overwrite"; target = "SigOverwriteCSDCheckBox";
+    case "CSD_Fs";       target = "ConvCSDFsField";
+    case "CSDNyquist";   target = "ConvCSDFsField,ConvCSDHighpassField,ConvCSDLowpassField";
+    case "CSDNotch";     target = "ConvCSDNotchField,ConvCSDNotchBWField,ConvCSDFsField";
+    case {"CSD_HighpassOn", "CSD_HighpassHz"}; target = "ConvCSDHighpassField";
+    case {"CSD_LowpassOn", "CSD_LowpassHz"};   target = "ConvCSDLowpassField";
+    case {"CSD_NotchOn", "CSD_NotchHz"};       target = "ConvCSDNotchField";
+    case "CSD_NotchBW";  target = "ConvCSDNotchBWField";
+    case "CSD_Method";   target = "ConvCSDMethodDropDown";
+    case "CSD_Layout";   target = "ConvCSDLayoutDropDown,ConvCSDMethodDropDown";   % "2d" needs kCSD
+    case "CSD_Columns";  target = "ConvCSDColumnsDropDown";
+    case "CSD_Grid";     target = "ConvCSDGridDropDown";
+    case "CSD_StepUm";   target = "ConvCSDStepUmField";
+    case "CSD_Cond";     target = "ConvCSDCondField";
+    case "CSD_CondTop";  target = "ConvCSDCondTopField,ConvCSDCondField";   % the step iCSD takes one medium
+    case "CSD_DiamMm";   target = "ConvCSDDiamField";
+    case "CSD_SmoothMm"; target = "ConvCSDSmoothField";
+    case "CSD_ThreePoint"; target = "ConvCSDThreePointCheckBox";
+    case "CSD_Vaknin";   target = "ConvCSDVakninCheckBox";
+    case "CSD_SurfaceMm"; target = "ConvCSDSurfaceField";
+    case "CSD_KSelect";  target = "ConvCSDKSelectDropDown";
+    case "CSD_KR";       target = "ConvCSDKRField";
+    case "CSD_KLambda";  target = "ConvCSDKLambdaField";
+    case "CSD_KRs";      target = "ConvCSDKRsField";
+    case "CSD_KLambdas"; target = "ConvCSDKLambdasField";
+    case "CSD_KSampleN"; target = "ConvCSDKSampleNField";
+    case "CSD_KH";       target = "ConvCSDKHField";
+    case "CSD_KNSources"; target = "ConvCSDKNSourcesField";
+    case "CSD_KSrcType"; target = "ConvCSDKSrcTypeDropDown";
+    case "CSD_KExtMm";   target = "ConvCSDKExtField";
+    otherwise;           target = "ConvCSDMethodDropDown";   % CSD_Input, CSD_Field, ...: the tab
 end
 end

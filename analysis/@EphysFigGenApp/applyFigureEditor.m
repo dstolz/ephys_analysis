@@ -628,7 +628,7 @@ end
 function observeItems(obj, dd, data)
 %observeItems  The Observe drop-down DD: the data types (ObserveData), what the active dataset holds first, DATA picked.
 %   Sorted units, Detected spikes (per channel), each signal (LFP, MUA,
-%   SPIKE, AUX) and The dataset, in that order; a type the active dataset
+%   SPIKE, AUX, CSD) and The dataset, in that order; a type the active dataset
 %   lacks (its loaded source: observeHeld) goes after
 %   The dataset, marked "(not in <dataset>)", and can still be picked.
 %   Without an active dataset every type is listed plain. A DATA that is

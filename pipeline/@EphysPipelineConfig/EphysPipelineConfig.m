@@ -76,8 +76,13 @@ classdef EphysPipelineConfig
     %                common reference of the Reference section is subtracted
     %                from; not the LFP by default), LFP_ICA / MUA_ICA /
     %                SPIKE_ICA (which signals the ICA projection of the ICA
-    %                section is applied to; all by default),
-    %                ExcludeHandling, LabelField ("custom" | "native" names),
+    %                section is applied to; all by default), CSD (the current
+    %                source density along the probe's columns, its own file
+    %                <Name><Suffix>_CSD.mat) with CSD_Overwrite,
+    %                CSD_Reference / CSD_ICA (off / on by default) and the
+    %                CSD_* settings: its potentials' rate and filters (as the
+    %                LFP's) and the estimator's (csdOptions, without the
+    %                prefix), ExcludeHandling, LabelField ("custom" | "native" names),
     %                LineNames ("native=name" digital-line names) and
     %                InvertedLines (digital-line polarity); the line naming
     %                and polarity are also used by the trial pairing
@@ -270,6 +275,23 @@ classdef EphysPipelineConfig
         v     = parseFreqList(txt, what)
         t     = numberText(v)
 
+        function t = signalTypes(signals)
+            %signalTypes  The signal types a Signals section computes, in the order of its files.
+            %   T = EphysPipelineConfig.signalTypes(cfg.Signals): the types of
+            %   DatasetOutputs.SignalTypes (LFP, MUA, SPIKE, AUX, CSD) the
+            %   section ticks, in that order: signalOptions' dataTypeOut and
+            %   the Signals step's files (EphysPipeline.outputPathFor). A
+            %   type the struct has no field for (a standalone script's
+            %   stepOptions written before it existed, or with the CSD's
+            %   fields left out while it is off) is not ticked.
+            arguments
+                signals (1,1) struct
+            end
+            types = DatasetOutputs.SignalTypes;
+            on = arrayfun(@(s) isfield(signals, s) && logical(signals.(s)), types);
+            t = types(on);
+        end
+
         function txt = siParams(sorting, sorter)
             %siParams  A SpikeInterface sorter's parameters as JSON text.
             %   TXT = EphysPipelineConfig.siParams(S) is S.SIParams.<S.Sorter>,
@@ -362,14 +384,16 @@ classdef EphysPipelineConfig
             %   digital-line naming and polarity every events output shares).
             %   DerivedEvents are Behavior.DerivedEvents (see deriveEvents).
             %   SignalFs holds the rate of every enabled derived signal (LFP,
-            %   MUA, SPIKE; SPIKE only when resampled) so the pairing adds
-            %   sample columns for each.
+            %   MUA, SPIKE, CSD; SPIKE only when resampled) so the pairing
+            %   adds sample columns for each (TrialOnsetSample_<SIG>: the
+            %   CSD's rows are at CSD_Fs).
             B = cfg.Behavior;
             S = cfg.Signals;
             fs = struct();
             if S.LFP;   fs.LFP = S.LFP_Fs; end
             if S.MUA;   fs.MUA = S.MUA_Fs; end
             if S.SPIKE && ~S.SPIKE_KeepOriginal; fs.SPIKE = S.SPIKE_Fs; end
+            if S.CSD;   fs.CSD = S.CSD_Fs; end
             tc = EphysDataset.defaultTrialConfig();
             tc.TrialLine      = B.TrialLine;
             tc.InvertedLines  = S.InvertedLines;

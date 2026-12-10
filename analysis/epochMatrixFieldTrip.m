@@ -4,7 +4,7 @@ function data = epochMatrixFieldTrip(R, opts)
 %   (computed with keepEpochs=true) into FieldTrip structures, a cell
 %   column, one per dataset of R.keys: DATA{k} is R.epochs(k)'s.
 %
-%   A signal (data "LFP", "MUA", "SPIKE" or "AUX") gives raw structures
+%   A signal (data "LFP", "MUA", "SPIKE", "AUX" or "CSD") gives raw structures
 %   (ft_datatype_raw), built by FieldTripExport.epochs:
 %     trial{j}    [nChan x nTime], epoch j after Detrend, Baseline, Magnitude
 %                 and Rectify (what R.data averages; never normalized)

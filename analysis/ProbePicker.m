@@ -10,6 +10,18 @@ classdef ProbePicker < handle
     %   dot, its recording channel (chanMap + 1) beside it when the labels
     %   fit. P.setProbe([], NOTE) clears the axes and shows NOTE.
     %
+    %   P.Labels says what setProbe writes beside each site (Tag
+    %   "siteLabel"): "fit" (the default) the recording channel when the
+    %   labels fit, "channel" the recording channel (12), "kcoords" the
+    %   kcoords group (k1), "both" the two (12 (k1)), "none" nothing. All
+    %   but "fit" are written however close the sites are. The shanks'
+    %   names have Tag "shankName".
+    %
+    %   P.crossOut(CH) draws an X over the sites of recording channels CH
+    %   (the owner's channels left out, such as excluded ones; P.Crossed
+    %   holds those on the probe). crossOut([]) takes the Xs off; setProbe
+    %   does too.
+    %
     %   P.select(CH, SH) shows a selection: CH recording channels (1-based)
     %   and SH shanks (kcoords values), [] = all. A site is kept when both
     %   hold it, the rule of selectUnits and epochMatrix: kept sites are
@@ -56,6 +68,7 @@ classdef ProbePicker < handle
         Enable matlab.lang.OnOffSwitchState = "on" % "off": clicks do nothing
         ShankPick (1,1) string {mustBeMember(ShankPick, ["shanks" "channels"])} = "shanks"   % what a shank click toggles: the shank, or its sites' channels
         OnClick = []                               % OnClick(KIND, VALUE) in place of the selection: "site", channel | "body", index
+        Labels (1,1) string {mustBeMember(Labels, ["fit" "channel" "kcoords" "both" "none"])} = "fit"   % what setProbe writes beside each site
     end
 
     properties (SetAccess = private)
@@ -65,6 +78,7 @@ classdef ProbePicker < handle
         Sites table                                % the sites drawn: channel, x, y, shank (kcoords)
         BodyChannels = {}                          % {1 x nBody} the recording channels of each physical shank, left to right
         BodyNames (1,:) string = string.empty(1, 0) % the name under each body ("Shank k": its kcoords group)
+        Crossed (1,:) double = []                  % the recording channels crossed out (crossOut), those on the probe
     end
 
     properties (Access = private)
@@ -75,7 +89,8 @@ classdef ProbePicker < handle
         Off = []                                   % the other sites (line)
         Colored = []                               % the sites in their group's color (scatter, paintGroups)
         Marked = []                                % the groups' reference sites (scatter, paintGroups)
-        Groups = []                                % paintGroups' colors ([] = paint the selection)
+        Crosses = []                               % the Xs over the Crossed sites (line)
+        Groups = []                              % paintGroups' colors ([] = paint the selection)
         Outlined (1,:) double = []                 % bodies outlined (outlineBodies)
     end
 
@@ -108,10 +123,11 @@ classdef ProbePicker < handle
             P.BodyNames = string.empty(1, 0);
             P.Groups = [];
             P.Outlined = [];
+            P.Crossed = [];
             P.Sites = ProbePicker.sitesOf(probe);
             S = P.Sites;
             if height(S) == 0
-                P.Kept = []; P.Ringed = []; P.Off = []; P.Colored = []; P.Marked = [];
+                P.Kept = []; P.Ringed = []; P.Off = []; P.Colored = []; P.Marked = []; P.Crosses = [];
                 axis(ax, [0 1 0 1]);
                 text(ax, 0.5, 0.5, string(note), "HorizontalAlignment", "center", "Color", P.Steel, ...
                     "FontSize", 11, "PickableParts", "none");
@@ -155,7 +171,7 @@ classdef ProbePicker < handle
                 if nC > 1
                     text(ax, C.center(c), yTip(c) - 0.02 * ySpan, P.BodyNames(c), "HorizontalAlignment", "center", ...
                         "VerticalAlignment", "top", "FontSize", 9, "Color", P.Steel, ...
-                        "ButtonDownFcn", @(~, ~) P.clickBody(c));
+                        "ButtonDownFcn", @(~, ~) P.clickBody(c), "Tag", "shankName");
                 end
             end
             onSite = @(~, e) P.onSiteClick(e);
@@ -169,21 +185,24 @@ classdef ProbePicker < handle
                 "MarkerEdgeColor", P.Steel, "LineWidth", 0.75, "ButtonDownFcn", onSite);
             P.Marked = scatter(ax, NaN, NaN, 110, [1 1 1], "filled", "Marker", "d", ...
                 "MarkerEdgeColor", [0.1 0.1 0.1], "LineWidth", 1.25, "ButtonDownFcn", onSite);
+            P.Crosses = plot(ax, NaN, NaN, "x", "MarkerSize", 9, "Color", [0.3 0.3 0.3], "LineWidth", 1.5, ...
+                "PickableParts", "none");   % a click goes to the site under its X
             axis(ax, [xl yl]);
-            % the channels beside their sites, on the outer side of a shank's column, when they fit
+            % the labels beside their sites, on the outer side of a shank's column (Labels "fit": the channels, when they fit)
             px = ax.InnerPosition(4);
-            if 2 * siteR / diff(yl) * px >= 10
+            lab = P.siteLabels();
+            if ~isempty(lab) && (P.Labels ~= "fit" || 2 * siteR / diff(yl) * px >= 10)
                 for c = 1:nC
                     m = find(col == c);
                     left = S.x(m) < C.center(c) - 1e-6;
                     gap = string(blanks(2));
                     for j = reshape(m(left), 1, [])
-                        text(ax, S.x(j), S.y(j), S.channel(j) + gap, "HorizontalAlignment", "right", ...
-                            "FontSize", 7, "Color", P.Steel, "PickableParts", "none");
+                        text(ax, S.x(j), S.y(j), lab(j) + gap, "HorizontalAlignment", "right", ...
+                            "FontSize", 7, "Color", P.Steel, "PickableParts", "none", "Tag", "siteLabel");
                     end
                     for j = reshape(m(~left), 1, [])
-                        text(ax, S.x(j), S.y(j), gap + S.channel(j), "HorizontalAlignment", "left", ...
-                            "FontSize", 7, "Color", P.Steel, "PickableParts", "none");
+                        text(ax, S.x(j), S.y(j), gap + lab(j), "HorizontalAlignment", "left", ...
+                            "FontSize", 7, "Color", P.Steel, "PickableParts", "none", "Tag", "siteLabel");
                     end
                 end
             end
@@ -253,6 +272,19 @@ classdef ProbePicker < handle
             P.paint();
         end
 
+        function crossOut(P, channels)
+            %crossOut  Draw an X over the sites of recording CHANNELS (1-based; [] none): the owner's channels left out.
+            S = P.Sites;
+            on = ismember(S.channel, double(channels));
+            P.Crossed = reshape(unique(S.channel(on)), 1, []);
+            if isempty(P.Crosses) || ~isvalid(P.Crosses); return; end
+            if any(on)
+                set(P.Crosses, "XData", S.x(on), "YData", S.y(on));
+            else
+                set(P.Crosses, "XData", NaN, "YData", NaN);
+            end
+        end
+
         function C = siteColors(P)
             %siteColors  The fill color of each row of Sites as painted now (white: unassigned or not kept).
             S = P.Sites;
@@ -275,6 +307,17 @@ classdef ProbePicker < handle
     end
 
     methods (Access = private)
+        function lab = siteLabels(P)
+            %siteLabels  The text beside each row of Sites, as Labels says (empty: "none").
+            S = P.Sites;
+            switch P.Labels
+                case {"fit", "channel"}; lab = string(S.channel);
+                case "kcoords";          lab = "k" + string(S.shank);
+                case "both";             lab = string(S.channel) + " (k" + string(S.shank) + ")";
+                otherwise;               lab = strings(0, 1);
+            end
+        end
+
         function paint(P)
             %paint  The sites and bodies in the colors of the selection, or of the owner's groups (paintGroups).
             if isempty(P.Kept) || ~isvalid(P.Kept); return; end

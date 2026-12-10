@@ -1013,6 +1013,7 @@ PIPE_GROUPS = [
     ("Derived signals and conversion", ["intan2matlab", "matrix2kilosort", "extract_trials", "recordingChannels"]),
     ("Signal cleaning", ["removeLineNoise"]),
     ("ICA denoising", ["icaFit", "icaSolverDefaults", "icaProjection", "icaSuggest", "icaSpikeLike", "usePicard"]),
+    ("Current source density (the Signals step's CSD)", ["csdOptions", "csdEstimator", "csdApply", "useICSD"]),
     ("Resampling", ["resampleSignal"]),
     ("Synthetic data", ["makeSyntheticProject", "makeSyntheticRecording", "makeSyntheticProbe",
                         "syntheticModel", "syntheticTaskSchedule",

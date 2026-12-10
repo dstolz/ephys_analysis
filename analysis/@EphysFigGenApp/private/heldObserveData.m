@@ -4,7 +4,7 @@ function d = heldObserveData(obj, d)
 %   is no active dataset, when D is "dataset", or when the active dataset
 %   holds it (observeHeld); else it is the first data type the dataset
 %   holds, in ObserveData's order (sorted units, detected spikes, LFP,
-%   MUA, SPIKE, AUX), else "dataset". onAddFigure and commitFigureEdit
+%   MUA, SPIKE, AUX, CSD), else "dataset". onAddFigure and commitFigureEdit
 %   use it for a figure's observe.data.
 %
 %   See also observeHeld, EphysAnalysisConfig.followedData.

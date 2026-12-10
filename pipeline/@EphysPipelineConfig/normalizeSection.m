@@ -65,7 +65,7 @@ else
     on = logical(v(1));
 end
 if on
-    for t = ["LFP" "MUA" "SPIKE" "AUX"]
+    for t = DatasetOutputs.SignalTypes
         in.(t + "_Overwrite") = true;
     end
 end

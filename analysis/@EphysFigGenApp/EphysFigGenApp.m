@@ -17,7 +17,7 @@ classdef EphysFigGenApp < handle
     %                datasets x variables: values recorded on the datasets,
     %                every change logged in the manifest) and View manifest...;
     %                Downsample... (onDownsample: DownsampleDialog) sets the
-    %                rate each signal (LFP, MUA, SPIKE, AUX) is brought to,
+    %                rate each signal (LFP, MUA, SPIKE, AUX, CSD) is brought to,
     %                anti-aliased, before any figure reads it
     %                (Source.Downsample); Filter... (onSignalFilter:
     %                FilterDialog) the filter each signal is read through by
@@ -325,7 +325,7 @@ classdef EphysFigGenApp < handle
         TrialMeasureDialog matlab.ui.Figure = matlab.ui.Figure.empty   % the Trial measure window (trialMeasureDialog), when open
 
         % --- Figures tab (buildFiguresTab) ---
-        FiguresTree            matlab.ui.container.Tree         % the figures under groups (figureGroups); a figure's node holds its index in NodeData
+        FiguresTree            matlab.ui.container.Tree         % the figures under groups (figureGroups); a figure's node holds its index in NodeData. A new tree when its groups change (refreshFigureList): read it here, do not keep it
         FigureGroupDropDown    matlab.ui.control.DropDown       % how the tree groups: what it observes, status, none
         AddFigureButton        matlab.ui.control.Button
         SavePanelTypeButton    matlab.ui.control.Button         % Save as panel type...: the figure shown as a panel type of yours (onFigureTemplate "panel")

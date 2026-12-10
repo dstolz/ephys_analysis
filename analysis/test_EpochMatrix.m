@@ -83,7 +83,7 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             tc.verifyEqual(S.window.mode, "fixed");
             tc.verifyEqual(S.signal, struct('channels', [], 'shanks', [], 'baseline', [], 'detrend', false, ...
                 'rectify', false, 'magnitude', false, 'statistic', "mean", ...
-                'downsample', struct('LFP', [], 'MUA', [], 'SPIKE', [], 'AUX', [])));
+                'downsample', struct('LFP', [], 'MUA', [], 'SPIKE', [], 'AUX', [], 'CSD', [])));
             tc.verifyEqual(string(fieldnames(ID)).', ["data" "ref" "window" "selection" "units" "measure" "binSec" ...
                 "baseline" "auroc" "version"]);
             [~, IDs] = epochMatrixSettings([], data="lfp");
@@ -250,12 +250,38 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             tc.verifyEqual(epochMatrixSettings(f), S);
         end
 
+        function settingsCSD(tc)
+            % the CSD (the Signals step's): a signal kind, a probe kind (the pick is its too), never a magnitude
+            bad = 'epochMatrixSettings:BadValue';
+            S = epochMatrixSettings([], data=["csd" "units"], signal=struct('channels', 1:4, 'shanks', 0));
+            tc.verifyEqual(S.data, ["CSD" "units"]);
+            C = epochMatrixSettings(S, Kind="CSD");
+            tc.verifyEqual([C.signal.channels C.signal.shanks], [1:4 0], 'The CSD keeps the probe''s pick.');
+            [~, IC, nC] = epochMatrixSettings(C);
+            tc.verifyEqual([string(IC.data) nC], ["CSD" "epochMatrix/CSD"]);
+            tc.verifyError(@() epochMatrixSettings([], data="CSD", signal=struct('magnitude', true)), bad, ...
+                'Magnitude alone with the CSD is refused: its points are no axes.');
+            try
+                epochMatrixSettings([], data="CSD", signal=struct('magnitude', true));
+            catch ME
+                tc.verifySubstring(string(ME.message), "no meaning for the CSD");
+            end
+            M = epochMatrixSettings([], data=["LFP" "CSD"], signal=struct('magnitude', true));
+            tc.verifyTrue(epochMatrixSettings(M, Kind="LFP").signal.magnitude, 'The LFP keeps its magnitude.');
+            tc.verifyFalse(epochMatrixSettings(M, Kind="CSD").signal.magnitude, 'Never the CSD''s.');
+            try
+                epochMatrixSettings([], data="EEG");
+            catch ME
+                tc.verifySubstring(string(ME.message), """AUX"" or ""CSD""");
+            end
+        end
+
         function settingsDownsample(tc)
             bad = 'epochMatrixSettings:BadValue';
             S = epochMatrixSettings();
-            tc.verifyEqual(S.signal.downsample, struct('LFP', [], 'MUA', [], 'SPIKE', [], 'AUX', []), 'Every signal at its rate on file.');
+            tc.verifyEqual(S.signal.downsample, struct('LFP', [], 'MUA', [], 'SPIKE', [], 'AUX', [], 'CSD', []), 'Every signal at its rate on file.');
             S = epochMatrixSettings([], data=["units" "LFP" "MUA"], signal=struct('downsample', struct('LFP', 250)));
-            tc.verifyEqual(S.signal.downsample, struct('LFP', 250, 'MUA', [], 'SPIKE', [], 'AUX', []), 'Fields left out are [].');
+            tc.verifyEqual(S.signal.downsample, struct('LFP', 250, 'MUA', [], 'SPIKE', [], 'AUX', [], 'CSD', []), 'Fields left out are [].');
             tc.verifyEqual(epochMatrixSettings([], signal=struct('downsample', struct('AUX', "100"))).signal.downsample.AUX, 100);
             for v = {0, -5, Inf, NaN, [100 200], "fast"}
                 tc.verifyError(@() epochMatrixSettings([], signal=struct('downsample', struct('LFP', v{1}))), bad, ...
@@ -267,10 +293,10 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             % Kind keeps that signal's rate alone; the id holds it only when set
             S = epochMatrixSettings([], data=["units" "LFP" "MUA"], signal=struct('downsample', struct('LFP', 250, 'AUX', 100)));
             [L, IL] = epochMatrixSettings(S, Kind="LFP");
-            tc.verifyEqual(L.signal.downsample, struct('LFP', 250, 'MUA', [], 'SPIKE', [], 'AUX', []));
+            tc.verifyEqual(L.signal.downsample, struct('LFP', 250, 'MUA', [], 'SPIKE', [], 'AUX', [], 'CSD', []));
             tc.verifyEqual(IL.signal.downsample, 250);
             [M, IM] = epochMatrixSettings(S, Kind="MUA");
-            tc.verifyEqual(M.signal.downsample, struct('LFP', [], 'MUA', [], 'SPIKE', [], 'AUX', []));
+            tc.verifyEqual(M.signal.downsample, struct('LFP', [], 'MUA', [], 'SPIKE', [], 'AUX', [], 'CSD', []));
             tc.verifyFalse(isfield(IM.signal, 'downsample'), 'No rate: the id the code had before downsample.');
             [~, IM0] = epochMatrixSettings([], data="MUA");
             tc.verifyEqual(DatasetRuns.idText(IM), DatasetRuns.idText(IM0));

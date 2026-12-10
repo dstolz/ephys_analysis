@@ -21,7 +21,7 @@ classdef DatasetCache < handle
     %   Properties
     %     Spikes     true (default): keep the spike data (the spikes file,
     %                the sorting); false drops them, also from what is held
-    %     Signals    true (default): keep the signals (LFP, MUA, SPIKE, AUX,
+    %     Signals    true (default): keep the signals (LFP, MUA, SPIKE, AUX, CSD,
     %                with their resampled and filtered columns, and a whole
     %                extract file); false drops them, also from what is held
     %     LimitMB    the most the data held may take, MB (default 4096); a
@@ -64,7 +64,7 @@ classdef DatasetCache < handle
 
     properties (Constant)
         SpikeKinds = ["spikes" "sorting"]
-        SignalKinds = ["LFP" "MUA" "SPIKE" "AUX" "extract"]
+        SignalKinds = [DatasetOutputs.SignalTypes "extract"]   % each signal (LFP MUA SPIKE AUX CSD) and a whole extract file
     end
 
     methods

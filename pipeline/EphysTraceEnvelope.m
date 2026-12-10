@@ -36,7 +36,7 @@ classdef EphysTraceEnvelope < handle
     %   <outputFolder>/<Name>_envelope_<what>.dat, <what> "recording" (as
     %   stored), "recording_car" / "recording_cmr" (with the dataset's
     %   common reference, as every step reads it), "bin" (the Sorting .bin),
-    %   the signal's type (LFP, MUA, SPIKE, AUX) or "components" (the ICA
+    %   the signal's type (LFP, MUA, SPIKE, AUX, CSD) or "components" (the ICA
     %   components' activity, EphysTraceSource.components; its fingerprint
     %   holds the model's key, so another model writes over it). Its JSON header holds the
     %   Fingerprint: the source's stamp (its files with their sizes and
@@ -330,7 +330,7 @@ classdef EphysTraceEnvelope < handle
                 case "components"
                     what = "components";  % not "_ica": "recording_ica" is the recording read with ICA
                 otherwise
-                    what = src.Name;      % LFP, MUA, SPIKE, AUX
+                    what = src.Name;      % LFP, MUA, SPIKE, AUX, CSD
             end
             d = src.Dataset;
             if ~isempty(d)

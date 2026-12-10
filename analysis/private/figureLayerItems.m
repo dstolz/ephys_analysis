@@ -26,6 +26,13 @@ function it = figureLayerItems(L, obs, observe, chanMeta)
 %       that records the same channel
 %   AUX records no amplifier channel, so an AUX layer can follow only an
 %   observed AUX channel; a dataset observation has nothing to follow.
+%   The CSD's columns are its points (selectChannels): a point estimated
+%   at a site has that site's recording channel (any of the channels
+%   averaged into the site: its siteChannels) and is followed, and
+%   follows, by it; a point between sites (the CSD's "step" grid) has
+%   none, so a CSD layer following anything else is skipped there ("the
+%   CSD's points lie between the sites: ..."), as is a layer following
+%   such a point.
 %
 %   IT fields
 %     what     "units" | "channels" | "events"
@@ -97,6 +104,8 @@ end
 if ~isfinite(rc)
     if obs.kind == "channel" && observe.data == "AUX"
         it.skip = "the observed AUX channel has no recording channel for " + L.source + " to follow";
+    elseif obs.kind == "channel" && observe.data == "CSD"
+        it.skip = "the observed CSD point lies between sites: it has no recording channel for " + L.source + " to follow";
     else
         it.skip = "the observed " + obs.kind + " has no recording channel";
     end
@@ -106,8 +115,16 @@ if ~istable(chanMeta) || ~ismember("recordingChannel", string(chanMeta.Propertie
     error('figureLayerItems:NoChannels', 'A %s layer following the observation needs its extract''s channel table.', L.source);
 end
 col = find(chanMeta.recordingChannel == rc, 1);
+if isempty(col) && ismember("siteChannels", string(chanMeta.Properties.VariableNames))   % a CSD point averaged from several channels at its site
+    col = find(cellfun(@(c) any(c == rc), chanMeta.siteChannels), 1);
+end
 if isempty(col)
-    it.skip = sprintf("no %s column records channel %d", L.source, rc);
+    if L.source == "CSD" && ~any(isfinite(chanMeta.recordingChannel))
+        it.skip = "the CSD's points lie between the sites (it was not estimated at them): none is at channel " + rc + ...
+            "'s site; bind the layer to fixed points";
+    else
+        it.skip = sprintf("no %s column records channel %d", L.source, rc);
+    end
     return
 end
 it.columns = double(chanMeta.channel(col));

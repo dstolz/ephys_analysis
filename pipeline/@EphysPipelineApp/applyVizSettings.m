@@ -2,8 +2,9 @@ function applyVizSettings(obj, what)
 %applyVizSettings  Hand the Visualize controls to the viewer (without drawing).
 %   obj.applyVizSettings(WHAT) applies one group of controls to obj.Viewer
 %   for the dataset loaded (VizDataset, VizData):
-%     "source"      the signal in the Show box; then its channels and
-%                   processing as well
+%     "source"      the signal in the Show box; then its channels,
+%                   processing and spikes as well; the Spacing label
+%                   takes the signal's unit (uV, V, uA/mm^3 for the CSD)
 %     "channels"    Channels (recording channels, "all" = every one) on
 %                   the shanks the Shanks buttons show, in probe order
 %                   when "Order channels by probe layout" is ticked (the
@@ -12,17 +13,26 @@ function applyVizSettings(obj, what)
 %                   shanks), colored by shank when asked; the units' and
 %                   channels' own lanes follow the same shanks and order.
 %                   Both controls fit the probe first (syncVizShanks: kept
-%                   while the probe file is the same, as on the Artifacts plot)
+%                   while the probe file is the same, as on the Artifacts plot).
+%                   A signal with a geometry of its own (the CSD's points,
+%                   EphysTraceSource.Geometry) is placed by it, not by the
+%                   probe at a recording channel: its shank and y, then x, so
+%                   a CSD on the "step" grid has shanks and depth order too.
+%                   Its Channels list takes the recording channel under each
+%                   point (the "sites" grid), else the point's number
 %     "processing"  Reference, High-pass / Low-pass / Filter order, Remove offset
 %     "spikes"      the Sorted units / Detected spikes layers: shown or
-%                   not, ticks or waveforms, where they are drawn, which
+%                   not, ticks or waveforms, where they are drawn (always
+%                   on lanes of their own over a CSD with no recording
+%                   channel under its points, noChannelLanes), which
 %                   units by label, units' waveforms on every channel they
 %                   reach; and the counts under them
 %     "events"      the digital-input events (VizData.events): drawn over
 %                   the traces, above them as TTL rows, both or not; the
 %                   lines picked in the Lines list
 %     "lanes", "mode", "shading"   lanes shown, traces / heatmap and its
-%                   colors, the artifact periods shaded
+%                   colors and Clip to lanes (the traces only), the
+%                   artifact periods shaded
 %     "all"         everything
 %   The caller draws (onVizControlsChanged, onPlotVisualization).
 %
@@ -49,6 +59,7 @@ if every || what == "source"
     set([obj.VizBandDropDown, obj.VizHighpassField, obj.VizLowpassField, obj.VizOrderField, obj.VizOffsetCheckBox, ...
         obj.VizChannelsField, obj.VizSpacingField, obj.VizModeDropDown, ...
         obj.VizTraceColorDropDown], 'Enable', matlab.lang.OnOffSwitchState(~isempty(src)));
+    sourceUnitsShown(obj, src);
     % (Shanks and probe order also order the spikes' own lanes: syncVizShanks, on the probe)
     if isempty(src)
         obj.VizSourceNoteLabel.Text = "Spikes only: one lane per unit or channel.";
@@ -103,26 +114,34 @@ if every || what == "source" || what == "channels"
     if ~isempty(src)
         cols = channelColumns(obj, src);
         rc = src.RecordingChannels(cols);
-        shank = NaN(size(cols));
-        onMap = isfinite(rc) & rc >= 1 & rc <= numel(layout.shank);
-        shank(onMap) = layout.shank(rc(onMap));
+        [shank, y, x] = laneGeometry(src, cols, layout);
         keep = onShownShank(obj, shank);   % the Shanks buttons (channels off the probe stay)
         if any(keep)
-            cols = cols(keep); rc = rc(keep); shank = shank(keep);
+            cols = cols(keep); rc = rc(keep); shank = shank(keep); y = y(keep); x = x(keep);
         end
         breaks = double.empty(1, 0);
         if ~isempty(rank)
-            r = inf(size(cols));
-            inRank = isfinite(rc) & rc >= 1 & rc <= numel(rank);
-            r(inRank) = rank(rc(inRank));
-            [~, o] = sortrows([r(:), (1:numel(cols)).']);
+            if isempty(src.Geometry)
+                r = inf(size(cols));
+                inRank = isfinite(rc) & rc >= 1 & rc <= numel(rank);
+                r(inRank) = rank(rc(inRank));
+                [~, o] = sortrows([r(:), (1:numel(cols)).']);
+            else   % a source with its own geometry (the CSD's points): as the probe orders channels
+                [~, o] = sortrows([shank(:), -y(:), x(:), (1:numel(cols)).']);
+            end
             cols = cols(o);
             shank = shank(o);
-            rc = rc(o);
+            y = y(o);
             breaks = find(~sameValue(shank(1:end-1), shank(2:end)));
         end
+        shanks = layout.shanks;
+        if ~isempty(src.Geometry)
+            % the probe's shanks keep their places (the Shanks buttons' colors); a CSD shank the probe lacks follows
+            own = unique(shank(isfinite(shank)));
+            shanks = [reshape(shanks, 1, []), reshape(setdiff(own, shanks), 1, [])];
+        end
         colors = traceColors(string(obj.VizTraceColorDropDown.Value), ...
-            string(obj.VizColormapDropDown.Value), ok, shank, layout, rc);
+            string(obj.VizColormapDropDown.Value), ok || ~isempty(src.Geometry), shank, shanks, y);
         v.setChannels(cols, colors, breaks);
     end
     % The spike layers' own lanes in the same order.
@@ -140,7 +159,9 @@ if every || what == "source" || what == "channels"
 end
 
 if every || what == "spikes"
+    noChan = noChannelLanes(v.Source);   % the CSD between sites: spikes have no lane of a channel to sit on
     placement = string(obj.VizPlacementDropDown.Value);
+    if noChan; placement = "raster"; end
     layout = probeLayout(obj, d);
     txt = strings(1, 0);
     for L = v.Layers
@@ -171,7 +192,14 @@ if every || what == "spikes"
     set([obj.VizUnitsCheckBox, obj.VizUnitStyleDropDown, obj.VizUnitGroupsDropDown], ...
         'Enable', matlab.lang.OnOffSwitchState(hasUnits));
     set([obj.VizDetectedCheckBox, obj.VizDetectedStyleDropDown], 'Enable', matlab.lang.OnOffSwitchState(hasDet));
-    obj.VizPlacementDropDown.Enable = matlab.lang.OnOffSwitchState(hasUnits || hasDet);
+    obj.VizPlacementDropDown.Enable = matlab.lang.OnOffSwitchState((hasUnits || hasDet) && ~noChan);
+    if noChan
+        obj.VizPlacementDropDown.Tooltip = "Off for this CSD: its points between electrode sites have no " + ...
+            "recording channel, so the spikes are drawn on lanes of their own. (A CSD estimated at the " + ...
+            "electrode sites puts them on their channel's lane.)";
+    else
+        obj.VizPlacementDropDown.Tooltip = string(obj.VizPlacementDropDown.UserData);
+    end
     v.UnitFootprint = logical(obj.VizFootprintCheckBox.Value);
     obj.VizFootprintCheckBox.Enable = matlab.lang.OnOffSwitchState(hasUnits ...
         && string(obj.VizUnitStyleDropDown.Value) == "waveforms" && placement == "channels");
@@ -201,13 +229,75 @@ end
 if every || what == "mode"
     v.Mode = string(obj.VizModeDropDown.Value);
     v.Colormap = string(obj.VizColormapDropDown.Value);
+    v.ClipTraces = logical(obj.VizClipCheckBox.Value);
     obj.VizColormapDropDown.Enable = matlab.lang.OnOffSwitchState(v.Mode == "heatmap" || ...
         any(string(obj.VizTraceColorDropDown.Value) == ["depth" "channel"]));
+end
+if every || what == "source" || what == "mode"   % traces of a signal: the heatmap's colors saturate anyway
+    obj.VizClipCheckBox.Enable = matlab.lang.OnOffSwitchState(~isempty(v.Source) && ...
+        string(obj.VizModeDropDown.Value) == "traces");
 end
 
 if every || what == "shading"
     obj.refreshVizShading(false);
 end
+
+if what == "source"
+    obj.applyVizSettings("spikes");   % where the spikes sit depends on the signal (noChannelLanes)
+end
+end
+
+
+function sourceUnitsShown(obj, src)
+% What the signal's unit changes in the controls: the Spacing label, and the
+% Channels field's tooltip for a signal whose columns are not channels (the
+% CSD's points). The Spacing label names the signal's unit (microvolts, volts
+% for the auxiliary inputs, uA/mm^3 for the CSD).
+u = "uV";
+if ~isempty(src); u = src.Units; end
+switch u
+    case "uV", txt = "Spacing (" + char(181) + "V):";
+    otherwise, txt = "Spacing (" + u + "):";
+end
+l = findobj(obj.VizSpacingField.Parent, 'Tag', 'VizSpacingLabel');
+if ~isempty(l); set(l, 'Text', txt); end
+tip = string(obj.VizChannelsField.UserData);
+if ~isempty(src) && ~isempty(src.Geometry)
+    if noChannelLanes(src)
+        tip = "The CSD's points to draw, by their number in the list (the Lanes' order): all, or e.g. 1:16. " + ...
+            "Between electrode sites a point has no recording channel.";
+    else
+        tip = "The CSD's points to draw, by the recording channel at their site (1-based): all, or a list such as 1:16 or 1 3 5.";
+    end
+end
+if ~isempty(tip); obj.VizChannelsField.Tooltip = tip; end
+end
+
+
+function [shank, y, x] = laneGeometry(src, cols, layout)
+% The shank and the place (y, x: um, probe coordinates) of source columns
+% COLS: its own Geometry (the CSD's points) when it has one, else the probe's
+% LAYOUT at their recording channels; NaN where there is none (a channel off
+% the probe, an auxiliary input).
+if ~isempty(src.Geometry)
+    shank = src.Geometry.shank(cols);
+    y = src.Geometry.y_um(cols);
+    x = src.Geometry.x_um(cols);
+    return
+end
+rc = src.RecordingChannels(cols);
+shank = NaN(size(cols)); y = shank; x = shank;
+onMap = isfinite(rc) & rc >= 1 & rc <= numel(layout.shank);
+shank(onMap) = layout.shank(rc(onMap));
+y(onMap) = layout.y(rc(onMap));
+x(onMap) = layout.x(rc(onMap));
+end
+
+
+function tf = noChannelLanes(src)
+% True for a signal with a geometry of its own and no recording channel under
+% any of its columns (a CSD on the "step" grid).
+tf = ~isempty(src) && ~isempty(src.Geometry) && ~any(isfinite(src.RecordingChannels));
 end
 
 
@@ -351,11 +441,13 @@ tf = a == b | (isnan(a) & isnan(b));
 end
 
 
-function C = traceColors(kind, cmap, ok, shank, layout, rc)
+function C = traceColors(kind, cmap, ok, shank, shanks, y)
 % The lanes' colors for the Traces choice: [] = the viewer's one color
-% (black), a named color for every lane, one per shank, or the colormap
-% spread by depth on the probe (yc, top = first color) or by lane.
-% Shank and depth need a probe; without one the traces stay black.
+% (black), a named color for every lane, one per shank (by its place among
+% the probe's SHANKS), or the colormap spread by depth on the probe (Y, the
+% lanes' yc: top = first color) or by lane. Shank and depth need a probe (OK:
+% a probe, or a signal with a geometry of its own); without one the traces
+% stay black.
 n = numel(shank);
 solid = struct('black', [0.15 0.15 0.15], 'blue', [0.00 0.45 0.74], 'red', [0.85 0.20 0.20], ...
     'green', [0.13 0.55 0.13], 'magenta', [0.80 0.20 0.70], 'orange', [0.93 0.55 0.10], ...
@@ -363,12 +455,9 @@ solid = struct('black', [0.15 0.15 0.15], 'blue', [0.00 0.45 0.74], 'red', [0.85
 C = [];
 switch kind
     case "shank"
-        if ok; C = shankColors(shank, layout.shanks); end
+        if ok; C = shankColors(shank, shanks); end
     case "depth"
         if ok
-            y = NaN(1, n);
-            onMap = isfinite(rc) & rc >= 1 & rc <= numel(layout.y);
-            y(onMap) = layout.y(rc(onMap));
             lo = min(y); hi = max(y);
             f = (hi - y) ./ max(hi - lo, eps);      % 0 at the top of the probe
             C = mapColors(cmap, f, n);

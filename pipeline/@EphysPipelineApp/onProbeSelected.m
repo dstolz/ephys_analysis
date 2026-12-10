@@ -1,12 +1,15 @@
 function onProbeSelected(obj)
 %onProbeSelected  Show probe metadata, whether Kilosort4 can read the probe
-%   (probeMapProblems) and the simple channel-count check.
+%   (probeMapProblems) and the simple channel-count check, and draw the
+%   probe (ProbePreview, a ProbePicker): its sites colored by kcoords
+%   group, the active dataset's excluded channels crossed out, labeled as
+%   Show channel numbers and Show kcoords say.
 
 pf = obj.selectedProbeFile();
 if pf == "" || ~isfile(pf)
     obj.ProbeInfoLabel.Text = "Select a probe.";
     obj.ProbeCheckLabel.Text = "";
-    cla(obj.ProbePreviewAxes);
+    obj.ProbePreview.setProbe([]);
     return
 end
 
@@ -24,7 +27,8 @@ showNumbers = ~isempty(obj.ShowChanNumbersCheckBox) ...
 showKCoords = ~isempty(obj.ShowKCoordsCheckBox) ...
     && isvalid(obj.ShowKCoordsCheckBox) ...
     && logical(obj.ShowKCoordsCheckBox.Value);
-plotProbeArrangement(obj.ProbePreviewAxes, pf, exclude, showNumbers, showKCoords);
+labels = ["none" "kcoords"; "channel" "both"];
+drawProbeArrangement(obj.ProbePreview, pf, exclude, labels(1 + showNumbers, 1 + showKCoords));
 [~, pn, pe] = fileparts(pf);
 ks4File = EphysPipelineConfig.ks4ParamsFile(pf);
 [~, kn, ke] = fileparts(ks4File);
@@ -98,132 +102,47 @@ info = strjoin(parts, "  |  ");
 end
 
 
-function plotProbeArrangement(ax, pf, exclude, showNumbers, showKCoords)
-%plotProbeArrangement  Scatter the probe sites (xc/yc), colored by shank.
-%   EXCLUDE (1-based .bin channels) marks dropped sites with a gray X.
-%   SHOWNUMBERS (default false) labels each site with its 1-based .bin channel.
-%   SHOWKCOORDS (default false) labels each site with its kcoords group, as
-%   k1, or 12 (k1) beside the channel.
-if nargin < 3; exclude = double.empty(1,0); end
-if nargin < 4; showNumbers = false; end
-if nargin < 5; showKCoords = false; end
-cla(ax);
+function drawProbeArrangement(P, pf, exclude, labels)
+%drawProbeArrangement  Draw the probe file PF in ProbePicker P, as the ICA window draws a probe, its sites colored by kcoords group.
+%   EXCLUDE (1-based recording channels): their sites white, crossed out.
+%   LABELS: what is written beside each site (ProbePicker.Labels:
+%   "channel", "kcoords", "both", "none"). When the probe has more than
+%   one kcoords group, a shank's body whose sites are all in one group is
+%   tinted that group's color. Without a chanMap, site i is recording
+%   channel i.
+P.Labels = labels;
 try
     probe = jsondecode(fileread(pf));
 catch
-    title(ax, "Channel arrangement (unreadable)");
+    P.setProbe([], "The probe file is not valid JSON.");
     return
 end
-if ~isfield(probe, 'xc') || ~isfield(probe, 'yc') ...
+if ~isstruct(probe) || ~isfield(probe, 'xc') || ~isfield(probe, 'yc') ...
         || isempty(probe.xc) || isempty(probe.yc)
-    title(ax, "Channel arrangement (no xc/yc)");
+    P.setProbe([], "The probe file has no site positions (xc, yc).");
     return
 end
-
-xc = double(probe.xc(:));
-yc = double(probe.yc(:));
-n  = min(numel(xc), numel(yc));
-xc = xc(1:n); yc = yc(1:n);
-
-if isfield(probe, 'kcoords') && numel(probe.kcoords) >= n
-    kcoords = double(probe.kcoords(1:n));
-else
-    kcoords = zeros(n, 1);
+if ~isfield(probe, 'chanMap')
+    probe.chanMap = (0:min(numel(probe.xc), numel(probe.yc)) - 1).';
 end
+P.setProbe(probe, "No site of this probe has a position and is connected.");
+S = P.Sites;
+if height(S) == 0; return; end
 
-% Map each site to its 1-based .bin channel (chanMap value + 1; identity if
-% no chanMap) so the excluded set can be highlighted.
-if isfield(probe, 'chanMap') && numel(probe.chanMap) >= n
-    binCh = double(probe.chanMap(1:n)) + 1;
-else
-    binCh = (1:n).';
-end
-isExcl = ismember(binCh, exclude(:));
-
-hold(ax, "on");
-shanks = unique(kcoords);
-cmap = lines(max(numel(shanks), 1));
-for s = 1:numel(shanks)
-    m = kcoords == shanks(s) & ~isExcl;
-    if ~any(m); continue; end
-    h = scatter(ax, xc(m), yc(m), 44, cmap(s,:), "filled", ...
-        "MarkerEdgeColor", [0.15 0.15 0.15], ...
-        "DisplayName", sprintf("shank %g", shanks(s)));
-    addSiteDataTips(h, binCh(m), shanks(s));
-end
-if any(isExcl)
-    h = scatter(ax, xc(isExcl), yc(isExcl), 60, [0.5 0.5 0.5], "x", ...
-        "LineWidth", 1.8, "DisplayName", "excluded");
-    addSiteDataTips(h, binCh(isExcl), kcoords(isExcl));
-end
-
-% Optional per-site labels: the 1-based .bin channel and/or the kcoords group.
-% Sites sit in staggered columns 10-20 um apart, so labels go outward -- the
-% left column of a shank labels to the left, the right column to the right --
-% which keeps neighbors in one column from overprinting each other.
-if showNumbers || showKCoords
-    if showNumbers && showKCoords
-        siteLabel = string(binCh) + " (k" + string(kcoords) + ")";
-    elseif showNumbers
-        siteLabel = string(binCh);
-    else
-        siteLabel = "k" + string(kcoords);
-    end
-    dx = 0.025 * max(max(xc) - min(xc), 1);
-    left = false(n, 1);
-    for s = 1:numel(shanks)
-        m = kcoords == shanks(s);
-        xr = [min(xc(m)) max(xc(m))];
-        if diff(xr) > 1
-            left(m) = xc(m) < mean(xr);
-        end
-    end
-    txtColor = [0.05 0.05 0.05];
-    txtColor = repmat(txtColor, n, 1);
-    txtColor(isExcl, :) = 0.45;
-    for side = [true false]
-        m = left == side;
-        if ~any(m); continue; end
-        if side
-            ha = "right"; sgn = -1;
-        else
-            ha = "left"; sgn = 1;
-        end
-        t = text(ax, xc(m) + sgn*dx, yc(m), siteLabel(m), ...
-            "FontSize", 10, "FontWeight", "bold", "Clipping", "on", ...
-            "HorizontalAlignment", ha, "VerticalAlignment", "middle");
-        set(t, {"Color"}, num2cell(txtColor(m, :), 2));
+groups = unique(S.shank);
+cmap = lines(numel(groups));
+[on, g] = ismember(S.shank, groups);
+siteColor = NaN(height(S), 3);   % NaN: white
+siteColor(on, :) = cmap(g(on), :);
+isExcl = ismember(S.channel, exclude);
+siteColor(isExcl, :) = NaN;   % not sorted
+bodyColor = NaN(numel(P.BodyChannels), 3);   % NaN: steel
+if numel(groups) > 1
+    for b = 1:numel(P.BodyChannels)
+        k = unique(S.shank(ismember(S.channel, P.BodyChannels{b})));
+        if isscalar(k) && any(groups == k); bodyColor(b, :) = cmap(groups == k, :); end
     end
 end
-hold(ax, "off");
-
-% Pad the limits so the outermost markers and their labels are not clipped.
-padX = max(0.10 * max(range(xc), 1), 15);
-padY = max(0.04 * max(range(yc), 1), 15);
-axis(ax, "equal");
-xlim(ax, [min(xc) - padX, max(xc) + padX]);
-ylim(ax, [min(yc) - padY, max(yc) + padY]);
-box(ax, "on");
-grid(ax, "on");
-ax.GridAlpha = 0.25;
-ax.FontSize = 11;
-title(ax, sprintf("Channel arrangement (%d sites, %d excluded)", n, nnz(isExcl)));
-xlabel(ax, "x (\mum)");
-ylabel(ax, "y (\mum)");
-if numel(shanks) > 1 || any(isExcl)
-    % Below the plot: a side legend eats the width the x axis needs.
-    lg = legend(ax, "Location", "southoutside", "Orientation", "horizontal");
-    lg.NumColumns = min(numel(shanks) + any(isExcl), 5);
-    lg.FontSize = 10;
-end
-end
-
-
-function addSiteDataTips(h, binCh, shank)
-%addSiteDataTips  Hover text for a site scatter: recording channel and shank.
-try
-    h.DataTipTemplate.DataTipRows(end+1) = dataTipTextRow("channel", binCh);
-    h.DataTipTemplate.DataTipRows(end+1) = dataTipTextRow("shank", shank(:) + zeros(size(binCh)));
-catch
-end
+P.paintGroups(siteColor, bodyColor);
+P.crossOut(S.channel(isExcl));
 end

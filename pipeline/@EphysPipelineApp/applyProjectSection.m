@@ -9,6 +9,9 @@ obj.OutputRootField.Value = char(P.OutputRoot);
 obj.AutoTagCheckBox.Value = P.AutoTag;
 obj.AutoTagField.Value = char(TagSet.toText(TagSet.parse(P.NewDatasetTags), TagSet.DisplayDelimiter));
 obj.NamePatternField.Value = char(P.NamePattern);
+if ~isempty(obj.CopyNamePatternField) && isvalid(obj.CopyNamePatternField)
+    obj.CopyNamePatternField.Value = char(P.NamePattern);   % the same setting, on the Copy tab
+end
 try
     [~, names] = parseNameTokens("", P.NamePattern);
 catch

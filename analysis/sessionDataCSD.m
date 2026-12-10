@@ -41,6 +41,9 @@ function P = sessionDataCSD(D, opts)
 %     [csd, G] = kcsdEstimate(p.pos_mm, p.signal(:, i));
 %
 %   Errors: sessionDataCSD:NoSignal (spike data or "Trials Only"),
+%   sessionDataCSD:AlreadyCSD (a session of data "CSD": the CSD the
+%   pipeline's Signals step saved, a CSD already; this function
+%   estimates one after the fact),
 %   sessionDataCSD:NoPositions, sessionDataCSD:NoColumn,
 %   sessionDataCSD:NoTrials (Window given, no trials with an Align column),
 %   sessionDataCSD:Units.
@@ -63,6 +66,11 @@ for k = 1:numel(D)
     d = D(k);
     if isempty(d.signal)
         error('sessionDataCSD:NoSignal', '%s holds no signal (data "%s"): load whole sessions of a signal.', d.name, d.data);
+    end
+    if string(d.data) == "CSD"
+        error('sessionDataCSD:AlreadyCSD', ['%s''s session is of the CSD the Signals step saved (data CSD): it is a ' ...
+            'current source density already, in uA/mm^3, a column per point (D.channels: label, shank, x, y). Use ' ...
+            'D.signal as it is; a CSD is estimated here from potentials (data LFP).'], d.name);
     end
     ch = d.channels;
     if ~all(ismember(["x" "y"], string(ch.Properties.VariableNames)))

@@ -1,5 +1,5 @@
 function out = toMat(obj, opts)
-%toMat  Derive LFP / MUA / SPIKE / AUX signals and save them to .mat file(s).
+%toMat  Derive LFP / MUA / SPIKE / AUX / CSD signals and save them to .mat file(s).
 %   OUT = ds.toMat(Name=Value) runs EphysDataset.deriveSignals and saves its
 %   outputs -- variables Y, events and info, plus a small "conversion"
 %   provenance struct -- to one MAT-file, or with SeparateFiles=true to one
@@ -24,13 +24,18 @@ function out = toMat(obj, opts)
 %   which info.derivedEvents lists; the behavior step keeps them up to date
 %   in an existing extract (writeExtractEvents).
 %   AUX (the accelerometer inputs) is written only when the recording has
-%   them: a requested AUX that is absent gets no _AUX file.
+%   them: a requested AUX that is absent gets no _AUX file. So is the CSD
+%   only when the probe gives it a column (deriveSignals' NoCSD): no _CSD
+%   file otherwise.
 %   ds.Processing.signals records how the signals were made (every option as
 %   run, the reference and the signals it was subtracted from, the ICA
 %   projection when one was taken out (icaCompactRecord: method, key,
 %   components, source, channels, plus the signals), the channels
-%   interpolated, the artifact periods erased) for the manifest's
-%   processing block.
+%   interpolated, the artifact periods erased, and how the CSD was made
+%   (csd: method, layout, grid, step_um, fs, filter, reference, ica, units,
+%   skipped and per column shank, x_um, channels, points and for kCSD
+%   kcsd_select, kcsd_r_mm, kcsd_lambda; not the estimator's W, which the
+%   file keeps in info.CSD) for the manifest's processing block.
 %
 %   The file is written to "~<name>.partial.mat" next to the target and
 %   renamed only after save() finishes without warnings and every variable is
@@ -51,7 +56,9 @@ function out = toMat(obj, opts)
 %                    the one a write of them all gives (the automatic bad
 %                    channels, for one, come from the LFP); the Signals
 %                    step writes only the files it replaces or misses
-%                    (EphysPipeline.signalsDecision). Without
+%                    (EphysPipeline.signalsDecision). The CSD is the
+%                    exception: it feeds no other signal, so it is
+%                    derived only when its file is among Types. Without
 %                    SeparateFiles it is ignored.
 %     SignalOptions  struct of deriveSignals options (dataTypeOut, LFP_Fs,
 %                    keepAmpChannels, ...); omitted fields use its defaults
@@ -70,7 +77,12 @@ function out = toMat(obj, opts)
 %   (struct array: name, count), badChannels (the columns actually
 %   interpolated, from info.importOptions; info.badChannels says how),
 %   reference (info.reference: the common reference subtracted first),
-%   artifacts (info.artifacts: the periods erased and the samples replaced).
+%   artifacts (info.artifacts: the periods erased and the samples replaced),
+%   csdError ([] or the MException of the CSD's estimate: the other files
+%   are written all the same, without the CSD; when the CSD's file was the
+%   only one to write, the error is raised instead, as it was). A run that
+%   writes no file (the CSD alone, which the probe gives no column) leaves
+%   ds.Processing.signals as it was.
 %
 %   See also EphysDataset.deriveSignals, INTAN2MATLAB.
 
@@ -107,6 +119,10 @@ if opts.SeparateFiles
                 strjoin(unknownTypes, ", "), strjoin(types, ", "));
         end
         types = types(ismember(upper(types), upper(opts.Types)));
+        if ~any(types == "CSD") && isfield(opts.SignalOptions, 'dataTypeOut')   % it feeds no other signal: not derived
+            so = string(opts.SignalOptions.dataTypeOut);
+            opts.SignalOptions.dataTypeOut = so(so ~= "CSD");
+        end
     end
     files = EphysDataset.signalFiles(file, types);
 else
@@ -139,7 +155,7 @@ end
 
 t0 = tic;
 args = namedargs2cell(opts.SignalOptions);
-[Y, ev, info] = obj.deriveSignals(args{:}, 'ProgressFcn', cb);
+[Y, ev, info, csdError] = obj.deriveSignals(args{:}, 'ProgressFcn', cb);   % a failed CSD costs the others nothing
 [ev, info] = mergeDerivedEvents(ev, info, obj.readDerivedEvents());   % the behavior file's, marked InDataset
 
 conversion = struct( ...
@@ -155,9 +171,12 @@ conversion = struct( ...
     'matlabVersion',   string(version));
 conversion.provenance = prov;
 if opts.SeparateFiles
-    written = isfield(info, cellstr(types));   % a requested AUX may be absent
+    written = isfield(info, cellstr(types));   % a requested AUX may be absent, a CSD fail or have no column
     files = files(written);
     types = types(written);
+end
+if isempty(files) && ~isempty(csdError)
+    rethrow(csdError)   % the CSD alone was to be written: its error is the run's, as it was
 end
 bytes = zeros(1, numel(files));
 for k = 1:numel(files)
@@ -194,13 +213,17 @@ out.events          = eventSummary(ev);
 out.badChannels     = info.importOptions.badChannels;
 out.reference       = info.reference;
 out.artifacts       = info.artifacts;
+out.csdError        = csdError;
 
-if ~isempty(obj.Manifest) && isa(obj.Manifest, 'Manifest')
-    obj.Manifest.add("toMat", "Wrote derived signals .mat", ...
-        struct('file', files, 'dataTypeOut', info.importOptions.dataTypeOut, ...
-        'bytes', out.bytes));
+if ~isempty(files)   % nothing written: the record of the files there stays as it is
+    if ~isempty(obj.Manifest) && isa(obj.Manifest, 'Manifest')
+        obj.Manifest.add("toMat", "Wrote derived signals .mat", ...
+            struct('file', files, 'dataTypeOut', info.importOptions.dataTypeOut, ...
+            'bytes', out.bytes));
+    end
+    r = signalsRecord(files, info, opts, prov, obj.Processing.signals);
+    obj.setProcessing("signals", r, StartedAt=started, Provenance=prov);   % how they were made, for the manifest
 end
-obj.setProcessing("signals", signalsRecord(files, info, opts, prov), StartedAt=started, Provenance=prov);   % how they were made, for the manifest
 
 if ~isempty(opts.ProgressFcn)
     try
@@ -214,7 +237,7 @@ end
 end
 
 
-function r = signalsRecord(files, info, opts, prov)
+function r = signalsRecord(files, info, opts, prov, prev)
 %signalsRecord  How the derived signals were made, for the manifest
 %   (Processing.signals): the files, every deriveSignals option as run
 %   (info.importOptions: the rates produced, the filters, the channels kept
@@ -225,12 +248,15 @@ function r = signalsRecord(files, info, opts, prov)
 %   from, the ICA projection taken out first (only when a signal took it,
 %   so a record made without it is as it was), the LFP filters as
 %   designed, how the bad channels were filled and the artifact periods
-%   erased.
+%   erased. And the CSD's: csd (csdRecord) and csd_hash, PROV.csdHash
+%   (EphysPipeline.configHash "signals:csd"), when the CSD was written; the
+%   ones of PREV (the record before) when the files are separate and the
+%   CSD file was not written now (the one there is the older one).
 o = info.importOptions;
 o.MatVersion = opts.MatVersion;
 o.SeparateFiles = opts.SeparateFiles;
 r = EphysDataset.processingRecord("files", files, prov, o);
-types = ["LFP" "MUA" "SPIKE" "AUX"];
+types = DatasetOutputs.SignalTypes;
 r.types = cellstr(types(isfield(info, cellstr(types))));
 r.orig_fs = info.origFs;
 r.reference = EphysDataset.referenceRecord(info.reference);
@@ -243,6 +269,58 @@ r.bad_channels = struct('channels', EphysDataset.formatChannelList(info.badChann
     'method', {cellstr(string(info.badChannels.method))});
 r.artifacts = struct('periods', size(info.artifacts.intervals, 1), ...
     'erased_s', info.artifacts.nSamples / info.origFs, 'fill', string(info.artifacts.fill));
+csdWritten = isfield(info, 'CSD') && (~opts.SeparateFiles || any(endsWith(string(files), "_CSD.mat")));
+hasPrev = isstruct(prev) && isscalar(prev);
+if csdWritten   % only when made: a record without it is as it was
+    r.csd = csdRecord(info.CSD);
+    if isstruct(prov) && isfield(prov, 'csdHash') && strlength(string(prov.csdHash)) > 0
+        r.csd_hash = string(prov.csdHash);   % the CSD file's own hash (the plan's "signals:csd")
+    end
+elseif opts.SeparateFiles && hasPrev   % the CSD file there, if any, is the one made before
+    if isfield(prev, 'csd'); r.csd = prev.csd; end
+    if isfield(prev, 'csd_hash'); r.csd_hash = string(prev.csd_hash); end
+end
+end
+
+
+function c = csdRecord(I)
+%csdRecord  How the CSD was made, compact, for the manifest: the method,
+%   layout and grid (with its step), its potentials' rate, filter, reference
+%   and ICA, its units, the channels in no column, the bad channels left
+%   out as inputs (bad_channels: their sites are still points), and per
+%   column (a JSON list, also of one) the shank, x, channels (text),
+%   points, bad (when any) and, for kCSD, how R and lambda were chosen and
+%   their values. Not the W matrices.
+c = struct('method', string(I.method), 'layout', string(I.layout), 'grid', string(I.grid));
+if string(I.grid) == "step" && isfield(I, 'options') && isfield(I.options, 'StepUm')
+    c.step_um = I.options.StepUm;
+end
+c.fs = I.Fs;
+c.filter = string(I.filter);
+c.reference = string(I.reference);
+if isfield(I, 'ica'); c.ica = logical(I.ica); end
+c.units = string(I.units);
+c.skipped = EphysDataset.formatChannelList(I.skipped);
+left = zeros(1, 0);
+cols = cell(1, numel(I.columns));
+for k = 1:numel(I.columns)
+    C = I.columns(k);
+    e = struct('shank', C.shank, 'x_um', C.x_um, 'channels', EphysDataset.formatChannelList(C.channels), ...
+        'points', numel(C.points));
+    if isfield(C, 'bad') && ~isempty(C.bad)
+        e.bad = EphysDataset.formatChannelList(C.bad);
+        left = [left, reshape(double(C.bad), 1, [])]; %#ok<AGROW>
+    end
+    if isfield(C, 'kcsd') && isstruct(C.kcsd) && ~isempty(C.kcsd)
+        K = C.kcsd;
+        if isfield(K, 'select'); e.kcsd_select = string(K.select); end
+        if isfield(K, 'R');      e.kcsd_r_mm = K.R; end
+        if isfield(K, 'lambd');  e.kcsd_lambda = K.lambd; end
+    end
+    cols{k} = e;
+end
+c.columns = cols;
+c.bad_channels = EphysDataset.formatChannelList(left);
 end
 
 
@@ -250,7 +328,7 @@ function [Ys, infoS] = onlySignal(Y, info, type)
 %onlySignal  Y / info reduced to one signal type (the others emptied / removed).
 Ys = Y;
 infoS = info;
-for f = ["LFP" "MUA" "SPIKE" "AUX"]
+for f = DatasetOutputs.SignalTypes
     if f ~= type
         Ys.(f) = single([]);
         if isfield(infoS, f); infoS = rmfield(infoS, f); end
@@ -273,7 +351,7 @@ end
 function s = signalSummary(Y, info)
 %signalSummary  Size / class / rate of each derived signal that was requested.
 s = struct('name', {}, 'nSamples', {}, 'nChannels', {}, 'class', {}, 'Fs', {});
-for f = ["LFP" "MUA" "SPIKE" "AUX"]
+for f = DatasetOutputs.SignalTypes   % the CSD's "channels" are its points
     if isfield(info, f)   % info.<type> exists only for requested types
         X = Y.(f);
         s(end+1) = struct('name', f, 'nSamples', size(X, 1), ...

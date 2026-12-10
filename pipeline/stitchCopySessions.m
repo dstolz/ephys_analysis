@@ -17,8 +17,8 @@ function [T, row, kept] = stitchCopySessions(T, rows)
 %   RecordingTime, RecordingDuration, Reader, DestDir are kept); the other
 %   rows are removed. It has
 %     Status        "stitched"
-%     StitchFiles   every ePsych file, in chronological order (by the time in
-%                   its name, as findCopySessions reads it)
+%     StitchFiles   every ePsych file, in chronological order (by its start
+%                   time: its row's EpsychTime, as findCopySessions read it)
 %     EpsychFile, EpsychTime, DeltaT   those of the earliest file
 %     EpsychTrials  the sum over the files (NaN when a count is unknown)
 %     Note          the files in order, each with its start relative to the
@@ -30,7 +30,8 @@ function [T, row, kept] = stitchCopySessions(T, rows)
 %
 %   Errors with stitchCopySessions:BadRows when ROWS name fewer than two
 %   rows, several subjects, not exactly one recording folder, fewer than two
-%   ePsych files, or an ePsych file whose name holds no time.
+%   ePsych files, or an ePsych file whose start time neither its row, its
+%   name nor the file gives.
 %
 %   Example
 %     T = findCopySessions("SUBJ-ID-1255", "260916");
@@ -68,16 +69,9 @@ if numel(files) < 2
 end
 times = NaT(numel(files), 1);
 for k = 1:numel(files)
-    tok = regexp(files(k), '_(\d{6})T(\d{6})\.mat$', 'tokens', 'once');
-    if ~isempty(tok)
-        try
-            times(k) = datetime(tok(1) + tok(2), 'InputFormat', 'yyMMddHHmmss');
-        catch
-            % an impossible date or time: NaT, reported below
-        end
-    end
+    times(k) = fileTime(files(k), S);
     if isnat(times(k))
-        error('stitchCopySessions:BadRows', 'The time of %s cannot be read from its name.', files(k));
+        error('stitchCopySessions:BadRows', 'The start time of %s cannot be read from its name or the file.', files(k));
     end
 end
 [times, order] = sort(times);
@@ -102,4 +96,35 @@ kept = true(height(T), 1);
 kept(rows(rows ~= row)) = false;
 T = T(kept, :);
 row = nnz(kept(1:row));
+end
+
+
+function t = fileTime(file, S)
+%fileTime  Start time of ePsych FILE: its row's EpsychTime in S, else the
+%   time in its name (..._yyMMddTHHmmss.mat), else the session's own start
+%   (Info.StartTime); NaT when none gives it.
+t = NaT;
+k = find(S.EpsychFile == file & ~isnat(S.EpsychTime), 1);
+if ~isempty(k)
+    t = S.EpsychTime(k);
+    return
+end
+tok = regexp(file, '_(\d{6})T(\d{6})\.mat$', 'tokens', 'once');
+if ~isempty(tok)
+    try
+        t = datetime(tok(1) + tok(2), 'InputFormat', 'yyMMddHHmmss');
+    catch
+        t = NaT;   % an impossible date or time
+    end
+    return
+end
+try
+    w = warning('off', 'epsychSessionMeta:BadStartTime');
+    restore = onCleanup(@() warning(w));
+    meta = epsychSessionMeta(file);
+    t = meta.startTime;
+    t.TimeZone = '';
+catch
+    t = NaT;
+end
 end

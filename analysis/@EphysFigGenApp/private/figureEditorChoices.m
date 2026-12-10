@@ -9,7 +9,7 @@ function ch = figureEditorChoices(type, source, rows, opts)
 %                    sourceCategories), then "events" on a panel that
 %                    shares the time axis (categoryOf; a spectrum, rate,
 %                    tuning or coherence panel takes none): a spectrum or
-%                    coherence panel units, detected, LFP, MUA, SPIKE, AUX;
+%                    coherence panel units, detected, LFP, MUA, SPIKE, AUX, CSD;
 %                    a spectrogram the signals, units, detected and events;
 %                    a phase coherence (itpc) panel the signals; an
 %                    STRF panel units and detected spikes;
@@ -24,6 +24,8 @@ function ch = figureEditorChoices(type, source, rows, opts)
 %                    amplifier channel (figureLayerItems): under a figure
 %                    observing units or another signal an AUX layer is
 %                    fixed, and under one observing AUX so is every other;
+%                    a CSD layer follows by recording channel (a point at
+%                    a site has its site's), so it stays bindable;
 %                    an events or trials layer is always fixed (it names
 %                    its line or its measure)
 %     Aggregates, AggregateLabels  how a fixed layer of SOURCE draws its
@@ -31,7 +33,7 @@ function ch = figureEditorChoices(type, source, rows, opts)
 %                    "each channel" and "their mean" on a raster, PSTH,
 %                    continuous, rate or tuning panel; "each channel" and
 %                    "their vector magnitude" for a signal on a spectral
-%                    panel; else "each" alone (no choice to offer)
+%                    panel (not for the CSD: each point alone); else "each" alone (no choice to offer)
 %     BaselineModes  the options.baseline modes the type takes (auroc on a
 %                    PSTH or a heat map of spikes; a heat map of a signal,
 %                    SOURCE a signal: none and subtract only; rate and
@@ -68,8 +70,8 @@ if any(row)
     if type == "eventTrace"; srcs = "events"; end   % its only source (categoryOf)
 end
 srcs = unique(srcs, 'stable');
-names = dictionary(["units" "detected" "events" "LFP" "MUA" "SPIKE" "AUX" "trials"], ...
-    ["units (sorted)" "detected spikes" "events (a line)" "LFP" "MUA" "SPIKE" "AUX" "trials (a value per trial)"]);
+names = dictionary(["units" "detected" "events" "LFP" "MUA" "SPIKE" "AUX" "CSD" "trials"], ...
+    ["units (sorted)" "detected spikes" "events (a line)" "LFP" "MUA" "SPIKE" "AUX" "CSD" "trials (a value per trial)"]);
 labels = srcs;
 known = isKey(names, srcs);
 labels(known) = names(srcs(known));
@@ -89,6 +91,7 @@ ch.BaselineModes = EphysAnalysisConfig.baselineModes(type, source);
 ch.Aggregates = EphysAnalysisConfig.aggregates(type, source);
 what = "unit";
 if ismember(source, EphysAnalysisConfig.SignalSources); what = "channel"; end
+if source == "CSD"; what = "point"; end   % the CSD's columns: the points it was estimated at
 words = dictionary(["each" "mean" "magnitude"], ["each " + what "their mean" "their vector magnitude"]);
 ch.AggregateLabels = words(ch.Aggregates);
 switch type

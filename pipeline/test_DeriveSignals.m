@@ -38,7 +38,17 @@ function test_DeriveSignals()
 %        channel the dataset excludes is no donor; prepareBadChannels runs
 %        without a reference
 %    10. lineNoise removes the mains line before the signals are derived
-%   Needs the Signal Processing Toolbox (and MAD for automatic detection).
+%    11. the CSD: alone and beside the LFP (the same potentials when derived
+%        alike), its own rate and filters (the LFP unchanged), info.CSD (the
+%        potentials' fields, reference, the estimator's), the CSD's
+%        potentials take the reference on their own tick, the artifact
+%        periods, the bad channels interpolated; the estimator's error on a
+%        column with a gap passes intact; no probe, or no column of 3
+%        channels: NoCSD, no info.CSD; option errors; without CSD,
+%        importOptions are what they were (no CSD_ fields, icaSignals /
+%        referenceSignals without "CSD"); kCSD only when it can run
+%   Needs the Signal Processing Toolbox (and MAD for automatic detection);
+%   section 11 needs csdEstimator (pipeline/csdEstimator.m) and iCSD.
 %
 %   Usage:  test_DeriveSignals
 
@@ -115,8 +125,13 @@ check(~isfield(so, 'badChannels'), 'a bad list with no kept channel sets no bad 
 
 fprintf('\n== 2. badChannels are columns, interpolated from the probe ==\n');
 msgs = strings(0, 1);
+steps = zeros(0, 2);
     function logProgress(~, ~, m)
         msgs(end+1, 1) = string(m);
+    end
+    function logSteps(d, n, m)
+        msgs(end+1, 1) = string(m);
+        steps(end+1, :) = [d n];
     end
 errId = '';
 try
@@ -509,6 +524,167 @@ check(Il1.importOptions.lineNoise.Enabled && isequal(Il1.importOptions.lineNoise
 check(strcmp(errorId(@() dsLn.deriveSignals(dataTypeOut="LFP", lineNoise=struct('Frequency', 50))), ...
     'EphysDataset:deriveSignals:lineNoise'), 'an unknown lineNoise field is an error');
 
+fprintf('\n== 11. the CSD ==\n');
+% Without the CSD asked for, the options and info are what they were before it existed.
+[YL, ~, IL] = dsC.deriveSignals(dataTypeOut="LFP");
+before = ["channelRemap" "badChannels" "keepAmpChannels" "dataTypeOut" "LFP_Fs" "LFP_bpLoHi" "LFP_NotchHz" ...
+    "LFP_NotchBW" "MUA_Fs" "SPIKE_Fs" "MUA_IntegrationHz" "MUA_bpLoHi" "SPIKE_bpLoHi" "labelField" "lineNames" ...
+    "invertedLines" "probeFile" "referenceSignals" "lineNoise"];
+check(isequal(string(fieldnames(IL.importOptions)).', before) && isequal(IL.importOptions.referenceSignals, ["MUA" "SPIKE"]) ...
+    && ~isfield(IL, 'CSD') && isequal(string(fieldnames(YL)).', ["LFP" "MUA" "SPIKE" "AUX" "CSD"]) && isempty(YL.CSD), ...
+    'without the CSD: importOptions hold the fields they held before it (no CSD_*, no csd), info no CSD; Y.CSD is there, empty');
+check(strcmp(errorId(@() dsC.deriveSignals(dataTypeOut="CSD", CSD_bpLoHi=[1 600])), 'EphysDataset:deriveSignals:CSD_bpNyquist') ...
+    && strcmp(errorId(@() dsC.deriveSignals(dataTypeOut="CSD", CSD_bpLoHi=[10 5])), 'EphysDataset:deriveSignals:CSD_bpLoHiOrder') ...
+    && strcmp(errorId(@() dsC.deriveSignals(dataTypeOut="CSD", CSD_NotchHz=499)), 'EphysDataset:deriveSignals:CSD_Notch') ...
+    && strcmp(errorId(@() dsC.deriveSignals(dataTypeOut="CSD", badChannels=-3)), 'EphysDataset:deriveSignals:AutoBadChannelsNeedLFP') ...
+    && strcmp(errorId(@() dsC.deriveSignals(dataTypeOut="LFP", referenceSignals="AUX")), 'EphysDataset:deriveSignals:referenceSignals'), ...
+    'the CSD''s filter edges are checked at CSD_Fs; the automatic bad channels still need the LFP; AUX takes no reference');
+if exist('csdEstimator', 'file') ~= 2
+    fprintf('  (CSD skipped: no csdEstimator)\n');
+else
+    sp = struct('Method', "standard");   % iCSD: no Python
+    potFields = {'Fs', 'bpLoHi', 'NotchHz', 'NotchBW', 'filter', 'nSamples', 'reference', 'ica'};
+    estOf = @(I) rmfield(I, intersect(fieldnames(I), potFields));   % the estimator's fields of info.CSD
+    check(startsWith(errorId(@() dsC.deriveSignals(dataTypeOut="CSD", csd=struct('Method', "nope"))), 'csdOptions:'), ...
+        'a bad estimator option is csdOptions'' error, before the read');
+    steps = zeros(0, 2); msgs = strings(0, 1);
+    [Yc, ~, Ic] = dsC.deriveSignals(dataTypeOut="CSD", csd=sp, ProgressFcn=@logSteps);
+    E = estOf(Ic.CSD);
+    check(isa(Yc.CSD, 'single') && size(Yc.CSD, 1) == size(YL.LFP, 1) && size(Yc.CSD, 2) == numel(Ic.CSD.labels) ...
+        && size(Yc.CSD, 2) > 0 && isempty(Yc.LFP) && ~isfield(Ic, 'LFP') && numel(Ic.labels) == nChan ...
+        && isequal(Yc.CSD, csdApply(E, YL.LFP)), ...
+        ['CSD alone: the estimator applied to potentials derived as the LFP is (1000 Hz, unfiltered); ' ...
+         'info.labels stays the amplifier labels']);
+    check(Ic.CSD.Fs == 1000 && Ic.CSD.nSamples == size(Yc.CSD, 1) && Ic.CSD.filter == IL.LFP.filter ...
+        && Ic.CSD.reference == "none" && ~isfield(Ic.CSD, 'ica') && string(Ic.CSD.method) == "standard" ...
+        && string(Ic.CSD.units) == "uA/mm^3" && numel(Ic.CSD.columns) == 2 ...
+        && isequaln(Ic.importOptions.csd, csdOptions(sp)) && Ic.importOptions.CSD_Fs == 1000, ...
+        ['info.CSD: the potentials'' Fs, filter, nSamples and reference, then the estimator''s fields (two shanks: ' ...
+         'two columns); importOptions.csd as csdOptions fills it']);
+    check(any(startsWith(msgs, "CSD:")) && msgs(end) == "Done" && steps(end, 1) == steps(end, 2) ...
+        && all(steps(:, 2) == steps(1, 2)), 'the progress names the CSD''s steps and ends at its total');
+    Lc = dsC.channelLayout();
+    chanT = table((1:nChan).', string(Ic.labels(:)), Lc.x(:), Lc.y(:), Lc.shank(:), ...
+        'VariableNames', {'channel', 'label', 'x', 'y', 'shank'});
+    E2 = csdEstimator(chanT, csdOptions(sp));
+    check(isequal(E2.labels, Ic.CSD.labels) && isequal(csdApply(E2, YL.LFP), Yc.CSD), ...
+        'the estimator''s table: each kept column''s recording channel, label and place on the probe');
+    [Y2, ~, I2] = dsC.deriveSignals(dataTypeOut=["LFP" "CSD"], csd=sp);
+    check(isequal(Y2.LFP, YL.LFP) && isequal(Y2.CSD, Yc.CSD) && isfield(I2, 'LFP') && isfield(I2, 'CSD') ...
+        && isequal(I2.importOptions.dataTypeOut, ["LFP" "CSD"]) && isequal(I2.LFP, IL.LFP), ...
+        'beside the LFP (derived alike): the same LFP, the same CSD');
+    own = {'CSD_Fs', 500, 'CSD_bpLoHi', [1 100], 'CSD_NotchHz', 60, 'CSD_NotchBW', 4};
+    [Y3, ~, I3] = dsC.deriveSignals('dataTypeOut', ["LFP" "CSD"], 'csd', sp, own{:});
+    Ypot = dsC.deriveSignals(dataTypeOut="LFP", LFP_Fs=500, LFP_bpLoHi=[1 100], LFP_NotchHz=60, LFP_NotchBW=4);
+    check(isequal(Y3.LFP, YL.LFP) && isequal(I3.LFP, IL.LFP) && I3.CSD.Fs == 500 && size(Y3.CSD, 1) == size(Ypot.LFP, 1) ...
+        && isequal(Y3.CSD, csdApply(estOf(I3.CSD), Ypot.LFP)) && contains(I3.CSD.filter, "at 500 Hz") ...
+        && contains(I3.CSD.filter, "notch 60 Hz, width 4 Hz") && isequal(I3.CSD.bpLoHi, [1 100]) ...
+        && I3.importOptions.CSD_Fs == 500 && isequal(I3.importOptions.CSD_NotchHz, 60), ...
+        'its own rate and filters: the potentials an LFP with them would be; the LFP keeps its own');
+    % its own reference tick: CAR over the clean recording
+    dsRc = EphysDataset(cleanDir, ProbeFile=probeFile);
+    aRc = dsRc.ArtifactConfig; aRc.Reference = "car"; dsRc.ArtifactConfig = aRc;
+    dsRc.ReferenceExclude = double.empty(1, 0); dsRc.ReferenceExcludeSource = "manual";
+    [Yr, ~, Ir] = dsRc.deriveSignals(dataTypeOut=["LFP" "CSD"], csd=sp, referenceSignals="CSD");
+    Yrl = dsRc.deriveSignals(dataTypeOut="LFP", referenceSignals="LFP");
+    Yr0 = dsRc.deriveSignals(dataTypeOut="LFP", referenceSignals=strings(1, 0));
+    check(Ir.CSD.reference == "car" && Ir.LFP.reference == "none" && isequal(Ir.reference.signals, "CSD") ...
+        && isequal(Yr.LFP, Yr0.LFP) && isequal(Yr.CSD, csdApply(estOf(Ir.CSD), Yrl.LFP)), ...
+        'CSD_Reference on its own: its potentials referenced (CAR), the LFP beside it as recorded');
+    [Yr2, ~, Ir2] = dsRc.deriveSignals(dataTypeOut=["LFP" "CSD"], csd=sp, referenceSignals="LFP");
+    check(Ir2.CSD.reference == "none" && Ir2.LFP.reference == "car" && isequal(Yr2.LFP, Yrl.LFP) ...
+        && isequal(Yr2.CSD, csdApply(estOf(Ir2.CSD), Yr0.LFP)), 'and the other way: the LFP referenced, the CSD''s potentials not');
+    artC = [1.0 1.05];
+    [Ya, ~, Ia] = dsC.deriveSignals(dataTypeOut="CSD", csd=sp, artifactIntervals=artC);
+    Yal = dsC.deriveSignals(dataTypeOut="LFP", artifactIntervals=artC);
+    check(isequal(Ya.CSD, csdApply(estOf(Ia.CSD), Yal.LFP)) && ~isequal(Yal.LFP, YL.LFP) ...
+        && isequal(Ia.artifacts.intervals, artC), 'the artifact periods are erased from the CSD''s potentials as from the LFP');
+    % the bad channel 12 (interpolated in the other signals) is left out of the CSD's inputs
+    sps = struct('Method', "spline");
+    [Yb, ~, Ib] = dsD.deriveSignals(dataTypeOut=["LFP" "CSD"], csd=sps, badChannels=12);
+    Yb2 = dsC.deriveSignals(dataTypeOut="CSD", csd=sps, badChannels=12);
+    Yb0 = dsD.deriveSignals(dataTypeOut="CSD", csd=sps);
+    c2 = Ib.CSD.columns([Ib.CSD.columns.shank] == 1);   % the second shank (kcoords 1), channels 9-16
+    w12 = c2.W(:, c2.channels == 12);
+    check(isequal(Ib.badChannels.channels, 12) && isequal(Yb.CSD, Yb2.CSD) && isequal(c2.bad(:).', 12) && ~any(w12(:)) ...
+        && any(Ib.CSD.points.channel == 12) && ~isequal(Yb0.CSD, Yb.CSD) && ~isempty(Yb.LFP), ...
+        ['a bad channel''s potentials never enter the CSD: its W column is zero, so the broken site''s data change ' ...
+         'nothing (the clean recording gives the same CSD); its site is still a point']);
+    [Ye, ~, Ie, errE] = dsD.deriveSignals(dataTypeOut=["LFP" "CSD"], csd=sp, badChannels=12);
+    check(strcmp(errorId(@() dsD.deriveSignals(dataTypeOut="CSD", csd=sp, badChannels=12)), 'csdEstimator:BadChannel') ...
+        && isa(errE, 'MException') && strcmp(errE.identifier, 'csdEstimator:BadChannel') && ~isempty(Ye.LFP) ...
+        && isempty(Ye.CSD) && ~isfield(Ie, 'CSD'), ...
+        ['the standard iCSD with a bad channel: csdEstimator:BadChannel; asked for a fourth output, deriveSignals ' ...
+         'returns it there and the other signals as usual']);
+    % a permuted channel map on two shanks: each point's channel, depth, shank and label from the
+    % probe, and a known profile (quadratic in depth: a constant CSD) recovered
+    rng(11);
+    perm = randperm(nChan);                       % site s holds recording channel perm(s)
+    pP = probe; pP.chanMap = perm - 1;
+    probePerm = fullfile(root, 'probe16perm.json');
+    writeJsonFile(probePerm, pP);
+    A3 = 1e4 * sin(2*pi*3*t);                     % uV/mm^2: phi = A3 * (y/1000)^2 on each shank
+    Xs = common + A3 .* (probe.yc / 1000).^2 + perShank * probe.kcoords;   % per site
+    Xperm = zeros(size(Xs));
+    Xperm(:, perm) = Xs;                          % channel perm(s) records site s
+    dsPm = EphysDataset(writeRecording(root, "permuted", Xperm, Fs), ProbeFile=probePerm);
+    dsSt = EphysDataset(writeRecording(root, "sited", Xs, Fs), ProbeFile=probeFile);
+    [Yq, ~, Iq] = dsPm.deriveSignals(dataTypeOut="CSD", csd=sp);
+    [Ys, ~, Is] = dsSt.deriveSignals(dataTypeOut="CSD", csd=sp);
+    Pq = Iq.CSD.points; Ps = Is.CSD.points;
+    site = Ps.channel(:);                         % the identity map: channel = site
+    check(isequal(Yq.CSD, Ys.CSD) && isequal(Pq.channel(:), reshape(perm(site), [], 1)) ...
+        && isequal(Pq.depth_mm, Ps.depth_mm) && isequal(Pq.shank(:), reshape(probe.kcoords(site), [], 1)) ...
+        && isequal(Pq.y_um(:), reshape(probe.yc(site), [], 1)) ...
+        && isequal(string(Iq.CSD.labels(:)), "ch" + reshape(perm(site), [], 1)), ...
+        ['a permuted channel map: each point is at its channel''s site (channel, depth, shank, y, label), and the CSD ' ...
+         'is that of the same potentials on the identity map']);
+    rows = (200:size(Yq.CSD, 1) - 200).';
+    aRow = 1e4 * sin(2*pi*3*(rows - 1) / 1000);
+    want = -Iq.CSD.options.Cond * 2 * aRow * 1e-3;   % -sigma * d2phi/dz2, uV/mm^2 x S/m -> uA/mm^3
+    inner = false(size(Pq.channel));
+    for cc = reshape(Iq.CSD.columns, 1, [])
+        inner(cc.points(3:end-2)) = true;         % away from the ends (Vaknin, the 3-point smoothing)
+    end
+    errQ = max(abs(double(Yq.CSD(rows, inner)) - want), [], 'all') / max(abs(want));
+    check(errQ < 0.02, sprintf('a known profile (quadratic in depth) gives its CSD, -sigma phi'''' (%.2g off)', errQ));
+    % a site dropped from a column: the estimator's outcome, its error (if any) intact
+    keepGap = setdiff(1:nChan, 4);
+    chanG = chanT(keepGap, :);
+    [idDirect, msgDirect] = errorOf(@() csdEstimator(chanG, csdOptions(sp)));
+    [idRun, msgRun] = errorOf(@() dsC.deriveSignals(dataTypeOut="CSD", csd=sp, keepAmpChannels=keepGap));
+    check(strcmp(idRun, idDirect) && strcmp(msgRun, msgDirect), sprintf(['a column with a gap (channel 4 dropped): ' ...
+        'the run gives the estimator''s own outcome, its error message intact ("%s")'], msgDirect));
+    % no probe; no column of 3 or more
+    steps = zeros(0, 2); msgs = strings(0, 1);
+    lastwarn('');
+    ws = warning('off', 'EphysDataset:deriveSignals:NoCSD');
+    [Yn, ~, In] = dsN.deriveSignals(dataTypeOut=["LFP" "CSD"], csd=sp, ProgressFcn=@logSteps);
+    warning(ws);
+    [wmsg, wid] = lastwarn();
+    check(strcmp(wid, 'EphysDataset:deriveSignals:NoCSD') && contains(wmsg, "no probe") && isempty(Yn.CSD) ...
+        && ~isfield(In, 'CSD') && ~isempty(Yn.LFP) && isequal(In.importOptions.dataTypeOut, ["LFP" "CSD"]) ...
+        && ~any(startsWith(msgs, "CSD")) && msgs(end) == "Done" && steps(end, 1) == steps(end, 2), ...
+        'no probe: NoCSD before the read, nothing derived for it, no info.CSD; the LFP as asked; the progress ends at its total');
+    lastwarn('');
+    ws = warning('off', 'EphysDataset:deriveSignals:NoCSD');
+    [Yk, ~, Ik] = dsC.deriveSignals(dataTypeOut="CSD", csd=sp, keepAmpChannels=[1 2 9 10]);
+    warning(ws);
+    [wmsg, wid] = lastwarn();
+    check(strcmp(wid, 'EphysDataset:deriveSignals:NoCSD') && contains(wmsg, "3 or more") && isempty(Yk.CSD) && ~isfield(Ik, 'CSD'), ...
+        'two kept channels per shank: no column of 3, NoCSD, no CSD');
+    check(strcmp(errorId(@() dsC.deriveSignals(dataTypeOut="CSD", csd=sp, memoryLimit=1e4)), 'EphysDataset:deriveSignals:Memory'), ...
+        'the CSD alone is estimated in the memory check too');
+    % kCSD (kCSD-python): only where it can run; R and lambda chosen on a sample
+    [idK, msgK] = errorOf(@() dsC.deriveSignals(dataTypeOut="CSD", keepAmpChannels=1:8, ...
+        csd=struct('Method', "kcsd", 'KSelect', "cv", 'KSampleN', 200)));
+    if idK == "" || ~any(contains(lower(string(msgK)), ["kcsd" "python"]))
+        check(idK == "", sprintf('kCSD, R and lambda cross-validated on a sample of the session, runs through the same path (%s)', msgK));
+    else
+        fprintf('  (kCSD skipped: %s)\n', msgK);
+    end
+end
+
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0
     error('test_DeriveSignals:Failures', '%d checks failed.', nFail);
@@ -551,5 +727,18 @@ try
     fcn();
 catch ME
     id = ME.identifier;
+end
+end
+
+
+function [id, msg] = errorOf(fcn)
+%errorOf  The identifier and message of FCN's error ("" for none).
+id = "";
+msg = "";
+try
+    fcn();
+catch ME
+    id = string(ME.identifier);
+    msg = string(ME.message);
 end
 end

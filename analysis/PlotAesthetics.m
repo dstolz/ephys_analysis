@@ -377,6 +377,7 @@ classdef PlotAesthetics
                 "stackBase"    "Row baseline"
                 "memberLine"   "Session line"
                 "sessionDivider" "Session divider"
+                "columnDivider" "CSD column divider"
                 "overlayLine"  "Overlay line"
                 "overlayRegion" "Overlay region"
                 "zeroLine"     "Event line (t = 0)"

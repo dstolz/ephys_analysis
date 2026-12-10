@@ -2,7 +2,7 @@ function dlg = onDownsample(obj)
 %onDownsample  The Downsample signals dialog (DownsampleDialog): the rate each signal is brought to before any figure reads it.
 %   DLG = obj.onDownsample() (the Data tab's Downsample... button) opens it
 %   on the config's Source.Downsample: a rate per signal (LFP, MUA, SPIKE,
-%   AUX; blank = the rate on file), each signal's rate on file in the
+%   AUX, CSD; blank = the rate on file), each signal's rate on file in the
 %   active dataset once the datasets are scanned, the signals the enabled
 %   figures read in bold (the others "no figure reads it"), and the band
 %   each rate keeps unchanged. On OK the rates go into the config (it is

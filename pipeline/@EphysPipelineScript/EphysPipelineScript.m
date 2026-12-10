@@ -156,7 +156,14 @@ classdef EphysPipelineScript
                 % ICA off: written as before the section existed (the
                 % dataset's own default is off, the hash drops the ticks).
                 acfg = rmfield(acfg, 'ICA');
-                G = rmfield(G, intersect(fieldnames(G), {'LFP_ICA', 'MUA_ICA', 'SPIKE_ICA'}));
+                G = rmfield(G, intersect(fieldnames(G), {'LFP_ICA', 'MUA_ICA', 'SPIKE_ICA', 'CSD_ICA'}));
+            end
+            csdOn = logical(cfg.Signals.CSD);
+            if ~csdOn
+                % CSD off: written as before it existed (signalOptions fills
+                % the fields again, the hash drops them while it is off).
+                f = fieldnames(G);
+                G = rmfield(G, f(strcmp(f, 'CSD') | startsWith(f, 'CSD_')));
             end
             L = [L; EphysPipelineScript.structLiteral("artifactConfig", acfg)];
             L = [L; EphysPipelineScript.structLiteral("trialConfig", EphysPipelineConfig.trialConfig(cfg))];
@@ -192,8 +199,8 @@ classdef EphysPipelineScript
             % The steps that read a recording through it, as plan() has them:
             % sorting and spikes always; signals when a derived signal takes it
             % or the periods they erase are detected (on the denoised recording).
-            sigICA = ica && cfg.stepEnabled("signals") && (any([G.LFP && G.LFP_ICA, G.MUA && G.MUA_ICA, G.SPIKE && G.SPIKE_ICA]) ...
-                || (G.BlankArtifacts && cfg.Artifacts.Enabled && cfg.Artifacts.ApplyToSignals));
+            sigICA = ica && cfg.stepEnabled("signals") && (any([G.LFP && G.LFP_ICA, G.MUA && G.MUA_ICA, G.SPIKE && G.SPIKE_ICA, ...
+                csdOn && cfg.Signals.CSD_ICA]) || (G.BlankArtifacts && cfg.Artifacts.Enabled && cfg.Artifacts.ApplyToSignals));
             if ica && (cfg.stepEnabled("sorting") || cfg.stepEnabled("spikes") || sigICA)
                 L(end+1, 1) = "% ICA denoising (artifactConfig.ICA): every step that reads a recording takes its";
                 L(end+1, 1) = "% components out first. Each dataset's must be usable before any step runs (with";
@@ -389,9 +396,8 @@ classdef EphysPipelineScript
             L = [L; EphysPipelineScript.stepFooter(cfg.stepEnabled("sorting"))];
 
             % --- signals -------------------------------------------------------------
-            L = [L; EphysPipelineScript.stepHeader("Signals: derived LFP / MUA / SPIKE / AUX (toMat)", cfg.stepEnabled("signals"))];
-            sigTypes = ["LFP" "MUA" "SPIKE" "AUX"];
-            sigTypes = sigTypes([G.LFP G.MUA G.SPIKE G.AUX]);
+            L = [L; EphysPipelineScript.stepHeader("Signals: derived LFP / MUA / SPIKE / AUX / CSD (toMat)", cfg.stepEnabled("signals"))];
+            sigTypes = EphysPipelineConfig.signalTypes(G);   % those ticked, in the order of the files
             % Files the Signals step writes for dataset d (one per type when SeparateFiles).
             if G.SeparateFiles && ~isempty(sigTypes)
                 sigFilesExpr = "EphysDataset.signalFiles(fullfile(" + EphysPipelineScript.outDirExpr(G.OutputDir) + ...
@@ -404,15 +410,31 @@ classdef EphysPipelineScript
             L(end+1, 1) = "    d = P.Datasets(k);";
             L(end+1, 1) = "    outFile = fullfile(" + EphysPipelineScript.outDirExpr(G.OutputDir) + ", d.Name + " + lit(G.Suffix) + " + "".mat"");";
             L(end+1, 1) = "    outFiles = " + sigFilesExpr + ";";
+            if csdOn   % the bad channels settled first: the CSD's file is decided from the channels kept
+                L(end+1, 1) = "    try; d.prepareBadChannels(); catch ME; fprintf(2, '%s: signals FAILED: %s\n', d.Name, ME.message); continue; end";
+            end
             L(end+1, 1) = "    there = isfile(outFiles);   % each file kept unless its signal's <TYPE>_Overwrite (or OverwriteStale) says otherwise";
             L(end+1, 1) = "    [toWrite, ~, why] = EphysPipeline.signalsDecision(stepOptions, d, there);";
             L(end+1, 1) = "    if ~any(toWrite); fprintf('%s: skipped, %s: %s\n', d.Name, strjoin(unique(why), '; '), strjoin(outFiles, ', ')); continue; end";
             L(end+1, 1) = "    for j = find(~toWrite); fprintf('%s: kept %s (%s)\n', d.Name, outFiles(j), why(j)); end";
             L(end+1, 1) = "    try";
-            L(end+1, 1) = "        d.prepareBadChannels();";
+            if ~csdOn
+                L(end+1, 1) = "        d.prepareBadChannels();";
+            end
             L(end+1, 1) = "        [~, bad] = d.excludedChannels();";
             L(end+1, 1) = "        sigOpts = EphysPipelineConfig.signalOptions(signals, ExcludeChannels=d.ExcludeChannels, BadChannels=bad, NumChannels=d.NumChannels);";
-            L(end+1, 1) = "        if isfield(sigOpts, 'badChannels')   % the geometry for them: its own probe, else the default";
+            if csdOn
+                L(end+1, 1) = "        writeTypes = sigOpts.dataTypeOut;   % every signal but the CSD is derived; only the files to write are saved";
+                L(end+1, 1) = "        if signals.SeparateFiles; writeTypes = writeTypes(toWrite); end";
+                L(end+1, 1) = "        if signals.SeparateFiles && ~any(writeTypes == ""CSD"")   % the CSD feeds no other signal: derived only when its file is written";
+                L(end+1, 1) = "            sigOpts.dataTypeOut = sigOpts.dataTypeOut(sigOpts.dataTypeOut ~= ""CSD"");";
+                L(end+1, 1) = "            sigOpts.referenceSignals = sigOpts.referenceSignals(sigOpts.referenceSignals ~= ""CSD"");";
+                L(end+1, 1) = "            sigOpts.icaSignals = sigOpts.icaSignals(sigOpts.icaSignals ~= ""CSD"");";
+                L(end+1, 1) = "        end";
+                L(end+1, 1) = "        if isfield(sigOpts, 'badChannels') || any(sigOpts.dataTypeOut == ""CSD"")   % the geometry for them, the CSD's columns: its own probe, else the default";
+            else
+                L(end+1, 1) = "        if isfield(sigOpts, 'badChannels')   % the geometry for them: its own probe, else the default";
+            end
             L(end+1, 1) = "            sigOpts.probeFile = d.ProbeFile;";
             L(end+1, 1) = "            if sigOpts.probeFile == """"; sigOpts.probeFile = defaultProbe; end";
             L(end+1, 1) = "        end";
@@ -424,12 +446,17 @@ classdef EphysPipelineScript
                     L(end+1, 1) = "        sigOpts.artifactIntervals = d.artifactIntervals(IncludeAuto=false);   % erased before deriving";
                 end
             end
-            L(end+1, 1) = "        writeTypes = sigOpts.dataTypeOut;   % every signal is derived; only the files to write are saved";
-            L(end+1, 1) = "        if signals.SeparateFiles; writeTypes = writeTypes(toWrite); end";
+            if ~csdOn   % (with the CSD: set above, before it may leave dataTypeOut)
+                L(end+1, 1) = "        writeTypes = sigOpts.dataTypeOut;   % every signal is derived; only the files to write are saved";
+                L(end+1, 1) = "        if signals.SeparateFiles; writeTypes = writeTypes(toWrite); end";
+            end
             L(end+1, 1) = "        [~, ~, ~, prov] = EphysPipeline.signalsDecision(stepOptions, d, there, provenanceFor(""signals"", d));";
             L(end+1, 1) = "        r = d.toMat(File=outFile, SeparateFiles=signals.SeparateFiles, Types=writeTypes, SignalOptions=sigOpts, MatVersion=signals.MatVersion, Overwrite=any(there(toWrite)), Provenance=prov);";
             L(end+1, 1) = "        d.writeManifest();   % its processing block: how the signals were made";
             L(end+1, 1) = "        fprintf('%s: wrote %s\n', d.Name, strjoin(r.file, ', '));";
+            if csdOn
+                L(end+1, 1) = "        if ~isempty(r.csdError); fprintf(2, '%s: CSD FAILED (the other files are written): %s\n', d.Name, r.csdError.message); end";
+            end
             L(end+1, 1) = "    catch ME";
             L(end+1, 1) = "        fprintf(2, '%s: signals FAILED: %s\n', d.Name, ME.message);";
             L(end+1, 1) = "    end";

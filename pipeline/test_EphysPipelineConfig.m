@@ -741,10 +741,10 @@ check(isequal(fieldnames(EphysPipelineConfig.defaults("ICA")), fieldnames(dI)), 
     'the ICA section has the dataset defaults'' fields in the same order');
 G0 = EphysPipelineConfig.defaults("Signals");
 fG = fieldnames(G0);
-check(G0.LFP_ICA && G0.MUA_ICA && G0.SPIKE_ICA ...
-    && find(strcmp(fG, 'LFP_ICA')) == find(strcmp(fG, 'SPIKE_Reference')) + 1 ...
-    && find(strcmp(fG, 'SPIKE_ICA')) == find(strcmp(fG, 'SPIKE_Reference')) + 3, ...
-    'Signals.LFP_ICA / MUA_ICA / SPIKE_ICA are on by default, after the <TYPE>_Reference fields');
+check(G0.LFP_ICA && G0.MUA_ICA && G0.SPIKE_ICA && G0.CSD_ICA ...
+    && find(strcmp(fG, 'LFP_ICA')) == find(strcmp(fG, 'CSD_Reference')) + 1 ...
+    && find(strcmp(fG, 'CSD_ICA')) == find(strcmp(fG, 'CSD_Reference')) + 4, ...
+    'Signals.LFP_ICA / MUA_ICA / SPIKE_ICA / CSD_ICA are on by default, after the <TYPE>_Reference fields');
 cI.ICA = struct('Enabled', "true", 'Method', "rica", 'NumComponents', "12", 'FitSamples', "100000", ...
     'Suggest_Breadth', "NaN", 'Suggest_Kurtosis', "5");
 check(cI.ICA.Enabled && cI.ICA.Method == "rica" && cI.ICA.NumComponents == 12 && cI.ICA.FitSamples == 1e5 ...
@@ -913,6 +913,87 @@ cSg.Signals.MUA_ICA = false; cSg.ICA.Enabled = false;
 check(~hasIssue(cSg.validate(CheckPaths=false), "signals", "LFP_ICA", "warning"), 'validate: ICA off, no warning about the Signals ticks');
 cSg.ICA.Enabled = true; cSg.Signals.Enabled = false;
 check(~hasIssue(cSg.validate(CheckPaths=false), "signals", "LFP_ICA", "warning"), 'validate: Signals step off, no warning about the Signals ticks');
+
+fprintf('\n== 8. the CSD ==\n');
+Gd = EphysPipelineConfig.defaults("Signals");
+fGd = string(fieldnames(Gd));
+csdNames = fGd(fGd == "CSD" | startsWith(fGd, "CSD_"));
+check(~Gd.CSD && ~Gd.CSD_Overwrite && ~Gd.CSD_Reference && Gd.CSD_ICA && Gd.CSD_Fs == 1000 && Gd.CSD_Method == "spline" ...
+    && Gd.CSD_Grid == "sites" && Gd.CSD_KRs == "" && numel(csdNames) > 20, ...
+    'Signals.CSD is off by default; CSD_Reference off, CSD_ICA on, its own rate (1000 Hz) and the estimator''s settings');
+check(isequal(EphysPipelineConfig.signalTypes(Gd), "LFP") ...
+    && isequal(EphysPipelineConfig.signalTypes(setfield(setfield(Gd, 'CSD', true), 'AUX', true)), ["LFP" "AUX" "CSD"]) ...
+    && isequal(EphysPipelineConfig.signalTypes(rmfield(setfield(Gd, 'MUA', true), cellstr(csdNames))), ["LFP" "MUA"]), ...
+    'signalTypes: the ticked types in the order of the files (CSD last); a section without the CSD''s fields has none');
+G0 = rmfield(Gd, cellstr(csdNames));
+check(isequal(EphysPipelineConfig.signalOptions(Gd), EphysPipelineConfig.signalOptions(G0)) ...
+    && ~any(startsWith(string(fieldnames(EphysPipelineConfig.signalOptions(Gd))), ["CSD" "csd"])), ...
+    'CSD off: signalOptions are those of a Signals section without any CSD field (nothing of the CSD is set)');
+lo = EphysPipelineConfig.normalizeSection("Signals", struct('Overwrite', true));
+check(lo.CSD_Overwrite && lo.LFP_Overwrite, 'the legacy Signals.Overwrite = true sets CSD_Overwrite too');
+if exist('csdOptions', 'file') == 2
+    Gc = Gd; Gc.CSD = true; Gc.CSD_Fs = 500; Gc.CSD_HighpassOn = true; Gc.CSD_HighpassHz = 2;
+    Gc.CSD_NotchOn = true; Gc.CSD_NotchHz = "60"; Gc.CSD_NotchBW = 3; Gc.CSD_Reference = true;
+    Gc.CSD_Method = "kcsd"; Gc.CSD_KRs = "0.1, 0.2 0.4"; Gc.CSD_KLambdas = "1e-6, 1e-5";
+    sc = EphysPipelineConfig.signalOptions(Gc);
+    check(isequal(sc.dataTypeOut, ["LFP" "CSD"]) && isequal(sc.referenceSignals, "CSD") && isequal(sc.icaSignals, ["LFP" "CSD"]) ...
+        && sc.CSD_Fs == 500 && isequal(sc.CSD_bpLoHi, [2 Inf]) && sc.CSD_NotchHz == 60 && sc.CSD_NotchBW == 3 ...
+        && sc.LFP_Fs == 1000 && ~isfield(sc, 'LFP_bpLoHi'), ...
+        'CSD on: its own rate and filters as the LFP''s from its own fields; its reference and ICA ticks');
+    check(isstruct(sc.csd) && sc.csd.Method == "kcsd" && isequal(sc.csd.KRs, [0.1 0.2 0.4]) && isequal(sc.csd.KLambdas, [1e-6 1e-5]) ...
+        && isequaln(sc.csd, csdOptions(sc.csd)) && ~any(startsWith(string(fieldnames(sc.csd)), "CSD")) ...
+        && ~any(contains(lower(string(fieldnames(sc.csd))), ["folder" "python"])), ...
+        'csd: the estimator''s options without the prefix, the list texts as numbers, as csdOptions fills them (no machine settings)');
+    Ga = Gd; Ga.LFP = false; Ga.CSD = true; Ga.BadMode = "auto";
+    errC = struct();
+    errC.AutoBadNeedsLFP = errorId(@() EphysPipelineConfig.signalOptions(Ga));
+    Ge = Gd; Ge.CSD = true; Ge.CSD_LowpassOn = true; Ge.CSD_LowpassHz = 600;
+    errC.CSDNyquist = errorId(@() EphysPipelineConfig.signalOptions(Ge));
+    Ge = Gd; Ge.CSD = true; Ge.CSD_NotchOn = true; Ge.CSD_NotchHz = "499";
+    errC.CSDNotch = errorId(@() EphysPipelineConfig.signalOptions(Ge));
+    Ge = Gd; Ge.CSD = true; Ge.CSD_KRs = "0.1, x";
+    errC.CSD_KRs = errorId(@() EphysPipelineConfig.signalOptions(Ge));
+    Ge = Gd; Ge.CSD = true; Ge.CSD_KLambdas = "-1";
+    errC.CSD_KLambdas = errorId(@() EphysPipelineConfig.signalOptions(Ge));
+    allC = true;
+    for fnm = string(fieldnames(errC)).'
+        if ~strcmp(errC.(fnm), "EphysPipelineConfig:Signals" + fnm)
+            allC = false;
+            fprintf(2, '    %s -> %s\n', fnm, errC.(fnm));
+        end
+    end
+    check(allC, 'the CSD''s signalOptions errors (BadMode "auto" still needs the LFP; filters at CSD_Fs; the list texts)');
+    Ge = Gd; Ge.CSD = true; Ge.CSD_Method = "nope";
+    check(startsWith(errorId(@() EphysPipelineConfig.signalOptions(Ge)), 'EphysPipelineConfig:SignalsCSD'), ...
+        'a value csdOptions refuses comes as EphysPipelineConfig:SignalsCSD_<id>');
+    cC = EphysPipelineConfig(); cC.Project.Root = root; cC.Signals.Enabled = true; cC.Signals.CSD = true;
+    cC.Signals.CSD_Method = "nope";
+    iC = cC.validate(CheckPaths=false);
+    check(any(iC.Step == "signals" & startsWith(iC.Field, "CSD") & iC.Severity == "error"), ...
+        'validate: an estimator option csdOptions refuses is an error row on a CSD field');
+    cC.Signals.CSD_Method = "spline"; cC.Signals.CSD_Fs = 0;
+    check(hasIssue(cC.validate(CheckPaths=false), "signals", "CSD_Fs", "error"), 'validate: CSD_Fs must be positive');
+    cC.Signals.CSD_Fs = 1000; cC.ICA.Enabled = true; cC.ICA.Method = "rica";
+    cC.Signals.LFP = false; cC.Signals.CSD_ICA = false;
+    check(hasIssue(cC.validate(CheckPaths=false), "signals", "LFP_ICA", "warning"), ...
+        'validate: ICA on and the CSD alone not ticked for it is the "none ticked" warning');
+    cC.Signals.CSD_ICA = true;
+    check(~hasIssue(cC.validate(CheckPaths=false), "signals", "LFP_ICA", "warning"), 'validate: the CSD ticked for ICA, no warning');
+else
+    fprintf('  (CSD on: skipped, no csdOptions)\n');
+end
+cT = EphysPipelineConfig(); cT.Signals.CSD = true; cT.Signals.CSD_Fs = 500;
+tcC = EphysPipelineConfig.trialConfig(cT);
+cT.Signals.CSD = false;
+tc0 = EphysPipelineConfig.trialConfig(cT);
+check(tcC.SignalFs.CSD == 500 && tcC.SignalFs.LFP == 1000 && ~isfield(tc0.SignalFs, 'CSD'), ...
+    'trialConfig: SignalFs holds the CSD''s rate while it is on (the pairing''s TrialOnsetSample_CSD), nothing of it while off');
+cR = EphysPipelineConfig(); cR.Signals.CSD = true; cR.Signals.CSD_KRs = "0.1, 0.3"; cR.Signals.CSD_StepUm = 10;
+fR = fullfile(root, 'csd_roundtrip.json');
+cR.save(fR);
+cR2 = EphysPipelineConfig.load(fR);
+check(cR2.isequalConfig(cR) && cR2.Signals.CSD && cR2.Signals.CSD_KRs == "0.1, 0.3" && isnan(cR2.Signals.CSD_CondTop), ...
+    'the CSD''s fields survive a save / load round trip (NaN included)');
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

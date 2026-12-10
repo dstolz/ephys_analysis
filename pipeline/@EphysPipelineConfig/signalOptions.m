@@ -4,14 +4,25 @@ function s = signalOptions(cfg, opts)
 %   passed to toMat as SignalOptions. Only the options relevant to the ticked
 %   signals are set; everything else stays at deriveSignals' defaults.
 %
+%   dataTypeOut holds the ticked signals in the order of the step's files
+%   (EphysPipelineConfig.signalTypes: LFP, MUA, SPIKE, AUX, CSD).
+%
 %   referenceSignals is always set: the ticked signals among LFP / MUA /
-%   SPIKE whose <TYPE>_Reference is on (the reference of the Reference
+%   SPIKE / CSD whose <TYPE>_Reference is on (the reference of the Reference
 %   section, which the datasets' ArtifactConfig carries: CAR or CMR).
 %
 %   icaSignals is always set too: the ticked signals among LFP / MUA /
-%   SPIKE whose <TYPE>_ICA is on, the ones that take the ICA projection of
+%   SPIKE / CSD whose <TYPE>_ICA is on, the ones that take the ICA projection of
 %   the ICA section (when it is on and components are chosen for the
 %   dataset; deriveSignals' icaSignals option).
+%
+%   With CSD ticked: CSD_Fs, CSD_bpLoHi, CSD_NotchHz and CSD_NotchBW from
+%   the CSD_* rate and filter settings, as the LFP's from its own, and csd,
+%   the estimator's options: every CSD_<Name> the estimator takes
+%   (csdOptions' fields, without the prefix), CSD_KRs and CSD_KLambdas
+%   read from their list text ("" = []), checked by csdOptions (its errors
+%   come as EphysPipelineConfig:SignalsCSD_<Id>, so validate names the
+%   field). Nothing of the CSD is set while it is off.
 %
 %   LineNoise.Enabled sets deriveSignals' lineNoise option to the
 %   Signals.LineNoise struct (mains interference removed from the amplifier
@@ -37,7 +48,8 @@ function s = signalOptions(cfg, opts)
 %                      BadChannels when no explicit keep list is given)
 %
 %   Error identifiers (EphysPipelineConfig:Signals*): NoSignals, BadList,
-%   AutoBadNeedsLFP, BadThreshold, LFPNyquist, LFPNotch, Band, IndexList,
+%   AutoBadNeedsLFP, BadThreshold, LFPNyquist, LFPNotch, CSDNyquist,
+%   CSDNotch, CSD_KRs, CSD_KLambdas, CSD_<csdOptions' id>, Band, IndexList,
 %   FreqList, BadSuffix, ExcludeHandling.
 %
 %   See also EphysDataset.deriveSignals, EphysDataset.toMat.
@@ -50,21 +62,19 @@ arguments
 end
 
 cfg = EphysPipelineConfig.normalizeSection("Signals", cfg);
-types = ["LFP" "MUA" "SPIKE" "AUX"];
-sel = [cfg.LFP cfg.MUA cfg.SPIKE cfg.AUX];
-if ~any(sel)
+s = struct();
+s.dataTypeOut = EphysPipelineConfig.signalTypes(cfg);
+if isempty(s.dataTypeOut)
     error('EphysPipelineConfig:SignalsNoSignals', ...
-        'Tick at least one signal to compute (LFP, MUA, SPIKE or AUX).');
+        'Tick at least one signal to compute (LFP, MUA, SPIKE, AUX or CSD).');
 end
 EphysPipelineConfig.validateSuffix(cfg.Suffix);
 
-s = struct();
-s.dataTypeOut = types(sel);
-% The reference (Reference.Mode) goes to the ticked signals only.
-refs = [cfg.LFP_Reference cfg.MUA_Reference cfg.SPIKE_Reference false];
-s.referenceSignals = types(sel & refs);
-icas = [cfg.LFP_ICA cfg.MUA_ICA cfg.SPIKE_ICA false];   % the ICA projection too
-s.icaSignals = types(sel & icas);
+% The reference (Reference.Mode) goes to the ticked signals only; so does
+% the ICA projection. AUX takes neither.
+amp = s.dataTypeOut(s.dataTypeOut ~= "AUX");
+s.referenceSignals = amp(arrayfun(@(t) cfg.(t + "_Reference"), amp));
+s.icaSignals = amp(arrayfun(@(t) cfg.(t + "_ICA"), amp));
 s.labelField  = string(cfg.LabelField);
 if ~isempty(cfg.LineNames)
     s.lineNames = cfg.LineNames;
@@ -161,35 +171,7 @@ if ~isempty(remap)
 end
 
 if cfg.LFP
-    s.LFP_Fs = cfg.LFP_Fs;
-    nyq = cfg.LFP_Fs / 2;
-    lohi = [0 Inf];
-    if cfg.LFP_HighpassOn; lohi(1) = cfg.LFP_HighpassHz; end
-    if cfg.LFP_LowpassOn;  lohi(2) = cfg.LFP_LowpassHz;  end
-    if cfg.LFP_HighpassOn || cfg.LFP_LowpassOn
-        checkBand(lohi, "LFP high-pass / low-pass");
-        if lohi(1) >= nyq || (isfinite(lohi(2)) && lohi(2) >= nyq)
-            error('EphysPipelineConfig:SignalsLFPNyquist', ...
-                'LFP filter cut-offs must be below LFP_Fs / 2 (%g Hz).', nyq);
-        end
-        s.LFP_bpLoHi = lohi;
-    end
-    if cfg.LFP_NotchOn
-        f0 = EphysPipelineConfig.parseFreqList(cfg.LFP_NotchHz, "LFP notch");
-        if isempty(f0)
-            error('EphysPipelineConfig:SignalsLFPNotch', ...
-                'LFP notch is ticked but no frequency is given.');
-        end
-        bw = cfg.LFP_NotchBW;
-        bad = f0(f0 - bw/2 <= 0 | f0 + bw/2 >= nyq);
-        if ~isempty(bad)
-            error('EphysPipelineConfig:SignalsLFPNotch', ...
-                ['LFP notch %s Hz with width %g Hz does not fit inside ' ...
-                 '(0, LFP_Fs / 2 = %g Hz).'], mat2str(bad), bw, nyq);
-        end
-        s.LFP_NotchHz = f0;
-        s.LFP_NotchBW = bw;
-    end
+    s = bandOptions(s, cfg, "LFP");
 end
 if cfg.MUA
     checkBand(cfg.MUA_bpLoHi, "MUA bandpass");
@@ -211,6 +193,103 @@ if cfg.SPIKE
     end
     s.SPIKE_bpLoHi = cfg.SPIKE_bpLoHi;
 end
+if cfg.CSD
+    s = bandOptions(s, cfg, "CSD");   % its potentials, as the LFP
+    s.csd = csdEstimatorOptions(cfg);
+end
+end
+
+
+function s = bandOptions(s, cfg, p)
+%bandOptions  <P>_Fs and, when ticked, <P>_bpLoHi / <P>_NotchHz / <P>_NotchBW
+%   from the section's <P>_Fs, <P>_HighpassOn/Hz, <P>_LowpassOn/Hz and
+%   <P>_NotchOn/Hz/BW: P "LFP", or "CSD" (its potentials, derived alike).
+s.(p + "_Fs") = cfg.(p + "_Fs");
+nyq = cfg.(p + "_Fs") / 2;
+lohi = [0 Inf];
+if cfg.(p + "_HighpassOn"); lohi(1) = cfg.(p + "_HighpassHz"); end
+if cfg.(p + "_LowpassOn");  lohi(2) = cfg.(p + "_LowpassHz");  end
+if cfg.(p + "_HighpassOn") || cfg.(p + "_LowpassOn")
+    checkBand(lohi, p + " high-pass / low-pass");
+    if lohi(1) >= nyq || (isfinite(lohi(2)) && lohi(2) >= nyq)
+        error(char("EphysPipelineConfig:Signals" + p + "Nyquist"), ...
+            '%s filter cut-offs must be below %s_Fs / 2 (%g Hz).', p, p, nyq);
+    end
+    s.(p + "_bpLoHi") = lohi;
+end
+if cfg.(p + "_NotchOn")
+    f0 = EphysPipelineConfig.parseFreqList(cfg.(p + "_NotchHz"), p + " notch");
+    if isempty(f0)
+        error(char("EphysPipelineConfig:Signals" + p + "Notch"), ...
+            '%s notch is ticked but no frequency is given.', p);
+    end
+    bw = cfg.(p + "_NotchBW");
+    bad = f0(f0 - bw/2 <= 0 | f0 + bw/2 >= nyq);
+    if ~isempty(bad)
+        error(char("EphysPipelineConfig:Signals" + p + "Notch"), ...
+            ['%s notch %s Hz with width %g Hz does not fit inside ' ...
+             '(0, %s_Fs / 2 = %g Hz).'], p, mat2str(bad), bw, p, nyq);
+    end
+    s.(p + "_NotchHz") = f0;
+    s.(p + "_NotchBW") = bw;
+end
+end
+
+
+function o = csdEstimatorOptions(cfg)
+%csdEstimatorOptions  deriveSignals' csd option: the estimator's options
+%   (csdOptions' fields) from the section's CSD_<Name>, the list texts
+%   CSD_KRs and CSD_KLambdas as numbers, checked by csdOptions. Its errors
+%   (csdOptions:<Id>) come as EphysPipelineConfig:SignalsCSD_<Id>, with the
+%   message as it was. kCSD-python's folder and Python are machine settings
+%   (kcsdEstimate), never here.
+o = struct();
+for f = string(fieldnames(csdOptions())).'
+    if isfield(cfg, "CSD_" + f)
+        o.(f) = cfg.("CSD_" + f);
+    end
+end
+o.KRs = numberList(cfg.CSD_KRs, "CSD_KRs", "kCSD's R values (mm)", false);
+o.KLambdas = numberList(cfg.CSD_KLambdas, "CSD_KLambdas", "kCSD's lambda values", true);
+try
+    o = csdOptions(o);
+catch ME
+    id = "CSD";
+    if contains(ME.identifier, ":")
+        tail = extractAfter(string(ME.identifier), ":");
+        id = "CSD_" + strrep(tail, ":", "_");
+    end
+    error(char("EphysPipelineConfig:Signals" + id), '%s', ME.message);
+end
+end
+
+
+function v = numberList(txt, field, what, allowZero)
+%numberList  "0.1, 0.2 0.3" -> [0.1 0.2 0.3]: finite numbers above 0 (or
+%   at 0 when ALLOWZERO); "" -> []. Anything else is an error,
+%   EphysPipelineConfig:Signals<FIELD>.
+v = zeros(1, 0);
+if isnumeric(txt)
+    v = reshape(double(txt), 1, []);
+    toks = compose("%g", v);
+else
+    t = strtrim(char(strjoin(string(txt), " ")));
+    if isempty(t); return; end
+    toks = string(regexp(t, '[,;\s]+', 'split'));
+    toks = toks(toks ~= "");
+    v = str2double(toks);
+end
+ok = isfinite(v) & (v > 0 | (allowZero & v == 0));
+if ~all(ok)
+    error(char("EphysPipelineConfig:Signals" + field), ...
+        '%s: cannot use "%s". Give a list of %s numbers, e.g. 0.1, 0.2, 0.4.', ...
+        what, strjoin(toks(~ok), '", "'), ternary(allowZero, "non-negative", "positive"));
+end
+end
+
+
+function out = ternary(cond, a, b)
+if cond; out = a; else; out = b; end
 end
 
 

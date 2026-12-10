@@ -2901,13 +2901,40 @@ excludes are no donors of any interpolation. The `lineNoise` option
 [`removeLineNoise`](#line-noise-removelinenoise), before the reference and
 every signal; the artifact periods are left out of its fits
 (`info.lineNoise`).
+**The CSD.** `dataTypeOut` may hold `"CSD"`, the current source density
+along the probe's columns of sites, and `referenceSignals` and `icaSignals` may
+name it (`icaSignals` does by default, `referenceSignals` does not). Its
+potentials are derived as the LFP is, with their own rate and filters
+(`CSD_Fs`, `CSD_bpLoHi`, `CSD_NotchHz`, `CSD_NotchBW`), in the state of their own
+ICA and reference entries and the artifact periods erased; a channel the step
+interpolates as bad is left out of the estimate, not used (its site stays a
+point, estimated from the good sites by the spline iCSD and kCSD; the delta, step
+and standard iCSD stop with `csdEstimator:BadChannel`). Then one linear estimator per column of the probe
+([`csdEstimator`](CSDEstimate.md#estimating-a-csd-from-a-script); the `csd`
+option holds its options, the fields of `csdOptions`) is applied to the whole
+session (`csdApply`), and the potentials are let go. `Y.CSD` is `[nSamples x
+nPoints]` single, µA/mm³, positive = source, and `info.CSD` holds the potentials'
+rate and filters and the estimator (`labels`, `points`, `columns` with each
+column's matrix `W`; [the fields](file-formats.md#the-csd-infocsd)). The
+columns come from the `probeFile` option, else `ProbeFile`, through
+[`csdColumns`](#probe-layout); the channel remap does not apply to the CSD. A
+dataset whose kept channels give no column (no probe positions, or no shank
+column of 3 or more channels) gets none: `Y.CSD` empty, no `info.CSD`, the
+warning `EphysDataset:deriveSignals:NoCSD`. `[Y, ev, info, csdError] = deriveSignals(...)`
+has an optional fourth output: with it, an error of the CSD's estimate is returned
+(`csdError`, an `MException`; the other signals are made all the same and `Y.CSD`
+is empty), without it the error is raised. `toMat` returns it as `out.csdError`
+and writes the other files; when the CSD's file was the only one to write the
+error is raised. With the CSD not asked for, nothing
+of it is in `info.importOptions`, so a run without it is as it was before.
+
 `intan2matlab` is a thin wrapper around it. The full option list, processing
 order and outputs are documented in [intan2matlab.md](intan2matlab.md).
 
 **`out = toMat(Name=Value)`** runs `deriveSignals` and saves `Y`, `events`,
 `info` and a `conversion` provenance struct to one MAT-file, or
 with `SeparateFiles=true` to one MAT-file per signal type,
-`<File without .mat>_<TYPE>.mat` (names from `EphysDataset.signalFiles`). Each
+`<File without .mat>_<TYPE>.mat` (names from `EphysDataset.signalFiles`; `TYPE` is one of `DatasetOutputs.SignalTypes`: `LFP`, `MUA`, `SPIKE`, `AUX`, `CSD`; `AUX` and `CSD` files are written only when the recording has aux inputs, or the probe gives a column). Each
 per-type file has the same variables, with `Y` / `info` holding only its signal.
 Every file carries `info.artifacts`, so whatever reads one signal knows which
 of its rows the erased periods cover.
@@ -2993,7 +3020,9 @@ schema validation and the NWB best practices. The file is written as
 `~<name>.partial.nwb` and renamed when complete. The finished file is then
 **reopened with pynwb and its units compared with the staged arrays**: the
 number of units, the number of spike times and a SHA-256 of the spike times
-(the bytes MATLAB staged against the bytes in the file). `out.verified` is
+(the bytes MATLAB staged against the bytes in the file), and with a CSD its
+data (shape and a SHA-256 of the float32 samples), rate, unit, conversion and
+point table. `out.verified` is
 `"verified"` (`out.verifiedMessage` says what matched), or `"unchecked"` with
 the warning `EphysDataset:exportNWB:Unchecked` when the file could not be read
 back here (an installation without pynwb's reader; the export itself is not
@@ -3010,6 +3039,8 @@ The file holds:
 | `electrodes` | one row per amplifier channel the signals or units use, in recording order: the electrode group of its shank (`shank<k>`; `unmapped` off the probe; `electrodes` without a probe), `rel_x` / `rel_y` (µm on the probe, with a probe), `channel_name`, `recording_channel` (1-based), `interpolated` (a bad channel the Signals step replaced); `location` from `Metadata.Location`, else `"unknown"` |
 | `processing/ecephys` | `LFP` (an `LFP` container), `MUA` and `SPIKE` (each a `FilteredEphys`): `ElectricalSeries` of the extract's float32 µV as they are, `conversion` 1e-6 (volts), the signal's `rate`, `starting_time` 0; `filtering` lists the `importOptions` that made it, exactly |
 | `acquisition/AUX` | the accelerometer inputs, volts |
+| `processing/ecephys/CSD` | the current source density, when the extract holds one (`Y.CSD`; an older extract without it exports as before). It is no voltage at an electrode, so no `ElectricalSeries` and no 1e-6: a `TimeSeries` of the extract's float32 samples as they are, one column per point, in µA/mm³ (positive = source), with `unit` `A/m^3` and `conversion` 1e3 (1 µA/mm³ = 1e3 A/m³), the CSD's `rate` and `starting_time` 0. Its `description` says how it was made (the method, layout and grid, with the step each column used, the potentials' rate, filter and reference, and which points were estimated without a bad channel's potentials: model estimates, not measurements) and its `comments` hold the same as JSON, with the CSD options, the columns (each with its `bad` channels) and kCSD's R and lambda |
+| `processing/ecephys/CSD_points` | the CSD's points, a table with a row per column of `CSD`: `label`, `column` (1-based index of the CSD column), `shank`, `x_um`, `y_um` (the electrodes' `rel_x` / `rel_y` frame), `depth_mm` (below the top site of the point's column) and `electrode` (the 0-based row of the electrodes table at the point; -1 between electrodes, as for every point of the step grid). On the sites grid the channels under the points are in `electrodes` too |
 | `units` | spike times (s), `id` = the cluster id, `electrodes` = the peak channel, `class`, `sort_label` (the phy / Kilosort label), `label`, `channel_name`, `peak_channel`, `shank`, `x_um` / `y_um`, `amplitude`, `contam_pct` and, with `UnitQuality`, the quality metrics under SpikeInterface's names (`firing_rate`, `isi_violations_ratio`, ...); `resolution` 1/Fs |
 | `trials` | the paired Epsych2 trials of the behavior file: `start_time` / `stop_time` from `TrialOnset` / `TrialOffset`, plus every column with one number, logical or text per trial; trials without a paired interval are left out (`out.nTrialsLeftOut`), columns of other shapes are listed in `out.trialColumnsLeftOut` |
 | `intervals/<line>` | each digital line's pulses (`TimeIntervals`) |
@@ -3029,7 +3060,7 @@ violation, so give them in `Metadata`.
 | --- | --- | --- |
 | `File` | `<outputFolder>/<Name>.nwb` | |
 | `Extract` | `""` | `<outputFolder>/<Name>_extract.mat`, else the `<Name>_extract_<TYPE>.mat` files present; other extract file(s) (several are merged; with `Signals`, the per-type files of other signals are not read), or a `toMat`-shaped struct (`Y`, `events`, `info`) |
-| `Signals` | all present | subset of `["LFP" "MUA" "SPIKE" "AUX"]` |
+| `Signals` | all present | subset of `["LFP" "MUA" "SPIKE" "AUX" "CSD"]`. `"CSD"` named with other signals, for an extract that holds none, is left out with the warning `EphysDataset:exportNWB:NoCSD`; named alone, it is an error |
 | `Units` | the associated sorted units | a units struct, or `false` |
 | `Groups` | `["good" "mua"]` | phy labels kept when reading units |
 | `UnitQuality` | `true` | the units carry their [quality metrics](#unit-quality-metrics); a failure warns (`EphysDataset:exportNWB:NoUnitQuality`) and the units are written without them |
@@ -3053,7 +3084,7 @@ violation, so give them in `Metadata`.
 `ERROR`, `PYNWB_VALIDATION` or `CRITICAL` warn
 (`EphysDataset:exportNWB:Inspector`). Errors: `EphysDataset:exportNWB:Exists`,
 `:NoPython`, `:ScriptMissing`, `:NoStartTime`, `:BadTimeZone`,
-`:NoBehavior`, `:Python` (the driver's message).
+`:NoBehavior`, `:BadCSD` (the extract's CSD has no table of its points: run the Signals step again), `:Python` (the driver's message).
 
 ```matlab
 out = ds.exportNWB(PythonExe="C:\miniconda3\envs\nwb\python.exe", Metadata=struct( ...
@@ -3454,6 +3485,21 @@ channel is off it and `order` is `1:nChan`. The file is read on every call. The 
 to draw its lanes in probe order (a dataset without a probe on the config's
 default probe), and `deriveSignals` to place the bad channels it
 interpolates.
+
+```matlab
+[C, why] = ds.csdColumns(ProbeFile=f, Channels=1:32, Options=struct('Columns', "auto"));
+```
+
+`csdColumns` is the probe's laminar columns for a set of the recording's channels
+(`[]` = every channel), from the probe file alone: the columns a current source density of
+the dataset would be estimated along (`laminarColumns`: each shank's sites from the top down,
+a column needing 3 or more channels with positions; `Options.Layout` `"2d"` takes one
+column per shank and `Options.Columns` `"auto"`, `"separate"` or `"merged"` sets what a
+shank with several x positions makes). `C` is empty when the dataset can have no CSD, and
+`why` says so in words: no probe file, a probe file that is not there, a probe that places
+none of the channels, or no shank with a column of 3 or more (of the `Channels` given). `deriveSignals`
+asks it before the read, with the channels it keeps, and the Signals step's plan, with the channels the run
+keeps, for each dataset whose `_CSD` file is missing or there (`skip: no probe column for CSD`).
 
 #### Channels disabled at acquisition
 

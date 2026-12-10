@@ -1,7 +1,8 @@
 function onTabChanged(obj)
 %onTabChanged  Refresh the tab strip, the status hint and per-tab previews on tab change.
 %   A tab shown for the first time is laid out now (revealTab: the startup
-%   leaves the tabs it does not show hidden).
+%   leaves the tabs it does not show hidden). The Probe tab reads its probe
+%   folder again (refreshProbeList), keeping the probe selected.
 revealTab(obj, obj.Tabs.SelectedTab);
 obj.syncTabStrip();
 obj.clearFlowHighlight();   % a control marked by a Diagram click stays marked only while its tab is shown
@@ -18,6 +19,7 @@ switch obj.Tabs.SelectedTab
         msg = "Trials: Load a dataset, check how its Epsych2 trials pair with the trial line, edit if needed, then Approve.";
     case obj.TabProbe
         msg = "Probe: pick a probe .json and assign it; exclusions are saved per dataset.";
+        obj.refreshProbeList();   % a probe saved since (a channel mapper opened on its own, by hand) is listed
     case obj.TabArtifacts
         msg = "Artifacts: tune the detector and preview what would be silenced; Manual periods... to mark periods on the plot.";
         obj.refreshManualArtifactsTable();
@@ -29,7 +31,7 @@ switch obj.Tabs.SelectedTab
         msg = "Sorting: " + EphysDataset.sorterLabel(obj.Config.Sorting.Sorter) + " settings; Run this step or the whole pipeline.";
         obj.refreshSortingLabel();
     case obj.TabSignals
-        msg = "Signals: derive LFP / MUA / SPIKE / AUX for the selected datasets.";
+        msg = "Signals: derive LFP / MUA / SPIKE / AUX / CSD for the selected datasets.";
         obj.refreshStepPlan("signals");
     case obj.TabSpikes
         msg = "Spikes: threshold detection and/or sorted units per dataset.";

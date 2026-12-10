@@ -30,6 +30,9 @@ function tf = onArtViewInput(obj, kind, evt)
 %                                  back to the view shown before it (its
 %                                  UserData; ICA removed at first), while
 %                                  the list is on
+%     h .......................... hide the controls above the plot, or show
+%                                  them again (showPlotControls), with or
+%                                  without a window drawn
 %     escape ..................... Mark artifacts / Measure off (anywhere)
 %   Dragging pans too (the axes' own pan, along time only). The voltage
 %   scale is ArtView.gain, a factor on the Scale fit kept from one artifact
@@ -112,6 +115,11 @@ switch kind
         end
         if string(evt.Key) == "escape" && obj.ArtView.mark.on
             tf = setMarking(obj, false);
+            return
+        end
+        if string(evt.Key) == "h" && isempty(evt.Modifier) && overAxes(obj, obj.ArtViewAxes)
+            obj.showPlotControls("artifacts");   % with or without a window drawn
+            tf = true;
             return
         end
 end

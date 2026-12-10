@@ -16,7 +16,8 @@ The file is built with pynwb, written as "~<name>.partial.nwb" next to the
 target, checked with nwbinspector (which also runs pynwb's validation) and
 then renamed into place. The finished file is reopened with pynwb and its
 units compared with the staged arrays: the number of units, of spike times,
-and a SHA-256 of the spike times. nwb_status.json in the staging folder says
+and a SHA-256 of the spike times; with a CSD, also its shape, a SHA-256 of
+its float32 samples, unit, rate, conversion and point table. nwb_status.json in the staging folder says
 how it went:
   {"state": "done", "file", "inspector": [messages], "verified": {...},
    "versions": {...}}
@@ -28,6 +29,10 @@ and the script prints NWB_EXPORT_DONE or NWB_EXPORT_ERROR as its last line.
 Nothing is converted here: signals keep their dtype and are scaled by the
 conversion given (microvolts x 1e-6 = volts), and times are written as
 given (MATLAB has already put them on the clock of the signals).
+A signal of kind "csd" (current source density) is no voltage at an
+electrode: it is a TimeSeries in the unit given (A/m^3, conversion 1e3 from
+the stored uA/mm^3) in processing/ecephys, with the table of its points
+(DynamicTable CSD_points) beside it.
 """
 import hashlib
 import json
@@ -68,6 +73,26 @@ def text(x):
         return x or None
     x = str(x)
     return x or None
+
+
+def point_table(name, pts, arrays):
+    """The CSD's points as a DynamicTable: one row per column of the CSD series, in its order."""
+    from hdmf.common import DynamicTable
+    table = DynamicTable(name=name, description=pts["description"])
+    cols = as_list(pts["columns"])
+    for c in cols:
+        table.add_column(name=c["name"], description=c["description"])
+    for k in range(int(pts["count"])):
+        row = {}
+        for c in cols:
+            if c["kind"] == "text":
+                row[c["name"]] = as_list(c["values"])[k]
+            elif c["kind"] == "int":
+                row[c["name"]] = int(np.atleast_1d(arrays[c["key"]])[k])
+            else:
+                row[c["name"]] = float(np.atleast_1d(arrays[c["key"]])[k])
+        table.add_row(**row)
+    return table
 
 
 def build(st, folder, arrays):
@@ -153,14 +178,24 @@ def build(st, folder, arrays):
                             conversion=conversion, description=sig["description"], comments=sig.get("comments", ""))
             nwb.add_acquisition(ts)
             continue
+        if "ecephys" not in modules:
+            modules["ecephys"] = nwb.create_processing_module(
+                name="ecephys", description="Signals derived from the wideband recording (ephys_analysis Signals step)")
+        if sig["kind"] == "csd":
+            # Not a voltage at an electrode: a TimeSeries in its own unit (an ElectricalSeries is
+            # volts), with the table of its points beside it in the same module.
+            ts = TimeSeries(name=name, data=io_data, unit=sig["unit"], rate=rate, starting_time=0.0,
+                            conversion=conversion, description=sig["description"], comments=sig.get("comments", ""))
+            modules["ecephys"].add(ts)
+            pts = sig.get("points")
+            if pts:
+                modules["ecephys"].add(point_table(name + "_points", pts, arrays))
+            continue
         rows = [int(v) for v in np.atleast_1d(arrays[sig["electrodes_key"]])]
         region = nwb.create_electrode_table_region(region=rows, description=name + ": the electrode of each column")
         es = ElectricalSeries(name=name, data=io_data, electrodes=region, rate=rate, starting_time=0.0,
                               conversion=conversion, filtering=text(sig.get("filtering")),
                               description=sig["description"], comments=sig.get("comments", ""))
-        if "ecephys" not in modules:
-            modules["ecephys"] = nwb.create_processing_module(
-                name="ecephys", description="Signals derived from the wideband recording (ephys_analysis Signals step)")
         # the container joins the file before the series does, so the series' link to the
         # electrodes table is made inside one file
         box = LFP(name="LFP") if sig["kind"] == "lfp" else FilteredEphys(name=name)
@@ -292,8 +327,109 @@ def compare_units(expected, n_units, times):
     return problems
 
 
-def verify(path, expected):
-    """Reopen the finished file with pynwb and compare its units with the staged ones.
+CSD_CHUNK = 65536   # samples hashed at a time
+
+
+def chunk_digest(blocks):
+    """SHA-256 of float32 sample blocks (samples x points) as little-endian bytes, in order."""
+    h = hashlib.sha256()
+    for b in blocks:
+        h.update(np.ascontiguousarray(b, dtype="<f4").tobytes())
+    return h.hexdigest()
+
+
+def point_columns(pts, arrays):
+    """The staged point table's columns by name: text as lists, numbers as float arrays (None without a table)."""
+    if not pts:
+        return None
+    out = {}
+    for c in as_list(pts["columns"]):
+        if c["kind"] == "text":
+            out[c["name"]] = [str(v) for v in as_list(c["values"])]
+        else:
+            out[c["name"]] = np.atleast_1d(arrays[c["key"]]).astype("f8")
+    return out
+
+
+def staged_csd(st, folder, arrays):
+    """What the finished file must hold of the CSD, from the staged arrays: None without one.
+
+    shape (samples, points), the SHA-256 of its float32 samples, unit, rate, conversion and the point
+    table's columns. Called while the staging archive is open."""
+    for sig in as_list(st.get("signals")):
+        if sig.get("kind") != "csd":
+            continue
+        data = np.load(os.path.join(folder, sig["file"]), mmap_mode="r")   # (points, samples)
+        n_c, n_t = data.shape
+        digest = chunk_digest(data[:, a:a + CSD_CHUNK].T for a in range(0, n_t, CSD_CHUNK))
+        return {"shape": [int(n_t), int(n_c)], "sha256": digest, "unit": sig["unit"],
+                "rate": float(arrays[sig["rate_key"]]), "conversion": float(arrays[sig["conversion_key"]]),
+                "points": point_columns(sig.get("points"), arrays)}
+    return None
+
+
+def read_csd(nwb):
+    """The CSD as the finished file holds it (same keys as staged_csd's answer); None without one.
+
+    Called while the file is open."""
+    if "ecephys" not in nwb.processing:
+        return None
+    mod = nwb.processing["ecephys"]
+    ts = mod.data_interfaces.get("CSD")
+    if ts is None:
+        return None
+    data = ts.data
+    n_t, n_c = data.shape
+    digest = chunk_digest(data[a:a + CSD_CHUNK] for a in range(0, n_t, CSD_CHUNK))
+    table = mod.data_interfaces.get("CSD_points")
+    points = None
+    if table is not None:
+        points = {}
+        for name in table.colnames:
+            col = table[name][:]
+            if len(col) and isinstance(col[0], str):
+                points[name] = [str(v) for v in col]
+            else:
+                points[name] = np.asarray(col, dtype="f8")
+    return {"shape": [int(n_t), int(n_c)], "sha256": digest, "unit": ts.unit, "rate": float(ts.rate),
+            "conversion": float(ts.conversion), "points": points}
+
+
+def compare_csd(expected, got):
+    """The mismatches between the staged CSD and the file's ([] = equal).
+
+    Both are staged_csd's / read_csd's answers: None for no CSD."""
+    if expected is None:
+        return [] if got is None else ["the file holds a CSD, none was staged"]
+    if got is None:
+        return ["the file holds no CSD"]
+    problems = []
+    if got["shape"] != expected["shape"]:
+        problems.append("CSD of %s samples x points in the file, %s staged" % (got["shape"], expected["shape"]))
+    elif got["sha256"] != expected["sha256"]:
+        problems.append("the CSD samples in the file differ from the staged ones")
+    for key in ("unit", "rate", "conversion"):
+        if got[key] != expected[key]:
+            problems.append("CSD %s %r in the file, %r staged" % (key, got[key], expected[key]))
+    ep, gp = expected["points"], got["points"]
+    if ep is None or gp is None:
+        if ep is not gp:
+            problems.append("the CSD point table is %s" % ("missing in the file" if gp is None else "not staged"))
+    else:
+        for name, want in ep.items():
+            have = gp.get(name)
+            if have is None:
+                problems.append("CSD_points has no column %s" % name)
+            elif isinstance(want, list):
+                if list(have) != want:
+                    problems.append("CSD_points column %s differs from the staged one" % name)
+            elif not np.array_equal(np.asarray(have, dtype="f8"), want, equal_nan=True):
+                problems.append("CSD_points column %s differs from the staged one" % name)
+    return problems
+
+
+def verify(path, expected, expected_csd=None):
+    """Reopen the finished file with pynwb and compare its units, and its CSD, with the staged ones.
 
     Returns {"state": "verified" | "mismatch" | "unchecked", "message", "units", "spikes", "sha256"}.
     "unchecked" says the file could not be read back here (no pynwb read path, an unreadable file):
@@ -309,10 +445,11 @@ def verify(path, expected):
                 times = np.concatenate([np.asarray(units.get_unit_spike_times(i), dtype="<f8") for i in range(n_units)])
             else:
                 times = np.zeros(0, dtype="<f8")
+            got_csd = read_csd(nwb)
         out["units"] = int(n_units)
         out["spikes"] = int(times.size)
         out["sha256"] = times_digest(times)
-        problems = compare_units(expected, n_units, times)
+        problems = compare_units(expected, n_units, times) + compare_csd(expected_csd, got_csd)
         if problems:
             out["state"] = "mismatch"
             out["message"] = "; ".join(problems)
@@ -320,6 +457,9 @@ def verify(path, expected):
             out["state"] = "verified"
             out["message"] = ("%d units, %d spike times and their checksum equal the staged ones" % (n_units, times.size)
                               if expected is not None else "reopened with pynwb; no units staged")
+            if expected_csd is not None:
+                out["message"] += ("; CSD of %d samples x %d points (samples by checksum, unit, rate, conversion "
+                                   "and point table) equal the staged one" % tuple(expected_csd["shape"]))
     except Exception as e:  # noqa: BLE001 - a check that cannot run is reported, never fatal
         out["state"] = "unchecked"
         out["message"] = "could not read the file back: %s: %s" % (type(e).__name__, e)
@@ -342,11 +482,12 @@ def main(stage_path):
         if os.path.exists(partial):
             os.remove(partial)
         with np.load(os.path.join(folder, "stage.npz"), allow_pickle=False) as arrays:
-            expected, expected_error = None, ""
+            expected, expected_csd, expected_error = None, None, ""
             try:
                 expected = staged_units(st, arrays)
+                expected_csd = staged_csd(st, folder, arrays)
             except Exception as e:  # noqa: BLE001 - the check is reported unchecked below; the export goes on
-                expected_error = "could not summarize the staged units: %s: %s" % (type(e).__name__, e)
+                expected_error = "could not summarize the staged units or CSD: %s: %s" % (type(e).__name__, e)
             nwb = build(st, folder, arrays)
             with NWBHDF5IO(partial, "w") as io:
                 io.write(nwb)
@@ -362,7 +503,7 @@ def main(stage_path):
         if expected_error:
             verified = {"state": "unchecked", "message": expected_error, "units": None, "spikes": None, "sha256": None}
         else:
-            verified = verify(target, expected)
+            verified = verify(target, expected, expected_csd)
         status = {"state": "done", "file": target, "inspector": messages, "verified": verified,
                   "versions": versions()}
         with open(status_path, "w", encoding="utf-8") as f:

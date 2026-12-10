@@ -107,7 +107,8 @@ the headstage's inputs (Intan `in0..in31`) and the order the recording stores
 the channels in. **Probe tab → Map channels...** (`ChannelMapperApp`)
 composes that chain from the hardware bank in
 [`pipeline/hardware`](../hardware/README.md). It shows each site's path, and
-**Export Kilosort4 probe .json...** writes the probe map into this folder
+**Save to probe folder** writes the probe map into the pipeline app's probe
+folder (this one by default; **Export Kilosort4 probe .json...** anywhere)
 with a `<probe>.chanmap.json` sidecar that records the chain it came from
 (format in
 [file-formats.md](../../documentation/file-formats.md#channel-map-sidecar-probechanmapjson)).

@@ -39,6 +39,12 @@ classdef ChronuxDataset < handle
     %                              (SignalOptions is forwarded to it)
     %     "AUX"                    the auxiliary (accelerometer) inputs, in
     %                              VOLTS at their own rate, when recorded
+    %     "CSD"                    the current source density along the
+    %                              probe's columns (deriveSignals with
+    %                              dataTypeOut "CSD"; SignalOptions.csd its
+    %                              estimator's options), uA/mm^3, a column per
+    %                              point it was estimated at (ChannelLabels
+    %                              info.CSD.labels), when the probe gives one
     %     "RAW"                    broadband amplifier data at the recording
     %                              rate, through EphysDataset.readData
     %
@@ -59,7 +65,8 @@ classdef ChronuxDataset < handle
     %
     %   Units, time base and conventions
     %   --------------------------------
-    %   - Continuous data is in microvolts, sample k is at t = (k-1)/Fs seconds,
+    %   - Continuous data is in microvolts (AUX volts, the CSD uA/mm^3), sample
+    %     k is at t = (k-1)/Fs seconds,
     %     recording-relative (the first sample of the first file is t = 0). This
     %     is the convention of EphysDataset.readData's t vector, and a derived
     %     signal (LFP, MUA) starts on the same t = 0 at its own rate.
@@ -95,9 +102,11 @@ classdef ChronuxDataset < handle
     properties
         % Which continuous signal this connector serves. "LFP"/"MUA"/"SPIKE"
         % are derived with EphysDataset.deriveSignals; "AUX" is the aux
-        % (accelerometer) inputs in volts; "RAW" is the broadband amplifier
+        % (accelerometer) inputs in volts; "CSD" the current source density
+        % (uA/mm^3, a column per point: deriveSignals with dataTypeOut "CSD");
+        % "RAW" is the broadband amplifier
         % data at the recording rate (EphysDataset.readData).
-        Signal (1,1) string {mustBeMember(Signal, ["LFP","MUA","SPIKE","AUX","RAW"])} = "LFP"
+        Signal (1,1) string {mustBeMember(Signal, ["LFP","MUA","SPIKE","AUX","CSD","RAW"])} = "LFP"
 
         % Options forwarded to EphysDataset.deriveSignals when the signal is
         % loaded (LFP_Fs, LFP_bpLoHi, MUA_bpLoHi, keepAmpChannels, labelField,
@@ -127,7 +136,7 @@ classdef ChronuxDataset < handle
         SourceFile (1,1) string = ""         % .mat path (SourceType "mat")
         SourceStruct struct = struct()       % toMat-shaped struct (SourceType "struct")
 
-        Data          = []                   % [nSamples x nChan], microvolts
+        Data          = []                   % [nSamples x nChan], microvolts (AUX: volts; CSD: uA/mm^3, a column per point)
         Fs (1,1) double = NaN                % sample rate of Data (Hz)
         ChannelLabels (1,:) string = string.empty(1,0)
         Events        struct = struct()      % dig-in lines -> [k x 2] [t_on t_off]
@@ -214,7 +223,7 @@ classdef ChronuxDataset < handle
                 obj.SourceType = "matrix";
                 obj.Loaded     = true;
                 obj.Info       = struct('source', "matrix", 'fs', opts.Fs, ...
-                    'signal', obj.Signal, 'units', "microvolts (assumed)");
+                    'signal', obj.Signal, 'units', matrixUnits(obj.Signal));
             elseif isstring(source) || ischar(source)
                 src = string(source);
                 if ~isscalar(src)
@@ -632,4 +641,12 @@ classdef ChronuxDataset < handle
             end
         end
     end
+end
+
+
+function u = matrixUnits(signal)
+%matrixUnits  The units a matrix source is taken to be in: microvolts, the CSD's uA/mm^3 for Signal "CSD".
+%   (AUX stays "microvolts (assumed)", as it was: pass a volts matrix as Signal "AUX" knowingly.)
+u = "microvolts (assumed)";
+if signal == "CSD"; u = "uA/mm^3"; end
 end

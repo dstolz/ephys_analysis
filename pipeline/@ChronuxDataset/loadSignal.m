@@ -8,7 +8,7 @@ function loadSignal(obj, opts)
 %
 %   What is read, by source
 %   -----------------------
-%     EphysDataset, Signal "LFP"/"MUA"/"SPIKE"/"AUX"
+%     EphysDataset, Signal "LFP"/"MUA"/"SPIKE"/"AUX"/"CSD"
 %         EphysDataset.deriveSignals(SignalOptions..., dataTypeOut=Signal).
 %         Data is that signal (single, microvolts), Fs its derived rate,
 %         ChannelLabels info.labels, Events the digital-input events.
@@ -24,6 +24,11 @@ function loadSignal(obj, opts)
 %     EphysDataset, Signal "AUX"
 %         The same, with the aux (accelerometer) inputs: volts at the aux
 %         rate, ChannelLabels info.AUX.labels; an error when none were recorded.
+%     EphysDataset, Signal "CSD"
+%         The same, with the current source density (SignalOptions.csd its
+%         estimator's options, as deriveSignals takes them): uA/mm^3 at
+%         CSD_Fs, a column per point, ChannelLabels info.CSD.labels; an error
+%         when the probe gives no column (no CSD was made).
 %     .mat written by EphysDataset.toMat, or a toMat-shaped struct
 %         Variables Y, events and info; Data is Y.(Signal), which must have
 %         been requested in that conversion's dataTypeOut. "RAW" is not stored
@@ -221,7 +226,8 @@ end
 
 function [labels, units] = signalLabelsUnits(info, sig)
 %signalLabelsUnits  Channel labels and units of one derived signal.
-%   AUX carries its own labels and units ("volts"); the amplifier-derived
+%   AUX carries its own labels and units ("volts"), the CSD its points' labels
+%   and "uA/mm^3" (info.CSD.labels, .units); the amplifier-derived
 %   signals use info.labels and are microvolts.
 labels = string.empty(1, 0);
 units  = "microvolts";

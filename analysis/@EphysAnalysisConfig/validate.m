@@ -62,8 +62,12 @@ function issues = validate(obj, opts)
 %               and signals, never on heatmap / probemap / corrmap but a
 %               heat map of trials' spike layer; AUX
 %               cannot follow a unit; a warning for a signal following
-%               another signal's channel), aggregate ("magnitude" only
-%               where aggregates() offers it, on a fixed layer), maxUnits (a
+%               another signal's channel, and for a CSD layer following a
+%               unit or a channel, or a layer following a CSD point: by
+%               recording channel, which only a CSD estimated at the sites
+%               has), aggregate ("magnitude" only
+%               where aggregates() offers it, on a fixed layer; never on
+%               a CSD layer, with its own message), maxUnits (a
 %               warning above 8 units drawn each in a raster / PSTH /
 %               rate / tuning panel),
 %               channels, events layers only on time panels, a train only
@@ -93,7 +97,8 @@ function issues = validate(obj, opts)
 %               groups), a PSTH's smoothLine.smoothSec (>= 0), continuous
 %               statistic / transform / errorType and its
 %               toolbox, trials (off / faint / only) and
-%               maxTrials (whole, >= 1), heatmap rows (items / trials:
+%               maxTrials (whole, >= 1), a warning for continuous layers in
+%               different units (an LFP and a CSD), heatmap rows (items / trials:
 %               one unit's epochs -- a spike or train layer, following
 %               the observation or fixed to one unit, no auROC baseline,
 %               the raster sort --), order ("modulation" only
@@ -564,6 +569,9 @@ for k = 1:numel(obj.Figures)
                     add("Figures", l0 + ".binding", "error", A + " draws fixed layers: bind the layer to fixed units or channels.");
                 elseif kind == "unit" && L.source == "AUX"
                     add("Figures", l0 + ".binding", "error", "AUX has no recording channel to follow the observed unit's: bind it to fixed channels.");
+                elseif kind == "unit" && L.source == "CSD"
+                    add("Figures", l0 + ".source", "warning", "This CSD layer follows the observed unit's channel: it draws the CSD " + ...
+                        "point at that channel's site, which only a CSD estimated at the sites has (else the layer is skipped).");
                 elseif kind == "channel" && ismember(L.source, EphysAnalysisConfig.SignalSources) && L.source ~= ob.data
                     % as figureLayerItems resolves it: AUX records no amplifier channel, either way
                     if L.source == "AUX"
@@ -571,6 +579,10 @@ for k = 1:numel(obj.Figures)
                     elseif ob.data == "AUX"
                         add("Figures", l0 + ".binding", "error", "The observed AUX channel has no recording channel for " + ...
                             L.source + " to follow.");
+                    elseif L.source == "CSD" || ob.data == "CSD"   % by recording channel: a CSD point at a site has its site's
+                        add("Figures", l0 + ".source", "warning", "This " + L.source + " layer follows a " + ob.data + ...
+                            " channel by its recording channel: a CSD point has one only when the CSD was estimated at the " + ...
+                            "sites (else the layer is skipped).");
                     else
                         add("Figures", l0 + ".source", "warning", "This " + L.source + " layer follows a " + ob.data + " channel: it takes the " + ...
                             "observed channel's number in its own extract.");
@@ -580,6 +592,9 @@ for k = 1:numel(obj.Figures)
             if ~ismember(L.aggregate, ["each" "mean" "magnitude"])
                 add("Figures", l0 + ".aggregate", "error", "A layer's aggregate is each (a trace or block per item), mean " + ...
                     "or magnitude (a spectral panel's signal channels as one).");
+            elseif L.aggregate == "magnitude" && L.source == "CSD" && ismember("magnitude", EphysAnalysisConfig.aggregates(pj.type, "LFP"))
+                add("Figures", l0 + ".aggregate", "error", "The magnitude aggregate (the channels' vector magnitude, an " + ...
+                    "accelerometer's axes as one) has no meaning for the CSD's points: draw them each.");
             elseif L.aggregate == "magnitude" && ~ismember("magnitude", EphysAnalysisConfig.aggregates(pj.type, L.source))
                 add("Figures", l0 + ".aggregate", "error", "The magnitude aggregate (the channels' vector magnitude) is for a " + ...
                     "signal layer (LFP, MUA, SPIKE, AUX) of a spectrum, spectrogram or coherence panel.");
@@ -717,6 +732,20 @@ for k = 1:numel(obj.Figures)
                 end
                 if ~ismember(op.transform, EphysAnalysisConfig.AuxTransforms)
                     add("Figures", o0 + ".transform", "error", "The transform is one of " + strjoin(EphysAnalysisConfig.AuxTransforms, ", ") + ".");
+                elseif op.transform == "magnitude" && ~isempty(pj.layers) && any([pj.layers.enabled] & [pj.layers.source] == "CSD")
+                    add("Figures", o0 + ".transform", "error", "The magnitude transform (the channels' vector magnitude, an " + ...
+                        "accelerometer's axes as one) has no meaning for the CSD's points: pick none or rectify, or draw the CSD in another panel.");
+                end
+                if ~isempty(pj.layers)   % layers in different units (an LFP and a CSD): one axis cannot state one unit or one scale
+                    hOn = pj.layers([pj.layers.enabled] & ismember([pj.layers.source], EphysAnalysisConfig.SignalSources));
+                    hU = dictionary(["LFP" "MUA" "SPIKE" "AUX" "CSD"], ["µV" "µV" "µV" "V" "µA/mm³"]);
+                    hSrcU = reshape(unique(string([hOn.source]), 'stable'), 1, []);
+                    if numel(unique(hU(hSrcU))) > 1
+                        add("Figures", p0 + ".layers", "warning", "This panel draws layers in different units (" + ...
+                            strjoin(hSrcU + " in " + hU(hSrcU), ", ") + "): overlaid they share one axis that can state no " + ...
+                            "unit (""Amplitude (mixed units)""). Draw each unit in a panel of its own, or stack the panel by " + ...
+                            "items (each row on its own scale, named with its unit).");
+                    end
                 end
                 if ~ismember(op.errorType, EphysAnalysisConfig.AuxErrorTypes)
                     add("Figures", o0 + ".errorType", "error", "The errorType is one of " + strjoin(EphysAnalysisConfig.AuxErrorTypes, ", ") + ...
@@ -1323,7 +1352,7 @@ issues = table(Section, Field, Severity, Message);
             case "spectrogram"
                 if ~isempty(hL) && ~any(ismember(hSrc, [EphysAnalysisConfig.SignalSources EphysAnalysisConfig.SpikeSources]))
                     add("Figures", hP0 + ".layers", "error", "A spectrogram draws a signal or spike layer (LFP, MUA, SPIKE, " + ...
-                        "AUX, units or detected).");
+                        "AUX, CSD, units or detected).");
                 end
             case "itpc"   % (its layers' sources and their number: every type's checks, MultiLayer false)
                 if ~isempty(hWin) && isfield(hOp, 'overTime') && isequal(hOp.overTime, true) && numel(hOp.movingwin) == 2 ...
@@ -1387,7 +1416,7 @@ issues = table(Section, Field, Severity, Message);
         hSig = reshape(unique(hSrc(ismember(hSrc, EphysAnalysisConfig.SignalSources)), 'stable'), 1, []);   % a row (for loops over columns: a 0x1 would run once)
         if ~isempty(hL) && isempty(hSig)
             add("Figures", hO0 + ".filter", "warning", "The panel's filter (" + SignalFilter.describe(hF, Short=true) + ...
-                ") filters signal layers (LFP, MUA, SPIKE, AUX); this panel draws none, so nothing is filtered.");
+                ") filters signal layers (LFP, MUA, SPIKE, AUX, CSD); this panel draws none, so nothing is filtered.");
         end
         for hS = hSig
             checkFilterRate(hF, hS, "Figures", hO0 + ".filter.cutoff");

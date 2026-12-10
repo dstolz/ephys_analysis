@@ -73,9 +73,12 @@ classdef CopySchedule
     %     EpsychRoot, DestRoot
     %     RecordingRoots    roots of the recording folders (string array, or one
     %                       string of them separated by semicolons); the folder
-    %                       names are matched with findCopySessions' default
-    %                       NamePatterns (Intan RHX, Open Ephys GUI and TDT
-    %                       Synapse blocks)
+    %                       names are matched with NamePattern, then with
+    %                       findCopySessions' default NamePatterns (Intan RHX,
+    %                       Open Ephys GUI and TDT Synapse blocks)
+    %     NamePattern       the project's name pattern (Project.NamePattern),
+    %                       as findCopySessions' NamePattern; the app saves the
+    %                       Project tab's (default "": the defaults only)
     %     MaxLeadMin, MaxLagMin, MarginSec, MinDurationMin
     %                       pairing, as findCopySessions (minutes / seconds)
     %     Verify            "size" (default) | "hash"
@@ -314,6 +317,7 @@ classdef CopySchedule
                 'EpsychRoot', "S:/RIG3_Backup_2025/epsych_files/Data", ...
                 'RecordingRoots', "S:/RIG3_Backup_2025/intan_files/Data", ...
                 'DestRoot', "D:/EPHYS", ...
+                'NamePattern', "", ...
                 'MaxLeadMin', 10, 'MaxLagMin', 2, 'MarginSec', 30, 'MinDurationMin', 2, ...
                 'Verify', "size", 'IfExists', "resume", 'IncludeUnpaired', false, ...
                 'EveryMin', 60, 'LookBackDays', 3, 'QuietMin', 15, 'RunWhen', "signed_in", ...
@@ -352,6 +356,7 @@ classdef CopySchedule
             if isempty(s.RecordingRoots)
                 error('CopySchedule:BadSettings', 'RecordingRoots must name at least one folder.');
             end
+            s.NamePattern = strtrim(strjoin(string(s.NamePattern), ""));
             s.MaxLeadMin = number(s.MaxLeadMin, "MaxLeadMin", 0, Inf, false);
             s.MaxLagMin = number(s.MaxLagMin, "MaxLagMin", 0, Inf, false);
             s.MarginSec = number(s.MarginSec, "MarginSec", 0, Inf, false);
@@ -425,7 +430,7 @@ classdef CopySchedule
             end
             try
                 found = findCopySessions(s.Subjects, [day0 day1], EpsychRoot=s.EpsychRoot, RecordingRoots=s.RecordingRoots, ...
-                    DestRoot=s.DestRoot, MaxLeadTime=minutes(s.MaxLeadMin), MaxLagTime=minutes(s.MaxLagMin), ...
+                    DestRoot=s.DestRoot, NamePattern=s.NamePattern, MaxLeadTime=minutes(s.MaxLeadMin), MaxLagTime=minutes(s.MaxLagMin), ...
                     AmbiguityMargin=seconds(s.MarginSec), MinRecordingDuration=minutes(s.MinDurationMin), ...
                     LogFcn=logFcn);
             catch ME

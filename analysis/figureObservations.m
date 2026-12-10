@@ -11,22 +11,23 @@ function [T, why] = figureObservations(src, spec, opts)
 %                (only their table is used; the spike trains stay in the
 %                outputs' cache)
 %     "channel"  the columns observe.channels names ([] = all) of the
-%                observe.data extract (LFP, MUA, SPIKE, AUX):
+%                observe.data extract (LFP, MUA, SPIKE, AUX; the CSD's points):
 %                selectChannels' table
 %     "dataset"  one row, the dataset itself
 %   Units and channels are in probe order (probeOrder with spec.style:
-%   SortShank, SortDepth), so stepping through them walks the probe.
+%   SortShank, SortDepth; the CSD's points profile by profile, each from
+%   the top down, whatever the style), so stepping through them walks the probe.
 %
 %   T columns
 %     kind      "unit" | "channel" | "dataset"
 %     label     the picker's text: "<unit>  <class>  ch <N>  <y> µm" for a
 %               unit (the unit's short label, its class unless the label
 %               starts with it, its recording channel, its probe y), "<SIG>
-%               ch <N>  <y> µm" for a channel (an AUX channel: "AUX
+%               ch <N>  <y> µm" for a channel (an AUX channel, or a CSD point between sites: "<SIG>
 %               <label>"), the dataset's name for the dataset
 %     unitId    the unit's id (selectUnits' unitId: the sorter's id, the
 %               channel of a detection); NaN for a channel or the dataset
-%     channel   the 1-based recording channel (NaN: none, e.g. AUX, or the
+%     channel   the 1-based recording channel (NaN: none, e.g. AUX, a CSD point between sites, or the
 %               dataset)
 %     column    the extract's column (a channel observation; NaN otherwise)
 %     shank     the probe shank (NaN for the dataset)

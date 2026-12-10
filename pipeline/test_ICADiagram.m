@@ -190,6 +190,15 @@ cfgT.Signals.LFP_ICA = false;
 check(contains(string(PipelineDiagram.overview(cfgT, d)), "ICA: SPIKE") ...
     && ~contains(string(PipelineDiagram.overview(cfgT, d)), "ICA: LFP"), ...
     'the Signals box leaves out the signals whose ICA tick is off');
+cfgC = cfg1; cfgC.Signals.CSD = true;
+htmlCD = string(PipelineDiagram.detail(cfgC, d));
+htmlCO = string(PipelineDiagram.overview(cfgC, d));
+cfgCoff = cfgC; cfgCoff.Signals.CSD_ICA = false;
+check(contains(htmlCO, "ICA: LFP + MUA + SPIKE + CSD") && contains(htmlCD, "data-nav=""ConvCSDCheckBox,SigRefCSDCheckBox,SigICACSDCheckBox""") ...
+    && contains(htmlCD, "SigICACSDCheckBox") ...
+    && contains(string(PipelineDiagram.detail(cfgCoff, d)), "not Signals' CSD") ...
+    && ~contains(string(PipelineDiagram.overview(cfgCoff, d)), "ICA: LFP + MUA + SPIKE + CSD"), ...
+    'CSD ticked: its head says it takes ICA (its tick is a target), the ICA box and the Signals box name it, and leave it out when its CSD_ICA tick is off');
 
 fprintf('\n== 4. EphysTraceSource: the key follows the choice of components ==\n');
 a = EphysDataset.normalizeArtifactConfig(d.ArtifactConfig);
@@ -326,6 +335,44 @@ catch ME
 end
 check(strcmp(errNo, 'EphysTraceSource:NoModel'), 'no usable model: EphysTraceSource:NoModel');
 
+fprintf('\n== 6. the manifest card of a real CSD run ==\n');
+% A Signals run with the CSD (iCSD spline: no Python) on a probe, with channel 3 bad, writes Processing.signals.csd;
+% the Flow chart's Signals card reads that record.
+nameK = "recK_260101_120000";
+folderK = fullfile(root, nameK);
+mkdir(folderK);
+writeRecording(folderK, nameK, 20 * randn(nS, nCh), Fs);
+probeK = fullfile(root, 'probeK.json');
+writeJsonFile(probeK, struct('chanMap', 0:nCh-1, 'xc', zeros(1, nCh), 'yc', (0:nCh-1) * 20, 'kcoords', zeros(1, nCh), 'n_chan', nCh));
+dK = EphysDataset(folderK);
+dK.ProbeFile = probeK;
+cfgK = EphysPipelineConfig();
+GK = cfgK.Signals; GK.LFP = false; GK.CSD = true; GK.BadMode = "manual"; GK.BadList = "3";
+dK.toMat(File=fullfile(folderK, 'x_extract.mat'), SeparateFiles=true, ...
+    SignalOptions=EphysPipelineConfig.signalOptions(GK, NumChannels=nCh));
+dK.writeManifest();
+mK = EphysDataset.readManifest(dK.manifestFile());
+htmlK = flat(PipelineDiagram.manifest(mK, Level="parameters"));
+check(isfield(mK.processing.signals, 'csd') && mK.processing.signals.csd.bad_channels == "3" ...
+    && contains(htmlK, "CSD method iCSD spline") && contains(htmlK, "CSD layout a depth profile per column") ...
+    && contains(htmlK, "CSD depths at the electrode sites") && contains(htmlK, "CSD rate (Hz) 1000") ...
+    && contains(htmlK, "CSD filter none (resample anti-aliasing only)") && contains(htmlK, "CSD reference none") ...
+    && contains(htmlK, "CSD columns 1 column(s), 8 point(s)") && contains(htmlK, "CSD bad (left out) 3") && ~contains(htmlK, "kCSD column"), ...
+    'the signals card of a manifest written by a Signals run with the CSD: method, layout, depths, the potentials'' rate, filter and reference, the columns and points, the bad channel left out');
+mKc = mK;   % the same record as kCSD (its Python is not needed for the card): R and lambda chosen per column
+mKc.processing.signals.csd.method = "kcsd";
+mKc.processing.signals.csd.grid = "step";
+mKc.processing.signals.csd.step_um = 20;
+mKc.processing.signals.csd.columns(1).kcsd_select = "cv";
+mKc.processing.signals.csd.columns(1).kcsd_r_mm = 0.23;
+mKc.processing.signals.csd.columns(1).kcsd_lambda = 0.001;
+htmlKc = flat(PipelineDiagram.manifest(mKc, Level="parameters"));
+check(contains(htmlKc, "CSD method kCSD") && contains(htmlKc, "CSD depths every 20 um") && contains(htmlKc, "kCSD column 1 shank 0 (channels 1-8): cv, R 0.23 mm, lambda 0.001"), ...
+    'a kCSD record: the depth step, and the R and lambda chosen for each column');
+mKn = mK;
+mKn.processing.signals = rmfield(mKn.processing.signals, 'csd');
+check(~contains(flat(PipelineDiagram.manifest(mKn, Level="parameters")), "CSD method"), 'a record without a CSD shows no CSD rows');
+
 fprintf('\n%d passed, %d failed\n', nPass, nFail);
 end
 
@@ -339,6 +386,12 @@ a.ICA.(field) = value;
 d.ArtifactConfig = a;
 h = src.appliedICA();
 d.ArtifactConfig = a0;
+end
+
+
+function s = flat(html)
+%flat  A page's text alone, tags dropped, &micro; as u and white space collapsed to one space (a long value wraps in the drawing).
+s = strtrim(regexprep(regexprep(replace(string(html), '&micro;', 'u'), '<[^>]*>', ' '), '\s+', ' '));
 end
 
 

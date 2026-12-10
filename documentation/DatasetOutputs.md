@@ -11,6 +11,7 @@ out = DatasetOutputs("D:\out\subj1_day1");   % or from a folder alone
 
 S   = out.Extract;       % the extract files, merged (Y, info, events)
 lfp = out.LFP;           % only the extract file that holds LFP
+csd = out.CSD;           % the current source density, when the Signals step wrote one
 u   = out.Units;         % Kilosort4 / phy sorted units
 beh = out.Behavior;      % the Epsych2 session data
 ```
@@ -167,7 +168,7 @@ out.pathSource("spikes")        % "manual" | "discovered" | "dataset" | "manifes
 | Property | Returns |
 | --- | --- |
 | `Extract` | every `ExtractFiles` file merged into one `toMat`-shaped struct (`Y`, `info`, `events`, `conversion`); when two files hold the same signal the newer one wins |
-| `LFP`, `MUA`, `SPIKE`, `AUX` | the `toMat`-shaped struct of the newest file holding that signal, with `Y` / `info` reduced to it |
+| `LFP`, `MUA`, `SPIKE`, `AUX`, `CSD` | the `toMat`-shaped struct of the newest file holding that signal, with `Y` / `info` reduced to it. `out.CSD.Y.CSD` is `[nSamples x nPoints]`, µA/mm³, its points named by `out.CSD.info.CSD.labels` ([the fields](file-formats.md#the-csd-infocsd)); a file made before the CSD existed has no `Y.CSD`, and `out.has("CSD")` is false for it |
 | `Spikes` | the file's variables as a struct |
 | `NWB` | `file` and `notes` (the decoded JSON the exporter records); the data itself is read with pynwb, MatNWB or `h5read` ([file-formats](file-formats.md#nwb-export-ephysdatasetexportnwb-the-export-step)) |
 | `Units` | `ds.readSortedUnits(ResultsDir=SortingDir)` (full unit labels), or without a dataset `EphysDataset.readPhyUnits(SortingDir)` (labels `<class><id>` only, no `subject` / `recordingStart` / `datasetKey`) |
@@ -181,7 +182,7 @@ property to set.
 
 | Method | Does |
 | --- | --- |
-| `has(kind)` | true when the file (or `params.py`) exists; `kind` is a `Kinds` value or `"LFP"` / `"MUA"` / `"SPIKE"` / `"AUX"` |
+| `has(kind)` | true when the file (or `params.py`) exists; `kind` is a `Kinds` value or `"LFP"` / `"MUA"` / `"SPIKE"` / `"AUX"` / `"CSD"` (`out.has("CSD")`; `out.load("CSD")` is `out.CSD`) |
 | `load(kind, vars...)` | loads only the listed variables, e.g. `out.load("extract", "info", "events")` |
 | `readUnits(Name=Value)` | `Units` with reader options (`Groups`, `IncludeNoise`, `Templates`, ...) |
 | `readWaveforms(unitId, MaxSpikes=)` | `[W, info]`: at most `MaxSpikes` (100) of a sorted unit's spikes, picked at random (the same ones each time), on its peak channel, cut from the sorted `.bin` by `EphysDataset.readPhyWaveforms` (`W` `[nt x nSpikes]`); kept with `CacheData`. Its errors pass through (`...:NoDataFile` when the `.bin` is not there); `DatasetOutputs:NoUnit` for an unknown id |
@@ -208,7 +209,7 @@ is missing.
 
 | Option | Default | Lists |
 | --- | --- | --- |
-| `Signals` | `["LFP" "MUA" "AUX"]` | the extract files holding them; the smallest extract file is always there |
+| `Signals` | `["LFP" "MUA" "AUX" "CSD"]` | the extract files holding them (any of `DatasetOutputs.SignalTypes`); a signal no file holds is a note, `no <TYPE> file` (AUX and CSD are signals many datasets lack: never an error); the smallest extract file is always there |
 | `Spikes` | `true` | `<Name>_spikes.mat` |
 | `Sorting` | `"essential"` | the sorting folder's files the unit readers use, `"all"` (the folder) or `"none"` |
 | `SortedData` | `false` | the binary `params.py` names (where `readPhyWaveforms` looks for it) |

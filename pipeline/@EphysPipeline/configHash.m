@@ -2,7 +2,7 @@ function h = configHash(c, step, d)
 %configHash  A hash of the config options the output of STEP is made with, for dataset D.
 %   H = EphysPipeline.configHash(C, STEP, D), C the config or a struct with
 %   the sections STEP reads (a standalone script's stepOptions; a pipeline's is
-%   pipe.stepHash), STEP "sorting", "signals", "spikes" or
+%   pipe.stepHash), STEP "sorting", "signals", "signals:csd", "spikes" or
 %   "export:<format>": "cfg-" and 16 hexadecimal digits
 %   (EphysDataset.optionsHash) of the step's section of the config - but
 %   for what only says where or whether the file is written (Enabled,
@@ -18,17 +18,27 @@ function h = configHash(c, step, d)
 %   them, the probe when the step reads its geometry and, for an export,
 %   the sorted units folder and the signals it reads (their own hash).
 %
+%   The CSD's file has a hash of its own, so that ticking the CSD, or
+%   changing a setting only it uses, turns no other signal file stale:
+%   "signals" is the hash of the LFP / MUA / SPIKE / AUX files and holds
+%   nothing of the CSD (neither its tick nor any CSD_* field, whether the
+%   CSD is on or off: it is the hash the Signals step had before the CSD
+%   existed); "signals:csd" is the CSD file's: the settings every signal
+%   shares, the CSD's own and the probe (csdHashParts says which).
+%
 %   The writers record it as options_hash of the step's Processing record
 %   (they get it in the Provenance they are called with, see
-%   EphysDataset.processingRecord); outputState compares the recorded
+%   EphysDataset.processingRecord); the Signals step records "signals:csd"
+%   as csd_hash of Processing.signals (PROV.csdHash, EphysDataset.toMat).
+%   outputState compares the recorded
 %   hash with this one, so a step whose config changed since is "stale".
 %   The "cfg-" prefix tells it from the hash a writer makes of its own
 %   options when it is called without the pipeline.
 %
 %   While ICA.Enabled is off - or C has no ICA section at all (the
 %   stepOptions of a script made before the section existed) - neither
-%   the ICA section nor the Signals ticks LFP_ICA, MUA_ICA and SPIKE_ICA
-%   are hashed, so the hash is what it was before ICA denoising existed
+%   the ICA section nor the Signals ticks LFP_ICA, MUA_ICA, SPIKE_ICA and
+%   CSD_ICA are hashed, so the hash is what it was before ICA denoising existed
 %   and no output made then turns stale. The ticks are hashed only while
 %   a derived signal takes the projection. Only what decides the
 %   projection is hashed: the fit options (Method, NumComponents,
@@ -72,20 +82,25 @@ ica = icaEnabled(c);
 o = struct('step', char(step));
 switch key
     case "signals"
-        G = without(c.Signals, ["Enabled" "Overwrite" "OverwriteStale" "OutputDir" "Suffix" "MatVersion" ...
-            "LFP_Overwrite" "MUA_Overwrite" "SPIKE_Overwrite" "AUX_Overwrite"]);
-        takesICA = ica && signalsTakeICA(G);
-        if ~takesICA   % the ticks decide nothing then (and a config from before them hashes as it did)
-            G = without(G, ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]);
-        end
-        o.Signals = G;
-        o.Reference = referencePart(c, d);
-        if takesICA || (ica && G.BlankArtifacts && autoDetected(c, "ApplyToSignals"))
-            o.ICA = icaPart(c, d);   % the signals take it, or the periods they erase were detected on the denoised recording
-        end
-        o.Exclude = d.excludedChannels();
-        if G.BlankArtifacts
-            o.Artifacts = artifactPart(c, d);
+        if step == "signals:csd"   % the CSD's file: a hash of its own
+            o = csdHashParts(o, c, d, ica);
+        else                       % the LFP / MUA / SPIKE / AUX files: nothing of the CSD
+            G = without(c.Signals, ["Enabled" "Overwrite" "OverwriteStale" "OutputDir" "Suffix" "MatVersion" ...
+                "LFP_Overwrite" "MUA_Overwrite" "SPIKE_Overwrite" "AUX_Overwrite"]);
+            G = without(G, csdFields(G));
+            takesICA = ica && signalsTakeICA(G);
+            if ~takesICA   % the ticks decide nothing then (and a config from before them hashes as it did)
+                G = without(G, ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]);
+            end
+            o.Signals = G;
+            o.Reference = referencePart(c, d);
+            if takesICA || (ica && G.BlankArtifacts && autoDetected(c, "ApplyToSignals"))
+                o.ICA = icaPart(c, d);   % the signals take it, or the periods they erase were detected on the denoised recording
+            end
+            o.Exclude = d.excludedChannels();
+            if G.BlankArtifacts
+                o.Artifacts = artifactPart(c, d);
+            end
         end
     case "spikes"
         K = without(c.Spikes, ["Enabled" "Overwrite" "OverwriteStale" "OutputDir" "Suffix" "MatVersion"]);
@@ -135,7 +150,8 @@ end
 
 function s = without(s, names)
 %without  The section S less the fields NAMES that it has.
-s = rmfield(s, intersect(fieldnames(s), cellstr(names)));
+drop = intersect(fieldnames(s), cellstr(names));
+if ~isempty(drop); s = rmfield(s, drop); end
 end
 
 
@@ -193,10 +209,71 @@ end
 
 
 function tf = signalsTakeICA(G)
-%signalsTakeICA  Whether a derived signal the Signals section G writes takes the ICA projection.
+%signalsTakeICA  Whether a derived signal of the LFP / MUA / SPIKE files of the Signals section G takes the ICA projection.
 %   A tick G lacks is on, as the section's defaults have it.
 tick = @(t) ~isfield(G, t) || logical(G.(t));
 tf = any([G.LFP && tick('LFP_ICA'), G.MUA && tick('MUA_ICA'), G.SPIKE && tick('SPIKE_ICA')]);
+end
+
+
+function f = csdFields(G)
+%csdFields  The CSD's fields of the Signals section G: the CSD tick and every CSD_*.
+f = string(fieldnames(G));
+f = f(f == "CSD" | startsWith(f, "CSD_"));
+end
+
+
+function o = csdHashParts(o, c, d, ica)
+%csdHashParts  What decides D's CSD file ("signals:csd"): the settings every
+%   signal shares, the CSD's own and the probe. Of the Signals section: the
+%   CSD's rate, filters, Reference and ICA ticks and the estimator's options,
+%   but not those the estimator does not use (the kCSD ones, CSD_K*, with an
+%   iCSD method; CSD_StepUm on the "sites" grid) nor CSD_Overwrite; and the
+%   settings every signal shares (BlankArtifacts, the channels kept and bad,
+%   ExcludeHandling, the line naming, LineNoise), not what says where or
+%   whether a file is written (Enabled, OverwriteStale, OutputDir, Suffix,
+%   MatVersion, SeparateFiles) nor ChannelRemap (the CSD does not take it),
+%   nor any field of the LFP / MUA / SPIKE / AUX - but the LFP's own while
+%   BadMode is "auto" (the bad channels, which the CSD leaves out, are found
+%   on the LFP). Then the reference (while CSD_Reference is on, or the bad
+%   channels are found automatically), the ICA denoising (while CSD_ICA
+%   takes it, or the periods erased were detected on the denoised
+%   recording), the channels left out, the artifact periods (BlankArtifacts)
+%   and the probe (EphysPipeline.resolveProbe: the CSD's columns are its).
+S = c.Signals;
+f = string(fieldnames(S));
+perType = ismember(f, ["LFP" "MUA" "SPIKE" "AUX"]) | startsWith(f, ["LFP_" "MUA_" "SPIKE_" "AUX_"]);
+auto = isfield(S, 'BadMode') && string(S.BadMode) == "auto";
+if auto   % the automatic detection's LFP
+    perType = perType & ~ismember(f, ["LFP_Fs" "LFP_HighpassOn" "LFP_HighpassHz" "LFP_LowpassOn" ...
+        "LFP_LowpassHz" "LFP_NotchOn" "LFP_NotchHz" "LFP_NotchBW" "LFP_Reference" "LFP_ICA"]);
+end
+drop = f(perType | ismember(f, ["Enabled" "Overwrite" "OverwriteStale" "OutputDir" "Suffix" "MatVersion" ...
+    "SeparateFiles" "ChannelRemap" "CSD_Overwrite"]));
+if ~(isfield(S, 'CSD_Method') && string(S.CSD_Method) == "kcsd")
+    drop = [drop; f(startsWith(f, "CSD_K"))];
+end
+if ~(isfield(S, 'CSD_Grid') && string(S.CSD_Grid) == "step")
+    drop = [drop; f(f == "CSD_StepUm")];
+end
+G = without(S, drop);
+tick = @(t) ~isfield(G, t) || logical(G.(t));
+takesICA = ica && (tick('CSD_ICA') || (auto && tick('LFP_ICA')));
+if ~takesICA
+    G = without(G, ["CSD_ICA" "LFP_ICA"]);
+end
+o.Signals = G;
+if (isfield(G, 'CSD_Reference') && logical(G.CSD_Reference)) || auto
+    o.Reference = referencePart(c, d);
+end
+if takesICA || (ica && G.BlankArtifacts && autoDetected(c, "ApplyToSignals"))
+    o.ICA = icaPart(c, d);
+end
+o.Exclude = d.excludedChannels();
+if G.BlankArtifacts
+    o.Artifacts = artifactPart(c, d);
+end
+o.Probe = EphysPipeline.resolveProbe(c.Probe, d);
 end
 
 

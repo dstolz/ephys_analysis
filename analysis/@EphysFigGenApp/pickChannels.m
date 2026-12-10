@@ -19,7 +19,8 @@ function dlg = pickChannels(obj, where)
 %   after the Channels row (onConfigChanged "figure": undone with Undo; a
 %   layer's spread to the other panels selected with it, as a typed edit
 %   is). Cancel changes nothing. [] when the figure or layer has no such
-%   rows now, or for AUX, which has no probe. With the window open
+%   rows now, or for AUX, which has no probe, or the CSD, whose channels
+%   are the points it was estimated at (probePicks). With the window open
 %   already, that one comes to the front and is returned; it is closed
 %   when the editor shows another figure, panel or layer
 %   (applyFigureEditor: closeProbePickDialog), so an OK cannot land there.
@@ -54,7 +55,7 @@ switch where
                 names = ["observe.units.channels" "observe.units.shanks"];
                 intro = "The " + spikeWord(o.data) + " observed (a figure each): those on the shanks and channels kept.";
             case "channel"
-                if o.data == "AUX"; return; end
+                if ~probePicks(o.data); return; end   % AUX has no probe; the CSD's columns are its points
                 T.Channels = "obsChannels";
                 ch = o.channels; sh = [];
                 names = ["observe.channels" ""];
@@ -75,7 +76,7 @@ switch where
             ch = L.units.channels; sh = L.units.shanks;
             names = ["units.channels" "units.shanks"];
             intro = "The " + spikeWord(L.source) + " the layer draws: those on the shanks and channels kept.";
-        elseif ismember(L.source, EphysAnalysisConfig.SignalSources) && L.source ~= "AUX"
+        elseif ismember(L.source, EphysAnalysisConfig.SignalSources) && probePicks(L.source)
             T.Channels = "layerChannels";
             ch = L.channels; sh = [];
             names = ["channels" ""];

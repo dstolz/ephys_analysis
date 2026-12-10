@@ -36,9 +36,14 @@ function test_ICADeriveSignals()
 %        removeLineNoise's output, projected); with a second read, the
 %        signal derived from it equals the run without ICA (its line noise
 %        removed again)
-%     7. icaSignals takes LFP / MUA / SPIKE only; a dataset whose
-%        components were never reviewed (Selection "manual") is refused
+%     7. icaSignals takes LFP / MUA / SPIKE / CSD (not AUX), and records
+%        the default without "CSD" when the CSD is not asked for; a dataset
+%        whose components were never reviewed (Selection "manual") is refused
 %        (EphysDataset:ICA:Problems)
+%     8. the CSD in a state of its own (needs csdEstimator): its potentials
+%        take ICA on CSD_ICA alone, the LFP beside them as recorded; or the
+%        reference without ICA next to an LFP with ICA (a second read):
+%        each is, to the bit, the LFP derived in that state
 %   What it assumes of the dataset's ICA (prepareICA): the Model option
 %   keeps the given U and A (finite; no measures or channelShare, so
 %   info.ica.varianceRemoved is NaN) as the state (ICAState, its channels
@@ -323,13 +328,54 @@ check(isequal(Y2r.LFP, Y2o.LFP) && isequal(Y2r.SPIKE, Y2s.SPIKE), ...
 
 fprintf('\n== 7. options and problems ==\n');
 check(strcmp(errorId(@() dsI.deriveSignals(lfpA{:}, icaSignals="AUX")), 'EphysDataset:deriveSignals:icaSignals'), ...
-    'icaSignals takes LFP / MUA / SPIKE only');
+    'icaSignals takes LFP / MUA / SPIKE / CSD only (not AUX)');
+[~, ~, Id] = dsI.deriveSignals(lfpA{:});   % the default icaSignals, without the CSD asked for
+check(isequal(Id.importOptions.icaSignals, ["LFP" "MUA" "SPIKE"]), ...
+    'without the CSD the default icaSignals is recorded as it was (no "CSD")');
 dsU = icaDataset(recDir, fullfile(root, 'out_unreviewed'), A, double.empty(1, 0), @(d) excludeChannel8(d));
 dsU.ICARemoveSource = "";
 dsU.ICAModelKey = "";                                % never chosen: no model a choice was made on
 check(strcmp(errorId(@() dsU.deriveSignals(lfpA{:})), 'EphysDataset:ICA:Problems') ...
     && isempty(errorId(@() dsU.deriveSignals(lfpA{:}, icaSignals=none))), ...
     'components never reviewed (Selection "manual"): refused while a signal takes ICA, not otherwise');
+
+fprintf('\n== 8. the CSD in its own state ==\n');
+if exist('csdEstimator', 'file') ~= 2
+    fprintf('  (skipped: no csdEstimator)\n');
+else
+    % One shank of the eight channels; the CSD's potentials take ICA (or the
+    % reference) on their own ticks, the LFP beside them another state.
+    probe1 = string(fullfile(root, 'ica_probe1.json'));
+    makeSyntheticProbe(8, SitesPerShank=8, File=probe1);
+    dsI.ProbeFile = probe1;
+    dsO.ProbeFile = probe1;
+    sp = struct('Method', "standard");
+    potFields = {'Fs', 'bpLoHi', 'NotchHz', 'NotchBW', 'filter', 'nSamples', 'reference', 'ica'};
+    estOf = @(I) rmfield(I, intersect(fieldnames(I), potFields));
+    lfp1k = {'LFP_Fs', 1000, 'CSD_Fs', 1000, 'csd', sp};
+    setRef(dsI, "none");
+    [Yc, ~, Ic] = dsI.deriveSignals('dataTypeOut', ["LFP" "CSD"], lfp1k{:}, 'icaSignals', "CSD", 'referenceSignals', none);
+    Yli = dsI.deriveSignals('dataTypeOut', "LFP", 'LFP_Fs', 1000, 'icaSignals', "LFP", 'referenceSignals', none);
+    Ylo = dsI.deriveSignals('dataTypeOut', "LFP", 'LFP_Fs', 1000, 'icaSignals', none, 'referenceSignals', none);
+    check(Ic.CSD.ica && ~Ic.LFP.ica && isequal(Ic.ica.signals, "CSD") && isequal(Yc.LFP, Ylo.LFP) ...
+        && isequal(Yc.CSD, csdApply(estOf(Ic.CSD), Yli.LFP)) && ~isequal(Yli.LFP, Ylo.LFP) ...
+        && isequal(Ic.importOptions.icaSignals, "CSD"), ...
+        'CSD_ICA alone: its potentials ICA-cleaned (the LFP with ICA, to the bit), the LFP beside them as recorded');
+    setRef(dsI, "car"); setRef(dsO, "car");
+    heardDone = zeros(0, 1); heardTotal = zeros(0, 1); heardMsg = strings(0, 1);
+    [Yd, ~, Idd] = dsI.deriveSignals('dataTypeOut', ["LFP" "CSD"], lfp1k{:}, 'icaSignals', "LFP", ...
+        'referenceSignals', "CSD", 'artifactIntervals', art, 'ProgressFcn', @hear);
+    Ylr = dsO.deriveSignals('dataTypeOut', "LFP", 'LFP_Fs', 1000, 'referenceSignals', "LFP", 'artifactIntervals', art);
+    Yla = dsI.deriveSignals('dataTypeOut', "LFP", 'LFP_Fs', 1000, 'icaSignals', "LFP", 'referenceSignals', none, ...
+        'artifactIntervals', art);
+    check(Idd.LFP.ica && ~Idd.CSD.ica && Idd.CSD.reference == "car" && Idd.LFP.reference == "none" ...
+        && isequal(Yd.LFP, Yla.LFP) && isequal(Yd.CSD, csdApply(estOf(Idd.CSD), Ylr.LFP)) ...
+        && any(contains(heardMsg, "again")) && heardDone(end) == heardTotal(end), ...
+        ['LFP ICA, CSD referenced without ICA (CAR, artifact periods erased): a second read for the CSD''s ' ...
+         'potentials, which are the run without ICA''s, to the bit; the progress ends at its total']);
+    dsI.ProbeFile = "";
+    dsO.ProbeFile = "";
+end
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

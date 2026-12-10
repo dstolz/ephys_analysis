@@ -4,7 +4,7 @@ function M = epochMatrixMTRF(R, opts)
 %   computed with keepEpochs=true ("Keep single trials") into the inputs
 %   the mTRF-Toolbox fits, a cell column, one mTRFExport.package per
 %   dataset of R.keys (DATA{k} is R.epochs(k)'s): each epoch is a trial.
-%     resp   a signal's epochs (data LFP, MUA, SPIKE or AUX: what R.data
+%     resp   a signal's epochs (data LFP, MUA, SPIKE, AUX or CSD: what R.data
 %            averages, after Detrend, Baseline, Magnitude and Rectify, never
 %            normalized) resampled to Fs ([] = the result's own rate, the
 %            default); spike epochs (data units or detected) binned at Fs

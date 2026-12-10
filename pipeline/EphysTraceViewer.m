@@ -2,7 +2,7 @@ classdef EphysTraceViewer < handle
     % EphysTraceViewer  Fast multichannel trace view with spike overlays, one window at a time.
     %   V = EphysTraceViewer(AX) draws into the axes AX (a uiaxes or axes):
     %   one continuous signal (an EphysTraceSource: the recording, the
-    %   Sorting .bin, or a derived LFP / MUA / SPIKE / AUX signal) as stacked
+    %   Sorting .bin, or a derived LFP / MUA / SPIKE / AUX / CSD signal) as stacked
     %   lanes, spike layers over it (sorted units, detected spikes) and
     %   shaded periods (artifacts). It is what the app's Visualize tab shows.
     %
@@ -47,9 +47,14 @@ classdef EphysTraceViewer < handle
     %   -----
     %   Lane k is centerd at y = -(k-1), one unit apart; a signal value v is
     %   drawn at center + (v - offset) / Spacing, so Spacing is the voltage
-    %   between neighboring lanes (source units, microvolts). The trace
+    %   between neighboring lanes (source units, Source.Units: microvolts,
+    %   volts for AUX, uA/mm^3 for the CSD, which the scale bar says). The trace
     %   lanes (Channels, in order) come first; a spike layer placed on its
     %   own lanes ("raster") adds one lane per unit or channel after them.
+    %   A large deflection crosses into the neighboring lanes; with
+    %   ClipTraces (off by default) each trace is cut at its lane's edges,
+    %   half a lane above and below its center (the waveforms recolored on
+    %   it too), so it stays in its lane.
     %   Row k of the source is drawn at (k-1)/Fs s and a spike at its time,
     %   so both share the recording's clock. A binned point is drawn at its
     %   bin's first sample.
@@ -143,6 +148,7 @@ classdef EphysTraceViewer < handle
         Filter struct = struct('type', "", 'cutoff', [], 'order', 4)   % display filter ("" = none)
         Reference (1,1) string {mustBeMember(Reference, ["none" "car" "cmr"])} = "none"   % across the channels shown
         RemoveOffset (1,1) logical = true      % center each lane on its median in view
+        ClipTraces (1,1) logical = false       % cut each trace at its lane's edges (half a lane either side)
         Shading struct = struct('intervals', {}, 'color', {}, 'alpha', {})   % shaded periods (s)
         EventOverlay (1,1) logical = false     % event onsets / offsets drawn across the lanes
         EventStrip (1,1) logical = false       % event lines drawn as TTL traces above the lanes
@@ -222,7 +228,7 @@ classdef EphysTraceViewer < handle
                 'HitTest', 'off', 'PickableParts', 'none', 'Clipping', 'off');
             obj.ScaleText = text(ax, NaN, NaN, "", 'HorizontalAlignment', 'right', ...
                 'VerticalAlignment', 'middle', 'FontSize', 10, 'Interpreter', 'none', ...
-                'BackgroundColor', [1 1 1], 'Margin', 1, 'HitTest', 'off', 'PickableParts', 'none');
+                'Color', [0 0 0], 'BackgroundColor', [1 1 1], 'Margin', 1, 'HitTest', 'off', 'PickableParts', 'none');
             obj.Message = text(ax, 0.5, 0.5, "", 'Units', 'normalized', ...
                 'HorizontalAlignment', 'center', 'Color', [0.4 0.4 0.4], 'FontSize', 12, ...
                 'Interpreter', 'none', 'HitTest', 'off', 'PickableParts', 'none');
@@ -441,7 +447,7 @@ classdef EphysTraceViewer < handle
         end
 
         function setSpacing(obj, s)
-            %setSpacing  S source units (microvolts) between neighboring lanes.
+            %setSpacing  S source units (Source.Units, microvolts for a voltage) between neighboring lanes.
             if ~(s > 0 && isfinite(s)); return; end
             obj.Spacing = s;
             obj.AutoPending = false;
@@ -763,7 +769,7 @@ classdef EphysTraceViewer < handle
                         if ~isempty(obj.LaneColors); colors = obj.LaneColors; end
                         for j = 1:numel(T.lanes)
                             k = T.lanes(j);
-                            [x, y] = clipToX(T.x, -(k - 1) + T.y(:, j) / obj.Spacing, xl);
+                            [x, y] = clipToX(T.x, -(k - 1) + toLane(T.y(:, j), obj.Spacing, obj.ClipTraces), xl);
                             if isempty(x); continue; end
                             line(ex, x, y, 'Color', colors(k, :), 'LineWidth', 0.5, ...
                                 'Tag', 'trace', 'DisplayName', D.lanes.label(k));
@@ -1435,7 +1441,7 @@ classdef EphysTraceViewer < handle
                 laneColor = colors(T.lanes, :);
                 [uc, ~, ci] = unique(laneColor, 'rows', 'stable');
                 center = -(T.lanes - 1);
-                Y = center + T.y / obj.Spacing;
+                Y = center + toLane(T.y, obj.Spacing, obj.ClipTraces);
                 nP = numel(T.x);
                 for c = 1:size(uc, 1)
                     j = find(ci == c);
@@ -1612,7 +1618,7 @@ classdef EphysTraceViewer < handle
                     ys = [y0, y1, NaN(numel(t), 1)].';
                 elseif ~raster
                     % Recolor the trace over each spike's window.
-                    [xs, ys] = traceSegments(T, t, lane, L.winMs, obj.Spacing);
+                    [xs, ys] = traceSegments(T, t, lane, L.winMs, obj.Spacing, obj.ClipTraces);
                 else
                     % The stored waveform on the spike's own lane, microvolts
                     % on the own lanes' scale (RasterSpacing).
@@ -2160,9 +2166,10 @@ i = lo;
 end
 
 
-function [xs, ys] = traceSegments(T, t, lane, winMs, spacing)
+function [xs, ys] = traceSegments(T, t, lane, winMs, spacing, clip)
 % The drawn trace over each spike's window ([nPts+1 x n], NaN row last):
-% the points of the spike's lane from T+winMs(1) to T+winMs(2).
+% the points of the spike's lane from T+winMs(1) to T+winMs(2), cut at the
+% lane's edges while CLIP, as the trace is (toLane).
 n = numel(t);
 m = 1 + (T.b > 1);                         % points per bin
 nb = size(T.mn, 1);
@@ -2179,11 +2186,23 @@ end
 [~, col] = ismember(lane(:).', T.lanes);
 center = -(lane(:).' - 1);
 nP = numel(T.x);
-ys = center + T.y(P + (col - 1) * nP) / spacing;
+ys = center + toLane(T.y(P + (col - 1) * nP), spacing, clip);
 xs = T.x(P);
 if n == 1; xs = xs(:); ys = ys(:); end
 xs = [xs; NaN(1, n)];
 ys = [ys; NaN(1, n)];
+end
+
+
+function y = toLane(v, spacing, clip)
+% Signal values V as offsets from their lane's center, in lanes (SPACING
+% source units each); while CLIP, cut at the lane's edges, half a lane
+% either side. NaN (a gap) stays NaN.
+y = v / spacing;
+if clip
+    y(y > 0.5) = 0.5;
+    y(y < -0.5) = -0.5;
+end
 end
 
 
@@ -2241,9 +2260,11 @@ end
 
 
 function s = spacingText(v, units)
-% "200 uV", "1.5 mV", "0.2 V".
+% "200 uV", "1.5 mV", "0.2 V", or in any other unit as it is ("50 uA/mm^3").
 if units == "V"
     s = sprintf('%.3g V', v);
+elseif units ~= "uV"
+    s = sprintf('%.3g %s', v, units);
 elseif v >= 1000
     s = sprintf('%.3g mV', v / 1000);
 else

@@ -12,7 +12,10 @@ classdef AnalysisCopyDialog < handle
     %     dlg.wait();            % until the copy is over
     %
     %   What is copied is set in the window: the signals' extract files
-    %   (the smallest is always there, for the digital events), the detected
+    %   (LFP, MUA, SPIKE, AUX and CSD, one checkbox each from
+    %   SignalTypes; LFP, MUA, AUX and CSD are on until the user chooses
+    %   others - a dataset without an AUX or CSD file is listed with the note
+    %   "no AUX file" / "no CSD file" and copied without it - and the smallest file is always there, for the digital events), the detected
     %   spikes, the sorted units (the files the readers use, or the whole
     %   sorting folder), the sorted binary the unit waveforms are cut from
     %   (large; templates are drawn without it), and the probe .json (put
@@ -27,7 +30,8 @@ classdef AnalysisCopyDialog < handle
     %   AnalysisCopyDialog).
     %
     %   Properties: Fig, Datasets, Transfer (the OutputTransfer once
-    %   started, [] before), Running. Methods: refresh, start, stop, wait,
+    %   started, [] before), Running; constant SignalTypes (the signals
+    %   offered, DatasetOutputs.SignalTypes). Methods: refresh, start, stop, wait,
     %   options, delete. Opened by EphysPipelineApp (File -> Copy files for
     %   the analysis app...; onCopyForAnalysis).
     %
@@ -35,11 +39,14 @@ classdef AnalysisCopyDialog < handle
 
     properties (Constant)
         PrefGroup = "AnalysisCopyDialog"
+        % The signals the window offers, one checkbox each (tag acd_<type>):
+        % the signal types of DatasetOutputs.
+        SignalTypes = DatasetOutputs.SignalTypes
     end
 
     properties (Constant, Access = private)
         % The settings the window opens with, until the user has chosen others.
-        Defaults = struct('Signals', ["LFP" "MUA" "AUX"], 'Spikes', true, 'Sorting', "essential", ...
+        Defaults = struct('Signals', ["LFP" "MUA" "AUX" "CSD"], 'Spikes', true, 'Sorting', "essential", ...
             'SortedData', false, 'Probe', true, 'IfExists', "overwrite", 'Hash', false)
     end
 
@@ -96,9 +103,8 @@ classdef AnalysisCopyDialog < handle
         function o = options(obj)
             %options  The settings in the window: Signals, Spikes, Sorting, SortedData, Probe, IfExists, Verify.
             c = obj.Ctl;
-            sig = ["LFP" "MUA" "SPIKE" "AUX"];
             on = arrayfun(@(b) logical(b.Value), c.Signals);
-            o = struct('Signals', sig(on), ...
+            o = struct('Signals', AnalysisCopyDialog.SignalTypes(on), ...
                 'Spikes', logical(c.Spikes.Value), ...
                 'Sorting', string(c.Sorting.Value), ...
                 'SortedData', logical(c.SortedData.Value), ...
@@ -243,7 +249,7 @@ classdef AnalysisCopyDialog < handle
             try
                 if ~AppPrefs.ispref(g, 'Settings'); return; end
                 p = AppPrefs.getpref(g, 'Settings');
-                sig = ["LFP" "MUA" "SPIKE" "AUX"];
+                sig = AnalysisCopyDialog.SignalTypes;
                 if isfield(p, 'Signals'); s.Signals = sig(ismember(sig, string(p.Signals))); end
                 if isfield(p, 'Spikes'); s.Spikes = logical(p.Spikes); end
                 if isfield(p, 'SortedData'); s.SortedData = logical(p.SortedData); end
@@ -322,15 +328,16 @@ classdef AnalysisCopyDialog < handle
             top = uigridlayout(g, [1 2], "ColumnWidth", {'1x', 250}, "RowHeight", {'1x'}, ...
                 "Padding", [0 0 0 0], "ColumnSpacing", 8);
             p = uipanel(top, "Title", "What to copy");
-            og =uigridlayout(p, [5 6], "RowHeight", repmat({26}, 1, 5), ...
-                "ColumnWidth", {'fit', 80, 80, 80, 80, '1x'}, "Padding", [10 6 10 6], "ColumnSpacing", 8);
+            sig = AnalysisCopyDialog.SignalTypes;   % one checkbox each, in columns 2...nSig+1
+            nSig = numel(sig);
+            og =uigridlayout(p, [5 nSig + 2], "RowHeight", repmat({26}, 1, 5), ...
+                "ColumnWidth", [{'fit'}, repmat({62}, 1, nSig), {'1x'}], "Padding", [10 6 10 6], "ColumnSpacing", 8);
             lbl = uilabel(og, "Text", "Signal files", "Tooltip", ...
                 "The extract files holding these signals (a file with several is copied once). The smallest extract file is always copied: the digital events are in it.");
             lbl.Layout.Row = 1; lbl.Layout.Column = 1;
-            sig = ["LFP" "MUA" "SPIKE" "AUX"];
             D = AnalysisCopyDialog.Defaults;
-            obj.Ctl.Signals = gobjects(1, 4);
-            for k = 1:4
+            obj.Ctl.Signals = gobjects(1, nSig);
+            for k = 1:nSig
                 c = uicheckbox(og, "Text", sig(k), "Value", ismember(sig(k), D.Signals), ...
                     "ValueChangedFcn", @(~, ~) obj.refresh());
                 c.Layout.Row = 1; c.Layout.Column = k + 1;
@@ -338,7 +345,7 @@ classdef AnalysisCopyDialog < handle
             end
             obj.Ctl.Spikes = obj.optionBox(og, [2 2], [1 3], "Detected spikes", D.Spikes, ...
                 "<Name>_spikes.mat: the plots with Source 'detected' (heatmaps, probe maps).");
-            obj.Ctl.Probe = obj.optionBox(og, [2 2], [4 6], "Probe file (.json)", D.Probe, ...
+            obj.Ctl.Probe = obj.optionBox(og, [2 2], [4 nSig + 2],"Probe file (.json)", D.Probe, ...
                 "The probe map, copied beside the manifest. Probe maps, depth order and shanks need it.");
             lbl = uilabel(og, "Text", "Sorted units");
             lbl.Layout.Row = 3; lbl.Layout.Column = 1;
@@ -347,7 +354,7 @@ classdef AnalysisCopyDialog < handle
                 "Tooltip", "Essential: spike times and clusters, templates, channel files, params.py, settings.json and the cluster tables - not the large feature files. Whole folder: everything in it (without the hidden .phy cache).", ...
                 "ValueChangedFcn", @(~, ~) obj.refresh());
             obj.Ctl.Sorting.Layout.Row = 3; obj.Ctl.Sorting.Layout.Column = [2 3];
-            obj.Ctl.SortedData = obj.optionBox(og, [3 3], [4 6], "Sorted binary (large)", D.SortedData, ...
+            obj.Ctl.SortedData = obj.optionBox(og, [3 3], [4 nSig + 2],"Sorted binary (large)", D.SortedData, ...
                 "The .bin / temp_wh.dat the sort read (params.py dat_path): the unit waveforms are cut from the spikes in it. Without it they are drawn from the templates.");
             lbl = uilabel(og, "Text", "If the folder has files");
             lbl.Layout.Row = 4; lbl.Layout.Column = [1 2];
@@ -389,7 +396,7 @@ classdef AnalysisCopyDialog < handle
             for name = string(fieldnames(obj.Ctl)).'
                 if name ~= "Signals"; obj.Ctl.(name).Tag = "acd_" + name; end
             end
-            for k = 1:4
+            for k = 1:nSig
                 obj.Ctl.Signals(k).Tag = "acd_" + sig(k);
             end
             styleButton([obj.Ctl.Browse obj.Ctl.Rescan obj.Ctl.Close]);
@@ -567,9 +574,10 @@ classdef AnalysisCopyDialog < handle
             try
                 if AppPrefs.ispref(g, 'Settings')
                     s = AppPrefs.getpref(g, 'Settings');
-                    sig = ["LFP" "MUA" "SPIKE" "AUX"];
-                    for k = 1:4
-                        if isfield(s, 'Signals'); c.Signals(k).Value = ismember(sig(k), string(s.Signals)); end
+                    if isfield(s, 'Signals')   % a type saved before it existed (CSD) is off
+                        for k = 1:numel(c.Signals)
+                            c.Signals(k).Value = ismember(AnalysisCopyDialog.SignalTypes(k), string(s.Signals));
+                        end
                     end
                     setIf(c.Spikes, s, 'Spikes');
                     setIf(c.SortedData, s, 'SortedData');

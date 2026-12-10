@@ -33,7 +33,8 @@ function refreshDatasetsTable(obj)
 %   per dataset), and FilterLabel says "showing k of n (m ticked hidden)".
 %
 %   Nothing happens while HoldDatasetViews is set (onScan, which fills
-%   the table once). Which files exist (LFP, MUA, SPIKE, AUX, Behavior,
+%   the table once). Which files exist (LFP, MUA, SPIKE, AUX, CSD (the
+%   current source density the Signals step estimated), Behavior,
 %   Units and Detected of a source not loaded yet) is read once per scan
 %   (datasetFileMarks: a check is a network round trip over a share, and
 %   the table is filled on every star, note, tick and filter edit), so a
@@ -62,17 +63,19 @@ if ~isempty(r.Project)
     end
 end
 [Subject, Date] = subjectAndDate(Name, string(r.Config.Source.NamePattern), acq);
-[LFP, MUA, SPIKE, AUX, Units, Detected, Behavior, Trials, Pairing] = deal(strings(n, 1));
+[LFP, MUA, SPIKE, AUX, CSD, Units, Detected, Behavior, Trials, Pairing] = deal(strings(n, 1));
 Tags = strings(n, 1);
 Vars = strings(n, 1);   % the Variables column (a table cannot have a variable named Variables)
 sets = cell(1, n);   % each dataset's tag set, for the filter
 Duration = NaN(n, 1);
 has = datasetFileMarks(obj);   % the files, as the last scan found them (the table's columns, in datasetFileKinds' order)
+kinds = datasetFileKinds();
+on = @(k, kind) has(k, kinds == kind);   % dataset k has a file of KIND
 for k = 1:n
     out = r.Outputs(k);
-    LFP(k) = mark(has(k, 1)); MUA(k) = mark(has(k, 2));
-    SPIKE(k) = mark(has(k, 3)); AUX(k) = mark(has(k, 4));
-    Behavior(k) = mark(has(k, 5));
+    LFP(k) = mark(on(k, "LFP")); MUA(k) = mark(on(k, "MUA"));
+    SPIKE(k) = mark(on(k, "SPIKE")); AUX(k) = mark(on(k, "AUX")); CSD(k) = mark(on(k, "CSD"));
+    Behavior(k) = mark(on(k, "behavior"));
     key = char(r.Keys(k));
     if isKey(r.Sources, key)
         src = r.Sources(key);
@@ -90,8 +93,8 @@ for k = 1:n
         vs = struct();
         if isfield(src, 'variableInfo'); vs = DatasetVariables.fromInfo(src.variableInfo); end
     else
-        Units(k) = mark(has(k, 6));   % the spikes file holds detections only
-        Detected(k) = mark(has(k, 7));
+        Units(k) = mark(on(k, "sorting"));   % the spikes file holds detections only
+        Detected(k) = mark(on(k, "spikes"));
         sets{k} = outputTags(out);   % the manifest, read once (CacheData)
         vs = outputVariables(out);
     end
@@ -99,7 +102,7 @@ for k = 1:n
     Vars(k) = DatasetVariables.toText(vs);
 end
 Idx = (1:n).';
-T = table(Run, Star, Note, Name, Subject, Date, Key, Tags, Vars, LFP, MUA, SPIKE, AUX, Units, Detected, Behavior, Trials, Pairing, Duration, Idx);
+T = table(Run, Star, Note, Name, Subject, Date, Key, Tags, Vars, LFP, MUA, SPIKE, AUX, CSD, Units, Detected, Behavior, Trials, Pairing, Duration, Idx);
 keep = applyFilter(obj, Subject, sets, Name + " " + Key + " " + Subject + " " + Tags + " " + Vars);
 T = T(keep, :);
 T = TableSort.apply(T, obj.DatasetsSort);

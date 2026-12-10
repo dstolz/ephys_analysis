@@ -440,10 +440,11 @@ if G.Enabled
     end
     if G.MUA && ~(G.MUA_Fs > 0); add("signals", "MUA_Fs", "error", "MUA_Fs must be positive."); end
     if G.LFP && ~(G.LFP_Fs > 0); add("signals", "LFP_Fs", "error", "LFP_Fs must be positive."); end
-    derived = [G.LFP G.MUA G.SPIKE];
-    if obj.ICA.Enabled && any(derived) && ~any(derived & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA])
+    if G.CSD && ~(G.CSD_Fs > 0); add("signals", "CSD_Fs", "error", "CSD_Fs must be positive."); end
+    derived = [G.LFP G.MUA G.SPIKE G.CSD];
+    if obj.ICA.Enabled && any(derived) && ~any(derived & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA G.CSD_ICA])
         add("signals", "LFP_ICA", "warning", ...
-            "ICA is on but none of the derived signals (LFP, MUA, SPIKE) is ticked for it; the other reads still take it.");
+            "ICA is on but none of the derived signals (LFP, MUA, SPIKE, CSD) is ticked for it; the other reads still take it.");
     end
     LN = G.LineNoise;
     if LN.Enabled

@@ -8,12 +8,19 @@ ele_pos_i [n x dim] (mm), pots_i [n x nTime] (mV) and params_i, a JSON
 string: the estimator's keyword arguments (sigma, h, n_src_init, R_init, gdx,
 gdy, ext_x, ext_y, xmin, xmax, ymin, ymax, lambd, src_type), plus
 "cv_lambdas" / "cv_Rs" (arrays: cross-validate over them when either is
-given), "l_curve" (true: pick lambda and R by the L-curve over the same
-arrays) and "source_path" (a folder to import kcsd from, when it is not
-installed). out.npz gets, for each job i, csd_i (ngx x nTime, or ngx x ngy x
-nTime), estm_x_i, estm_y_i, lambd_i, R_i, pot_est_i (the fitted potentials
-at the electrodes), n_src_i, seconds_i (the job's time here), and with a
-cross-validation cv_lambdas_i, cv_Rs_i and cv_errors_i [nRs x nLambdas].
+given; [] = kCSD's own: cross_validate's 1e-2 .. 1e-25 and 0, and R_init),
+"l_curve" (true: pick lambda and R by the L-curve over the same arrays;
+without lambdas, kCSD's own suggest_lambda(): 20 lambdas log-spaced from the
+smallest singular value of the kernel k_pot to the standard deviation of its
+diagonal, at R_init), "source_path" (a folder to import kcsd from, when it is not
+installed) and "estimator" (true: also write the linear estimator). out.npz
+gets, for each job i, csd_i (ngx x nTime, or ngx x ngy x nTime), estm_x_i,
+estm_y_i, lambd_i, R_i, pot_est_i (the fitted potentials at the
+electrodes), n_src_i, seconds_i (the job's time here), with a
+cross-validation cv_lambdas_i, cv_Rs_i and cv_errors_i [nRs x nLambdas],
+and with "estimator" estimator_i (ngx x nEle, or ngx x ngy x nEle): the
+matrix values("CSD") applies to the potentials (mV), k_interp_cross times
+the inverse of k_pot + lambd I, with the R and lambda used.
 A failure prints "KCSD_ERROR: <message>" (naming the job) and exits 1; a
 good run ends with "KCSD_OK".
 
@@ -35,6 +42,7 @@ def estimate(np, KCSD1D, KCSD2D, ele_pos, pots, params):
     if pots.ndim == 1:
         pots = pots.reshape(-1, 1)
     l_curve = bool(params.pop("l_curve", False))
+    want_estimator = bool(params.pop("estimator", False))
     do_cv = ("cv_lambdas" in params) or ("cv_Rs" in params) or l_curve
     cv_lambdas = params.pop("cv_lambdas", None)
     cv_Rs = params.pop("cv_Rs", None)
@@ -63,7 +71,10 @@ def estimate(np, KCSD1D, KCSD2D, ele_pos, pots, params):
             Rs = np.atleast_1d(np.asarray(k.R, dtype=float))
         if l_curve:
             if lambdas is None:
-                lambdas = np.logspace(-10, -1, 100, base=10)       # L_curve's own default
+                # what L_curve(lambdas=None) does: suggest_lambda() of the kernel at the
+                # current R (R_init), once, before the Rs are tried (its docstring's
+                # logspace(-10, -1, 100) is not what its code uses)
+                lambdas = np.asarray(k.suggest_lambda(), dtype=float)
             k.L_curve(lambdas=lambdas, Rs=Rs)
             out["cv_errors"] = np.asarray(k.curve_surf, dtype=float)   # [nRs x nLambdas], larger = better
         else:
@@ -88,6 +99,11 @@ def estimate(np, KCSD1D, KCSD2D, ele_pos, pots, params):
     beta = np.linalg.solve(kernel, k.pots)
     out["pot_est"] = np.asarray(k.k_pot @ beta, dtype=float)
     out["n_src"] = int(k.n_src)
+    if want_estimator:   # as values(): estimation = k_interp_cross @ inv(kernel) @ pots
+        est = np.dot(k.k_interp_cross, np.linalg.inv(kernel))
+        n_ele = kernel.shape[0]
+        shape = (k.ngx, n_ele) if dim == 1 else (k.ngx, k.ngy, n_ele)
+        out["estimator"] = np.asarray(est, dtype=float).reshape(shape)
     return out
 
 

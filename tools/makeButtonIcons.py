@@ -190,6 +190,9 @@ ICONS = {
     "taller": '<path d="M12 21V3M7.5 7.5L12 3l4.5 4.5M7.5 16.5L12 21l4.5-4.5"/><path d="M3 12h4M17 12h4" stroke="{a}"/>',
     "shorter": '<path d="M12 3v6M8.5 5.5L12 9l3.5-3.5M12 21v-6M8.5 18.5L12 15l3.5 3.5"/><path d="M3 12h18" stroke="{a}"/>',
     "autoScale": '<path d="M3 3v18h18"/><path d="M6 13h2.5l1.5-6 2.5 10 2-7 1.5 3H20" stroke="{a}"/>',
+    # the controls above a plot folded away (a chevron up to their edge) and back (down from it)
+    "hideControls": '<path d="M3 4h18"/><path d="M6 17l6-6 6 6" stroke="{a}"/>',
+    "showControls": '<path d="M3 4h18"/><path d="M6 11l6 6 6-6" stroke="{a}"/>',
     # folders, files and other windows
     "openFolder": '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
                   '<path d="M9.5 16.5l5-5M11 11.5h3.5V15" stroke="{a}"/>',

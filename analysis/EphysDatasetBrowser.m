@@ -143,7 +143,7 @@ classdef EphysDatasetBrowser < handle
     %     formEdit(B, CONTROL, VALUE)        a form control edited (Ctl.<CONTROL>, or Ctl.Align.<CONTROL>)
     %     fillLists(B)                       fill the line / parameter lists
     %     DLG = editDownsample(B)            the Downsample signals dialog (DownsampleDialog): the rate
-    %                                        each signal (LFP, MUA, SPIKE, AUX) is brought to, anti-
+    %                                        each signal (LFP, MUA, SPIKE, AUX, CSD) is brought to, anti-
     %                                        aliased, before Compute or Raw Data (Settings.signal.downsample;
     %                                        the Downsample... button beside the Data boxes)
     %     showEpochs(B)                      the Epoch Diagram window (EpochDiagram) of one dataset
@@ -242,10 +242,19 @@ classdef EphysDatasetBrowser < handle
     %   (and Magnitude is AUX's) when other kinds are ticked. Load whole
     %   recordings gives an entry per dataset and kind.
     %
+    %   The CSD (Data CSD: the current source density the pipeline's
+    %   Signals step estimated, uA/mm^3) is a probe kind whose rows are the
+    %   points it was estimated at, each described by its label, shank and
+    %   place (x, y) on the probe: the Channels tab's channels pick its
+    %   points at those channels' sites, its shanks pick every point by its
+    %   own shank, and a point between sites (a CSD estimated every N um,
+    %   not at the sites) has no channel, so only a blank Channels keeps
+    %   those. Magnitude is not the CSD's (ticking CSD alone clears it).
+    %
     %   Whole recordings: Raw Data (loadSessions) is the browser
     %   as a way in to the data, not a compute. Each ticked dataset's
     %   spike trains (Data units or detected: the units Compute uses) or
-    %   its whole signal (LFP, MUA, SPIKE, AUX: the channels the Channels
+    %   its whole signal (LFP, MUA, SPIKE, AUX, CSD: the channels the Channels
     %   tab keeps) comes on the recording's own clock, with every trial
     %   (the Trials tab's selection marked: kept, group, groups) and every
     %   digital line (events, and eventsContinuous on the clock of the
@@ -530,7 +539,7 @@ classdef EphysDatasetBrowser < handle
     end
 
     properties (Constant, Access = private)
-        DataItems = ["units" "detected" "LFP" "MUA" "SPIKE" "AUX"]
+        DataItems = ["units" "detected" DatasetOutputs.SignalTypes]   % the Data boxes: spikes, then each signal (LFP MUA SPIKE AUX CSD)
         Controls = ["Root" "Browse" "Pattern" "Scan" "Subject" "NotSubject" "Search" "Tags" "TagMode" "NotTags" ...
             "TickShown" "UntickAll" "Table" "FileMenu" "CacheMenu" "Data" "Normalize" "NormBaseline" "NormScope" ...
             "Shanks" "Channels" "ProbeAll" "Probe" "Merge" "Classes" "Measure" "Bin" "Baseline" ...
@@ -1343,7 +1352,7 @@ classdef EphysDatasetBrowser < handle
             %editDownsample  The Downsample signals dialog (DownsampleDialog): the rate each signal is brought to before Compute or Raw Data.
             %   DLG = B.editDownsample() opens it (the Downsample... button
             %   beside the Data boxes) on the settings' signal.downsample: a
-            %   rate per signal (LFP, MUA, SPIKE, AUX; blank = the rate on
+            %   rate per signal (LFP, MUA, SPIKE, AUX, CSD; blank = the rate on
             %   file), with each signal's rate on file in the dataset the
             %   lists come from (the clicked row's, else the first ticked)
             %   once the root is scanned. On OK the rates go into Settings
@@ -2378,7 +2387,7 @@ classdef EphysDatasetBrowser < handle
             c.CacheItems.Spikes = item("Spikes", "Keep loaded spike data in memory", ...
                 "Keep the spike times and units read from disk, so a new event, window, trial selection or bin reads no file.", "Separator", "on");
             c.CacheItems.Signals = item("Signals", "Keep loaded signals in memory", ...
-                "Keep the LFP, MUA, SPIKE and AUX signals read from disk (large: up to GBs per dataset).");
+                "Keep the LFP, MUA, SPIKE, AUX and CSD signals read from disk (large: up to GBs per dataset).");
             c.LimitMenu = uimenu(cm, "Text", "Memory for loaded data", "Tooltip", ...
                 "The most memory the loaded data may take; beyond it the datasets used least recently are freed.");
             for gb = EphysDatasetBrowser.LimitChoicesGB
@@ -2425,7 +2434,7 @@ classdef EphysDatasetBrowser < handle
             c.OnTop = uicheckbox(t, "Text", "Keep on top", "Value", B.OnTopS, "ValueChangedFcn", @(src, ~) B.uiRun(@() B.setOnTopFrom(src.Value)), ...
                 "Tooltip", "Keep this window above the other windows.");
 
-            m = uigridlayout(g, [1 2], "ColumnWidth", {'1x', 490}, "RowHeight", {'1x'}, "Padding", [0 0 0 0]);
+            m = uigridlayout(g, [1 2], "ColumnWidth", {'1x', 530}, "RowHeight", {'1x'}, "Padding", [0 0 0 0]);   % the settings: room for a Data box per kind and Downsample...
 
             % --- left: the filter, the count and the table
             L = uigridlayout(m, [5 1], "RowHeight", {30, 30, 20, '1x', 20}, "Padding", [0 0 0 0], "RowSpacing", 4);
@@ -2488,7 +2497,9 @@ classdef EphysDatasetBrowser < handle
                 "Raw Data an entry per dataset and kind (B.Sessions).";
             uilabel(r, "Text", "Data", "Tooltip", "What is computed or loaded." + both);
             what = ["the sorted units (the sorting folder)." "the Spikes step's detections, one train per channel." ...
-                repmat("a derived signal.", 1, 4)];
+                repmat("a derived signal.", 1, numel(B.DataItems) - 2)];
+            what(B.DataItems == "CSD") = "the current source density the Signals step estimated (uA/mm^3), a row per " + ...
+                "point along the probe: those at the sites picked by their channels, every point by its shank.";
             for k = 1:numel(B.DataItems)
                 c.Data(k) = uicheckbox(r, "Text", B.DataItems(k), "ValueChangedFcn", edit("Data"), ...
                     "Tooltip", B.DataItems(k) + ": " + what(k) + both);
@@ -2578,7 +2589,7 @@ classdef EphysDatasetBrowser < handle
             c.Baseline = place(uieditfield(sg, "text", "ValueChangedFcn", edit("Baseline"), ...
                 "Tooltip", "b0 b1, s from the event (measure auroc)."), 3, [3 4]);
 
-            gp = uipanel(M, "Title", "Signals (LFP, MUA, SPIKE, AUX)");
+            gp = uipanel(M, "Title", "Signals (LFP, MUA, SPIKE, AUX, CSD)");
             gg = uigridlayout(gp, [2 4], "ColumnWidth", {'fit', '1x', 'fit', '1x'}, "RowHeight", {24, 24}, "Padding", [6 4 6 4], "RowSpacing", 4);
             place(uilabel(gg, "Text", "Baseline (s)"), 1, 1);
             c.SigBaseline = place(uieditfield(gg, "text", "ValueChangedFcn", edit("SigBaseline"), "Placeholder", "none", ...
@@ -2588,7 +2599,7 @@ classdef EphysDatasetBrowser < handle
             c.Detrend = place(uicheckbox(gg, "Text", "Detrend", "ValueChangedFcn", edit("Detrend")), 2, 1);
             c.Rectify = place(uicheckbox(gg, "Text", "Rectify", "ValueChangedFcn", edit("Rectify")), 2, 2);
             c.Magnitude = place(uicheckbox(gg, "Text", "Magnitude (AUX)", "ValueChangedFcn", edit("Magnitude"), ...
-                "Tooltip", "The channels' vector magnitude, one row (the accelerometer)."), 2, [3 4]);
+                "Tooltip", "The channels' vector magnitude, one row (the accelerometer). Not for the CSD, whose points are no axes."), 2, [3 4]);
             % --- the event & trial definitions: named sets of the Event and Trials tabs, switched by the drop-down
             dp = uipanel(R, "Title", "Event & trial definitions");
             dg = uigridlayout(dp, [1 4], "ColumnWidth", {'1x', 34, 34, 'fit'}, "RowHeight", {30}, ...
@@ -2617,7 +2628,7 @@ classdef EphysDatasetBrowser < handle
                 "then the post-processing script, when ticked below.");
             c.LoadSessions = uibutton(r, "Text", "Raw Data", "Icon", buttonIcon("rawTrace"), "ButtonPushedFcn", @(~, ~) B.uiRun(@() B.onLoadSessions()), ...
                 "Tooltip", "No epochs, nothing computed: the ticked datasets on their own clock, in B.Sessions for a script. " + ...
-                "Each one's spike times (units, detected) or whole signal (LFP, MUA, SPIKE, AUX: GBs each), " + ...
+                "Each one's spike times (units, detected) or whole signal (LFP, MUA, SPIKE, AUX, CSD: GBs each), " + ...
                 "one entry per dataset and kind of Data ticked, " + ...
                 "every trial (those the Trials tab keeps marked) and every digital line. " + ...
                 "Then the post-processing script, when ticked below.");
@@ -2911,7 +2922,7 @@ classdef EphysDatasetBrowser < handle
             if ~B.uiOk(); return; end
             b = B.Ctl.Downsample;
             rates = DownsampleDialog.describe(B.SettingsS.signal.downsample);
-            tip = "The rate each signal (LFP, MUA, SPIKE, AUX) is brought to before Compute or Raw Data uses it, " + ...
+            tip = "The rate each signal (LFP, MUA, SPIKE, AUX, CSD) is brought to before Compute or Raw Data uses it, " + ...
                 "low-pass filtered first so nothing aliases. ";
             styleButton(b);
             b.FontSize = 12;
@@ -2946,6 +2957,10 @@ classdef EphysDatasetBrowser < handle
                 c.Channels.Tooltip = "The recording channels kept (1-based: the probe map's chanMap + 1), e.g. 1:16 or 3 7 12; " + ...
                     "blank = all. Click a site on the probe to pick or drop its channel. One pick for every kind of Data" + ...
                     ternary(aux, " (AUX, which has no probe, keeps all its columns).", ".");
+                if any(S.data == "CSD")
+                    c.Channels.Tooltip = c.Channels.Tooltip + " The CSD keeps its points at these channels' sites; " + ...
+                        "a point between sites has no channel: keep those with Channels blank (Shanks still pick).";
+                end
             end
             c.Merge.Enable = on(any(S.data == "detected"));
             set(c.Classes, "Enable", on(any(S.data == "units")));   % detections have no classes (all "det")
@@ -3003,6 +3018,7 @@ classdef EphysDatasetBrowser < handle
             for kind = kinds
                 R = Rs.(kind);
                 noun = ternary(R.rowKind == "unit", "units", "channels");
+                if kind == "CSD"; noun = "points"; end   % the CSD's rows: the points it was estimated at
                 tnoun = ternary(R.rowKind == "unit", "bins", "samples");
                 if R.rowKind ~= "unit" && numel(R.t) > 1   % the signal's rate: shows a downsample took effect
                     tnoun = tnoun + " (" + string(round(1 / mean(diff(R.t)), 4, 'significant')) + " Hz)";
@@ -3410,7 +3426,12 @@ classdef EphysDatasetBrowser < handle
 
         function S = applyControl(~, S, name, v)
             %applyControl  S with control NAME's value V put in its field (the other fields as they were).
-            if name == "Data"; S.data = reshape(string(v), 1, []); return; end   % the kinds: none ticked is refused by the check
+            if name == "Data"   % the kinds: none ticked is refused by the check
+                S.data = reshape(string(v), 1, []);
+                sig = S.data(~ismember(S.data, ["units" "detected"]));
+                if ~isempty(sig) && all(sig == "CSD"); S.signal.magnitude = false; end   % (AUX's, its box off now): never the CSD's
+                return
+            end
             if name == "Classes"; S.units.classes = classesTicked(v, S.units.classes); return; end
             if iscell(v); v = v{1}; end
             num = @(t, what) parseNumbers(t, what, ErrorId="EphysDatasetBrowser:BadValue");   % a number field typed

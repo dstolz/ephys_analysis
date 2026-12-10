@@ -18,7 +18,7 @@ function T = sourceCategories()
 
 rows = {
     "point",      "Point process",     ["units" "detected" "events"],   true,  "Event times: sorted units, threshold detections, or a digital / derived line's events"
-    "continuous", "Continuous signal", ["LFP" "MUA" "SPIKE" "AUX"],     true,  "Sampled signals cut around each event: the LFP, MUA, SPIKE or AUX extract's channels"
+    "continuous", "Continuous signal", ["LFP" "MUA" "SPIKE" "AUX" "CSD"], true, "Sampled signals cut around each event: the LFP, MUA, SPIKE or AUX extract's channels, or the CSD's points"
     "unit",       "Unit summary",      ["units" "detected"],            false, "One summary per unit over the recording: its waveform, its place on the probe, its rate"
     "trial",      "Trial measure",     "trials",                        false, "One number per trial from its events or parameters"
     };

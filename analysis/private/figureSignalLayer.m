@@ -1,5 +1,5 @@
 function lay = figureSignalLayer(src, L, lay, E, G, ctx, opts)
-%figureSignalLayer  One continuous layer of a continuous or heat map panel: LFP, MUA, SPIKE or AUX channels.
+%figureSignalLayer  One continuous layer of a continuous or heat map panel: LFP, MUA, SPIKE or AUX channels, or CSD points.
 %   LAY = figureSignalLayer(SRC, L, LAY, E, G, CTX, Name=Value) computes the
 %   layer L (figureFor's spec) of a panel over its epochs E and groups G
 %   (epochTable) for the dataset SRC and fills LAY (figurePanelLayers'
@@ -26,7 +26,8 @@ function lay = figureSignalLayer(src, L, lay, E, G, ctx, opts)
 %   (figureLayerMean: the mean over the channels, a band across them). R
 %   also gets epochs (E) and dataset. A missing extract, a channel it
 %   lacks or a baseline with no sample in the window skips the layer with
-%   the reason; EphysAnalysisRunner:Canceled passes through.
+%   the reason; EphysAnalysisRunner:Canceled passes through. A CSD layer
+%   with Magnitude is skipped: its points are no vector's axes.
 %
 %   Options: Window [pre post], Baseline ([] or [b0 b1]: subtract each
 %   epoch's mean over it), Rectify, Magnitude (the columns as one: their
@@ -57,6 +58,10 @@ arguments
 end
 
 ctx.checkpoint();
+if opts.Magnitude && L.source == "CSD"   % (validate refuses it too)
+    lay.skip = "the magnitude transform (an accelerometer's axes as one) has no meaning for the CSD's points";
+    return
+end
 try
     [Y, fs, metaAll] = selectChannels(src, L.source, Channels=[]);   % every column in order: the cached signal itself
 catch ME
@@ -126,9 +131,16 @@ if lay.name == ""
     elseif opts.Magnitude
         lay.name = "magnitude of " + numel(cols) + " " + L.source + " channels";
     elseif L.aggregate == "mean"
-        lay.name = "mean of " + numel(cols) + " " + L.source + " channels";
+        lay.name = "mean of " + numel(cols) + " " + L.source + " " + itemWord(L.source);
     else
-        lay.name = L.source + " (" + numel(cols) + " channels)";
+        lay.name = L.source + " (" + numel(cols) + " " + itemWord(L.source) + ")";
     end
 end
+end
+
+
+function w = itemWord(source)
+%itemWord  What a signal's columns are, plural: "channels", the CSD's "points".
+w = "channels";
+if source == "CSD"; w = "points"; end
 end

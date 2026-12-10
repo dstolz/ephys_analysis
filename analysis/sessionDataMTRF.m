@@ -4,7 +4,7 @@ function M = sessionDataMTRF(D, opts)
 %   (EphysDatasetBrowser's B.Sessions after Load whole sessions) into the
 %   inputs the mTRF-Toolbox fits (mTRFtrain, mTRFcrossval, mTRFpredict), a
 %   cell column, one mTRFExport.package per element of D:
-%     resp   the dataset's signal (Data LFP, MUA, SPIKE or AUX: the
+%     resp   the dataset's signal (Data LFP, MUA, SPIKE, AUX or CSD: the
 %            channels the browser kept) resampled to Fs (128 Hz by
 %            default; the rate reached is M{k}.fs), or its spike trains
 %            (Data units or detected) binned at Fs as rates, spikes/s

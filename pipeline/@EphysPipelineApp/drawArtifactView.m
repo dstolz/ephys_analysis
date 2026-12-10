@@ -17,10 +17,12 @@ function drawArtifactView(obj)
 %   The line above the axes says which, and flags a preview whose detection
 %   settings have since changed. Scale (ArtViewScaleDropDown) fits the lanes
 %   to the whole window or to the spread of the signal outside the
-%   artifacts, clipping the rest, and ArtView.gain scales that fit
-%   (onArtViewInput); Manual takes the lane spacing typed in Lanes
-%   (ArtViewLanesField), which otherwise shows the spacing drawn. The y
-%   label gives the lane spacing in microvolts.
+%   artifacts, and ArtView.gain scales that fit (onArtViewInput); Manual
+%   takes the lane spacing typed in Lanes (ArtViewLanesField), which
+%   otherwise shows the spacing drawn. Larger values cross into the
+%   neighboring lanes, or, with Clip to lanes ticked (ArtViewClipCheckBox,
+%   off by default), are cut at the lane's edges. The y label gives the
+%   lane spacing in microvolts, and says when values were cut.
 %
 %   With a probe assigned to the dataset (ArtView.layout, from
 %   syncArtProbeControls) the channels come from the shanks toggled on in
@@ -259,7 +261,7 @@ if fixed
     half = obj.ArtViewLanesField.Value / 2.1;   % the spacing set by hand
 elseif scale == "kept"
     % Robust spread of the signal outside every artifact, so leftovers at an
-    % artifact's edges (or artifacts a run keeps) are clipped, not fitted.
+    % artifact's edges (or artifacts a run keeps) are not fitted.
     bg = ~(maskManual | maskDetected);
     if ~any(bg); bg = kept; end
     half = min(6 * max(1.4826 * median(abs(fitTo(bg, :)), 1)), max(abs(fitTo), [], 'all'));
@@ -270,11 +272,11 @@ if ~fixed
     if ~(half > 0); half = 1; end
     half = half / V.gain;
 end
-clipped = any(abs(fitTo) > half, 'all');
-Y = min(max(Y, -half), half);
-if ~isempty(Yo)
-    clipped = clipped || (~heatOnly && any(abs(Yo) > half, 'all'));
-    Yo = min(max(Yo, -half), half);
+clipped = false;                             % Clip to lanes: the lanes cut at their edges
+if logical(obj.ArtViewClipCheckBox.Value) && ~heatOnly
+    clipped = any(abs(Y) > half, 'all') || any(abs(Yo) > half, 'all');
+    Y = min(max(Y, -half), half);
+    Yo = min(max(Yo, -half), half);          % [] stays []
 end
 spacing = 2.1 * half;
 obj.ArtViewLanesField.Value = spacing;         % shows the spacing drawn
@@ -731,8 +733,8 @@ function syncControls(obj, n, hasProbe, moved)
 % display controls apply while a window is drawn (an artifact or a
 % stretch), Go to while a dataset is active, Mark artifacts while a
 % window is drawn; marking stops when none is. Channels and Follow
-% component do not apply while the heatmap is drawn alone (heatChoice, as
-% the draw that follows decides it), Traces on top while Heatmap is Off,
+% component and Clip to lanes do not apply while the heatmap is drawn alone
+% (heatChoice, as the draw that follows decides it), Traces on top while Heatmap is Off,
 % Lines while Events is Off; the Lines button says how many are drawn.
 has = n > 0;
 w = obj.ArtView.win;
@@ -764,6 +766,7 @@ obj.ArtViewContextField.Enable = onOff(has && ~free);
 obj.ArtViewChannelsField.Enable = onOff(drawn && ~heatOnly);
 obj.ArtViewScaleDropDown.Enable = onOff(drawn);
 obj.ArtViewLanesField.Enable = onOff(drawn);
+obj.ArtViewClipCheckBox.Enable = onOff(drawn && ~heatOnly);
 styleShankButtons(obj, drawn && hasProbe);
 obj.ArtViewShankColorCheckBox.Enable = onOff(drawn && hasProbe);
 obj.ArtViewResetButton.Enable = onOff(drawn);
@@ -843,7 +846,7 @@ if autoRemoved(obj)
         uses(end+1) = "spikes inside are rejected";
     end
     if u(3)
-        uses(end+1) = "erased in the signals (LFP / MUA / SPIKE)";
+        uses(end+1) = "erased in the signals (LFP / MUA / SPIKE / CSD)";
     end
     s = "Red is what a run removes: " + strjoin(uses, "; ") + ". Black is kept.";
 elseif logical(obj.ArtEnableCheckBox.Value)

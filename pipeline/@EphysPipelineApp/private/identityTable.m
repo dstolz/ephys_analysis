@@ -29,7 +29,7 @@ labels = cellstr(vars);
 labels(vars == "Output") = {char(outputLabel)};
 widths = repmat({'auto'}, 1, numel(vars));
 known = ["Step" "Dataset" "Subject" "Date" "Key" "Output" "Status" "Note" "Message" "Seconds"];
-w = {'fit', 'fit', 90, 84, 'fit', '2x', 130, '1x', '1x', 64};
+w = {'fit', 'fit', 80, 80, 'fit', 100, 'fit', '1x', '1x', 64};
 [tf, loc] = ismember(vars, known);
 widths(tf) = w(loc(tf));
 end

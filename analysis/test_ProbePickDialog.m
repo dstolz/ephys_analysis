@@ -1,5 +1,5 @@
 classdef test_ProbePickDialog < matlab.unittest.TestCase
-    %test_ProbePickDialog  The Probe... window: the probe drawn, clicks and fields yoked, All, a bad field refused, OK and Cancel, a pick of channels only.
+    %test_ProbePickDialog  The Probe... window: the probe drawn, clicks and fields yoked, All, a bad field refused, OK and Cancel, a pick of channels only; ProbePicker's site labels and crosses.
     %   Built hidden (Visible=false) and driven through its methods, the
     %   same paths as the clicks, on a probe of two shanks of four sites
     %   (recording channels 1-8, chanMap 0-based). Also parseNumbers and
@@ -193,6 +193,35 @@ classdef test_ProbePickDialog < matlab.unittest.TestCase
             tc.verifyEqual(ProbePicker.toggleAll([1 5], [5 6]), [1 5 6], 'Some held: the rest added.');
             tc.verifyEqual(ProbePicker.toggleAll([1 5 6], [5 6]), 1, 'All held: dropped.');
             tc.verifyEqual(ProbePicker.toggleAll(3, []), 3);
+        end
+
+        function pickerLabelsAndCrosses(tc)
+            dlg = tc.open([], []);
+            P = dlg.Picker;
+            ax = P.Axes;
+            labels = @() sort(strtrim(string(get(findobj(ax, 'Tag', 'siteLabel'), {'String'}))));
+            tc.verifyNumElements(findobj(ax, 'Tag', 'shankName'), 2, 'Two shanks, two names.');
+            P.Labels = "both";
+            P.setProbe(tc.Probe);
+            tc.verifyEqual(labels(), sort(string(1:8).' + " (k" + string([1 1 1 1 2 2 2 2]).' + ")"), ...
+                'Labels "both": the channel and its kcoords group beside every site, however close they are.');
+            P.Labels = "kcoords";
+            P.setProbe(tc.Probe);
+            tc.verifyEqual(unique(labels()), ["k1"; "k2"]);
+            P.Labels = "none";
+            P.setProbe(tc.Probe);
+            tc.verifyEmpty(findobj(ax, 'Tag', 'siteLabel'), 'Labels "none": no site label.');
+            tc.verifyNumElements(findobj(ax, 'Tag', 'shankName'), 2, 'The shanks are still named.');
+            P.crossOut([2 7 70]);
+            tc.verifyEqual(P.Crossed, [2 7], 'Only the channels on the probe are crossed out.');
+            x = findobj(ax, 'Type', 'line', 'Marker', 'x');
+            tc.verifyEqual(sort(x.XData(:)), sort(P.Sites.x(ismember(P.Sites.channel, [2 7]))), 'An X over each of their sites.');
+            P.crossOut([]);
+            tc.verifyEmpty(P.Crossed);
+            tc.verifyTrue(all(isnan(x.XData)), 'crossOut([]) takes the Xs off.');
+            P.crossOut(3);
+            P.setProbe(tc.Probe);
+            tc.verifyEmpty(P.Crossed, 'setProbe takes the Xs off.');
         end
     end
 

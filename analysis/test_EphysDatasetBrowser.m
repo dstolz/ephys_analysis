@@ -275,7 +275,7 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             B.Settings = S;
             c = B.Ctl;
             A = c.Align;
-            tc.verifyEqual([c.Data.Value], [false true false false false false], 'The detected box alone.');
+            tc.verifyEqual([c.Data.Value], [false true false false false false false], 'The detected box alone.');
             tc.verifyEqual(string(A.Line.Value), "Stim");
             tc.verifyEqual(string(A.Scope.Value), "trial");
             tc.verifyEqual(A.SeqText.UserData.sequence, S.ref.sequence, 'The sequence is kept in its summary label.');
@@ -860,7 +860,7 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             S = epochMatrixSettings(tc.Spike, data=kinds, signal=struct('channels', 1:4));
             B = tc.open(Settings=S);
             c = B.Ctl;
-            tc.verifyEqual([c.Data.Value], [true false true false false true], 'A box per kind.');
+            tc.verifyEqual([c.Data.Value], [true false true false false true false], 'A box per kind.');
             tc.verifyEqual([c.Measure.Enable c.Detrend.Enable c.Magnitude.Enable c.Shanks.Enable], ...
                 matlab.lang.OnOffSwitchState([1 1 1 1]), 'Every block that applies is on.');
             % Compute: a result per kind, each that kind's epochMatrix; Result the first
@@ -952,6 +952,60 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
                 tc.verifyTrue(startsWith(string(ME.message), "SPIKE: "), ME.message);
             end
             tc.verifyEqual(string(fieldnames(B.Results)).', kinds);
+        end
+
+        function csdKind(tc)
+            % the CSD the Signals step saves: a Data box right of AUX, a probe kind (Shanks and the probe on, the pick
+            % its too), never a magnitude (ticked alone it clears AUX's); a dataset without it is said to lack it
+            S = epochMatrixSettings(tc.Spike, data="AUX", signal=struct('magnitude', true));
+            B = tc.open(Settings=S);
+            c = B.Ctl;
+            boxes = string({c.Data.Text});
+            k = find(boxes == "CSD");
+            tc.verifyEqual(k, find(boxes == "AUX") + 1, 'A CSD box right of AUX.');
+            tc.verifySubstring(string(c.Data(k).Tooltip), "current source density");
+            tc.verifyEqual(string(c.Downsample.Parent.ColumnWidth{numel(boxes) + 2}), "fit", 'Downsample... still right of the boxes.');
+            B.formEdit("Data", "CSD");
+            tc.verifyEqual(B.Settings.data, "CSD");
+            tc.verifyFalse(B.Settings.signal.magnitude, 'The CSD alone: AUX''s magnitude cleared (never the CSD''s).');
+            tc.verifyEqual([c.Shanks.Enable c.Probe.Enable c.Magnitude.Enable], matlab.lang.OnOffSwitchState([1 1 0]), ...
+                'A probe kind: Shanks and the probe on; Magnitude off.');
+            tc.verifySubstring(string(c.Channels.Tooltip), "The CSD keeps its points");
+            B.formEdit("Channels", "2 3");
+            tc.verifyEqual(B.Settings.signal.channels, [2 3], 'The probe''s pick is the CSD''s.');
+            tc.verifyTrue(contains(string(c.DataNote.Text), "lack CSD"), c.DataNote.Text);
+            % a project whose Signals step derived the CSD (two shanks, the iCSD spline at the sites): Compute gives a
+            % row per point, column by column from the top down, the file's Y.CSD averaged over the epochs; Raw Data
+            % the file's columns; the summary counts points
+            tmp = tc.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            FC = makeAnalysisFixture(string(tmp.Folder), Scenarios="clean", NumTrials=12, CSD=true, NumChannels=16);
+            BC = EphysDatasetBrowser(FC.proj, Visible=false, ResultFile=fullfile(tmp.Folder, "results.mat"));
+            tc.addTeardown(@() delete(BC));
+            SC = epochMatrixSettings(tc.Spike, data=["LFP" "CSD"], keepEpochs=true);
+            BC.Settings = SC;
+            [~, Rs] = BC.compute();
+            src = BC.source(BC.Selected(1));
+            I = load(src.outputs.signalFile("CSD"), 'Y', 'info');
+            P = I.info.CSD.points;
+            [~, want] = sortrows([double(P.column(:)) -double(P.y_um(:)) (1:numel(I.info.CSD.labels)).']);
+            R = Rs.CSD;
+            tc.verifyEqual(R.rows.channel, want, 'The rows: the points column by column, each from the top down.');
+            tc.verifyEqual(R.rows.label, string(I.info.CSD.labels(want)));
+            tc.verifyEqual(numel(unique(R.rows.shank)), 2);
+            tc.verifyEqual(R.valueUnits, "uA/mm^3");
+            Sk = epochMatrixSettings(SC, Kind="CSD");
+            [E, G] = epochTable(src, Sk.ref, Window=Sk.window, Selection=Sk.selection);
+            Pv = evokedPotential(I.Y.CSD, I.info.CSD.Fs, E, Window=[Sk.window.pre Sk.window.post], Channels=R.rows.channel.', Groups=G);
+            Rd = permute(R.data, [2 1 3]);
+            dv = 0;
+            for g = 1:height(G)   % (the result's groups in its own order: matched by their Depth)
+                dv = max(dv, max(abs(Rd(:, :, R.groupLabels == G.Depth(g)) - Pv.mean(:, :, g)), [], 'all'));
+            end
+            tc.verifyLessThan(dv, 1e-9 * max(abs(Pv.mean), [], 'all'), 'Each row is its column of the file''s Y.CSD averaged over the epochs.');
+            tc.verifySubstring(string(BC.Ctl.Summary.Text), "CSD: " + height(R.rows) + " points");
+            D = BC.loadSessions();
+            Dc = D([D.data] == "CSD");
+            tc.verifyEqual(Dc(1).signal, I.Y.CSD(:, Dc(1).channels.channel), 'Raw Data: the file''s columns, in the rows'' order.');
         end
 
         function notComputedIsShown(tc)
@@ -1774,7 +1828,7 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             S = epochMatrixSettings(tc.Spike, data=["LFP" "MUA"], signal=struct('channels', 1:4));
             B = tc.open(Settings=S);
             c = B.Ctl;
-            none = struct('LFP', [], 'MUA', [], 'SPIKE', [], 'AUX', []);
+            none = struct('LFP', [], 'MUA', [], 'SPIKE', [], 'AUX', [], 'CSD', []);
             % the button: in the Data row, right of the boxes
             tc.verifyEqual(c.Downsample.Parent, c.Data(end).Parent);
             tc.verifyGreaterThan(c.Downsample.Layout.Column, c.Data(end).Layout.Column);
@@ -1804,7 +1858,7 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             dlg.ok();
             tc.verifyFalse(isvalid(dlg.Fig));
             tc.verifyEmpty(B.DownsampleWindow);
-            tc.verifyEqual(B.Settings.signal.downsample, struct('LFP', 250, 'MUA', 500, 'SPIKE', [], 'AUX', []));
+            tc.verifyEqual(B.Settings.signal.downsample, struct('LFP', 250, 'MUA', 500, 'SPIKE', [], 'AUX', [], 'CSD', []));
             tc.verifyEqual(c.Downsample.BackgroundColor, [1 0.8 0.3]);
             tc.verifySubstring(string(c.Downsample.Tooltip), "LFP 250 Hz, MUA 500 Hz");
             tc.verifySubstring(string(c.Status.Text), "LFP 250 Hz, MUA 500 Hz");

@@ -4,7 +4,7 @@ function [X, lay] = figureChronuxLayer(src, L, lay, ctx)
 %   (figureFor's spec) of a spectrum, spectrogram or coherence panel for
 %   CTX.observation (figureLayerItems) and reads it, filling LAY
 %   (figurePanelLayers' entry: meta, name "" = automatic, skip):
-%     LFP / MUA / SPIKE / AUX   selectChannels (the extract as cached), the
+%     LFP / MUA / SPIKE / AUX / CSD   selectChannels (the extract as cached), the
 %         layer's columns copied (at its downsample rate when it has one
 %         below the rate on file: figureFor's, Source.Downsample;
 %         selectChannels' Rate, anti-aliased, each column kept once
@@ -23,7 +23,8 @@ function [X, lay] = figureChronuxLayer(src, L, lay, ctx)
 %         accelerometer axis's offset and gravity, as VeDBA takes it), then
 %         sqrt of the sum of squares at every sample; X.D has that one
 %         column, X.names(1) and the automatic layer name "magnitude of 3
-%         AUX channels", X.keys(1) "AUX:|1 2 3|"
+%         AUX channels", X.keys(1) "AUX:|1 2 3|" (not for the CSD: its points are no
+%         vector's axes, and the layer is skipped with the reason)
 %     units / detected   selectUnits(src, units, Ref=CTX.ref,
 %         Selection=CTX.selection): X.kind "spikes", X.SP (chronuxTrainsOf,
 %         SP.index = 1:n), X.unitIds, X.names (shortUnitLabels), X.lastSpike
@@ -81,6 +82,10 @@ if ismember(L.source, EphysAnalysisConfig.SignalSources)
     X.cols = cols;
     X.nRows = size(Y, 1);
     lay.meta = metaC;
+    if L.aggregate == "magnitude" && L.source == "CSD"   % (validate refuses it too)
+        lay.skip = "the magnitude aggregate (an accelerometer's axes as one) has no meaning for the CSD's points: draw them each";
+        return
+    end
     if L.aggregate == "magnitude"
         name = "magnitude of " + numel(cols) + " " + L.source + " channel";
         if ~isscalar(cols); name = name + "s"; end
@@ -98,7 +103,7 @@ if ismember(L.source, EphysAnalysisConfig.SignalSources)
         if isscalar(cols)
             lay.name = names(1);
         else
-            lay.name = L.source + " (" + numel(cols) + " channels)";
+            lay.name = L.source + " (" + numel(cols) + " " + itemWord(L.source) + ")";
         end
     end
     return
@@ -139,4 +144,11 @@ for c = cols
     m = m + (x - movmean(x, w)) .^ 2;
 end
 m = single(sqrt(m));
+end
+
+
+function w = itemWord(source)
+%itemWord  What a signal's columns are, plural: "channels", the CSD's "points".
+w = "channels";
+if source == "CSD"; w = "points"; end
 end

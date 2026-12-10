@@ -10,7 +10,8 @@ function test_EphysTraceViewer()
 %     - EphysTraceViewer: samples drawn at (row-1)/Fs, a binned spike at its
 %       bin's first sample, the samples kept in memory (a zoom in reads
 %       nothing), panning inside the margin moving the limits only, the
-%       voltage scale, lanes and their names, heatmap mode, shading,
+%       voltage scale, traces cut at their lanes' edges (ClipTraces, off by
+%       default), lanes and their names, heatmap mode, shading,
 %       sorted-unit and detected-spike layers as ticks (in front of the
 %       traces, over a halo), as the trace recolored and as stored
 %       waveforms on their own lanes (on a scale of their own), spikes only
@@ -27,6 +28,12 @@ function test_EphysTraceViewer()
 %       drawing the whole recording from it without a full-rate read, the
 %       overview strip's signal, and a display filter keeping the view
 %       within one read.
+%     - the CSD (section 7): two 16-channel recordings on a two-shank probe
+%       whose CSD toMat writes ("sites" grid in a -v7.3 file beside an LFP,
+%       "step" grid in a -v7 file): the source's labels, rate, sample count,
+%       unit (uA/mm^3) and geometry, an extract without Y.CSD holding no CSD
+%       source, the viewer's scale bar and lane names, and the envelope's
+%       cache file (<Name>_envelope_CSD.dat) and its use.
 %
 %   Usage:  test_EphysTraceViewer
 %
@@ -172,6 +179,17 @@ v.setView(0, 3);
 v.scaleVoltage(2);
 [~, y2] = lanePoints(traceLines(ax), 3);
 check(v.Spacing == 500 && abs((max(y2) + 2) - 2 * (max(y1) + 2)) < 1e-6, 'scaleVoltage(2) doubles the traces about their lanes');
+clipOff = ~v.ClipTraces && max(y2) > -2 + 0.5;   % off by default: the spike reaches into the lanes above
+v.ClipTraces = true;
+v.render();
+[~, y3] = lanePoints(traceLines(ax), 3);
+f2 = v.exportFigure();
+yx = get(findall(f2, 'Tag', 'trace', 'DisplayName', 'ch3'), 'YData');
+delete(f2);
+check(clipOff && abs(max(y3) - (-1.5)) < 1e-9 && min(y3) >= -2.5 - 1e-9 ...
+    && isnumeric(yx) && ~isempty(yx) && max(yx) <= -1.5 + 1e-9, ...
+    'ClipTraces (off by default): each trace cut at its lane''s edges, half a lane either side; exportFigure as drawn');
+v.ClipTraces = false;
 v.RemoveOffset = true;
 v.autoScale();
 check(ismember(v.Spacing / 10 ^ floor(log10(v.Spacing)), [1 2 5]) && v.Spacing < 1000, ...
@@ -610,6 +628,170 @@ v.Filter = struct('type', "", 'cutoff', [], 'order', 4);
 v.setSource([]);
 check(isempty(v.Envelope), 'no source, no envelope');
 
+fprintf('\n== 7. the CSD ==\n');
+% Two 16-channel recordings on a two-shank probe (8 sites a shank), their CSD written by toMat
+% (iCSD: no Python): "sites" in a -v7.3 file beside an LFP, "step" in a -v7 file.
+v.MaxReadSamples = 2^27;
+v.BuildEnvelope = false;
+nCsd = 16; FsC = 10000; nSC = 3 * FsC;
+probeC = makeSyntheticProbe(nCsd);
+probeFile = fullfile(root, 'probe16.json');
+writeJsonFile(probeFile, probeC);
+dsSites = csdDataset(root, "csdSites_260101_120000", nCsd, FsC, nSC, probeC, probeFile);
+dsStep  = csdDataset(root, "csdStep_260101_120000", nCsd, FsC, nSC, probeC, probeFile);
+dsSites.toMat(SeparateFiles=true, SignalOptions=struct('dataTypeOut', ["LFP" "CSD"], ...
+    'csd', struct('Method', "spline", 'Grid', "sites")));
+dsStep.toMat(SeparateFiles=true, MatVersion="-v7", SignalOptions=struct('dataTypeOut', "CSD", ...
+    'csd', struct('Method', "spline", 'Grid', "step", 'StepUm', 10)));
+fSites = dsSites.outputs().signalFile("CSD");
+fStep = dsStep.outputs().signalFile("CSD");
+[sS, skipS] = EphysTraceSource.forDataset(dsSites);
+[sT, skipT] = EphysTraceSource.forDataset(dsStep);
+check(isequal([sS.Name], ["Recording" "LFP" "CSD"]) && isequal([sT.Name], ["Recording" "CSD"]) ...
+    && isempty(skipS) && isempty(skipT) && isequal([sS(3).Kind sT(2).Kind], ["signal" "signal"]), ...
+    'a dataset''s sources: its CSD file (DatasetOutputs.signalFile) is a source beside the other signals');
+C = sS(3); C0 = sT(2);
+IS = load(fSites); IT = load(fStep);
+nPS = numel(IS.info.CSD.labels);
+check(C.Fs == IS.info.CSD.Fs && C.NumSamples == size(IS.Y.CSD, 1) && C.NumSamples == IS.info.CSD.nSamples ...
+    && C.NumChannels == nPS && nPS == 16 && C.Units == "uA/mm^3" && C.File == string(fSites), ...
+    'the CSD source: its own rate and sample count, one column per point, in uA/mm^3 (a -v7.3 file, "sites" grid)');
+check(isequal(C.ChannelNames, string(IS.info.CSD.labels(:)).') && numel(unique(C.ChannelNames)) == nPS, ...
+    'its lanes are named by the CSD''s own labels (info.CSD.labels), not the amplifier''s');
+pS = IS.info.CSD.points;
+check(isequal(C.RecordingChannels, double(pS.channel(:)).') && all(isfinite(C.RecordingChannels)) ...
+    && isequal(C.Geometry.shank, double(pS.shank(:)).') && isequal(C.Geometry.y_um, double(pS.y_um(:)).') ...
+    && isequal(C.Geometry.x_um, double(pS.x_um(:)).') && isequal(C.Geometry.depth_mm, double(pS.depth_mm(:)).') ...
+    && isequal(sort(unique(C.Geometry.shank)), [0 1]), ...
+    '"sites" grid: the recording channel under each point, and the points'' own shank / place (Geometry)');
+check(isequal(C.read(1000, 7), IS.Y.CSD(1001:1007, :)) && isa(C.read(0, 5), 'single') && C.stamp().hdf5 ...
+    && contains(C.Note, "uA/mm^3") && contains(C.Note, "spline iCSD") && contains(C.Note, "at the electrode sites"), ...
+    'a -v7.3 CSD reads a window of rows (h5read) in its unit, and says what it is');
+nPT = numel(IT.info.CSD.labels);
+pT = IT.info.CSD.points;
+check(C0.Fs == IT.info.CSD.Fs && C0.NumSamples == size(IT.Y.CSD, 1) && C0.NumChannels == nPT && nPT > 16 ...
+    && C0.Units == "uA/mm^3" && all(isnan(C0.RecordingChannels)) && numel(C0.RecordingChannels) == nPT ...
+    && isequal(C0.ChannelNames, string(IT.info.CSD.labels(:)).') && numel(unique(C0.ChannelNames)) == nPT, ...
+    '"step" grid in a -v7 file: its own rate, sample count and labels; no recording channel under any point');
+check(isequal(C0.Geometry.shank, double(pT.shank(:)).') && isequal(C0.Geometry.y_um, double(pT.y_um(:)).') ...
+    && all(isfinite(C0.Geometry.x_um)) && all(diff(C0.Geometry.y_um(C0.Geometry.shank == 0)) < 0) ...
+    && isequal(C0.read(10, 3), IT.Y.CSD(11:13, :)) && ~C0.stamp().hdf5 && contains(C0.Note, "every 10 um"), ...
+    'its points still have a shank and a place (top of the shank first); a -v7 CSD is loaded and indexed');
+% Columns that used different steps: shank 0 at 25 um pitch, shank 1 at 10 um; the request is 20 um, so the
+% columns used 20 and 10 (the smaller of the request and the column's spacing). The note says what was used.
+probeMix = probeC;
+probeMix.yc(9:16) = (0:7) * 10;
+probeMixFile = fullfile(root, 'probe16_mix.json');
+writeJsonFile(probeMixFile, probeMix);
+dsMix = csdDataset(root, "csdMix_260101_120000", nCsd, FsC, nSC, probeMix, probeMixFile);
+dsMix.toMat(SeparateFiles=true, SignalOptions=struct('dataTypeOut', "CSD", ...
+    'csd', struct('Method', "spline", 'Grid', "step", 'StepUm', 20)));
+IM = load(dsMix.outputs().signalFile("CSD"), 'info');
+CM = EphysTraceSource.signal(dsMix.outputs().signalFile("CSD"), "CSD", Dataset=dsMix);
+check(isequal(sort(unique([IM.info.CSD.columns.step_um])), [10 20]) && IM.info.CSD.options.StepUm == 20 ...
+    && contains(CM.Note, "every 10 to 20 um") && ~contains(CM.Note, "every 20 um"), ...
+    'the note gives the steps the columns used (10 to 20 um), not the 20 um requested');
+check(contains(C0.Note, "every 10 um") && ~contains(C0.Note, " to 10 um"), ...
+    'and one number when every column used the same step');
+% Points estimated at bad channels' sites ("sites" grid): counted in the note; nothing without any, or in a file
+% written before the columns had `bad`.
+dsBad = csdDataset(root, "csdBad_260101_120000", nCsd, FsC, nSC, probeC, probeFile);
+dsBad.toMat(SeparateFiles=true, SignalOptions=struct('dataTypeOut', "CSD", 'badChannels', [3 12], ...
+    'csd', struct('Method', "spline", 'Grid', "sites")));
+fBad = dsBad.outputs().signalFile("CSD");
+IB = load(fBad, 'info');
+CB = EphysTraceSource.signal(fBad, "CSD", Dataset=dsBad);
+check(isequal(sort([IB.info.CSD.columns.bad]), [3 12]) && contains(CB.Note, "; 2 points estimated at bad channels' sites") ...
+    && contains(CB.Note, "spline iCSD at the electrode sites"), ...
+    'the note says how many of the CSD''s points are estimated at bad channels'' sites');
+dsBad1 = csdDataset(root, "csdBad1_260101_120000", nCsd, FsC, nSC, probeC, probeFile);
+dsBad1.toMat(SeparateFiles=true, SignalOptions=struct('dataTypeOut', "CSD", 'badChannels', 5, ...
+    'csd', struct('Method', "spline", 'Grid', "sites")));
+CB1 = EphysTraceSource.signal(dsBad1.outputs().signalFile("CSD"), "CSD", Dataset=dsBad1);
+check(contains(CB1.Note, "; 1 point estimated at a bad channel's site") && ~contains(CB1.Note, "points estimated"), ...
+    'one such point: "1 point estimated at a bad channel''s site"');
+check(~contains(C.Note, "bad channel") && ~contains(C0.Note, "bad channel"), 'no bad channels: nothing is said (sites and step grids)');
+SB = load(fBad);
+SB.info.CSD.columns = rmfield(SB.info.CSD.columns, 'bad');
+fOld = fullfile(root, "csdOld_extract_CSD.mat");
+save(fOld, '-struct', 'SB', '-v7');
+COld = EphysTraceSource.signal(fOld, "CSD");
+check(~contains(COld.Note, "bad channel") && contains(COld.Note, "at the electrode sites") && COld.NumChannels == CB.NumChannels, ...
+    'a file whose columns have no bad field (written before it): nothing is said, and it loads as before');
+L0 = sS(2);
+YL = load(char(dsSites.outputs().signalFile("LFP")), 'Y');
+check(L0.Units == "uV" && isempty(L0.Geometry) && isequal(L0.RecordingChannels, 1:nCsd) && isempty(YL.Y.CSD) ...
+    && isempty(srcs(3).Geometry) && srcs(3).Units == "uV" && isequal(srcs(3).RecordingChannels, nCh:-1:1), ...
+    'the other signals are as before: microvolts, no geometry of their own (their file''s empty Y.CSD is not read)');
+check(strcmp(errorId(@() EphysTraceSource.signal(fullfile(folder, name + "_extract_LFP.mat"), "CSD")), 'EphysTraceSource:NoSignal') ...
+    && strcmp(errorId(@() EphysTraceSource.signal(dsSites.outputs().signalFile("LFP"), "CSD")), 'EphysTraceSource:NoSignal'), ...
+    'an extract without Y.CSD (an old one, or an LFP file) holds no CSD signal, and its other sources still load');
+v.setSource(C);
+v.setVisibleLanes(nPS);
+v.setSpacing(50);
+v.setView(0, 1);
+txt = textsOf(ax);
+check(isequal(string(flipud(ax.YTickLabel(:))).', C.ChannelNames) && any(txt == "50 uA/mm^3") && ~any(contains(txt, "uV")), ...
+    'the viewer: a lane per point named by its label, the scale bar in uA/mm^3 (never microvolts)');
+v.setSpacing(2500);
+v.render();
+txt = textsOf(ax);
+check(any(txt == "2.5e+03 uA/mm^3") && ~any(contains(txt, "mV")), ...
+    'a large spacing stays in uA/mm^3 (the voltage''s mV conversion does not apply)');
+v.Mode = "heatmap";
+v.render();
+txt = textsOf(ax);
+check(any(contains(txt, "uA/mm^3")) && any(startsWith(txt, "color ")), 'the heatmap''s color scale is in uA/mm^3 too');
+v.Mode = "traces";
+v.RemoveOffset = true;
+v.autoScale();
+[xl, ~] = lanePoints(traceLines(ax), 1);
+check(ismember(v.Spacing / 10 ^ floor(log10(v.Spacing)), [1 2 5]) && ~isempty(xl), ...
+    'autoScale picks a round spacing from the CSD in view');
+v.RemoveOffset = false;
+v.setSource(L0);
+v.setSpacing(1000);
+v.render();
+txt = textsOf(ax);
+check(any(txt == "1 mV") && ~any(contains(txt, "uA")), 'a voltage source''s scale bar is still in microvolts / millivolts');
+% The envelope: one cache file per source, named for the signal.
+check(EphysTraceEnvelope.fileFor(C) == fullfile(dsSites.outputFolder(), dsSites.Name + "_envelope_CSD.dat") ...
+    && EphysTraceEnvelope.fileFor(C0) == fullfile(dsStep.outputFolder(), dsStep.Name + "_envelope_CSD.dat"), ...
+    'the CSD''s envelope cache file is <Name>_envelope_CSD.dat, next to the dataset''s outputs');
+ec1 = EphysTraceEnvelope(C, Blocks=[4 16]);
+check(ec1.State == "missing", 'no cache file yet: the CSD''s envelope is missing');
+ec1.build();
+[m1, x1] = ec1.read(2, 0, ec1.NumBlocks(2), 1:nPS);
+[m2, x2] = EphysTraceSource.binMinMax(C.read(0, C.NumSamples), 16);
+ec2 = EphysTraceEnvelope(C, Blocks=[4 16]);
+check(ec1.State == "ready" && isfile(ec1.File) && isequal(m1, m2) && isequal(x1, x2) && ec2.State == "ready", ...
+    'the CSD''s envelope (a -v7.3 file) is the min / max of its samples, cached and found again');
+ec3 = EphysTraceEnvelope(C0, Blocks=[4 16]);
+ec3.build();
+[m1, x1] = ec3.read(1, 0, ec3.NumBlocks(1), 1:nPT);
+[m2, x2] = EphysTraceSource.binMinMax(C0.read(0, C0.NumSamples), 4);
+check(ec3.State == "ready" && isequal(m1, m2) && isequal(x1, x2), 'and that of a -v7 CSD on the "step" grid');
+% The viewer draws a view wider than one read from it, in the CSD's unit.
+v.MaxReadSamples = nPS * C.Fs * 0.5;
+v.BuildEnvelope = true;
+v.setSource(C);
+waitUntil(@() v.Envelope.State ~= "building", 60);
+v.setVisibleLanes(nPS);
+v.setSpacing(50);
+v.setView(0, 3);
+check(v.TWidth > 2.9 && v.LastRender.error == "" && ~v.LastRender.read && v.LastRender.level >= 1 ...
+    && any(contains(v.LastRender.notes, "drawn from the envelope")), ...
+    'with its envelope built, the whole CSD is drawn from it, without a full-rate read');
+hs = findall(ov, 'Tag', 'OverviewSignal');
+check(isscalar(hs) && strcmp(hs.Visible, 'on') && numel(hs.XData) > 100 && all(hs.YData >= 0.02 & hs.YData <= 0.98), ...
+    'and the overview strip draws it');
+v.BuildEnvelope = false;
+v.MaxReadSamples = 2^27;
+v.setSource([]);
+delete(string(fSites));
+sNo = EphysTraceSource.forDataset(dsSites);
+check(isequal([sNo.Name], ["Recording" "LFP"]), 'without its CSD file a dataset has no CSD source (and no error)');
+
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 clear figCleanup cleanup
 if nFail > 0
@@ -685,5 +867,43 @@ h = findall(ax, 'Type', 'line', 'LineWidth', 1.2, 'Visible', 'on');
 x = []; y = [];
 for i = 1:numel(h)
     x = [x; h(i).XData(:)]; y = [y; h(i).YData(:)]; %#ok<AGROW>
+end
+end
+
+
+function ds = csdDataset(root, name, nCh, Fs, nS, probe, probeFile)
+% A float32 universal-format recording of NCH channels (a depth-dependent
+% slow wave and noise) on PROBE, as an EphysDataset using PROBEFILE.
+folder = fullfile(root, name);
+mkdir(folder);
+rng(4);
+t = (0:nS - 1).' / Fs;
+X = 30 * randn(nS, nCh) + 100 * sin(2 * pi * 7 * t) .* ((probe.yc - 87) / 50) .^ 2 ...
+    + 40 * sin(2 * pi * 3 * t + 2) .* probe.kcoords;
+fid = fopen(fullfile(folder, 'data.bin'), 'w', 'ieee-le');
+fwrite(fid, single(X.'), 'single');
+fclose(fid);
+BinaryReader.writeDescriptor(folder, struct('data_file', "data.bin", 'dtype', "float32", ...
+    'n_chan', nCh, 'fs', Fs, 'gain_to_uV', 1, 'name', name));
+ds = EphysDataset(folder, ProbeFile=probeFile);
+end
+
+
+function id = errorId(f)
+% The identifier of the error F() throws ("" when it throws none).
+id = "";
+try
+    f();
+catch ME
+    id = string(ME.identifier);
+end
+end
+
+
+function s = textsOf(ax)
+% The strings of the axes' visible text objects (the scale bar, a message), one string each.
+s = strings(0, 1);
+for h = findall(ax, 'Type', 'text', 'Visible', 'on').'
+    s = [s; reshape(string(h.String), [], 1)]; %#ok<AGROW>
 end
 end

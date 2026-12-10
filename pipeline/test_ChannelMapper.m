@@ -372,6 +372,25 @@ pfG = fullfile(root, 'gui_probe.json');
 [pfG, scG] = m.exportKS4(pfG);
 check(isfile(pfG) && isfile(scG) && isempty(probeMapProblems(pfG)) && isequal(readJsonFile(pfG).chanMap', G1), ...
     "exportKS4 writes the probe and its sidecar without dialogs");
+check(m.SaveToProbeFolderButton.Text == "Save to probe folder" && m.probeFolder() == string(fullfile(here, 'probes')), ...
+    "standalone, with no pipeline app preference, Save to probe folder writes to pipeline/probes");
+pfFolder = fullfile(root, 'pipeline_probes');
+mkdir(pfFolder);
+AppPrefs.setpref(EphysPipelineApp.PrefGroup, 'ProbeFolder', char(pfFolder));
+check(m.probeFolder() == string(pfFolder), "standalone, it writes to the probe folder the pipeline app last used");
+pfS = m.saveToProbeFolder("saved probe");
+check(pfS == string(fullfile(pfFolder, 'saved_probe.json')) && isfile(ChannelMap.sidecarFile(pfS)) && ...
+    isempty(probeMapProblems(pfS)) && isequal(readJsonFile(pfS).chanMap', G1), ...
+    "saveToProbeFolder writes the probe and its sidecar there, under a file-safe name");
+check(errId(@() m.saveToProbeFolder("saved probe")) == "ChannelMapperApp:Exists" && ...
+    errId(@() m.saveToProbeFolder("x.chanmap")) == "ChannelMapperApp:BadName" && ...
+    errId(@() m.saveToProbeFolder("x.ks4.json")) == "ChannelMapperApp:BadName", ...
+    "it replaces a probe only when told to, and refuses a sidecar's name");
+check(m.saveToProbeFolder("saved_probe.json", Overwrite=true) == pfS, "Overwrite=true replaces it (.json is dropped from the name)");
+pfD = m.saveToProbeFolder(Folder=fullfile(root, 'new_probes'));
+check(pfD == string(fullfile(root, 'new_probes', 'A1x32-6mm-50-177_H32_RHD2132-32ch.json')) && isfile(pfD), ...
+    "with no name it takes the export's (design_package_headstage), and makes a missing folder");
+AppPrefs.rmpref(EphysPipelineApp.PrefGroup, 'ProbeFolder');
 fileM = m.saveMapping("gui test");
 check(isfile(fileM) && m.MappingName == "gui_test" && m.Bank.has("gui_test"), "saveMapping writes mappings/gui_test.json");
 m.selectPackage("neuronexus/H16");
@@ -425,6 +444,8 @@ m.selectProbe("generic/linear32");
 check(~m.Result.KCoordsEdited && isempty(m.KCoords), "another probe design drops them");
 m.selectProbe("");
 check(m.KCoordButtons(1).Enable == "off" && ~any(m.ResultTable.ColumnEditable), "without a design they cannot be edited");
+check(errId(@() m.saveToProbeFolder("nodesign", Folder=root)) == "ChannelMapperApp:NoProbe" && ~isfile(fullfile(root, 'nodesign.json')), ...
+    "without a design Save to probe folder writes nothing");
 m.loadMapping("gui_test");
 m.setRows("custom", [0:15 17:31 16]);
 check(m.Result.Table.RecordingRow0(m.Result.Table.HardwareChannel == 16) == 31 && ...

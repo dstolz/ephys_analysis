@@ -36,12 +36,13 @@ function D = sessionData(src, S, opts)
 %     variableInfo      table of them with label and units (src.variableInfo)
 %     fs, durationSec   the recording's rate and length (NaN when unknown)
 %     data              the kind: "units" | "detected" | "LFP" | "MUA" |
-%                       "SPIKE" | "AUX"; "trials" with TrialsOnly
+%                       "SPIKE" | "AUX" | "CSD"; "trials" with TrialsOnly
 %     spikes            {nUnits x 1} spike times, s, continuous clock
 %                       (spike data; {} for a signal)
 %     units             table, one row per spike train (selectUnits' META;
 %                       table() for a signal)
-%     signal            [nSamples x nChannels] single, uV (AUX: V), row k
+%     signal            [nSamples x nChannels] single, uV (AUX: V; CSD:
+%                       uA/mm^3, a column per point it was estimated at), row k
 %                       at (k-1)/signalFs ([] for spike data). Whole: a MUA
 %                       at 2 kHz x 64 channels x 1 h is ~1.8 GB. With a
 %                       rate in S.signal.downsample.(data) below the one
@@ -52,7 +53,12 @@ function D = sessionData(src, S, opts)
 %     signalFsFile      the signal's rate on file, Hz: signalFs unless
 %                       downsampled (NaN for spike data)
 %     channels          table, one row per column of signal
-%                       (selectChannels' META; table() for spike data)
+%                       (selectChannels' META: label, channel,
+%                       recordingChannel, shank, x, y, units; the CSD's
+%                       points described by their label and place, a
+%                       recording channel only for a point at a site;
+%                       table() for spike data). The CSD's points are
+%                       picked as epochMatrix picks them, in its display order (signalColumns)
 %     events            struct: line -> [k x 2] [t_on t_off] s, digital
 %                       clock (src.events: polarity applied, derived events
 %                       included)
@@ -157,14 +163,7 @@ if S.data == "AUX"
     cols = 1:height(meta);
 else
     [Y, D.signalFs, meta] = selectChannels(src, S.data);
-    keep = true(height(meta), 1);
-    if ~isempty(sig.channels); keep = keep & ismember(meta.recordingChannel, sig.channels); end
-    if ~isempty(sig.shanks); keep = keep & ismember(meta.shank, sig.shanks); end
-    cols = reshape(find(keep), 1, []);
-    if isempty(cols)
-        error('epochMatrix:NoChannels', '%s: no %s channel is among recording channel(s) %s on shank(s) %s.', ...
-            src.name, S.data, mat2str(sig.channels), mat2str(sig.shanks));
-    end
+    cols = signalColumns(meta, sig, S.data, src.name);   % by recording channel and shank (a CSD's points too)
 end
 D.signalFsFile = D.signalFs;
 rate = sig.downsample.(S.data);

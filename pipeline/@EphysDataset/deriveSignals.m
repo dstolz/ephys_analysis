@@ -1,6 +1,6 @@
-function [Y, ev, info] = deriveSignals(obj, opts)
-%deriveSignals  Read the recording and derive LFP, MUA and/or spike-band signals.
-%   [Y, EVENTS, INFO] = ds.deriveSignals(Name=Value) reads the whole recording
+function [Y, ev, info, csdError] = deriveSignals(obj, opts)
+%deriveSignals  Read the recording and derive LFP, MUA, spike-band and/or CSD signals.
+%   [Y, EVENTS, INFO, CSDERROR] = ds.deriveSignals(Name=Value) reads the whole recording
 %   through EphysDataset.readData -- so every supported layout works
 %   (traditional *.rhd, one-file-per-signal, one-file-per-channel) -- then
 %   derives the requested continuous signals and the digital-input events.
@@ -15,7 +15,7 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   the common reference is taken over the locally referenced channels;
 %   it is on alone when Reference is "none".
 %   While ArtifactConfig.ICA is on and the dataset removes components
-%   (ICARemove), the signals icaSignals names (all three by default) take
+%   (ICARemove), the signals icaSignals names (all of them by default) take
 %   the ICA projection first, on the recording as stored: the removed
 %   components' share is subtracted from every channel the model was
 %   fitted on (prepareICA, icaProjection), and the local and the common
@@ -25,10 +25,10 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %
 %   Outputs
 %   -------
-%   Y       struct with fields LFP, MUA, SPIKE (nSamples x nChan single) and
-%           AUX. Only the fields requested in dataTypeOut are filled; the
-%           others are single([]). Row k of a signal is at t = (k-1)/Fs, Fs
-%           being INFO.<type>.Fs.
+%   Y       struct with fields LFP, MUA, SPIKE (nSamples x nChan single), AUX
+%           and CSD. Only the fields requested in dataTypeOut are filled;
+%           the others are single([]). Row k of a signal is at t = (k-1)/Fs,
+%           Fs being INFO.<type>.Fs.
 %       Y.LFP   amplifier data resampled to LFP_Fs, then (only if requested)
 %               zero-phase Butterworth band-limiting LFP_bpLoHi and notch
 %               filters LFP_NotchHz, designed and applied at LFP_Fs. With the
@@ -53,6 +53,35 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %               badChannels or channelRemap. When the recording has no aux
 %               inputs Y.AUX stays empty, info.AUX is absent and a
 %               EphysDataset:deriveSignals:NoAux warning is issued.
+%       Y.CSD   the current source density along the probe's columns,
+%               [nSamples x nPoints] single, uA/mm^3 (positive = source),
+%               at CSD_Fs over the whole session: potentials derived for
+%               it as an LFP is (resampled to CSD_Fs, then the CSD_bpLoHi /
+%               CSD_NotchHz filters), in the state of its own icaSignals /
+%               referenceSignals entries, the artifact periods erased
+%               (not remapped: channelRemap does not apply), then one
+%               linear estimator per column of the probe (csdEstimator:
+%               iCSD, or kCSD with R and lambda chosen once on a sample of
+%               the session, outside the artifact periods) applied to all
+%               of it (csdApply). The bad columns (badChannels: the list
+%               or the automatic detection), which the other signals take
+%               interpolated, are left out of its inputs (the estimator's
+%               channel table marks them bad: their sites stay points, the
+%               spline iCSD and kCSD estimate there from the good sites;
+%               delta, step and standard refuse them,
+%               csdEstimator:BadChannel). The potentials are not kept.
+%               Its columns are the CSD's points (INFO.CSD.labels,
+%               INFO.CSD.points), not channels. A dataset whose kept
+%               channels give no column (no probe positions, or no shank
+%               column of 3 or more channels: laminarColumns) gets none:
+%               Y.CSD stays empty, info.CSD is absent and a
+%               EphysDataset:deriveSignals:NoCSD warning is issued, before
+%               the read when the probe already says so.
+%   CSDERROR  [] or the MException of the CSD's estimate (csdEstimator,
+%           csdApply). Asked for, an estimate that fails costs the other
+%           signals nothing: they are returned as usual, Y.CSD empty and
+%           info.CSD absent (toMat writes the others' files and reports
+%           it). Not asked for, the error is raised.
 %   EVENTS  struct, one field per digital input line (named by labelField
 %           and lineNames, see EphysDataset.relabelEvents), each [k x 2]
 %           [t_on t_off] in seconds on the original amplifier time base.
@@ -66,10 +95,21 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %           bpLoHi, NotchHz,
 %           NotchBW and a text description of the filter applied; MUA also
 %           IntegrationHz and bpLoHi) for the requested types, AUX (Fs, nSamples, labels,
-%           units) when present, and importOptions (the options used, with
-%           LFP_Fs / MUA_Fs / SPIKE_Fs the rates produced, SPIKE_Fs = origFs
-%           when Inf, badChannels the columns actually interpolated, and
-%           labelField / lineNames / invertedLines as resolved).
+%           units) when present, CSD (Fs, bpLoHi, NotchHz, NotchBW,
+%           filter and nSamples of its potentials, as the LFP's, then
+%           reference and ica, then every field of the estimator
+%           csdEstimator made: method, layout, grid, units, potentialUnits,
+%           options, labels (the CSD's column labels; info.labels stays the
+%           amplifier labels), points, columns (with each column's W),
+%           skipped) when it was made, and importOptions (the options used, with
+%           LFP_Fs / MUA_Fs / SPIKE_Fs / CSD_Fs the rates produced, SPIKE_Fs = origFs
+%           when Inf, badChannels the columns actually interpolated, csd
+%           the CSD options with their defaults filled (csdOptions), and
+%           labelField / lineNames / invertedLines as resolved). The CSD's
+%           options (CSD_Fs, CSD_bpLoHi, CSD_NotchHz, CSD_NotchBW, csd), and
+%           "CSD" in icaSignals and referenceSignals, are left out of it
+%           when dataTypeOut does not ask for the CSD, so the options of a
+%           run without it are what they were before it existed.
 %           INFO.badChannels: columns (the interpolated columns, before
 %           channelRemap), channels (their recording channels), method per
 %           column ("geometry" | "columns") and weights [nKept x nBad] (each
@@ -105,7 +145,7 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   Options
 %   -------
 %     dataTypeOut        string array  "LFP"   any of "LFP", "MUA", "SPIKE",
-%                        "AUX"
+%                        "AUX", "CSD"
 %     keepAmpChannels    integer vector []     1-based amplifier channels to
 %                        read, in this order, before all processing
 %     channelRemap       integer vector []     final column order (1-based into
@@ -128,7 +168,9 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        'makima',2). A negative scalar flags channels whose
 %                        LFP rms is a robust z (|rms - median| / (1.4826 *
 %                        MAD) across the channels) above abs(value), computed
-%                        on the LFP after any LFP filtering; requires "LFP".
+%                        on the LFP after any LFP filtering; requires "LFP"
+%                        (also next to the CSD, whose potentials are not
+%                        looked at).
 %                        The channels flagged (or listed) are left out of
 %                        the common reference and of the donors of every
 %                        other bad channel's interpolation; so are the
@@ -165,6 +207,24 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %     MUA_bpLoHi         [low high] Hz  [300 5000]  (high < original rate/2)
 %     SPIKE_Fs           Hz  Inf (= original rate)
 %     SPIKE_bpLoHi       [low high] Hz  [300 5000]  (high < SPIKE_Fs/2)
+%     CSD_Fs             Hz  1000  the rate of the CSD's potentials (and so
+%                        of Y.CSD), produced as LFP_Fs is
+%     CSD_bpLoHi         [low high] Hz  [0 Inf]  the potentials' band
+%                        limits, as LFP_bpLoHi (BUTTER(4, ...), FILTFILT at
+%                        CSD_Fs; every finite edge < CSD_Fs/2)
+%     CSD_NotchHz        Hz vector  []  the potentials' notches, as
+%                        LFP_NotchHz
+%     CSD_NotchBW        Hz  2  their width, as LFP_NotchBW
+%     csd                struct  struct()  the estimator's options: the
+%                        fields of csdOptions (Method, Layout, Columns,
+%                        Grid, StepUm, Cond, ..., KSelect, KSampleN, ...;
+%                        EphysPipelineConfig's Signals.CSD_* without the
+%                        prefix), missing ones at their defaults. With
+%                        Method "kcsd" and KSelect "cv" or "lcurve" R and
+%                        lambda are chosen on KSampleN rows of the
+%                        potentials, evenly spread outside the artifact
+%                        periods. kCSD-python's folder and Python are this
+%                        machine's settings (kcsdEstimate), not options
 %     labelField         "custom" | "native": channel, aux and digital-line
 %                        names (default "": TrialConfig.LabelField)
 %     lineNames          string list  "native=name" digital-line names
@@ -177,6 +237,7 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        lists the lines actually inverted (default []:
 %                        TrialConfig.InvertedLines)
 %     probeFile          probe .json whose geometry places the bad channels
+%                        and the CSD's columns
 %                        (default "": the dataset's ProbeFile); EphysPipeline
 %                        passes the probe it sorts with (probeFor), the config's
 %                        default for a dataset without a probe of its own
@@ -184,18 +245,19 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        dataset's reference (the local reference while
 %                        ArtifactConfig.LocalReference is on, then
 %                        ArtifactConfig.Reference; nothing for neither) is subtracted from, sample by
-%                        sample: any of "LFP", "MUA", "SPIKE" ([] = none, the
+%                        sample: any of "LFP", "MUA", "SPIKE", "CSD" (its
+%                        potentials) ([] = none, the
 %                        recording as stored, readChunkUV's Reference=false).
 %                        The reference is taken over every channel of the
 %                        recording, so with one all channels are read and
 %                        keepAmpChannels picks from them. Reported in
 %                        INFO.reference and INFO.<type>.reference
-%     icaSignals         string array  ["LFP" "MUA" "SPIKE"]  the signals
-%                        that take the ICA projection (ArtifactConfig.ICA,
+%     icaSignals         string array  ["LFP" "MUA" "SPIKE" "CSD"]  the
+%                        signals that take the ICA projection (ArtifactConfig.ICA,
 %                        the components ICARemove names; prepareICA fits
 %                        the model once and keeps it), before the local
 %                        and the common reference: any of "LFP", "MUA",
-%                        "SPIKE" ([] = none). Nothing is done, and nothing
+%                        "SPIKE", "CSD" ([] = none). Nothing is done, and nothing
 %                        recorded, while ICA is off, ICARemove is empty or
 %                        no signal derived is listed; a dataset ICA cannot
 %                        be applied to (icaProblems: components not
@@ -219,8 +281,10 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %                        EphysDataset.artifactSamples names (those the .bin
 %                        and spike rejection take) become, per channel, a
 %                        straight line from the mean of the 1 ms before the
-%                        period to the mean of the 1 ms after it. LFP, MUA
-%                        and SPIKE all derive from the filled data; AUX is
+%                        period to the mean of the 1 ms after it. LFP, MUA,
+%                        SPIKE and the CSD's potentials all derive from the
+%                        filled data (kCSD's sample is taken outside the
+%                        periods); AUX is
 %                        not touched. Reported in INFO.artifacts. The levels
 %                        at the two ends are the 1 ms means beyond a guard
 %                        that keeps them off the artifact's skirt: 1 ms
@@ -283,7 +347,9 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   ICA adds the removed components' time courses ([nSamples x r] double,
 %   r components) from the read until the kept columns are cleaned, in
 %   place; a second read (see Order) holds the signals derived from the
-%   first while it reads.
+%   first while it reads. The CSD adds its potentials (one more LFP-like
+%   matrix at CSD_Fs; shared with the LFP while both are derived alike in
+%   one state) until the estimate, and Y.CSD (its points at CSD_Fs).
 %
 %   Order: for each signal, the read (as stored) -> line-noise removal
 %   (lineNoise) -> ICA (icaSignals) -> the local reference -> the common
@@ -296,15 +362,19 @@ function [Y, ev, info] = deriveSignals(obj, opts)
 %   takes ICA the recording is read a second time for it (the same read,
 %   the line noise removed again) and it is derived from that read as
 %   without ICA; the progress names that read. Without such a pair the
-%   recording is read once, as without ICA.
+%   recording is read once, as without ICA. The CSD's potentials take their
+%   state like any other signal; the CSD itself is estimated from them once
+%   the bad channels are interpolated, before the channel remap.
 %
 %   Requires the Signal Processing Toolbox (BUTTER, FILTFILT, RESAMPLE);
 %   automatic bad-channel detection also needs MAD (Statistics and Machine
-%   Learning Toolbox).
+%   Learning Toolbox). The CSD needs the iCSD toolbox (toolboxes/iCSD) or,
+%   for Method "kcsd", kCSD-python (kcsdEstimate).
 %
 %   See also INTAN2MATLAB, EphysDataset.toMat, EphysDataset.readData,
 %   EphysDataset.channelLayout, EphysDataset.filterContinuous,
-%   EphysDataset.prepareICA, icaProjection.
+%   EphysDataset.prepareICA, icaProjection, EphysDataset.csdColumns,
+%   csdOptions, csdEstimator, csdApply.
 
 arguments
     obj (1,1) EphysDataset
@@ -321,12 +391,17 @@ arguments
     opts.MUA_IntegrationHz (1,1) double {mustBePositive} = 1000
     opts.MUA_bpLoHi (1,2) double {mustBePositive} = [300 5000]
     opts.SPIKE_bpLoHi (1,2) double {mustBePositive} = [300 5000]
+    opts.CSD_Fs (1,1) double {mustBePositive, mustBeFinite} = 1000
+    opts.CSD_bpLoHi (1,2) double {mustBeNonnegative} = [0 Inf]
+    opts.CSD_NotchHz (1,:) double {mustBePositive, mustBeFinite} = []
+    opts.CSD_NotchBW (1,1) double {mustBePositive, mustBeFinite} = 2
+    opts.csd (1,1) struct = struct()
     opts.labelField (1,1) string {mustBeMember(opts.labelField, ["" "custom" "native"])} = ""
     opts.lineNames {mustBeNameList} = []
     opts.invertedLines {mustBeNameList} = []
     opts.probeFile (1,1) string = ""
     opts.referenceSignals (1,:) string = ["MUA" "SPIKE"]
-    opts.icaSignals (1,:) string = ["LFP" "MUA" "SPIKE"]
+    opts.icaSignals (1,:) string = ["LFP" "MUA" "SPIKE" "CSD"]
     opts.artifactIntervals (:,2) double {mustBeFinite} = zeros(0, 2)
     opts.lineNoise (1,1) struct = struct()
     opts.memoryLimit (1,1) double = NaN
@@ -347,23 +422,34 @@ end
 [lineArgs, opts.lineNoise] = lineNoiseArguments(opts.lineNoise);
 
 % --- validate options (before reading anything) ---
-badType = setdiff(opts.dataTypeOut, ["LFP" "MUA" "SPIKE" "AUX"]);
+allTypes = DatasetOutputs.SignalTypes;          % LFP MUA SPIKE AUX CSD
+ampKnown = allTypes(allTypes ~= "AUX");         % those derived from the amplifier data
+badType = setdiff(opts.dataTypeOut, allTypes);
 if ~isempty(badType)
     error('EphysDataset:deriveSignals:dataTypeOut', ...
-        'Unknown dataTypeOut value(s): %s. Use "LFP", "MUA", "SPIKE" and/or "AUX".', ...
-        strjoin(badType, ', '));
+        'Unknown dataTypeOut value(s): %s. Use any of %s.', ...
+        strjoin(badType, ', '), strjoin("""" + allTypes + """", ", "));
 end
-badRef = setdiff(opts.referenceSignals, ["LFP" "MUA" "SPIKE"]);
+badRef = setdiff(opts.referenceSignals, ampKnown);
 if ~isempty(badRef)
     error('EphysDataset:deriveSignals:referenceSignals', ...
-        'Unknown referenceSignals value(s): %s. Use "LFP", "MUA" and/or "SPIKE".', ...
-        strjoin(badRef, ', '));
+        'Unknown referenceSignals value(s): %s. Use any of %s.', ...
+        strjoin(badRef, ', '), strjoin("""" + ampKnown + """", ", "));
 end
-badIca = setdiff(opts.icaSignals, ["LFP" "MUA" "SPIKE"]);
+badIca = setdiff(opts.icaSignals, ampKnown);
 if ~isempty(badIca)
     error('EphysDataset:deriveSignals:icaSignals', ...
-        'Unknown icaSignals value(s): %s. Use "LFP", "MUA" and/or "SPIKE".', ...
-        strjoin(badIca, ', '));
+        'Unknown icaSignals value(s): %s. Use any of %s.', ...
+        strjoin(badIca, ', '), strjoin("""" + ampKnown + """", ", "));
+end
+% Without the CSD asked for, nothing of it is in info.importOptions (nor in
+% the options' hash in the manifest): the options of a run without it are
+% what they were before it existed.
+csdAsked = any(opts.dataTypeOut == "CSD");
+if ~csdAsked
+    opts = rmfield(opts, {'CSD_Fs', 'CSD_bpLoHi', 'CSD_NotchHz', 'CSD_NotchBW', 'csd'});
+    opts.icaSignals = opts.icaSignals(opts.icaSignals ~= "CSD");
+    opts.referenceSignals = opts.referenceSignals(opts.referenceSignals ~= "CSD");
 end
 if opts.MUA_bpLoHi(1) >= opts.MUA_bpLoHi(2)
     error('EphysDataset:deriveSignals:MUA_bpLoHiOrder', ...
@@ -373,22 +459,26 @@ if opts.SPIKE_bpLoHi(1) >= opts.SPIKE_bpLoHi(2)
     error('EphysDataset:deriveSignals:SPIKE_bpLoHiOrder', ...
         'SPIKE_bpLoHi must be [low high] with low < high.');
 end
-if ~isfinite(opts.LFP_bpLoHi(1)) || opts.LFP_bpLoHi(1) >= opts.LFP_bpLoHi(2)
-    error('EphysDataset:deriveSignals:LFP_bpLoHiOrder', ...
-        ['LFP_bpLoHi must be [low high] with a finite low < high ' ...
-         '(low = 0: no high-pass, high = Inf: no low-pass).']);
+checkBandOrder(opts, "LFP");
+if csdAsked
+    checkBandOrder(opts, "CSD");
 end
 
 has.LFP   = any(opts.dataTypeOut == "LFP");
 has.MUA   = any(opts.dataTypeOut == "MUA");
 has.SPIKE = any(opts.dataTypeOut == "SPIKE");
 has.AUX   = any(opts.dataTypeOut == "AUX");
+has.CSD   = csdAsked;
 
-% LFP filters are designed at LFP_Fs, which is known before reading.
-lfpFilter = has.LFP && (opts.LFP_bpLoHi(1) > 0 || isfinite(opts.LFP_bpLoHi(2)) ...
-    || ~isempty(opts.LFP_NotchHz));
+% LFP filters are designed at LFP_Fs, which is known before reading; so are
+% those of the CSD's potentials, at CSD_Fs.
+lfpFilter = has.LFP && hasBandFilter(opts, "LFP");
 if has.LFP
-    validateLFPFilter(opts, opts.LFP_Fs);
+    validateBandFilter(opts, "LFP", opts.LFP_Fs);
+end
+if has.CSD
+    validateBandFilter(opts, "CSD", opts.CSD_Fs);
+    opts.csd = csdOptions(opts.csd);   % the defaults filled, the values checked (csdOptions:*)
 end
 
 autoBad = isscalar(opts.badChannels) && opts.badChannels < 0;
@@ -433,6 +523,24 @@ if nKept == 0; nKept = obj.NumChannels; end
 if ~autoBad && ~isempty(opts.badChannels) && isfinite(nKept)
     checkBadChannels(opts.badChannels, nKept);
 end
+% The CSD's columns, from the kept channels' places on the probe
+% (csdColumns), before the read: a dataset they give no column gets no CSD,
+% and nothing is derived for it (the estimate says so again after the read
+% when the channel count is not known yet).
+csdPoints = NaN;   % the CSD's points, for the memory estimate (NaN: one per kept column)
+if has.CSD && (~isempty(opts.keepAmpChannels) || isfinite(obj.NumChannels))
+    keep0 = opts.keepAmpChannels(:).';
+    if isempty(keep0); keep0 = 1:obj.NumChannels; end
+    [csdCols, why] = obj.csdColumns(ProbeFile=opts.probeFile, Channels=keep0, Options=opts.csd);
+    if isempty(csdCols)
+        warnNoCSD(obj, why);
+        has.CSD = false;
+    else
+        csdPoints = csdPointCount(csdCols, opts.csd);
+    end
+    clear csdCols
+end
+csdFilter = has.CSD && hasBandFilter(opts, "CSD");
 
 artifacts = EphysDataset.mergeIntervals(opts.artifactIntervals);
 opts = rmfield(opts, 'artifactIntervals');   % reported in info.artifacts, not importOptions
@@ -440,9 +548,9 @@ opts = rmfield(opts, 'artifactIntervals');   % reported in info.artifacts, not i
 % The amplifier signals derived, and those the common reference is
 % subtracted from (none when ArtifactConfig.Reference is "none"). The
 % reference is taken over every channel of the recording, so with one the
-% whole recording is read and the kept channels are picked after it.
-ampTypes = ["LFP" "MUA" "SPIKE"];
-ampTypes = ampTypes([has.LFP has.MUA has.SPIKE]);
+% whole recording is read and the kept channels are picked after it. The
+% CSD's potentials are one more of them.
+ampTypes = ampKnown([has.LFP has.MUA has.SPIKE has.CSD]);
 refMode = obj.referenceMode();
 refTypes = ampTypes(ismember(ampTypes, opts.referenceSignals));
 localOn = obj.localReferenceOn() && ~isempty(refTypes);   % the local reference first (applyLocalReference)
@@ -524,7 +632,7 @@ if icaActive; nIca = numel(obj.ICARemove); end
 
 % The memory the whole recording and the working copies need, before the
 % long read rather than after it.
-checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, memoryLimit, nLocal, nIca);
+checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, memoryLimit, nLocal, nIca, csdPoints);
 
 % Progress steps: one per file read (per read), then one per processing stage.
 nRead  = obj.NumFiles;
@@ -532,7 +640,8 @@ nProc  = numel(refReads) * ((refMode ~= "none") + localOn) ...   % the reference
     + numel(passes) * ~isempty(artifacts) + has.LFP + lfpFilter + has.MUA + has.SPIKE + ~isempty(opts.badChannels) ...
     + ~isempty(opts.channelRemap) + 1 ...   % +1 = digital events
     + nReads * opts.lineNoise.Enabled + (autoBad && referenced) ...   % mains removal (each read); bad channels found before the reference
-    + 2 * icaActive;   % ICA: the removed components' time courses, then the kept columns cleaned
+    + 2 * icaActive ...   % ICA: the removed components' time courses, then the kept columns cleaned
+    + has.CSD * (1 + csdFilter + 2);   % the CSD: its potentials resampled, filtered; the estimator, then its application
 nSteps = nReads * nRead + nProc;
 
 readCb = [];
@@ -686,12 +795,15 @@ clear data
 LFP   = single([]);
 MUA   = single([]);
 SPIKE = single([]);
+POT   = single([]);   % the CSD's potentials, until the CSD is estimated from them
+CSD   = single([]);
 
 % --- per pass: ICA and the reference (the passes that take them, in place),
 % erase the artifact periods, then filter / resample a block of channels at
 % a time (blockColumns) into single outputs, filtering in double. AMPSIG is
 % freed after its last use (the spike band at the original rate takes over
-% its memory in a read's last pass) ---
+% its memory in a read's last pass, so it comes after every other signal of
+% the pass) ---
 % The erase is in place, run by run: a line across each period between the
 % 1 ms levels on either side, so no signal carries an artifact or its filter
 % ringing. A line depends only on the samples outside the periods, which an
@@ -777,9 +889,9 @@ for p = 1:numel(passes)
         end
         if lfpFilter
             nDone = reportProgress(progressFcn, nDone, nSteps, ...
-                "LFP: " + describeLFPFilter(opts));
+                "LFP: " + describeBandFilter(opts, "LFP"));
             if ~lfpReady
-                LFP = filterLFP(LFP, opts);
+                LFP = filterBand(LFP, opts, "LFP");
             end
         end
     end
@@ -790,6 +902,26 @@ for p = 1:numel(passes)
             sprintf('MUA: bandpass [%g %g] Hz, rectify, integrate below %g Hz, resample to %g Hz', ...
             opts.MUA_bpLoHi, opts.MUA_IntegrationHz, opts.MUA_Fs));
         MUA = muaColumns(obj, AMPSIG, opts, origFs, rates.MUA, k);
+    end
+    if any(types == "CSD")
+        % The CSD's potentials, derived as an LFP with the CSD's own rate and
+        % filters; the LFP itself (shared, not copied) when it was derived
+        % alike in this pass.
+        nDone = reportProgress(progressFcn, nDone, nSteps, ...
+            sprintf('CSD: its potentials resampled to %g Hz', opts.CSD_Fs));
+        asLFP = any(types == "LFP") && sameBand(opts, rates, "LFP", "CSD");
+        if asLFP
+            POT = LFP;
+        else
+            POT = resampleColumns(AMPSIG, rates.CSD, k);
+        end
+        if csdFilter
+            nDone = reportProgress(progressFcn, nDone, nSteps, ...
+                "CSD potentials: " + describeBandFilter(opts, "CSD"));
+            if ~asLFP
+                POT = filterBand(POT, opts, "CSD");
+            end
+        end
     end
     if any(types == "SPIKE")
         nDone = reportProgress(progressFcn, nDone, nSteps, ...
@@ -807,8 +939,11 @@ clear AMPSIG
 % --- interpolate bad channels, after processing, before remap ---
 bad = struct('columns', zeros(1, 0), 'channels', zeros(1, 0), ...
     'method', strings(1, 0), 'weights', zeros(nCol, 0));
+layout = [];
+if badRequested || has.CSD
+    layout = obj.channelLayout(ProbeFile=opts.probeFile);   % the bad channels' geometry, the CSD's columns
+end
 if badRequested
-    layout = obj.channelLayout(ProbeFile=opts.probeFile);
     if layout.hasProbe
         how = 'probe geometry';
     else
@@ -819,7 +954,7 @@ if badRequested
     if autoBad   % no reference: the detection waited for the finished LFP
         opts.badChannels = autoBadColumns(LFP, abs(opts.badChannels), nCol);
     end
-    if ~isempty(opts.badChannels) && (has.LFP || has.MUA || has.SPIKE)   % not for AUX alone
+    if ~isempty(opts.badChannels) && ~isempty(ampTypes)   % not for AUX alone
         % The channels the dataset leaves out and the columns keep are no donors either.
         notDonors = find(ismember(keep, obj.excludedChannels()));
         [W, method] = badChannelWeights(layout, keep, opts.badChannels, notDonors);
@@ -842,6 +977,47 @@ if badRequested
     end
 end
 
+% --- the CSD: its estimator over the kept columns' places on the probe,
+% applied to the whole session (before the remap, which it does not take) ---
+csdE = [];
+csdError = [];
+if has.CSD
+    % The bad columns (the list, the automatic detection, the exclusions to
+    % interpolate) are interpolated in the other signals, which would wreck
+    % a second spatial derivative: the estimator leaves them out as inputs
+    % (their sites stay points). The potentials themselves are not filled.
+    chan = csdChannelTable(layout, keep, labels);
+    chan.bad = ismember((1:nCol).', opts.badChannels(opts.badChannels > 0));
+    nDone = reportProgress(progressFcn, nDone, nSteps, sprintf( ...
+        'CSD: the estimator (%s, %s layout, grid "%s") over the probe''s columns', ...
+        opts.csd.Method, opts.csd.Layout, opts.csd.Grid));
+    try
+        sampleArgs = {};
+        if opts.csd.Method == "kcsd" && any(opts.csd.KSelect == ["cv" "lcurve"])
+            sampleArgs = {'Sample', csdSample(POT, artifacts, rates.CSD.Fs, opts.csd.KSampleN)};
+        end
+        csdE = csdEstimator(chan, opts.csd, sampleArgs{:});
+        if ~isempty(csdE.columns)
+            CSD = csdApply(csdE, POT);
+        end
+    catch ME
+        if nargout < 4; rethrow(ME); end   % the caller takes it as the fourth output
+        csdError = ME;
+        csdE = [];
+    end
+    nDone = reportProgress(progressFcn, nDone, nSteps, ...
+        sprintf('CSD: applied to the whole session (%d point(s))', size(CSD, 2)));
+    if isempty(csdError) && isempty(csdE.columns)
+        warnNoCSD(obj, "no shank of the probe has a column of 3 or more of the kept channels with positions");
+    end
+    if ~isempty(csdError) || isempty(csdE.columns)
+        has.CSD = false;
+        CSD = single([]);
+    end
+    clear chan sampleArgs
+end
+POT = []; %#ok<NASGU> freed: the potentials are not kept
+
 % --- final channel order ---
 if ~isempty(opts.channelRemap)
     nDone = reportProgress(progressFcn, nDone, nSteps, 'Applying channel remap');
@@ -856,8 +1032,8 @@ end
 % reports it.
 nDone = reportProgress(progressFcn, nDone, nSteps, 'Extracting digital events');
 
-Y = struct('LFP', LFP, 'MUA', MUA, 'SPIKE', SPIKE, 'AUX', AUXSIG);
-clear LFP MUA SPIKE AUXSIG
+Y = struct('LFP', LFP, 'MUA', MUA, 'SPIKE', SPIKE, 'AUX', AUXSIG, 'CSD', CSD);
+clear LFP MUA SPIKE AUXSIG CSD
 
 % --- package info ---
 info = struct();
@@ -880,7 +1056,7 @@ if has.LFP
     info.LFP.bpLoHi   = opts.LFP_bpLoHi;
     info.LFP.NotchHz  = opts.LFP_NotchHz;
     info.LFP.NotchBW  = opts.LFP_NotchBW;
-    info.LFP.filter   = describeLFPFilter(opts);
+    info.LFP.filter   = describeBandFilter(opts, "LFP");
     info.LFP.nSamples = size(Y.LFP, 1);
 end
 if has.SPIKE
@@ -893,6 +1069,14 @@ if has.MUA
     info.MUA.bpLoHi        = opts.MUA_bpLoHi;
     info.MUA.nSamples      = size(Y.MUA, 1);
 end
+if has.CSD   % its potentials, as info.LFP; the estimator's fields below
+    info.CSD.Fs       = opts.CSD_Fs;
+    info.CSD.bpLoHi   = opts.CSD_bpLoHi;
+    info.CSD.NotchHz  = opts.CSD_NotchHz;
+    info.CSD.NotchBW  = opts.CSD_NotchBW;
+    info.CSD.filter   = describeBandFilter(opts, "CSD");
+    info.CSD.nSamples = size(Y.CSD, 1);
+end
 refText = refMode;   % the reference each signal carries: the local one first ("local", "local+car", ...)
 if localOn && refMode == "none"
     refText = "local";
@@ -900,9 +1084,15 @@ elseif localOn
     refText = "local+" + refMode;
 end
 for s = ampTypes   % the reference each signal carries (also in its own file)
+    if ~isfield(info, s); continue; end   % a CSD the probe gave no column
     info.(s).reference = "none";
     if any(refTypes == s); info.(s).reference = refText; end
     if icaActive; info.(s).ica = any(icaTypes == s); end   % whether it took the ICA projection
+end
+if has.CSD   % the estimator (method, labels, points, columns with their W, ...)
+    for f = string(fieldnames(csdE)).'
+        info.CSD.(f) = csdE.(f);
+    end
 end
 if has.AUX
     info.AUX.Fs       = auxFs;
@@ -1257,7 +1447,7 @@ ln = out;
 end
 
 
-function checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, limit, nLocal, nIca)
+function checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, limit, nLocal, nIca, csdPoints)
 %checkMemory  Error when the recording and the working copies would not fit.
 %   The peak of the three phases is estimated from the header before the
 %   read: the read (the single-precision recording, twice for a reader that
@@ -1269,7 +1459,9 @@ function checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, limit, nL
 %   double, held from the read to the ICA pass) count in the last two; a
 %   second read (a pass with read 2) holds the signals derived from the
 %   first (a spike band made in place included) while it reads, takes its
-%   references and runs its pass. It is
+%   references and runs its pass. The CSD counts as its potentials (an LFP
+%   at CSD_Fs) and its CSDPOINTS points at that rate (NaN: one per kept
+%   column), with the derived signals. It is
 %   compared with LIMIT bytes, else 80% of MATLAB's largest
 %   possible array (the MEMORY function, Windows only; no check elsewhere).
 S = obj.NumSamples;
@@ -1313,6 +1505,10 @@ amp = 4 * S * nCol;                                   % the kept columns
 outputs = 0;
 if has.LFP;   outputs = outputs + amp * rates.LFP.Fs / Fs;   end
 if has.MUA;   outputs = outputs + amp * rates.MUA.Fs / Fs;   end
+if has.CSD   % its potentials, then the CSD's points at the same rate
+    if ~isfinite(csdPoints); csdPoints = nCol; end
+    outputs = outputs + (amp + 4 * S * csdPoints) * rates.CSD.Fs / Fs;
+end
 if has.SPIKE
     if rates.SPIKE.p ~= rates.SPIKE.q
         outputs = outputs + amp * rates.SPIKE.Fs / Fs;
@@ -1364,7 +1560,7 @@ for c0 = 1:k:nCol
     lfp(:, cc) = y;
 end
 if lfpFilter
-    lfp = filterLFP(lfp, opts);
+    lfp = filterBand(lfp, opts, "LFP");
 end
 end
 
@@ -1411,36 +1607,67 @@ nDone = nDone + 1;
 end
 
 
-function validateLFPFilter(opts, lfpFs)
-%validateLFPFilter  Check the LFP filter edges against lfpFs/2, the Nyquist
-%   rate of the resampled LFP they are designed and applied at.
-nyq = lfpFs / 2;
-lo = opts.LFP_bpLoHi(1);
-hi = opts.LFP_bpLoHi(2);
+function checkBandOrder(opts, p)
+%checkBandOrder  <P>_bpLoHi ("LFP", or "CSD": its potentials) is [low high]
+%   with a finite low below high.
+lohi = opts.(p + "_bpLoHi");
+if ~isfinite(lohi(1)) || lohi(1) >= lohi(2)
+    error(char("EphysDataset:deriveSignals:" + p + "_bpLoHiOrder"), ...
+        ['%s_bpLoHi must be [low high] with a finite low < high ' ...
+         '(low = 0: no high-pass, high = Inf: no low-pass).'], p);
+end
+end
+
+
+function tf = hasBandFilter(opts, p)
+%hasBandFilter  Whether the band limits or notches of P ("LFP" | "CSD") filter at all.
+lohi = opts.(p + "_bpLoHi");
+tf = lohi(1) > 0 || isfinite(lohi(2)) || ~isempty(opts.(p + "_NotchHz"));
+end
+
+
+function tf = sameBand(opts, rates, a, b)
+%sameBand  Whether signals A and B ("LFP", "CSD") are derived alike from the
+%   same data: the same RESAMPLE factors and the same filters.
+tf = rates.(a).p == rates.(b).p && rates.(a).q == rates.(b).q ...
+    && isequal(opts.(a + "_bpLoHi"), opts.(b + "_bpLoHi")) ...
+    && isequal(opts.(a + "_NotchHz"), opts.(b + "_NotchHz")) ...
+    && (isempty(opts.(a + "_NotchHz")) || opts.(a + "_NotchBW") == opts.(b + "_NotchBW"));
+end
+
+
+function validateBandFilter(opts, p, fs)
+%validateBandFilter  Check the filter edges of P ("LFP", or "CSD": its
+%   potentials) against FS/2, the Nyquist rate of the resampled signal they
+%   are designed and applied at.
+nyq = fs / 2;
+lo = opts.(p + "_bpLoHi")(1);
+hi = opts.(p + "_bpLoHi")(2);
 if lo >= nyq
-    error('EphysDataset:deriveSignals:LFP_bpNyquist', ...
-        'LFP_bpLoHi low edge (%g Hz) must be below LFP_Fs/2 (%g Hz).', lo, nyq);
+    error(char("EphysDataset:deriveSignals:" + p + "_bpNyquist"), ...
+        '%s_bpLoHi low edge (%g Hz) must be below %s_Fs/2 (%g Hz).', p, lo, p, nyq);
 end
 if isfinite(hi) && hi >= nyq
-    error('EphysDataset:deriveSignals:LFP_bpNyquist', ...
-        ['LFP_bpLoHi high edge (%g Hz) must be below LFP_Fs/2 (%g Hz); ' ...
-         'use Inf for no low-pass.'], hi, nyq);
+    error(char("EphysDataset:deriveSignals:" + p + "_bpNyquist"), ...
+        ['%s_bpLoHi high edge (%g Hz) must be below %s_Fs/2 (%g Hz); ' ...
+         'use Inf for no low-pass.'], p, hi, p, nyq);
 end
-bw = opts.LFP_NotchBW;
-for f = opts.LFP_NotchHz
+bw = opts.(p + "_NotchBW");
+for f = opts.(p + "_NotchHz")
     if f - bw/2 <= 0 || f + bw/2 >= nyq
-        error('EphysDataset:deriveSignals:LFP_Notch', ...
-            ['LFP notch %g Hz with width %g Hz spans [%g %g] Hz, which must lie ' ...
-             'inside (0, LFP_Fs/2 = %g Hz).'], f, bw, f - bw/2, f + bw/2, nyq);
+        error(char("EphysDataset:deriveSignals:" + p + "_Notch"), ...
+            ['%s notch %g Hz with width %g Hz spans [%g %g] Hz, which must lie ' ...
+             'inside (0, %s_Fs/2 = %g Hz).'], p, f, bw, f - bw/2, f + bw/2, p, nyq);
     end
 end
 end
 
 
-function s = describeLFPFilter(opts)
-%describeLFPFilter  One-line text description of the LFP filters requested.
-lo = opts.LFP_bpLoHi(1);
-hi = opts.LFP_bpLoHi(2);
+function s = describeBandFilter(opts, p)
+%describeBandFilter  One-line text description of the filters of P ("LFP",
+%   or "CSD": its potentials) requested.
+lo = opts.(p + "_bpLoHi")(1);
+hi = opts.(p + "_bpLoHi")(2);
 parts = strings(1, 0);
 if lo > 0 && isfinite(hi)
     parts(end+1) = sprintf("bandpass [%g %g] Hz (butter order 4)", lo, hi);
@@ -1449,29 +1676,30 @@ elseif lo > 0
 elseif isfinite(hi)
     parts(end+1) = sprintf("low-pass %g Hz (butter order 4)", hi);
 end
-if ~isempty(opts.LFP_NotchHz)
+if ~isempty(opts.(p + "_NotchHz"))
     parts(end+1) = sprintf("notch %s Hz, width %g Hz (butter order 2 band-stop)", ...
-        strjoin(compose("%g", opts.LFP_NotchHz), "/"), opts.LFP_NotchBW);
+        strjoin(compose("%g", opts.(p + "_NotchHz")), "/"), opts.(p + "_NotchBW"));
 end
 if isempty(parts)
     s = "none (resample anti-aliasing only)";
 else
-    s = "zero-phase (filtfilt) at " + sprintf("%g", opts.LFP_Fs) + " Hz: " ...
+    s = "zero-phase (filtfilt) at " + sprintf("%g", opts.(p + "_Fs")) + " Hz: " ...
         + strjoin(parts, "; ");
 end
 end
 
 
-function X = filterLFP(X, opts)
-%filterLFP  Apply the requested LFP band-limit and notch filters at LFP_Fs.
+function X = filterBand(X, opts, p)
+%filterBand  Apply the requested band-limit and notch filters of P ("LFP",
+%   or "CSD": its potentials) at <P>_Fs.
 %   Each filter is a Butterworth design converted to second-order sections
-%   (numerically stable for cut-offs that are small relative to LFP_Fs) and
+%   (numerically stable for cut-offs that are small relative to the rate) and
 %   applied with FILTFILT. Channels are filtered one at a time in double
 %   precision and stored back in X's class, bounding the extra memory to one
 %   double-precision channel.
-nyq = opts.LFP_Fs / 2;
-lo = opts.LFP_bpLoHi(1);
-hi = opts.LFP_bpLoHi(2);
+nyq = opts.(p + "_Fs") / 2;
+lo = opts.(p + "_bpLoHi")(1);
+hi = opts.(p + "_bpLoHi")(2);
 filt = struct('sos', {}, 'g', {});
 if lo > 0 && isfinite(hi)
     filt(end+1) = butterSOS(4, [lo hi] / nyq, 'bandpass');
@@ -1480,8 +1708,8 @@ elseif lo > 0
 elseif isfinite(hi)
     filt(end+1) = butterSOS(4, hi / nyq, 'low');
 end
-bw = opts.LFP_NotchBW;
-for f = opts.LFP_NotchHz
+bw = opts.(p + "_NotchBW");
+for f = opts.(p + "_NotchHz")
     filt(end+1) = butterSOS(2, [f - bw/2, f + bw/2] / nyq, 'stop'); %#ok<AGROW>
 end
 for c = 1:size(X, 2)
@@ -1603,7 +1831,7 @@ function rates = signalRates(opts, has, origFs)
 rates = struct();
 if has.LFP
     rates.LFP = outputRate(opts.LFP_Fs, origFs);
-    validateLFPFilter(opts, rates.LFP.Fs);
+    validateBandFilter(opts, "LFP", rates.LFP.Fs);
 end
 if has.MUA
     if opts.MUA_bpLoHi(2) >= origFs/2
@@ -1627,6 +1855,79 @@ if has.SPIKE
             opts.SPIKE_bpLoHi(2), rates.SPIKE.Fs/2);
     end
 end
+if has.CSD   % its potentials, as the LFP
+    rates.CSD = outputRate(opts.CSD_Fs, origFs);
+    validateBandFilter(opts, "CSD", rates.CSD.Fs);
+end
+end
+
+
+function warnNoCSD(obj, why)
+%warnNoCSD  The dataset gets no CSD (EphysDataset:deriveSignals:NoCSD), WHY in words.
+warning('EphysDataset:deriveSignals:NoCSD', '%s has no column for the CSD (%s); CSD is not written.', ...
+    obj.Name, why);
+end
+
+
+function n = csdPointCount(C, o)
+%csdPointCount  About how many points the CSD of columns C (laminarColumns)
+%   has with options O (csdOptions): a site each on grid "sites"; on grid
+%   "step" every StepUm (5 um up to the column's spacing) down the column,
+%   past its ends by KExtMm for kCSD, across x too for a 2-D layout. For the
+%   memory estimate only.
+n = 0;
+for c = reshape(C, 1, [])
+    if o.Grid ~= "step"
+        n = n + numel(c.rows);
+        continue
+    end
+    h = 1000 * c.h_mm;
+    if ~(isfinite(h) && h > 0); h = o.StepUm; end
+    st = min(max(o.StepUm, 5), h);
+    ext = 0;
+    if o.Method == "kcsd"; ext = 1000 * o.KExtMm; end
+    nz = floor((1000 * max(c.depth_mm) + 2 * ext) / st) + 1;
+    nx = 1;
+    if o.Layout == "2d"
+        nx = floor((max(c.pos_mm(:, 1)) * 1000 + 2 * ext) / st) + 1;
+    end
+    n = n + nz * nx;
+end
+end
+
+
+function T = csdChannelTable(layout, keep, labels)
+%csdChannelTable  csdEstimator's channel table: a row per kept column, its
+%   recording channel (KEEP), label (LABELS, before the remap) and place on
+%   the probe (LAYOUT, channelLayout: x, y in um, shank; NaN off the probe).
+nCol = numel(keep);
+x = NaN(nCol, 1);
+y = NaN(nCol, 1);
+shank = NaN(nCol, 1);
+on = keep(:) <= numel(layout.x);
+x(on) = layout.x(keep(on));
+y(on) = layout.y(keep(on));
+shank(on) = layout.shank(keep(on));
+T = table(double(keep(:)), string(labels(:)), x, y, shank, ...
+    'VariableNames', {'channel', 'label', 'x', 'y', 'shank'});
+end
+
+
+function X = csdSample(POT, artifacts, fs, n)
+%csdSample  N rows of the potentials POT (at FS), evenly spread over the
+%   session outside the artifact periods (EphysDataset.intervalRows), as
+%   double: the sample kCSD chooses R and lambda on. All of them when fewer.
+nRows = size(POT, 1);
+keepRow = true(nRows, 1);
+rows = EphysDataset.intervalRows(artifacts, fs, nRows);
+for r = 1:size(rows, 1)
+    keepRow(rows(r, 1):rows(r, 2)) = false;
+end
+avail = find(keepRow);
+if numel(avail) > n
+    avail = avail(unique(round(linspace(1, numel(avail), n))));
+end
+X = double(POT(avail, :));
 end
 
 

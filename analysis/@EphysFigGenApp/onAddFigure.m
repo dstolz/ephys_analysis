@@ -19,7 +19,7 @@ function onAddFigure(obj, template)
 %   read (addFigure: EphysAnalysisConfig.followedData) when the active
 %   dataset holds that; else the first data type the dataset holds, in
 %   the Observe list's order (sorted units, detected spikes, LFP, MUA,
-%   SPIKE, AUX), else the dataset.
+%   SPIKE, AUX, CSD), else the dataset.
 arguments
     obj (1,1) EphysFigGenApp
     template = string(missing)

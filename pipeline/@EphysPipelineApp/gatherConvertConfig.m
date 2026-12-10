@@ -21,17 +21,21 @@ cfg.LFP   = logical(obj.ConvLFPCheckBox.Value);
 cfg.MUA   = logical(obj.ConvMUACheckBox.Value);
 cfg.SPIKE = logical(obj.ConvSPIKECheckBox.Value);
 cfg.AUX   = logical(obj.ConvAUXCheckBox.Value);
+cfg.CSD   = logical(obj.ConvCSDCheckBox.Value);
 cfg.LFP_Overwrite   = logical(obj.SigOverwriteLFPCheckBox.Value);
 cfg.MUA_Overwrite   = logical(obj.SigOverwriteMUACheckBox.Value);
 cfg.SPIKE_Overwrite = logical(obj.SigOverwriteSPIKECheckBox.Value);
 cfg.AUX_Overwrite   = logical(obj.SigOverwriteAUXCheckBox.Value);
+cfg.CSD_Overwrite   = logical(obj.SigOverwriteCSDCheckBox.Value);
 cfg.BlankArtifacts = logical(obj.SigBlankArtifactsCheckBox.Value);
 cfg.LFP_Reference   = logical(obj.SigRefLFPCheckBox.Value);
 cfg.MUA_Reference   = logical(obj.SigRefMUACheckBox.Value);
 cfg.SPIKE_Reference = logical(obj.SigRefSPIKECheckBox.Value);
+cfg.CSD_Reference   = logical(obj.SigRefCSDCheckBox.Value);
 cfg.LFP_ICA   = logical(obj.SigICALFPCheckBox.Value);
 cfg.MUA_ICA   = logical(obj.SigICAMUACheckBox.Value);
 cfg.SPIKE_ICA = logical(obj.SigICASPIKECheckBox.Value);
+cfg.CSD_ICA   = logical(obj.SigICACSDCheckBox.Value);
 
 cfg.LFP_Fs            = obj.ConvLFPFsField.Value;
 cfg.LFP_HighpassOn    = logical(obj.ConvLFPHighpassCheckBox.Value);
@@ -41,6 +45,37 @@ cfg.LFP_LowpassHz     = obj.ConvLFPLowpassField.Value;
 cfg.LFP_NotchOn       = logical(obj.ConvLFPNotchCheckBox.Value);
 cfg.LFP_NotchHz       = string(obj.ConvLFPNotchField.Value);
 cfg.LFP_NotchBW       = obj.ConvLFPNotchBWField.Value;
+
+cfg.CSD_Fs            = obj.ConvCSDFsField.Value;
+cfg.CSD_HighpassOn    = logical(obj.ConvCSDHighpassCheckBox.Value);
+cfg.CSD_HighpassHz    = obj.ConvCSDHighpassField.Value;
+cfg.CSD_LowpassOn     = logical(obj.ConvCSDLowpassCheckBox.Value);
+cfg.CSD_LowpassHz     = obj.ConvCSDLowpassField.Value;
+cfg.CSD_NotchOn       = logical(obj.ConvCSDNotchCheckBox.Value);
+cfg.CSD_NotchHz       = string(obj.ConvCSDNotchField.Value);
+cfg.CSD_NotchBW       = obj.ConvCSDNotchBWField.Value;
+cfg.CSD_Method        = string(obj.ConvCSDMethodDropDown.Value);
+cfg.CSD_Layout        = string(obj.ConvCSDLayoutDropDown.Value);
+cfg.CSD_Columns       = string(obj.ConvCSDColumnsDropDown.Value);
+cfg.CSD_Grid          = string(obj.ConvCSDGridDropDown.Value);
+cfg.CSD_StepUm        = obj.ConvCSDStepUmField.Value;
+cfg.CSD_Cond          = obj.ConvCSDCondField.Value;
+cfg.CSD_CondTop       = optionalNumber(obj.ConvCSDCondTopField.Value);   % blank = NaN
+cfg.CSD_DiamMm        = obj.ConvCSDDiamField.Value;
+cfg.CSD_SmoothMm      = obj.ConvCSDSmoothField.Value;
+cfg.CSD_ThreePoint    = logical(obj.ConvCSDThreePointCheckBox.Value);
+cfg.CSD_Vaknin        = logical(obj.ConvCSDVakninCheckBox.Value);
+cfg.CSD_SurfaceMm     = optionalNumber(obj.ConvCSDSurfaceField.Value);   % blank = NaN
+cfg.CSD_KSelect       = string(obj.ConvCSDKSelectDropDown.Value);
+cfg.CSD_KR            = obj.ConvCSDKRField.Value;
+cfg.CSD_KLambda       = obj.ConvCSDKLambdaField.Value;
+cfg.CSD_KRs           = string(strtrim(obj.ConvCSDKRsField.Value));
+cfg.CSD_KLambdas      = string(strtrim(obj.ConvCSDKLambdasField.Value));
+cfg.CSD_KSampleN      = obj.ConvCSDKSampleNField.Value;
+cfg.CSD_KH            = obj.ConvCSDKHField.Value;
+cfg.CSD_KNSources     = obj.ConvCSDKNSourcesField.Value;
+cfg.CSD_KSrcType      = string(obj.ConvCSDKSrcTypeDropDown.Value);
+cfg.CSD_KExtMm        = obj.ConvCSDKExtField.Value;
 
 cfg.MUA_Fs            = obj.ConvMUAFsField.Value;
 cfg.MUA_IntegrationHz = obj.ConvMUAIntegrationField.Value;
@@ -82,4 +117,14 @@ cfg.BadMode      = string(obj.ConvBadModeDropDown.Value);
 cfg.BadThreshold = obj.ConvBadThresholdField.Value;
 cfg.BadList      = string(obj.ConvBadListField.Value);
 cfg.ChannelRemap = string(obj.ConvRemapField.Value);
+end
+
+
+function v = optionalNumber(t)
+%optionalNumber  A number typed in a field where blank means NaN (the setting is left to its own default).
+%   Text that is not a number reads as blank.
+v = str2double(strtrim(string(t)));
+if isempty(v) || ~isscalar(v)
+    v = NaN;
+end
 end

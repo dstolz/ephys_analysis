@@ -10,6 +10,35 @@ says how to cut a release.
 
 ### Fixed
 
+- The Copy tab's **Find sessions** (and the scheduled copy) found no ePsych files on the rigs. It took an ePsych
+  file only when it was named `<subject>_<yyMMdd>T<HHmmss>.mat` and read its start time from that name, but
+  ePsych names its files by the day only (`SUBJ-ID-1026_03-Jan-2026_4Hr.mat`), so every recording was listed as
+  *recording_only*. `findCopySessions` now reads the start time of any other `.mat` in the subject's folder from
+  the file (`Info.StartTime`). It skips, and logs, a file that is not an ePsych session, is another subject's
+  (`Info.Name`) or has no start time. It doesn't read a file last written before the days asked for. With no
+  subject folder under the ePsych root, it uses the files named `<subject>_*.mat` in the root itself.
+  `epsychSessionMeta` now reads a `StartTime` saved as a date vector, as ePsych saves it, and takes the subject
+  from `Info.Name` when `Info.Subject` is missing; it returned no start time and no subject for these files
+  before. `stitchCopySessions` takes each file's time from its row instead of from its name.
+
+- The pipeline app's Copy tab ignored the Project tab's **Name pattern**. **Find sessions** matched recording
+  folders only with the formats' own patterns (Intan, Open Ephys, TDT), so a folder named as the project names
+  its datasets, such as `SUBJ-ID-1026_Psychometric_251231_113438` with `{SubjectID}_*_{Date:yyMMdd}_{Time:HHmmss}`,
+  was skipped as *the name does not match*. The scheduled copy skipped the same folders. `findCopySessions` takes
+  the project's pattern as a new `NamePattern` option and tries it before the format patterns. Find sessions
+  passes the Project tab's pattern, and **Save schedule** saves it in the schedule as `NamePattern`. A schedule
+  saved before this fix uses the format patterns only, until it is saved again. The Copy tab now shows the
+  pattern as its own **Name pattern** field. It is the same setting as the Project tab's: editing either one
+  changes both, and it is saved with the config.
+
+- In the analysis app (`EphysFigGenApp`), a config opened or started with **New config** before the Figures tab
+  had been shown could still show the last config's figures in the figure list, all but its first group. Those
+  rows were only drawn, not figures of the config: **Remove** and the check boxes did nothing to them. This
+  happened when the app was opened from the pipeline app, which reopens the last config on the project. MATLAB
+  draws a tab's controls only when the tab first shows, and rows deleted from the tree before then were drawn
+  anyway. The list is now a new tree whenever its groups change (`refreshFigureList`), so no deleted row can
+  show. A new config still has no figures.
+
 - The Spikes tab's **Preview** with ICA denoising on fitted a missing ICA model inside its read: the app froze for
   the whole fit under *Reading...*, with no progress and no way to cancel. When an ICA setting had changed since
   the components were reviewed by hand, that fit also voided the choice (a Command Window warning only) and the
@@ -141,8 +170,52 @@ says how to cut a release.
   was made on (Remove, an Undo or Redo that brings another figure, a config opened) or that figure's panels change (a
   template, a panel of another type); an Undo of an edit the selected panels took keeps it.
 
+- The bundled iCSD toolbox (`toolboxes/iCSD`) and its wrappers had several faults, found while the CSD became a
+  pipeline signal. The **standard** method was 1e6 times too small (the spacing in mm went into the second
+  difference; `iCSD_standard` now converts it to m). The matrix of **unequally spaced spline** contacts could be
+  loaded by another layout that shared its file name (the number of contacts, the first spacing and the first
+  position): it is no longer cached. The **Gaussian smoothing** shifted the smoothed profile toward the surface by up
+  to one output-grid step; on a 16-channel, 100 µm probe the browser's iCSD script at its defaults drew its peak
+  27.5 µm too shallow, and it is now at its true depth. The **step** method sampled each contact's interval from
+  its top, so its smoothed profile sat half a grid step above the contacts; it now samples at the centers (through
+  `icsdEstimate` at its defaults, the CSD values are unchanged and the depth grid moves 3.85 µm deeper; samples
+  above the surface are 0). `cond_top` defaults to `cond` in `iCSD_step` and `iCSD_spline` (`iCSD_step` stopped with
+  "Two-layer media not supported" for a `cond` other than 0.3 without a `cond_top`; `icsdEstimate` always passed
+  both). A spline contact at the surface, or two contacts at one position, is the error `icsd:elPosPositive`
+  instead of a silently wrong estimate, and `iCSD_delta` errors (`icsd:notEquallySpaced`) for unequally spaced
+  positions instead of using the first spacing. The matrix cache is written under a temporary name and then renamed,
+  so MATLABs running at once cannot read half a file, and a saved matrix of the wrong size or with non-finite
+  values is computed again; in the bundled copy it lives in `tempdir` (`ephys_analysis_iCSD`), never in the
+  repository. The help texts of the four `iCSD_*.m` files were corrected against the code, and three plotting
+  helpers the pipeline never calls (`figure_folder`, `plot_CSD`, `plot_CSD2`) were fixed. `icsdEstimate`'s spline,
+  delta and standard results, and the pipeline's spline, delta, standard and kCSD results, are unchanged by the
+  step, `cond_top`, error and cache fixes.
+- `icsdEstimate` stopped with an error for `Method="standard"` with `Vaknin=false` (the toolbox returns every
+  position; the inner channels' depths are now returned).
+- kCSD's L-curve without explicit lambdas (`kcsdEstimate` with `LCurve=true`) tried a fixed list of 100 lambdas; it
+  now uses kCSD's own suggested lambdas (20, log-spaced from the smallest singular value of its kernel to the
+  standard deviation of its diagonal).
+- The browser's two CSD scripts (`S_EphysDatasetBrowserToICSD`, `S_EphysDatasetBrowserToKCSD`) stopped when there
+  were epochs but no whole sessions (or the reverse); each part now runs when its data is there.
+- The trace viewer's scale-bar label was unreadable in the dark theme (the label now has its own black text on its
+  white box), and the Spacing label of the Visualize tab for AUX now reads V, not µV.
+
 ### Changed
 
+- EphysPipelineApp: the Artifacts plot no longer clips its lanes by default. A value larger than the lanes now
+  crosses into the neighboring lanes, as it does on the Visualize plot. The new **Clip to lanes** check box (beside
+  **Lanes (µV)**, off by default) cuts each lane at its edges as before, and the y-axis label then says *larger
+  values clipped*. The Visualize tab gets the same **Clip to lanes** (under **Traces**, off by default; traces
+  only, not the heatmap): it cuts each trace at half the Spacing above and below its lane's center, the waveforms
+  recolored on it and **Save view as SVG** too. New `EphysTraceViewer.ClipTraces` (default `false`). Both boxes
+  are kept between sessions (`ArtifactViewOptions.clip`, `VizOptions.clip`).
+- EphysPipelineApp, Probe tab: the **Probe info** plot draws the probe as the ICA and Local reference windows do
+  (`ProbePicker`), not as a scatter on µm axes: each shank as a body with a tip and its name, each site as a dot
+  colored by its `kcoords` group, a shank of one group tinted that group's color. The active dataset's excluded
+  channels are white and crossed out. **Show channel numbers** and **Show kcoords** label the sites as before.
+  Sites the map marks as not connected are no longer drawn, and the plot no longer zooms, pans or shows data tips.
+  `ProbePicker` gains `Labels` (`"fit"`, the default and the behavior so far; `"channel"`, `"kcoords"`, `"both"`,
+  `"none"`), and `crossOut` with `Crossed`.
 - EphysPipelineApp, Visualize tab: **Channels**, **Lanes**, **Shanks** and **Order channels by probe layout** moved
   from the Display options panel to a row of their own above the plot, under the toolbar, as on the Artifacts plot.
 - The dataset browser's class is renamed `DatasetBrowser` -> `EphysDatasetBrowser`, like the other apps:
@@ -383,6 +456,75 @@ says how to cut a release.
     reference out (`runKilosort`, `runSpikeInterface`, `run_si.py` now do so for any reference but `"none"`).
 
 ### Added
+- **Hide controls on the pipeline app's Artifacts and Visualize plots.** A button at the right end of the
+  controls above the plot (the Artifacts plot's row of buttons, the Visualize toolbar), or **H** with the pointer
+  over the plot, folds every row of controls above the plot away, and the plot takes their height. The note above
+  the plot stays, with **Show controls** at its right; it, or **H** again, brings the controls back and the plot
+  shrinks to its usual height. Display only, not saved (`showPlotControls`). New icons `hideControls` and
+  `showControls`.
+- **Current source density (CSD) as a fifth signal of the Signals step**, beside LFP, MUA, SPIKE and AUX. Tick **CSD**
+  in the Signals tab's **Compute** row (`Signals.CSD`, with `CSD_Overwrite`); a **CSD** tab holds its settings
+  (`CSD_Fs` and the filters of its own potentials, `CSD_Reference`, `CSD_ICA`, and the estimator: `CSD_Method`
+  `spline`, `delta`, `step`, `standard` (the iCSD toolbox) or `kcsd` (kCSD-python), `CSD_Layout`, `CSD_Columns`,
+  `CSD_Grid` (at the electrode sites, or every `CSD_StepUm`), the tissue and the kCSD options `CSD_K*`). The step
+  derives the potentials with their own rate and filters (not saved), applies one linear estimator per column of
+  the probe to the whole session, and writes `<Name><Suffix>_CSD.mat`: `Y.CSD`, `[nSamples x nPoints]` single in
+  µA/mm³, positive = source, with `info.CSD` (the points, the columns and each column's matrix `W`) and a
+  `Processing.signals.csd` record in the manifest. A dataset whose probe has no column of 3 or more sites gets none
+  (plan: `skip: no probe column for CSD`, decided from the channels the run keeps, with notes for a `_CSD` file that
+  is not there and for an older one that is: kept, not up to date, never deleted; warning
+  `EphysDataset:deriveSignals:NoCSD`). The CSD file has its own options hash (`Processing.signals.csd_hash`,
+  `configHash` `"signals:csd"`): ticking CSD, or changing a setting only it uses, leaves the LFP / MUA / SPIKE / AUX
+  files up to date, a CSD file just written reads up to date, and a setting every signal shares still stales every
+  file (one combined file is stale when either part is); with CSD off nothing differs. A CSD that cannot be made or
+  fails costs the other signals nothing: its file has its own `skipped` / `error` row (log: `CSD ERROR <message>; the
+  other signals are written`), the CSD is derived only on a run that writes its file, `deriveSignals` has an optional
+  fourth output `csdError` and `toMat` returns `out.csdError`. A channel the step interpolates as bad never feeds the
+  CSD (`csdEstimator`'s optional `chan.bad`, `E.columns(k).bad`, `Processing.signals.csd.bad_channels` and each
+  column's `bad`): on the sites grid its site is still a point, estimated from the good sites, by the spline iCSD and
+  kCSD (a bad channel at the very top or bottom of a column gets the spline model's boundary value, 0); the delta,
+  step and standard methods stop with `csdEstimator:BadChannel`, as they stop on a gap
+  (`csdEstimator:NotUniform`), both naming the remedy, Method spline or kCSD. kCSD's R and lambda are chosen once per column on a sample of the session
+  (`CSD_KSelect` `cv`, `lcurve` or `fixed`; by default 1, 2, 3, 4 and 6 times the spacing of the sites). The
+  kCSD-python folder and Python are settings of the computer (`AppPrefs` group `CSD`, `KCSDFolder`, `KCSDPython`),
+  written by the CSD tab, not config fields. New: `csdOptions`, `csdEstimator`, `csdApply` and `useICSD` in
+  `pipeline/`, `EphysDataset.csdColumns`, `recordingChannels(info, n, "CSD")`, `DatasetOutputs.CSD`
+  (`out.has("CSD")`, `out.load("CSD")`), `deriveSignals` / `toMat` with `dataTypeOut` `"CSD"` and the options `CSD_Fs`,
+  `CSD_bpLoHi`, `CSD_NotchHz`, `CSD_NotchBW` and `csd`; `icsdEstimate` gains `ContPoints`, `kcsdEstimate` gains
+  `Estimator` (and `info.estimator`, `info.source`) and looks first at the `CSD` preferences. The iCSD toolbox is
+  bundled in `toolboxes/iCSD` (Pettersen's CSDplotter, GNU GPL; `THIRD_PARTY_NOTICES.md`), so there is no path setup.
+  The CSD is usable everywhere: the pipeline app's Visualize tab (*Show*: *CSD*, a lane per point, in µA/mm³), the
+  Diagram, the analysis-copy window (a **CSD** box, ticked by default, `DatasetOutputs.analysisFiles` defaulting
+  `Signals` to LFP, MUA, AUX and CSD; a dataset without one is copied with the note `no CSD file`, as for AUX) and the
+  Export step (**Signals** accepts CSD); the analysis app
+  (a **CSD** column in the datasets table, *CSD* as **Observe** and layer **Source**, heat maps of it with the colors
+  symmetric about zero in blue-white-red and a µA/mm³ color bar, each column of the CSD (a shank, and within it
+  each x position) one block from the top of the probe down whatever the sort settings say, parted by a dark line (the
+  new aesthetics part *CSD column divider*) and named on the y axis (`sh0`, `sh0 x8`, ` · <session>`); the
+  observation list, stacked traces, browser results and Raw Data follow the same order; a point at a site acts as
+  that site's channel (a point averaging two channels, `A+B`, is found through either), one between sites is named by
+  its label and neither follows nor is followed; a continuous panel mixing units says *Amplitude (mixed units)*,
+  stacks each row on its own scale with its unit in its name, and Validate warns; the magnitude aggregate and transform are
+  refused for it, and a missing CSD skips with *No CSD: ...*); the dataset browser (a **CSD** data box, picked by
+  channel or by shank, a row per point); and the NWB export (`processing/ecephys/CSD`, a `TimeSeries` in `A/m^3`
+  with conversion 1e3 over the stored µA/mm³, a description stating the grid and the step each column used and flagging
+  the points estimated without a bad channel's potentials as model estimates, and a `CSD_points` table, checked when the
+  file is read back; the Visualize tab's note gives the step each column used and the number of points estimated at
+  bad channels' sites; naming
+  CSD for a dataset without one warns `EphysDataset:exportNWB:NoCSD`). `epochMatrixCSD`, `sessionDataCSD` and the
+  two browser CSD scripts, which estimate a CSD after the fact from potentials, now refuse data that is a CSD
+  already, and the scripts use the bundled iCSD.
+
+
+- The channel mapper saves the probe map for the pipeline app in one step: **Save to probe folder** (toolbar and
+  *File* menu) asks the file's name and writes the Kilosort4 probe `.json` and its `.chanmap.json` sidecar into
+  the pipeline app's probe folder, with no file dialog; it asks before replacing a probe of that name. Opened from
+  the pipeline app (**Map channels...**), the Probe tab then lists the new probe and selects it, and the app's
+  status bar says so. Opened on its own, the mapper writes to the folder the pipeline app last used. New
+  `ChannelMapperApp.saveToProbeFolder` (no dialogs; `Folder`, `Overwrite`, `Notes`) and `probeFolder`. The
+  pipeline app's Probe tab also reads its folder again each time it is shown, so a probe saved there since is
+  listed. **Export Kilosort4 probe .json...** stays, for writing the files anywhere; its file dialog now starts in
+  the folder the pipeline app last used when the mapper is opened on its own.
 
 - The pipeline app's plots pick a common EEG band: the Visualize tab's new **Band** (above High-pass / Low-pass,
   which it fills in; *Raw (no filter)* clears them) and the Artifacts plot's **Filter**, which now lists the

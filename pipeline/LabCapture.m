@@ -1155,7 +1155,7 @@ classdef LabCapture
                 case "signals"
                     kind = "signals";
                     types = strings(1, 0);
-                    t = regexp(char(nm), '_extract_(LFP|MUA|SPIKE|AUX)$', 'tokens', 'once');
+                    t = regexp(char(nm), ['_extract_(' char(strjoin(DatasetOutputs.SignalTypes, "|")) ')$'], 'tokens', 'once');
                     if ~isempty(t)
                         types = string(t{1});
                     elseif isfield(r, "types")

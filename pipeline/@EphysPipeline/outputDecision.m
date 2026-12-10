@@ -2,7 +2,8 @@ function [write, status, message, state] = outputDecision(c, step, d, overwrite,
 %outputDecision  What to do with an output that is already there.
 %   [WRITE, STATUS, MESSAGE, STATE] = EphysPipeline.outputDecision(C, STEP, D,
 %   OVERWRITE, OVERWRITESTALE) for dataset D's existing output of STEP
-%   ("signals", "spikes", "export:<format>"; the step's Overwrite and
+%   ("signals", "signals:csd" (the CSD file: Processing.signals.csd_hash),
+%   "spikes", "export:<format>"; the step's Overwrite and
 %   OverwriteStale settings), C the config or a struct with the sections STEP
 %   reads (a standalone script's stepOptions; a pipeline's is
 %   pipe.existingOutput). WRITE is true when the step writes it again:
@@ -61,11 +62,14 @@ key = extractBefore(step + ":", ":");
 if key == "export"
     key = extractAfter(step, ":");   % the format: Processing.nwb
 end
+field = 'options_hash';
+if step == "signals:csd"; field = 'csd_hash'; end   % the CSD file's own hash (configHash)
 state = "unknown";
 if ~isfield(d.Processing, key); return; end
 r = d.Processing.(key);
-if ~(isstruct(r) && isscalar(r) && isfield(r, 'options_hash')); return; end
-recorded = string(r.options_hash);
+if ~(isstruct(r) && isscalar(r) && isfield(r, field)); return; end
+recorded = string(r.(field));
+if ~isscalar(recorded); return; end
 if ~startsWith(recorded, "cfg-"); return; end
 if recorded == EphysPipeline.configHash(c, step, d)
     state = "current";

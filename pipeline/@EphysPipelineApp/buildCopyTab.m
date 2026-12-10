@@ -15,7 +15,9 @@ function buildCopyTab(obj)
 %   part of the config; the schedule keeps its own settings file. The roots
 %   and the destination are editable drop-downs that list the folders last
 %   entered in them (rememberCopyFolder); Forget... drops entries from a list
-%   (onForgetCopyFolders).
+%   (onForgetCopyFolders). The Name pattern field is the Project tab's, not
+%   a preference: editing either changes both (onNameTokensChanged), and
+%   Find sessions and Save schedule match recording folders with it.
 
 g = uigridlayout(obj.TabCopy, [8 1]);
 g.RowHeight   = {'fit', 'fit', 0, 'fit', 'fit', 'fit', '2x', '1x'};   % row 3 is the progress panel, collapsed while idle
@@ -27,9 +29,9 @@ obj.CopyGrid = g;
 % --- session search ----------------------------------------------------------
 % Columns 7 and 8 end every row: Find sessions over both on the first, and on
 % each folder row the folder's Browse (icon alone) and Forget... buttons.
-top = uigridlayout(g, [4 9]);
+top = uigridlayout(g, [5 9]);
 top.Layout.Row = 1;
-top.RowHeight   = {30, 'fit', 'fit', 'fit'};
+top.RowHeight   = {30, 'fit', 'fit', 'fit', 'fit'};
 top.ColumnWidth = {'fit', 210, 'fit', 130, 'fit', 130, 32, 110, '1x'};
 top.Padding     = [0 0 0 0];
 
@@ -58,8 +60,9 @@ obj.CopyFindButton.Layout.Row = 1; obj.CopyFindButton.Layout.Column = [7 8];
 roots = {"ePsych root:", "CopyEpsychRootField", 'S:/RIG3_Backup_2025/epsych_files/Data', ...
             "Source folder holding one folder of ePsych .mat files per subject."
          "Recording roots:", "CopyRecordingRootsField", 'S:/RIG3_Backup_2025/intan_files/Data', ...
-            "Source folders holding one folder of recordings per subject: Intan RHX folders <subject>_yyMMdd_HHmmss " + ...
-            "and Open Ephys GUI sessions <subject>_yyyy-MM-dd_HH-mm-ss. Separate several roots with "";""; Browse adds one."
+            "Source folders holding one folder of recordings per subject: folders named by the Name pattern below, " + ...
+            "Intan RHX folders <subject>_yyMMdd_HHmmss, Open Ephys GUI sessions <subject>_yyyy-MM-dd_HH-mm-ss " + ...
+            "and TDT blocks <subject>-yyMMdd-HHmmss. Separate several roots with "";""; Browse adds one."
          "Destination:", "CopyDestRootField", 'D:/EPHYS', ...
             "Local root; each session is copied to <root>/<subject>/<recording folder name>."};
 browseTips = ["Browse: choose the ePsych root folder."
@@ -81,6 +84,19 @@ for k = 1:3
         "ButtonPushedFcn", @(~,~) obj.onForgetCopyFolders(f));
     b.Layout.Row = k + 1; b.Layout.Column = 8;
 end
+
+tip = "The Project tab's Name pattern: one setting, so editing it here changes it there, and it is saved with the config. " + ...
+    "Find sessions matches recording folder names with it first, then with the recording formats' own names (" + ...
+    strjoin([EphysDataset.DefaultNamePattern, OpenEphysReader.DefaultNamePattern, TDTReader.DefaultNamePattern], ", ") + ...
+    "). Save schedule saves it with the schedule. {Token} = any text, {Token:yyMMdd} = that many digits, * = ignored text.";
+lbl = uilabel(top, "Text", "Name pattern:", "Tooltip", tip);
+lbl.Layout.Row = 5; lbl.Layout.Column = 1;
+obj.CopyNamePatternField = uieditfield(top, "text", "Value", EphysPipelineConfig.defaults("Project").NamePattern, ...
+    "Tooltip", tip, "ValueChangedFcn", @(src, ~) obj.onNameTokensChanged(src));
+obj.CopyNamePatternField.Layout.Row = 5; obj.CopyNamePatternField.Layout.Column = [2 6];
+lbl = uilabel(top, "Text", "As on the Project tab; Intan, Open Ephys and TDT names are found too.", ...
+    "FontColor", [0.4 0.4 0.4], "Tooltip", tip);
+lbl.Layout.Row = 5; lbl.Layout.Column = [7 9];
 
 % --- pairing and copy options + actions --------------------------------------------
 bar = uigridlayout(g, [3 15]);

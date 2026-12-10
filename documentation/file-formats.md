@@ -42,7 +42,7 @@ the readers take both. Probe maps are the exception
 ├─ <Name>_ica.mat                       ICA model, a record of the components the manifest's ica block numbers
 │                                       (prepareICA; ICA.Enabled)
 ├─ <Name>_envelope_<what>.dat           min / max envelope of one signal for the Visualize tab (EphysTraceEnvelope):
-│                                       <what> recording[_ica][_local][_car / _cmr], bin, LFP, MUA, SPIKE or AUX;
+│                                       <what> recording[_ica][_local][_car / _cmr], bin, LFP, MUA, SPIKE, AUX or CSD;
 │                                       components: the ICA components' activity, for the Artifacts tab's strip
 ├─ <Name>.nwb, <Name>_nwbinspector.json NWB export and its nwbinspector findings (exportNWB; the Export step)
 ├─ analysis/                            analysis figures (an analysis config's default Export.Folder)
@@ -474,6 +474,9 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
                    "types": [<written>], "orig_fs", "reference": <ref, with "signals">,
                    "ica": <ICA record, with "signals">,   only when a signal took the ICA projection
                    "lfp_filter": <text>,
+                   "csd": { "method", "layout", "grid", "step_um", "fs", "filter", "reference", "ica", "units", "skipped",
+                            "bad_channels": <compact list>, "columns": [ { "shank", "x_um", "channels", "points", "bad", "kcsd_select", "kcsd_r_mm", "kcsd_lambda" } ] },   only when a CSD was made
+                   "csd_hash": <the CSD file's own options hash>,   with "csd": the plan compares the _CSD file with it, the other files with options_hash
                    "bad_channels": { "channels", "method": [...] }, "artifacts": { "periods", "erased_s", "fill" } },
     "spikes":    { "file", "options": <detectSpikes' as run, ArtifactMode, MatVersion>, "reference": <ref>,
                    "channels": <compact list>, "threshold_input": <what Threshold stood for>,
@@ -944,7 +947,7 @@ Visualize tab shows: `<what>` is `recording` (as stored), `recording_car` /
 step reads it), with `_ica` after `recording` (`recording_ica`, `recording_ica_car`)
 while the read takes out, or will take out, [ICA components](EphysDataset.md#ica-denoising), and
 `_local` next (`recording_ica_local_car`) while it takes the local reference,
-`bin` (the Sorting `.bin`), or `LFP` / `MUA` / `SPIKE` / `AUX`. A bare `.bin`
+`bin` (the Sorting `.bin`), or `LFP` / `MUA` / `SPIKE` / `AUX` / `CSD`. A bare `.bin`
 or extract file without a dataset gets `<stem>_envelope_<what>.dat` beside it.
 Written by `EphysTraceEnvelope` (built in the background the first time the tab
 shows the signal; `recording` also the first time the Artifacts tab shows the
@@ -1324,15 +1327,67 @@ cluster with the field name `notes` to edit the same text.
 
 Default `<outputFolder>/<Name>_extract.mat`, or with `SeparateFiles` (the
 Signals step's default) one `<outputFolder>/<Name>_extract_<TYPE>.mat` per
-signal type (`LFP`, `MUA`, `SPIKE`, and `AUX` when the recording has aux
-inputs), each holding only that signal in `Y` and `info`:
+signal type (`LFP`, `MUA`, `SPIKE`, `AUX` when the recording has aux
+inputs, and `CSD` when the probe gives it a column), each holding only that signal in `Y` and `info`:
 
 | Variable | Contents |
 | --- | --- |
-| `Y` | struct with `LFP`, `MUA`, `SPIKE` (`single`, `[nSamples x nChan]`, µV) and `AUX` (volts); unrequested fields are `single([])`. Row k of a signal is at `(k-1)/info.<type>.Fs` |
+| `Y` | struct with `LFP`, `MUA`, `SPIKE` (`single`, `[nSamples x nChan]`, µV) `AUX` (volts) and `CSD` (µA/mm³, one column per point, not per channel: [below](#the-csd-infocsd)); unrequested fields are `single([])`. Row k of a signal is at `(k-1)/info.<type>.Fs`. A file written before the CSD existed has no `Y.CSD`: it holds none |
 | `events` | struct, one field per digital-input line, `[k x 2]` `[t_on t_off]` seconds; onset = rising edge, or falling edge for the lines in `info.invertedLines` (`Signals.InvertedLines`). Plus the [derived events](EphysPipeline.md#derived-events) marked `InDataset`, which `info.derivedEvents` lists (`name`, `line`, `conditions`, `combine`, `expression`, `description`); the behavior step keeps them up to date |
-| `info` | per signal `Fs` and `nSamples` (the row count; there are no time vectors), `origFs`, `labels`, `invertedLines`, `badChannels` (the columns interpolated, their recording channels, the method per column and the weights), `reference` (the common reference: `mode`, `channels`, and `signals`, the ones it was subtracted from; each signal's own `info.<TYPE>.reference` says `"none"`, `"car"` or `"cmr"`), `artifacts` (the periods erased before any signal was derived: `intervals` `[k x 2]` `[tStart tEnd)` s on the continuous clock, `fill` `"line"`, `nSamples` replaced; in every file, combined or per type), `ica` (only when a signal took [ICA](EphysDataset.md#ica-denoising): the model's `key`, the components removed (`remove`) and their `source`, `channels`, `UR` and `AR`, which rebuild the projection, `options`, `varianceRemoved`, and `signals`, the signals that took it; each signal's own `info.<TYPE>.ica` is `true` or `false`; a run without it writes neither), `importOptions`, ...; see [intan2matlab.md](intan2matlab.md#outputs) |
+| `info` | per signal `Fs` and `nSamples` (the row count; there are no time vectors), `origFs`, `labels`, `invertedLines`, `badChannels` (the columns interpolated, their recording channels, the method per column and the weights), `reference` (the common reference: `mode`, `channels`, and `signals`, the ones it was subtracted from; each signal's own `info.<TYPE>.reference` says `"none"`, `"car"` or `"cmr"`), `artifacts` (the periods erased before any signal was derived: `intervals` `[k x 2]` `[tStart tEnd)` s on the continuous clock, `fill` `"line"`, `nSamples` replaced; in every file, combined or per type), `ica` (only when a signal took [ICA](EphysDataset.md#ica-denoising): the model's `key`, the components removed (`remove`) and their `source`, `channels`, `UR` and `AR`, which rebuild the projection, `options`, `varianceRemoved`, and `signals`, the signals that took it; each signal's own `info.<TYPE>.ica` is `true` or `false`; a run without it writes neither), `CSD` ([below](#the-csd-infocsd)), `importOptions`, ...; see [intan2matlab.md](intan2matlab.md#outputs) |
 | `conversion` | `tool`, `created`, `dataset`, `tags` (the dataset's tags, a cellstr, `{}` when none), `variables` (the dataset's [variables](#dataset-manifest) as a struct of values, `struct()` when none) and `variableInfo` (the same as a table: `Name`, `Label`, `Value`, `Units`, `Description`, `Created`, `Updated`), `sourceFolder`, `recordingFormat`, `matFileVersion`, `matlabVersion`, `provenance` ([Provenance](#provenance)) |
+
+### The CSD (`info.CSD`)
+
+`Y.CSD` is `[nSamples x nPoints]` single, in **µA/mm³**, **positive for a
+source** (current leaving the tissue) and negative for a sink. Row k is at
+`(k-1)/info.CSD.Fs`. Its columns are the CSD's *points*, not amplifier
+channels: `info.labels` stays the amplifier labels, and `info.CSD.labels`
+names the points. `info.CSD` holds:
+
+| Field | Contents |
+| --- | --- |
+| `Fs`, `nSamples`, `bpLoHi`, `NotchHz`, `NotchBW`, `filter` | the rate, the row count and the filters of the potentials the CSD was estimated from, as `info.LFP`'s; the potentials themselves are not saved |
+| `reference`, `ica` | the common reference subtracted from the potentials (`"none"`, `"car"`, `"cmr"`, ...) and whether ICA components were removed from them (`true` / `false`) |
+| `method`, `layout`, `grid` | as run: `"spline"`, `"delta"`, `"step"`, `"standard"` or `"kcsd"`; `"1d"` or `"2d"`; `"sites"` or `"step"` |
+| `units`, `potentialUnits` | `"uA/mm^3"` and `"uV"` |
+| `options` | the estimator's options as run, every default filled in (`csdOptions`: `Method`, `Layout`, `Columns`, `Grid`, `StepUm`, `Cond`, `CondTop`, `DiamMm`, `SmoothMm`, `ThreePoint`, `Vaknin`, `SurfaceMm`, `KSelect`, `KR`, `KLambda`, `KRs`, `KLambdas`, `KSampleN`, `KH`, `KNSources`, `KSrcType`, `KExtMm`); also `info.importOptions.csd` |
+| `labels` | `[nPoints x 1]` cellstr, one unique label per column of `Y.CSD`: on the sites grid the label of the channel at the site (`"a+b"` for channels sharing a site, within 1 µm, which are averaged into one point), on the step grid `sh<shank> z<depth µm>`, plus ` x<x µm>` on a shank with several columns or a 2-D layout |
+| `points` | a struct of `[nPoints x 1]` columns: `column` (the point's column in `columns`), `shank` (kcoords), `x_um`, `y_um` (the probe's coordinates, as the probe map gives them), `depth_mm` (below the top site of the point's column; negative above it, for kCSD extended past the sites) and `channel` (the recording channel at the point on the sites grid, the first of those sharing a site; `NaN` between sites, which is every point of the step grid) |
+| `columns` | `[nColumns x 1]` struct array, one per column of sites estimated (below) |
+| `skipped` | the recording channels in no column: off the probe, in a column of fewer than 3 sites, or in a column left with fewer than 3 good sites |
+
+Each element of `columns` has `shank`, `x_um` and `dim` (1: a depth profile;
+2: (x, depth) over the shank), `channels` (the column's recording channels,
+top down), `cols` (their positions among the kept channels the potentials had
+as columns), `depth_mm` and `pos_mm` (their depths, and positions, below the top
+site), `h_mm` (the median spacing), `uniform` (every step within 1% of it) and `bad` (the recording channels whose potentials were left out as bad channels, `[]` for none: their columns of `W` are zero, and on the sites grid their sites are still points, estimated from the good sites; a file made before it existed lacks the field),
+`step_um` (the step used on the step grid, `NaN` on the sites grid), `points`
+(this column's columns of `Y.CSD`), `gridSize` (`[nz 1]`, or `[nx nz]` for a
+2-D column on the step grid, the points running along x first, then down the
+shank; `[nPoints 1]` for 2-D on the sites grid), and:
+
+- `W`: `[numel(points) x numel(cols)]` double, the column's estimator. The CSD
+  in µA/mm³ at the column's points is `W` times the column's potentials in
+  µV: `Y.CSD(t, c.points).' = c.W * POT(t, c.cols).'`, with `c.cols` the
+  position of each channel among the kept channels (`csdApply` applies it), so
+  the estimator can be applied to other potentials of the same channels.
+- `icsd`: `[]` for kCSD; else what `icsdEstimate` was run with (`options`),
+  the depths it took (`depth_mm`) and its output grid (`z_mm`).
+- `kcsd`: `[]` for iCSD; else `select` (`"cv"`, `"lcurve"`, `"fixed"`), the
+  chosen `R` (mm) and `lambd`, `cv` (the lambdas and Rs tried, their errors
+  and the criterion; `[]` for fixed values), `params` (kCSD's keyword
+  arguments), `pos_mm`, `grid`, `seconds` and the `python` that ran it.
+
+`recordingChannels(info, n, "CSD")` returns `info.CSD.points.channel`, the
+recording channel of each point. The manifest's `processing.signals.csd`
+record ([above](#dataset-manifest)) says how the CSD was made without the
+matrices, with `bad_channels` (the channels left out as inputs, all columns) and
+each column's `bad`; its `csd_hash` is the CSD file's own options hash (below).
+`processing.signals.options_hash` is the hash of the LFP / MUA / SPIKE / AUX files and holds nothing of the CSD, so
+ticking the CSD or changing a CSD-only setting stales none of them; the plan compares the `_CSD` file with
+`csd_hash` and reads it "up to date" right after the step wrote it. A run that does not write the CSD file keeps
+the earlier `csd` and `csd_hash`.
 
 ## Spikes `.mat` (`EphysDataset.spikesToMat`; the Spikes step)
 
@@ -1407,6 +1462,8 @@ lists what it holds). Read it with pynwb, MatNWB or `h5read`:
 | `/processing/ecephys/LFP/LFP` | `data` `(samples, channels)` float32 µV, attribute `conversion` 1e-6 (volts); `electrodes` (rows of the table); `starting_time` 0 with `rate` |
 | `/processing/ecephys/MUA/MUA`, `.../SPIKE/SPIKE` | the same for MUA and SPIKE (`FilteredEphys`) |
 | `/acquisition/AUX` | `data` `(samples, channels)` volts |
+| `/processing/ecephys/CSD` | the current source density, when the extract has one: a `TimeSeries` (no `electrodes`: it is no voltage at an electrode), `data` `(samples, points)` float32 as stored, in µA/mm³ with positive = source; `unit` `A/m^3` with `conversion` 1e3 (`data * conversion` is in the unit); `starting_time` 0 with `rate`. `description` says how it was made and `comments` holds the same, with the options, as JSON |
+| `/processing/ecephys/CSD_points` | a table with a row per column of `CSD`: `label`, `column` (the CSD column's index, 1-based), `shank`, `x_um`, `y_um` (the frame of the electrodes' `rel_x` / `rel_y`), `depth_mm` (below the top site of the point's column) and `electrode` (the 0-based row of the electrodes table at the point; -1 between electrodes) |
 | `/units` | `spike_times` + `spike_times_index`, `id`, `electrodes`, `class`, `sort_label`, `label`, `channel_name`, `peak_channel`, `shank`, `x_um`, `y_um`, `amplitude`, `contam_pct`, the quality metrics |
 | `/intervals/trials` | `start_time`, `stop_time` (continuous clock) and the trial columns |
 | `/intervals/<line>` | each digital line's pulses, `start_time` / `stop_time` (continuous clock) |
@@ -1421,6 +1478,31 @@ Next to it, `<Name>_nwbinspector.json` holds every finding of nwbinspector
 lfp = h5read("<Name>.nwb", '/processing/ecephys/LFP/LFP/data').';   % [samples x channels] uV
 st  = h5read("<Name>.nwb", '/units/spike_times');
 ix  = h5read("<Name>.nwb", '/units/spike_times_index');            % unit k: st(ix(k-1)+1 : ix(k))
+```
+
+The CSD, as depth against time, in Python (pynwb, matplotlib):
+
+```python
+from pynwb import NWBHDF5IO
+import numpy as np
+import matplotlib.pyplot as plt
+
+with NWBHDF5IO("<Name>.nwb", "r") as io:
+    ecephys = io.read().processing["ecephys"]
+    csd = ecephys["CSD"]                              # TimeSeries: (samples, points), uA/mm^3 as stored
+    points = ecephys["CSD_points"].to_dataframe()     # label, column, shank, x_um, y_um, depth_mm, electrode
+    data = csd.data[:]
+    t = csd.starting_time + np.arange(data.shape[0]) / csd.rate
+
+one = points.reset_index(drop=True).query("shank == 1 and column == 1")   # one shank's depth profile
+one = one.sort_values("depth_mm")
+cols = one.index.to_numpy()
+lim = np.abs(data[:, cols]).max()
+plt.imshow(data[:, cols].T, aspect="auto", cmap="RdBu_r", vmin=-lim, vmax=lim,
+           extent=[t[0], t[-1], one["depth_mm"].iloc[-1], one["depth_mm"].iloc[0]])
+plt.xlabel("Time (s)"); plt.ylabel("Depth below the top site (mm)")
+plt.colorbar(label="CSD (uA/mm^3); red = source, blue = sink")
+plt.show()
 ```
 
 ## Provenance

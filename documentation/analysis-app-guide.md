@@ -33,8 +33,8 @@ its processed files.
 ## Before you start
 
 The recordings must have been processed by the pipeline: sorted units or
-detected spikes for the spike figures, the LFP or MUA signals for the signal
-figures, and paired behavior trials to choose or group trials by the
+detected spikes for the spike figures, the LFP, MUA or CSD (current source
+density) signals for the signal figures, and paired behavior trials to choose or group trials by the
 behavior. A figure the data cannot support shows a gray square with a red
 cross instead; point at it to see why
 ([Why is my figure skipped?](EphysFigGenApp.md#why-is-my-figure-skipped)).
@@ -149,6 +149,7 @@ and what it does.
 | draw a small figure at every unit's place on the probe | in the figure's Observations section, set **Pages** to *On the probe*; its settings are in the Probe layout section that appears |
 | keep only the units that respond to the event | in the figure's Observations section, tick **Responsive only**. Its settings (windows, correction, auROC) are in the **Response test** group under it: click **▸ Response test** to open it. The section colors tell the scope: blue sections are about the whole figure, green about the selected panel, violet about the look of every panel. Can't find a setting? Type its name in the search field above the editor |
 | draw a figure for some channels or shanks only | in the figure's Observations section, press **Probe...** beside **On channels** (for units) or **Signal channels** (for an LFP or another signal). The probe of the active recording appears. Click a site to pick or drop its channel, or click a shank to pick or drop the whole shank. The filled sites are the ones kept; **All** keeps every one. Press **OK**. The same button is beside a fixed layer's channels and in the Probe layout section. You can also type the numbers, such as *1:16* (see [Picking channels on the probe](EphysFigGenApp.md#picking-channels-on-the-probe)) |
+| draw the current source density (CSD) along the probe as a heat map | needs a CSD from the pipeline's Signals step: the Data tab's table shows ✓ in its **CSD** column. Figures tab: **Add**, then **New panel...** and *Heat map*. In the panel's layer, set **Source** to *CSD*. Each row of the map is a point along the probe: each shank's points are one block from the top of the probe down, with a dark line between blocks (named *sh0*, *sh1*, ... on the left). The colors are blue for a sink, white for zero and red for a source, and the color bar is in µA/mm³. [More](EphysFigGenApp.md#the-csd-in-the-analysis-app) |
 | check one unit's figures before a long run | Export tab: **Test report** |
 | choose how the figure files and folders are named (by recording, figure, unit or date) | Export tab: click the **{x}** button at the right of **File names** or **Folder** and pick a token, such as **{Plot}** (the figure) or **{Unit}**. Each item shows what it fills in now. In a file name the token goes after a `_`; in a folder, **{Name}** and **{Date}** become a subfolder. The report's **Title** and **Folder** have one too (see [Tokens from the {x} button](EphysFigGenApp.md#tokens-from-the-x-button)) |
 | make previews faster and figure files smaller by lowering a signal's sampling rate (an AUX recorded at 30 kHz, say) | Data tab: press **Downsample...** and type a rate for that signal, such as *250* for the LFP or *100* for the AUX; leave a field blank to keep the rate on file. Press **OK**: every figure now reads that signal at the lower rate, and the button turns amber. The signal is filtered first, so no false low frequencies appear. The window shows the band each rate keeps unchanged: choose a rate at least 2.6 times the highest frequency you look at (see [Downsampling signals](EphysFigGenApp.md#downsampling-signals)) |
@@ -331,6 +332,13 @@ See [Lab database](database.md) for the details.
   pipeline's Trials tab*, and so on. A small square in a panel's bottom left
   corner means some of its layers were left out. See
   [Why is my figure skipped?](EphysFigGenApp.md#why-is-my-figure-skipped)
+- **A CSD panel is a gray square: *No CSD*.** The recording has no CSD file.
+  In the pipeline app, tick **CSD** in the Signals tab and run the step. A
+  recording whose probe has no column of at least 3 sites gets none. If the
+  reason says the CSD's points *lie between the sites*, the layer follows a
+  unit or a channel, which a CSD estimated every N µm cannot do: make the
+  layer fixed, or estimate the CSD at the electrode sites. *Their vector
+  magnitude* is for an accelerometer, not the CSD: Validate says so.
 - **The preview says *Out of date*.** The figure changed and was not drawn
   again: **Auto** is off, or the redraw would take longer than Auto allows
   (the line under the preview says *slow*), or you pressed **Cancel** over

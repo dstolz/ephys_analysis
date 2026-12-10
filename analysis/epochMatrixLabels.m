@@ -23,7 +23,7 @@ function L = epochMatrixLabels(R)
 %                  "Depth 3" for one parameter, the label itself ("Depth =
 %                  3, Level = 2") for several, "All trials" without groupBy
 %     rows         what a row of R.data is, plural: "units", "detected
-%                  channels", "LFP channels", "AUX magnitudes"
+%                  channels", "LFP channels", "AUX magnitudes", "CSD points"
 %     trials       the trials kept: "Hit trials", "Hit or Miss trials
 %                  where Depth > 0", "all trials"
 %     window       the epoch window: "-1 to 1 s"
@@ -102,6 +102,7 @@ switch S.data
     otherwise
         L.rows = S.data + " channels";
         if S.signal.magnitude; L.rows = S.data + " magnitudes"; end
+        if S.data == "CSD"; L.rows = "CSD points"; end   % its rows: the points it was estimated at
 end
 L.trials = trialsText(S.selection);
 L.window = string(sprintf('%g to %g s', S.window.pre, S.window.post));

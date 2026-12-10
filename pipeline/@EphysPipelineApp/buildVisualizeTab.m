@@ -1,7 +1,7 @@
 function buildVisualizeTab(obj)
 %buildVisualizeTab  Controls, toolbar, plot and overview strip of the Visualize tab.
 %   The tab shows any signal of the active dataset - the recording, the
-%   Sorting .bin, the Signals step's LFP / MUA / SPIKE / AUX - with its
+%   Sorting .bin, the Signals step's LFP / MUA / SPIKE / AUX / CSD - with its
 %   sorted units and detected spikes over it, through an EphysTraceViewer
 %   (obj.Viewer) that reads only the window shown; a wider view, and the
 %   signal in the overview strip, come from the signal's envelope
@@ -19,7 +19,10 @@ function buildVisualizeTab(obj)
 %   vectors (onVizSaveSVG). The display options are in the panel on the
 %   left, but for the lanes drawn (Channels, Lanes, Shanks, Order channels
 %   by probe layout), in a row of their own between the toolbar and the
-%   plot.
+%   plot. Hide controls, at the right end of the toolbar (or H over the
+%   plot), folds the toolbar and that row away, so that the plot takes
+%   their height, and leaves Show controls beside the status line
+%   (showPlotControls).
 %
 %   See also onPlotVisualization, onVizControlsChanged, onVizInput,
 %   onVizEventJump, showVizHelp, EphysTraceViewer, EphysTraceSource.
@@ -32,7 +35,7 @@ g.Padding     = [10 10 10 10];
 ctrl = uipanel(g, "Title", "Display options (never change the data)");
 ctrl.Layout.Column = 1;
 
-nRows = 31;
+nRows = 32;
 cg = uigridlayout(ctrl, [nRows 4]);
 cg.RowHeight   = [repmat({'fit'}, 1, nRows - 1), {'1x'}];
 cg.ColumnWidth = {84, 80, 66, 80};   % fixed: wrapped labels never widen the panel
@@ -55,7 +58,8 @@ row = row + 1;
 lab(cg, "Show:", row);
 obj.VizSourceDropDown = uidropdown(cg, "Items", {'(press Reload)'}, "ItemsData", {'none'}, ...
     "Tooltip", ["The continuous signal drawn: the recording (as every step reads it), the " ...
-        ".bin the sorter sorted, or a signal the Signals step wrote. Only the files that " ...
+        ".bin the sorter sorted, or a signal the Signals step wrote (LFP, MUA, SPIKE, AUX, or the " ...
+        "current source density, CSD: one lane per point, in uA/mm^3). Only the files that " ...
         "exist for this dataset are offered."], ...
     "ValueChangedFcn", changed("source"));
 obj.VizSourceDropDown.Layout.Row = row; obj.VizSourceDropDown.Layout.Column = [2 4];
@@ -160,6 +164,7 @@ obj.VizPlacementDropDown = uidropdown(cg, "Items", {'Their channel''s lane', 'La
     "ItemsData", {'channels', 'raster'}, "Value", 'channels', "ValueChangedFcn", changed("spikes"), ...
     "Tooltip", ["On their (peak) channel's trace lane, or one lane per unit / channel after " ...
         "the traces (a raster). Without a signal they always get lanes of their own."]);
+obj.VizPlacementDropDown.UserData = obj.VizPlacementDropDown.Tooltip;   % applyVizSettings restores it
 obj.VizPlacementDropDown.Layout.Row = row; obj.VizPlacementDropDown.Layout.Column = [2 4];
 
 row = row + 1;
@@ -214,10 +219,12 @@ obj.VizDurField = uieditfield(cg, "numeric", "Value", 2, "Limits", [1e-4 Inf], .
 obj.VizDurField.Layout.Row = row; obj.VizDurField.Layout.Column = 4;
 
 row = row + 1;
-lab(cg, "Spacing (µV):", row);
+spl = lab(cg, "Spacing (µV):", row);
+spl.Tag = "VizSpacingLabel";    % applyVizSettings names the signal's unit in it
+spl.WordWrap = "on";            % "Spacing (uA/mm^3):" for the CSD takes two lines
 obj.VizSpacingField = uieditfield(cg, "numeric", "Value", 100, "Limits", [0 Inf], ...
     "LowerLimitInclusive", "off", "ValueDisplayFormat", "%.4g", ...
-    "Tooltip", "Voltage between neighboring lanes (the scale bar at the top right).", ...
+    "Tooltip", "The signal between neighboring lanes, in the signal's unit (the scale bar at the top right).", ...
     "ValueChangedFcn", changed("spacing"));
 obj.VizSpacingField.Layout.Row = row; obj.VizSpacingField.Layout.Column = 2;
 lab(cg, "Plot:", row, 3);
@@ -240,6 +247,13 @@ obj.VizColormapDropDown = uidropdown(cg, "Items", {'turbo', 'parula', 'hot', 'gr
     "Value", 'turbo', "Tooltip", "Colormap: the heatmap, and traces colored by depth or channel", ...
     "ValueChangedFcn", @(~, ~) cellfun(@(w) obj.onVizControlsChanged(w), {"channels", "mode"}));
 obj.VizColormapDropDown.Layout.Row = row; obj.VizColormapDropDown.Layout.Column = 4;
+
+row = row + 1;
+obj.VizClipCheckBox = uicheckbox(cg, "Text", "Clip to lanes", "Value", false, ...
+    "Tooltip", "Cut each trace at its lane's edges, so a large deflection stays in its lane. " + ...
+        "Off (the default): it crosses into the neighboring lanes. Traces only, not the heatmap.", ...
+    "ValueChangedFcn", changed("mode"));
+obj.VizClipCheckBox.Layout.Row = row; obj.VizClipCheckBox.Layout.Column = [1 4];
 
 row = row + 1;
 obj.VizShadingCheckBox = uicheckbox(cg, "Text", "Shade artifact periods", "Value", true, ...
@@ -279,21 +293,32 @@ obj.VizArtStatusLabel.Layout.Row = row; obj.VizArtStatusLabel.Layout.Column = [1
 % On the left the view's buttons in pairs, a gap between the pairs: page
 % back / forward, zoom in / out, taller / shorter, auto scale / reset view.
 % On the right the event line to step through with its previous / next
-% onset (onVizEventJump), then, after a gap, the "?".
-rg = uigridlayout(g, [5 1]);
+% onset (onVizEventJump), then, after a gap, the "?" and Hide controls.
+% The toolbar and the lanes' row are a block of their own (row 1), which
+% Hide controls (H over the plot) folds away so that the plot takes its
+% height (showPlotControls); the second column is that button's while they
+% are hidden, beside the status line (0 wide while they are shown).
+rg = uigridlayout(g, [4 2]);
 rg.Layout.Column = 2;
-rg.RowHeight = {30, 26, 'fit', '1x', 64};
+rg.RowHeight = {'fit', 'fit', '1x', 64};
+rg.ColumnWidth = {'1x', 0};
 rg.Padding = [0 0 0 0];
 rg.RowSpacing = 4;
+rg.ColumnSpacing = 0;
+ctl = uigridlayout(rg, [2 1]);
+ctl.Layout.Row = 1; ctl.Layout.Column = [1 2];
+ctl.RowHeight = {30, 26};
+ctl.Padding = [0 0 0 0];
+ctl.RowSpacing = 4;
 
 wBtn = 32;   % an icon button
 wGap = 8;    % an empty column between two groups
 pair = {wBtn, wBtn, wGap};
-tb = uigridlayout(rg, [1 17]);
+tb = uigridlayout(ctl, [1 18]);
 tb.Layout.Row = 1;
 tb.Padding = [0 0 0 0];
 tb.ColumnSpacing = 4;
-tb.ColumnWidth = [pair, pair, pair, {wBtn, wBtn, '1x', 160, wBtn, wBtn, wGap, wBtn}];
+tb.ColumnWidth = [pair, pair, pair, {wBtn, wBtn, '1x', 160, wBtn, wBtn, wGap, wBtn, wBtn}];
 act = @(f) @(~, ~) vizAction(obj, f);
 % name (the tooltip starts with it), what it does and its keys, the action, the icon
 specs = { ...
@@ -328,11 +353,15 @@ obj.VizHelpButton = uibutton(tb, "Text", "", "Icon", buttonIcon("help"), ...
     "Tooltip", "Help: mouse and keyboard controls of the plot", ...
     "ButtonPushedFcn", @(~, ~) obj.showVizHelp());
 obj.VizHelpButton.Layout.Column = 17;
+% Hide controls, at the right end: beside the status line while they are
+% hidden (showPlotControls moves it)
+obj.VizControlsButton = plotControlsButton(obj, "visualize", tb, ctl, 2);
+obj.VizControlsButton.Layout.Column = 18;
 
 % Under the toolbar, the lanes drawn: the channels, how many lanes at once,
 % and the probe's shanks and order, as on the Artifacts plot: a toggle per
 % shank in its color (syncVizShanks builds them, kept on the same probe).
-cb = uigridlayout(rg, [1 10]);
+cb = uigridlayout(ctl, [1 10]);
 cb.Layout.Row = 2;
 cb.Padding = [0 0 0 0];
 cb.ColumnSpacing = 4;
@@ -341,6 +370,7 @@ lab(cb, "Channels:", 1, 1);
 obj.VizChannelsField = uieditfield(cb, "text", "Value", "all", "Placeholder", "all, or e.g. 1:16", ...
     "Tooltip", "Recording channels to draw (1-based): all, or a list such as 1:16 or 1 3 5.", ...
     "ValueChangedFcn", changed("channels"));
+obj.VizChannelsField.UserData = obj.VizChannelsField.Tooltip;   % applyVizSettings restores it
 obj.VizChannelsField.Layout.Column = 2;
 lab(cb, "Lanes:", 1, 3);
 obj.VizLanesField = uieditfield(cb, "numeric", "Value", 16, "Limits", [1 512], ...
@@ -360,13 +390,13 @@ obj.VizSortByProbeCheckBox.Layout.Column = 9;
 syncVizShanks(obj, []);   % no probe yet: "no probe", probe order off
 
 obj.VizStatusLabel = uilabel(rg, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
-obj.VizStatusLabel.Layout.Row = 3;
+obj.VizStatusLabel.Layout.Row = 2; obj.VizStatusLabel.Layout.Column = 1;
 
 obj.VizAxes = uiaxes(rg);
-obj.VizAxes.Layout.Row = 4;
+obj.VizAxes.Layout.Row = 3; obj.VizAxes.Layout.Column = [1 2];
 xlabel(obj.VizAxes, "Time (s)");
 obj.VizOverviewAxes = uiaxes(rg);
-obj.VizOverviewAxes.Layout.Row = 5;
+obj.VizOverviewAxes.Layout.Row = 4; obj.VizOverviewAxes.Layout.Column = [1 2];
 obj.VizOverviewAxes.FontSize = 9;
 
 obj.Viewer = EphysTraceViewer(obj.VizAxes, OverviewAxes=obj.VizOverviewAxes);

@@ -3,7 +3,8 @@
 % workspace): it estimates the current source density (CSD) of the browser's
 % signal along each shank of the probe with the iCSD toolbox (Pettersen,
 % Devor, Ulbert, Dale & Einevoll 2006, J Neurosci Methods 154:116; the
-% CSDplotter methods as https://github.com/dstolz/iCSD packages them), in
+% CSDplotter methods as https://github.com/dstolz/iCSD packages them, bundled in the
+% repository's toolboxes/iCSD: useICSD puts it on the path), in
 % either of two ways:
 %
 %   1. Epochs: "Keep single trials" ticked, Compute, with a signal (LFP as a
@@ -20,7 +21,9 @@
 %      (artifact-touching trials dropped), averaged per group and treated
 %      the same (sessionDataCSD). -> csdSessions
 %
-% Either part runs when its data is there. The methods (icsdEstimate):
+% Either part runs when its data is there; the CSD the pipeline's Signals step saved
+% (Data CSD) is left out, a current source density already (B.Results.CSD, B.Sessions
+% with data "CSD": use it as it is). The methods (icsdEstimate):
 %   spline    cubic-spline iCSD, continuous between the channels, smoothed
 %   delta     delta-source iCSD: a sheet at each channel, 3-point smoothed;
 %             equal spacing needed
@@ -34,7 +37,8 @@ if ~exist('B', 'var') || ~isa(B, 'EphysDatasetBrowser')
     error('B is not a EphysDatasetBrowser: run this from the browser (Post-processing script), or set B = EphysDatasetBrowser.open(root) first.');
 end
 opts = struct();                    % the settings, noted whole in each dataset's manifest
-opts.icsdPath = 'c:\src\iCSD';           % added (with its methods/ folder) when the toolbox is not on the path
+opts.icsdPath = "";                      % "" = the iCSD bundled in toolboxes/iCSD (useICSD adds it); a folder of a copy of
+                                         % your own (with iCSD_spline.m and methods/) to use that one instead
 opts.outDir = "";                        % a folder to save <dataset>_icsd_*.mat in; "" keeps them in the workspace only
 opts.methods = ["spline" "delta" "step" "standard"];   % the methods estimated; the first is plotted per group
 opts.columns = "auto";                   % laminarColumns: "auto" (one profile per shank when its depths are distinct,
@@ -48,9 +52,14 @@ opts.gaussSigma = 0.1e-3;                % m, the spatial smoothing of spline an
 opts.surfaceMm = [];                     % mm, the top channel's depth below the surface ([] = one spacing; two layers only)
 opts.plotGroup = [];                     % the group whose CSD every method is drawn for ([] = the first with epochs)
 
-if ~exist('iCSD_spline', 'file') && isfolder(opts.icsdPath); addpath(genpath(opts.icsdPath)); end
-if ~exist('iCSD_spline', 'file')
-    error('The iCSD toolbox is not on the path: set opts.icsdPath to its folder (it holds iCSD_spline.m and methods/).');
+if strlength(string(opts.icsdPath)) > 0   % a copy of your own, ahead of any other
+    if ~isfile(fullfile(opts.icsdPath, 'iCSD_spline.m'))
+        error('opts.icsdPath (%s) holds no iCSD_spline.m: set it to an iCSD folder, or to "" for the bundled toolboxes/iCSD.', opts.icsdPath);
+    end
+    addpath(char(opts.icsdPath), char(fullfile(opts.icsdPath, 'methods')));
+end
+if ~useICSD()   % the bundled toolboxes/iCSD (or ICSD_DIR) on the path, unless an iCSD is there
+    error('The iCSD toolbox was not found: the repository bundles it in toolboxes/iCSD (is it there?); or set opts.icsdPath.');
 end
 estimate = @(pots, depth, method) icsdEstimate(pots, depth, Method=method, Cond=opts.cond, CondTop=opts.condTop, ...
     Diam=opts.diam, GaussSigma=opts.gaussSigma, Surface=opts.surfaceMm);
@@ -58,7 +67,7 @@ estimate = @(pots, depth, method) icsdEstimate(pots, depth, Method=method, Cond=
 %% 1. Epochs (R.epochs): the evoked potential of each group, per shank profile
 R = B.Result;
 csdEpochs = struct([]);
-if ~isempty(R) && isfield(R, 'epochs') && ~isempty(R.epochs) && R.rowKind == "channel"
+if ~isempty(R) && isfield(R, 'epochs') && ~isempty(R.epochs) && R.rowKind == "channel" && ~ismember("CSD", string(R.settings.data))   % (a CSD result is one already)
     P = epochMatrixCSD(R, Columns=opts.columns, Shanks=opts.shanks);
     csdEpochs = csdOfProfiles(P, opts.methods, estimate);
     fprintf('csdEpochs: %d profile(s) of %d dataset(s), %s\n', numel(csdEpochs), numel(unique([csdEpochs.key])), R.labels.description);
@@ -69,7 +78,7 @@ S = B.Sessions;
 csdSessions = struct([]);
 win = B.Settings.window;
 if ~isempty(S)
-    S = S(arrayfun(@(D) ~isempty(D.signal), S));   % spikes or "Trials Only" bring no signal
+    S = S(arrayfun(@(D) ~isempty(D.signal) && D.data ~= "CSD", S));   % spikes or "Trials Only" bring no signal; the saved CSD is one already
 end
 if ~isempty(S)
     P = sessionDataCSD(S, Window=[win.pre win.post], Align=opts.sessionAlign, Columns=opts.columns, Shanks=opts.shanks, ...
@@ -82,7 +91,8 @@ end
 profiles = [num2cell(csdEpochs(:)); num2cell(csdSessions(:))];   % every profile, the epochs' first
 if isempty(profiles)
     error(['Nothing to estimate: Compute a signal (LFP) with "Keep single trials" ticked (B.Result.epochs), ' ...
-        'or "Load whole sessions" of a signal (B.Sessions).']);
+        'or "Load whole sessions" of a signal (B.Sessions). The CSD the Signals step saved (Data CSD) is ' ...
+        'a current source density already: this script estimates one from potentials, so it leaves that out.']);
 end
 for c = profiles.'
     p = c{1};
@@ -97,8 +107,9 @@ if opts.outDir ~= ""
 end
 
 % note it in each dataset's manifest (custom.browser_icsd)
+holds = @(P, key) ~isempty(P) && any([P.key] == key);   % (an empty part has no key field)
 for key = unique(cellfun(@(c) string(c.key), profiles)).'
-    B.noteInManifest(key, "icsd", opts, epochs=any([csdEpochs.key] == key), sessions=any([csdSessions.key] == key));
+    B.noteInManifest(key, "icsd", opts, epochs=holds(csdEpochs, key), sessions=holds(csdSessions, key));
 end
 
 %% Plots

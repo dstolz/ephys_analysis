@@ -44,7 +44,7 @@ organized by event.
 | [FieldTripExport](FieldTripExport.md) | FieldTrip raw / spike / event structures, built for the EphysDatasetBrowser's FieldTrip script (`epochMatrixFieldTrip`, `sessionDataFieldTrip`) |
 | [NeuroGLMExport](NeuroGLMExport.md) | connector that hands the browser's whole sessions to the neuroGLM toolbox (Park et al. 2014) and fits its Poisson GLM |
 | [mTRFExport](mTRFExport.md) | stimulus / response pairs for the mTRF-Toolbox (Crosse et al. 2016: temporal response functions, decoders): `mTRFExport`, `epochMatrixMTRF`, `sessionDataMTRF` |
-| [CSDEstimate](CSDEstimate.md) | current source density of the browser's laminar potentials with the iCSD toolbox (`icsdEstimate`: Pettersen et al. 2006) or kCSD-python (`kcsdEstimate`: Potworowski et al. 2012): `laminarColumns`, `epochMatrixCSD`, `sessionDataCSD` |
+| [CSDEstimate](CSDEstimate.md) | current source density (the Signals step's `CSD`, and an estimate from potentials you hold: `csdOptions`, `csdEstimator`, `csdApply`) of laminar potentials with the iCSD toolbox (`icsdEstimate`: Pettersen et al. 2006) or kCSD-python (`kcsdEstimate`: Potworowski et al. 2012): `laminarColumns`, `epochMatrixCSD`, `sessionDataCSD` |
 | [Lab database](database.md) | the optional link to the lab's CarasLabDB database: the Database window, the storage roots on each computer, the status lamp, `labclient.DB` / `labclient.Settings` / `labclient.Roots` in scripts |
 | [Platforms](platforms.md) | what runs on Windows, macOS and Linux; `platformSupport`, `openInSystem` |
 | [Analysis](EphysAnalysis.md) | the `analysis` folder: event references, epochs, trial selection and grouping, PSTH / evoked / rate / tuning computations, response statistics, population analysis, figures merged across sessions and their data export, renderers, export, HTML / PDF reports, `EphysAnalysisRunner`, `EphysAnalysisScript` |
@@ -345,7 +345,10 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
 **MATLAB**:
 
 - Signal Processing Toolbox (required for filtering, resampling and derived
-  signals; also the high-pass on sorted spikes cut from the `.bin` for the
+  signals, the CSD's potentials included: `resample`, `butter`, `filtfilt` as for
+  the LFP; the CSD estimators themselves, `csdOptions`, `csdEstimator`,
+  `csdApply`, `icsdEstimate`, `kcsdEstimate` and `laminarColumns`, use base MATLAB
+  only; also the high-pass on sorted spikes cut from the `.bin` for the
   Review tab and the analysis figures' unit waveforms, `readPhyWaveforms`;
   `resample` for a coherence panel's
   two signals at different rates, e.g. AUX and LFP, `computeCoherencePanel`,
@@ -467,10 +470,14 @@ an optional separate `phy` environment. Needed only for
 the sorting step and the probe designer. Sorting with a SpikeInterface sorter
 (`Sorting.Sorter`) needs `spikeinterface[full]` in that environment. The NWB
 export needs a Python with pynwb and nwbinspector (the same environment or
-another), and the kCSD connector (`kcsdEstimate`,
+another), and kCSD (`kcsdEstimate`, the Signals step's CSD with Method kCSD;
 [CSDEstimate](CSDEstimate.md)) one with numpy, scipy and
-[kcsd](https://github.com/Neuroinflab/kCSD-python), found through
-`KCSD_PYTHON`, `pyenv`, a miniconda3 base install or the PATH. See
+[kcsd](https://github.com/Neuroinflab/kCSD-python), found through this
+computer's setting (`AppPrefs` group `CSD`, key `KCSDPython`, set on the pipeline
+app's Signals tab, CSD tab), `KCSD_PYTHON`, `pyenv`, a miniconda3 or anaconda3
+base install (the user's, then all users') or the PATH; the kCSD-python
+folder itself comes from the key `KCSDFolder`, else a `kCSD-python` checkout beside
+this repository, else the installed `kcsd`. See
 [INSTALL.md](../pipeline/INSTALL.md) for known-good versions.
 
 **Optional MATLAB toolboxes**: [Chronux](http://chronux.org) (bundled in
@@ -503,12 +510,17 @@ own `matRegress` (`glms.neglog.poisson` + `fminunc`, a ridge prior) or with
 MATLAB's `glmfit`; `NeuroGLMExport.hasNeuroGLM` / `hasMatRegress` report
 whether they are on the path, and `test_NeuroGLMExport` is skipped without
 neuroGLM (its matRegress tests without matRegress or `fminunc`).
-The [iCSD toolbox](https://github.com/dstolz/iCSD) (not bundled; add its
-folder with `methods/` to the path) is called only by `icsdEstimate`, the
-EphysDatasetBrowser's post-processing script
+The [iCSD toolbox](https://github.com/dstolz/iCSD) (bundled in
+[`toolboxes/iCSD`](../toolboxes/iCSD), which `useICSD` puts on the path with its
+`methods/` folder; the environment variable `ICSD_DIR` wins when set, and a checkout named
+`iCSD` beside this repository is the last resort) is called only by `icsdEstimate`, so by `csdEstimator`, the Signals
+step's CSD with an iCSD method, the EphysDatasetBrowser's post-processing script
 [`S_EphysDatasetBrowserToICSD.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToICSD.m)
-and `test_CSDEstimate` (skipped without it); see
-[CSDEstimate](CSDEstimate.md).
+and `test_CSDEstimate`; see [CSDEstimate](CSDEstimate.md). Its files under
+`methods/` are Pettersen's CSDplotter, GNU GPL version 2 or later, listed in
+[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md); a few differ from the fork,
+each with a dated note at its top, and the inversion matrices it caches are kept in
+`tempdir`, not in the repository.
 The [mTRF-Toolbox](https://github.com/mickcrosse/mTRF-Toolbox) (not bundled;
 add its `mtrf` folder to the path) is called only by the EphysDatasetBrowser's
 post-processing script
@@ -719,7 +731,7 @@ suite's temporary preferences, so close it before the run ends.
 | `test_VariableDialog` | `VariableDialog`, hidden: the grid from the targets' sets, the name following the label until typed, types, values per target, Fill column, Use existing, rename, remove, the refusals, OK without a change, a typed cell, `describe` |
 | `test_writeManifestTags` | `writeManifestTags`: a file, folder or dataset as the target, the set made canonical, only `tags` and `updated` changed in the file's text (a custom block kept, a manifest without `tags` given one), a dataset reading the tags back at its next `writeManifest`, each refusal leaving the file as it was |
 | `test_addToManifest` | `addToManifest`: a dataset, folder or file as the target, fields added and replaced, only the `custom` block and `updated` changed in the file's text (a list of one and a `null` stay as they were), the dataset's `Custom` property and the block kept by `writeManifest`, `writeJsonFile(Text=true)`, the viewer's row, each refusal leaving the file as it was |
-| `test_ChannelMapper` | the channel mapper: parsing vendor rows, the shipped hardware bank and saving entries, mating (both orientations, GND / REF safety, one-way connectors), the golden chains (H32 + RHD2132 = probeinterface's `H32>RHD2132`; H64LP + RHD2164 = `H64LP_4x16lin_probemap.json`; H16 + the 16-channel RHD2132), two headstages, a dataset's channel numbers, the Kilosort4 export and its sidecar, text output, saved mappings, the site-order templates, and `ChannelMapperApp` headless (selection, orientation, export, mappings, the entry editor, preferences) |
+| `test_ChannelMapper` | the channel mapper: parsing vendor rows, the shipped hardware bank and saving entries, mating (both orientations, GND / REF safety, one-way connectors), the golden chains (H32 + RHD2132 = probeinterface's `H32>RHD2132`; H64LP + RHD2164 = `H64LP_4x16lin_probemap.json`; H16 + the 16-channel RHD2132), two headstages, a dataset's channel numbers, the Kilosort4 export and its sidecar, text output, saved mappings, the site-order templates, and `ChannelMapperApp` headless (selection, orientation, export, Save to probe folder, mappings, the entry editor, preferences) |
 | `test_SyntheticDataset` | `makeSyntheticProject` / `makeSyntheticRecording`: the written lines, sessions, spikes, aux and artifacts read back; pairing per scenario; the one-file-per-signal and binary layouts; the config through the pipeline; the app's File-menu action and the active dataset across its tabs |
 | `test_SyntheticGenerator` | `SyntheticDesign` (validation, JSON), the built-in design read back from the files (silenced window, evoked potential, aux steps), responses exactly in their window after the edge, evoked potentials peaking halfway through theirs, parameter scaling, `PreviewOnly` = what is written, the app's Synthetic tab |
 | `test_ChronuxAnalysis` (analysis/) | the Chronux analyses: settings, trials from epochs or from segments clear of artifact periods, their alignment, multitaper spectra, spectrograms and coherence of known signals and spike trains, drawing them |

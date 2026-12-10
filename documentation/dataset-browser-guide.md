@@ -64,7 +64,8 @@ other windows, and it says whether a newer version is on GitHub.
   details of the last run.
 - **Right:** the settings, in tabs:
   - **Data**: what to measure: sorted `units`, `detected` spikes, or a
-    signal (`LFP`, `MUA`, `SPIKE`, `AUX`). Tick several to get one result
+    signal (`LFP`, `MUA`, `SPIKE`, `AUX`, or `CSD`, the current source density the
+    pipeline estimated: a row for each point along the probe). Tick several to get one result
     for each. **Downsample...**, at the end of the row, sets a lower rate
     for each signal. The button turns amber while a rate is set.
   - **Event**: the event to align to and the window around it, as in the
@@ -72,7 +73,10 @@ other windows, and it says whether a newer version is on GitHub.
     cut on one recording.
   - **Trials**: which trials count (hits only, say) and how they are grouped
     (by `Depth`, say). **Epochs per group** counts them.
-  - **Channels**: which shanks or channels to keep, picked on the probe.
+  - **Channels**: which shanks or channels to keep, picked on the probe. For
+    `CSD`, a channel keeps the CSD point at its site, and a shank keeps every
+    point on it; a point between sites (a CSD estimated every N µm) has no
+    channel, so leave **Channels** blank to keep those.
   - **Measure**: firing rate, count or auROC, the bin size, and an optional
     normalization against the baseline. For sorted `units`, **Unit
     classes** picks which units count: tick **su** for single units only.
@@ -185,7 +189,8 @@ The grayed line in the menu shows how much memory the loaded data take now.
 | look at single trials, not just the averages | tick **Keep single trials, not just averages** before **Compute** |
 | get the whole recording, not cut around events (for a model or a toolbox) | **Raw Data** (or **Trials Only** for the behavior alone) |
 | use less memory, or work at a lower rate (an LFP at 250 Hz, say) | **Downsample...** beside **Data**: type a rate for each signal (blank keeps the rate on file), **OK**. The signal is filtered first, so nothing aliases. The window shows the band that passes unchanged (up to 0.38 × the new rate) |
-| hand the data to FieldTrip, Chronux, neuroGLM, the mTRF toolbox or a CSD estimate | pick that script in the **Post-processing script** list and **Run now** |
+| hand the data to FieldTrip, Chronux, neuroGLM, the mTRF toolbox or a CSD estimate | pick that script in the **Post-processing script** list and **Run now**. The two CSD scripts estimate a CSD from the LFP you computed; they leave out the CSD the pipeline already saved (**Data** *CSD*), which is a CSD already, and they use the iCSD that comes with the repository |
+| measure the current source density (CSD) the pipeline estimated | tick **CSD** in **Data** (the Signals step must have written it: **CSD** shows in the **Signals** column), then **Compute**. The result has a row per point along the probe, in µA/mm³ (positive = a source). To keep some, pick channels or shanks on the **Channels** tab. **Magnitude** does not apply to it |
 | run the same computation without the window | **File → Export compute script...** |
 | compute faster | set **Workers** to compute several recordings at once (needs the Parallel Computing Toolbox and memory for one recording per worker); after the first **Compute**, the [Cache menu](#faster-changes-the-cache-menu) keeps the recordings in memory |
 | free memory | **Cache → Clear loaded data**, or a smaller **Cache → Memory for loaded data** |
@@ -223,7 +228,11 @@ See [Lab database](database.md) for the details.
   (or right-click the table: **Details of the last run...**) lists every
   recording of the last **Compute** with its status and the whole reason.
   *Skipped* means the recording has nothing to give these settings (no
-  sorted units, no LFP, ...): run the missing pipeline step, or untick it.
+  sorted units, no LFP, no CSD, ...): run the missing pipeline step, or untick it.
+  A recording has no CSD when its probe has no column of at least 3 sites,
+  or the Signals step's **CSD** was not ticked: its **Cached** cell then says
+  *skipped: no CSD extract*, and the line above the **Data** boxes says *N of M
+  ticked lack CSD (skipped)*.
   *Error* means something failed: the reason says what; fix it and press
   **Compute** again (only the failed recordings are computed again).
 - **An edit is undone at once.** The setting does not fit the others; the

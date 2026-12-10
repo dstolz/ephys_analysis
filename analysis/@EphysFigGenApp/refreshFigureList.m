@@ -10,8 +10,8 @@ function refreshFigureList(obj)
 %   group's when all its figures are, "mixed" when some. When the groups
 %   and their figures are as the tree shows them, only the texts, the boxes
 %   and the selection are updated (this runs on every edit); otherwise the
-%   tree is rebuilt, the groups the user collapsed (FigureGroupsCollapsed)
-%   staying collapsed. The selected figure (SelectedFigure) is the tree's
+%   tree is rebuilt, a new tree when the old one has rows (freshTree), the
+%   groups the user collapsed (FigureGroupsCollapsed) staying collapsed. The selected figure (SelectedFigure) is the tree's
 %   selection, its group expanded, scrolled to. The preview then shows
 %   the selected figure's own container (syncFigureView: the tree drives
 %   it), and the nodes are marked: the figure shown in bold, each
@@ -37,7 +37,9 @@ if isequal(oldKeys, keys) && isequal(oldMembers, members)
         end
     end
 else
-    delete(tree.Children);
+    if ~isempty(tree.Children)
+        tree = freshTree(obj);   % (not delete(tree.Children): see freshTree)
+    end
     flat = by == "none";
     for g = 1:numel(keys)
         if flat
@@ -81,6 +83,27 @@ if isempty(tree.SelectedNodes) || ~isequal(tree.SelectedNodes(1).NodeData, k)
     scroll(tree, want);
 end
 showView(obj);
+end
+
+
+function tree = freshTree(obj)
+%freshTree  An empty figure tree in place of the old one (FiguresTree), with its callbacks and tooltip; the old one deleted.
+%   Rows deleted from a tree MATLAB has not drawn yet (the Figures tab not
+%   shown since the app opened: a tab's controls are drawn when it first
+%   shows) were drawn all the same when the tab showed, every group but the
+%   first (R2025b). A config opened or made new on the Data tab kept the
+%   last config's figures on screen, rows that are no figure, which Remove
+%   cannot reach. A new tree has no rows to lose. It is the only child of
+%   its own grid (buildFiguresTab), so it keeps the old one's place on the
+%   tab and in the Tab order.
+old = obj.FiguresTree;
+host = old.Parent;
+props = {"Multiselect", old.Multiselect, "SelectionChangedFcn", old.SelectionChangedFcn, ...
+    "NodeExpandedFcn", old.NodeExpandedFcn, "NodeCollapsedFcn", old.NodeCollapsedFcn, ...
+    "ClickedFcn", old.ClickedFcn, "Tooltip", old.Tooltip};
+delete(old);
+tree = uitree(host, props{:});
+obj.FiguresTree = tree;
 end
 
 

@@ -23,21 +23,30 @@
 %      the same (sessionDataCSD). -> csdSessions. A stretch of the whole
 %      signal can be estimated too: kcsdEstimate(p.pos_mm, p.signal(:, i)).
 %
-% Either part runs when its data is there. kCSD fits the potentials with a
+% Either part runs when its data is there; the CSD the pipeline's Signals step saved
+% (Data CSD) is left out, a current source density already (B.Results.CSD, B.Sessions
+% with data "CSD": use it as it is). kCSD fits the potentials with a
 % field of basis sources of width R and a ridge lambda, both picked here by
 % leave-one-electrode-out cross-validation over `opts.rsPerSpacing` x the channel
 % spacing and `opts.lambdas` (kCSD's cross_validate); the estimate is read off
 % kCSD's grid, finer than the channels. A Python with numpy, scipy and kcsd
-% is needed (kcsdEstimate finds one: KCSD_PYTHON, MATLAB's pyenv, a
-% miniconda3 base install, python on the PATH); opts.kcsdPython / opts.kcsdSource
-% name one by hand. Units are kCSD's: mm, mV (converted here) and S/m.
+% is needed. kcsdEstimate finds one: this machine's preference (AppPrefs
+% group "CSD", key KCSDPython: the pipeline app's CSD settings set it),
+% then KCSD_PYTHON, MATLAB's pyenv, a miniconda3 / anaconda3 base install
+% (yours, then all users' in %ProgramData%), then python on the PATH: the
+% first that imports numpy, scipy and kcsd. kcsd itself comes from the
+% preference KCSDFolder (a kCSD-python checkout), else a kCSD-python
+% checkout beside this repository's folder, else the kcsd installed in that
+% Python. opts.kcsdPython / opts.kcsdSource name them by hand instead.
+% Units are kCSD's: mm, mV (converted here) and S/m.
 
 if ~exist('B', 'var') || ~isa(B, 'EphysDatasetBrowser')
     error('B is not a EphysDatasetBrowser: run this from the browser (Post-processing script), or set B = EphysDatasetBrowser.open(root) first.');
 end
 opts = struct();                    % the settings, noted whole in each dataset's manifest
-opts.kcsdPython = "";                    % python.exe with kcsd ("" = found: KCSD_PYTHON, pyenv, miniconda3, PATH)
-opts.kcsdSource = "";                    % a kCSD-python checkout to import kcsd from when it is not installed, e.g. "c:\src\kCSD-python"
+opts.kcsdPython = "";                    % python.exe with kcsd ("" = found: the KCSDPython preference, KCSD_PYTHON, pyenv, conda, PATH)
+opts.kcsdSource = "";                    % a kCSD-python checkout to import kcsd from ("" = the KCSDFolder preference, a
+                                         % kCSD-python beside the repository, else the kcsd installed in that Python)
 opts.outDir = "";                        % a folder to save <dataset>_kcsd_*.mat in; "" keeps them in the workspace only
 opts.columns = "auto";                   % laminarColumns: "auto" (one 1-D profile per shank when its depths are distinct,
                                          % else per x column) | "separate" | "merged" | "2d" (KCSD2D over a shank's x and depth)
@@ -54,7 +63,7 @@ opts.plotGroup = [];                     % the group drawn in the detail figure 
 %% 1. Epochs (R.epochs): the evoked potential of each group, per shank profile
 R = B.Result;
 csdEpochs = struct([]);
-if ~isempty(R) && isfield(R, 'epochs') && ~isempty(R.epochs) && R.rowKind == "channel"
+if ~isempty(R) && isfield(R, 'epochs') && ~isempty(R.epochs) && R.rowKind == "channel" && ~ismember("CSD", string(R.settings.data))   % (a CSD result is one already)
     csdEpochs = epochMatrixCSD(R, Columns=opts.columns, Shanks=opts.shanks);
 end
 
@@ -63,7 +72,7 @@ S = B.Sessions;
 csdSessions = struct([]);
 win = B.Settings.window;
 if ~isempty(S)
-    S = S(arrayfun(@(D) ~isempty(D.signal), S));   % spikes or "Trials Only" bring no signal
+    S = S(arrayfun(@(D) ~isempty(D.signal) && D.data ~= "CSD", S));   % spikes or "Trials Only" bring no signal; the saved CSD is one already
 end
 if ~isempty(S)
     csdSessions = sessionDataCSD(S, Window=[win.pre win.post], Align=opts.sessionAlign, Columns=opts.columns, Shanks=opts.shanks, ...
@@ -72,7 +81,8 @@ end
 
 if isempty(csdEpochs) && isempty(csdSessions)
     error(['Nothing to estimate: Compute a signal (LFP) with "Keep single trials" ticked (B.Result.epochs), ' ...
-        'or "Load whole sessions" of a signal (B.Sessions).']);
+        'or "Load whole sessions" of a signal (B.Sessions). The CSD the Signals step saved (Data CSD) is ' ...
+        'a current source density already: this script estimates one from potentials, so it leaves that out.']);
 end
 
 %% The kCSD of every profile, in one Python run
@@ -102,8 +112,9 @@ if opts.outDir ~= ""
 end
 
 % note it in each dataset's manifest (custom.browser_kcsd)
+holds = @(P, key) ~isempty(P) && any([P.key] == key);   % (an empty part has no key field)
 for key = unique(cellfun(@(c) string(c.key), profiles)).'
-    B.noteInManifest(key, "kcsd", opts, epochs=any([csdEpochs.key] == key), sessions=any([csdSessions.key] == key));
+    B.noteInManifest(key, "kcsd", opts, epochs=holds(csdEpochs, key), sessions=holds(csdSessions, key));
 end
 
 %% Plots

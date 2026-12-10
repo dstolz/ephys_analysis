@@ -150,7 +150,7 @@ classdef test_AnalysisCopyDialog < matlab.unittest.TestCase
 
         function settingsAreTheDefaultsThenWhatTheWindowSaved(tc)
             s = AnalysisCopyDialog.settings();
-            tc.verifyEqual(s.Signals, ["LFP" "MUA" "AUX"]);
+            tc.verifyEqual(s.Signals, ["LFP" "MUA" "AUX" "CSD"]);
             tc.verifyTrue(s.Spikes && s.Probe && ~s.SortedData);
             tc.verifyEqual([s.Sorting s.IfExists s.Verify s.Destination], ["essential" "overwrite" "size" ""], ...
                 'nothing saved: the window''s defaults and no destination');
@@ -166,10 +166,81 @@ classdef test_AnalysisCopyDialog < matlab.unittest.TestCase
             tc.setControl(dlg, "Dest", tc.Dest);
             close(dlg.Fig);   % the window saves its settings when it closes
             s = AnalysisCopyDialog.settings();
-            tc.verifyEqual(s.Signals, ["MUA" "SPIKE" "AUX"]);
+            tc.verifyEqual(s.Signals, ["MUA" "SPIKE" "AUX" "CSD"]);
             tc.verifyFalse(s.Spikes);
             tc.verifyTrue(s.SortedData && s.Probe);
             tc.verifyEqual([s.Sorting s.IfExists s.Verify s.Destination], ["all" "skip" "hash" string(tc.Dest)]);
+        end
+
+        function csdIsAFifthChoiceOnByDefault(tc)
+            types = AnalysisCopyDialog.SignalTypes;
+            tc.verifyEqual(types, DatasetOutputs.SignalTypes, 'the window offers the signal types of DatasetOutputs');
+            tc.verifyEqual(types(end), "CSD");
+            dlg = tc.dialog();
+            for s = types
+                tc.verifyNotEmpty(findobj(dlg.Fig, 'Tag', "acd_" + s), "a checkbox for " + s);
+            end
+            tc.verifyEqual(numel(findobj(dlg.Fig, '-regexp', 'Tag', '^acd_(LFP|MUA|SPIKE|AUX|CSD)$')), numel(types), ...
+                'one checkbox per signal type');
+            tc.verifyTrue(findobj(dlg.Fig, 'Tag', 'acd_CSD').Value, 'CSD starts on, so a first-time user gets it');
+            tc.verifyFalse(findobj(dlg.Fig, 'Tag', 'acd_SPIKE').Value);
+            tc.verifyEqual(dlg.options().Signals, ["LFP" "MUA" "AUX" "CSD"], 'in the order of the types');
+            tc.verifyEqual(AnalysisCopyDialog.settings().Signals, ["LFP" "MUA" "AUX" "CSD"]);
+            tc.setControl(dlg, "CSD", false);
+            tc.verifyEqual(dlg.options().Signals, ["LFP" "MUA" "AUX"], 'and can be turned off');
+        end
+
+        function csdFilesAreListedWhenChosen(tc)
+            dir0 = fullfile(tc.Src, "s1", tc.Names(1));
+            S = struct('Y', struct('CSD', single(ones(10, 3))), ...
+                'info', struct('origFs', 30000, 'CSD', struct('Fs', 1000, 'nSamples', 5000)), ...
+                'events', struct('din0', [1 2; 3 4]), 'conversion', struct('dataset', tc.Names(1)));
+            csdFile = fullfile(dir0, tc.Names(1) + "_extract_CSD.mat");
+            save(csdFile, '-struct', 'S');
+            dlg = tc.dialog();
+            nExtract = @(k) sum(dlg.Files{k}.Kind == "extract");
+            tc.verifyEqual(nExtract(1), 3, 'CSD on by default: its file with the LFP and MUA files');
+            tc.verifyTrue(any(endsWith(dlg.Files{1}.Path, "_extract_CSD.mat")));
+            tc.verifyFalse(any(contains(dlg.Notes{1}, "no CSD file")));
+            tc.verifyEqual(nExtract(2), 2, 'the dataset without a CSD file lists none ...');
+            tc.verifyTrue(any(contains(dlg.Notes{2}, "no CSD file")), '... and says so, as it does for the AUX file it has not either');
+            tc.verifyTrue(any(contains(dlg.Notes{2}, "no AUX file")));
+            tbl = findobj(dlg.Fig, 'Tag', 'acd_Table');
+            tc.verifyTrue(all(tbl.Data.Copy) && all(tbl.Data.Files > 0), 'not a problem: both datasets stay ticked and are copied');
+            tc.setControl(dlg, "CSD", false);
+            dlg.refresh(Rescan=true);
+            tc.verifyEqual(nExtract(1), 2, 'CSD off: the LFP and MUA files only');
+            tc.verifyFalse(any(endsWith(dlg.Files{1}.Path, "_extract_CSD.mat")));
+            tc.setControl(dlg, "CSD", true);
+            tc.setControl(dlg, "LFP", false);
+            tc.setControl(dlg, "MUA", false);
+            tc.setControl(dlg, "AUX", false);
+            dlg.refresh();
+            tc.verifyEqual(dlg.Files{1}.Path(dlg.Files{1}.Kind == "extract"), string(csdFile), 'CSD alone');
+        end
+
+        function preferencesFromBeforeCsdStillLoad(tc)
+            % saved by the four-signal window: no CSD in the list, and the list as a row of text
+            old = struct('Signals', ["LFP" "SPIKE" "AUX"], 'Spikes', false, 'Sorting', "all", 'SortedData', true, ...
+                'Probe', false, 'IfExists', "skip", 'Hash', true, 'Destination', string(tc.Dest));
+            AppPrefs.setpref(char(AnalysisCopyDialog.PrefGroup), 'Settings', old);
+            s = AnalysisCopyDialog.settings();
+            tc.verifyEqual(s.Signals, ["LFP" "SPIKE" "AUX"]);
+            tc.verifyEqual([s.Sorting s.IfExists s.Verify], ["all" "skip" "hash"]);
+            dlg = tc.dialog();
+            tc.verifyEqual(dlg.options().Signals, ["LFP" "SPIKE" "AUX"], 'the window takes the old choice; CSD stays off');
+            tc.verifyFalse(findobj(dlg.Fig, 'Tag', 'acd_CSD').Value);
+            tc.verifyEqual(string(findobj(dlg.Fig, 'Tag', 'acd_Dest').Value), string(tc.Dest));
+            % a choice that holds CSD is saved and loaded back
+            tc.setControl(dlg, "CSD", true);
+            close(dlg.Fig);
+            tc.verifyEqual(AnalysisCopyDialog.settings().Signals, ["LFP" "SPIKE" "AUX" "CSD"]);
+            dlg = tc.dialog();
+            tc.verifyTrue(findobj(dlg.Fig, 'Tag', 'acd_CSD').Value);
+            % a type the window does not know (a newer version's) is dropped, not an error
+            old.Signals = ["LFP" "ZZZ"];
+            AppPrefs.setpref(char(AnalysisCopyDialog.PrefGroup), 'Settings', old);
+            tc.verifyEqual(AnalysisCopyDialog.settings().Signals, "LFP");
         end
 
         function refusesARelativeDestination(tc)

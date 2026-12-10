@@ -1,7 +1,8 @@
 function onCopyScheduleSave(obj)
 %onCopyScheduleSave  Save the scheduled copy and create its Windows task (CopySchedule.save).
 %   The schedule copies with the Copy tab's roots, destination, pairing and
-%   copy options as they are now, plus its own subjects (blank: the Subject
+%   copy options and the Name pattern (the Project tab's) as they are now,
+%   plus its own subjects (blank: the Subject
 %   ID above; blank there too: "*", every subject), interval, days back,
 %   quiet time and when it may run, and the Precompute panel's steps, config
 %   (blank: this app's config file), time limit and process pool. For "even when I am signed out" the app
@@ -20,6 +21,7 @@ s.Subjects = subjects;
 s.EpsychRoot = string(obj.CopyEpsychRootField.Value);
 s.RecordingRoots = obj.copyRecordingRoots();
 s.DestRoot = string(obj.CopyDestRootField.Value);
+s.NamePattern = string(obj.NamePatternField.Value);
 s.MaxLeadMin = obj.CopyMaxLeadField.Value;
 s.MaxLagMin = obj.CopyMaxLagField.Value;
 s.MarginSec = obj.CopyMarginField.Value;

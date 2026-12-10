@@ -23,7 +23,7 @@ if nargin < 2
 end
 f = string(fullfile(obj.outputFolder(), obj.Name + "_extract.mat"));
 if ~isfile(f)
-    f = EphysDataset.signalFiles(f, ["LFP" "MUA" "SPIKE" "AUX"]);
+    f = EphysDataset.signalFiles(f, DatasetOutputs.SignalTypes);
     f = f(isfile(f));
 end
 for k = 1:numel(f)

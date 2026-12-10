@@ -1,5 +1,5 @@
 function [Y, events, info] = intan2matlab(RHDroot, options)
-%INTAN2MATLAB  Read an Intan recording folder; optionally derive LFP, MUA, and/or spike-band signals.
+%INTAN2MATLAB  Read an Intan recording folder; optionally derive LFP, MUA, spike-band and/or CSD signals.
 %   [Y, EVENTS, INFO] = INTAN2MATLAB(RHDroot) reads the Intan recording in
 %   folder RHDroot, concatenates it in time, extracts digital line events,
 %   and returns the requested continuous signals and metadata.
@@ -43,6 +43,16 @@ function [Y, events, info] = intan2matlab(RHDroot, options)
 %               using options.SPIKE_bpLoHi (Hz, designed at SPIKE_Fs, i.e. the
 %               rate of the data being filtered).
 %
+%           Y.CSD   nSamplesCSD×nPoints single, uA/mm^3
+%               Current source density along the probe's columns
+%               (options.ProbeFile places the channels): potentials derived
+%               as the LFP is, with options.CSD_Fs / CSD_bpLoHi /
+%               CSD_NotchHz / CSD_NotchBW, then the estimator of
+%               options.csd (csdOptions: iCSD "spline", "delta", "step",
+%               "standard", or "kcsd"). Its columns are the CSD's points,
+%               labeled by INFO.CSD.labels. Empty (with a warning) when the
+%               probe gives no column of 3 or more channels.
+%
 %           The Butterworth filters run with FILTFILT in double precision,
 %           a block of channels at a time (see EphysDataset.deriveSignals).
 %
@@ -65,6 +75,9 @@ function [Y, events, info] = intan2matlab(RHDroot, options)
 %                   the LFP filters applied), INFO.LFP.nSamples
 %                 - INFO.MUA.Fs,   INFO.MUA.IntegrationHz, INFO.MUA.bpLoHi, INFO.MUA.nSamples
 %                 - INFO.SPIKE.Fs, INFO.SPIKE.nSamples
+%                 - INFO.CSD (as INFO.LFP for its potentials, plus the
+%                   estimator: method, labels, points, columns, ...; see
+%                   EphysDataset.deriveSignals)
 %               Fs is the rate actually produced: the requested rate, unless
 %               the ratio to the recording rate needs RESAMPLE factors above
 %               2^18 (see EphysDataset.deriveSignals).
@@ -83,7 +96,8 @@ function [Y, events, info] = intan2matlab(RHDroot, options)
 %   options.dataTypeOut        string array   "LFP"
 %       Select which signals to compute/return. Any subset of:
 %       "LFP", "MUA", "SPIKE", "AUX" (the aux/accelerometer inputs in volts,
-%       when recorded; see EphysDataset.deriveSignals).
+%       when recorded; see EphysDataset.deriveSignals), "CSD" (needs
+%       options.ProbeFile).
 %
 %   options.keepAmpChannels    integer vector []
 %       Subset of amplifier channels to load/keep (1-based) prior to
@@ -110,7 +124,8 @@ function [Y, events, info] = intan2matlab(RHDroot, options)
 %
 %   options.ProbeFile          string         ""
 %       Kilosort4 probe .json (chanMap, xc, yc, kcoords) placing the
-%       channels, for the badChannels interpolation. "" = none.
+%       channels, for the badChannels interpolation and the CSD's columns.
+%       "" = none.
 %
 %   options.LFP_Fs             scalar Hz      1000
 %       Target LFP sampling rate for Y.LFP.
@@ -155,6 +170,17 @@ function [Y, events, info] = intan2matlab(RHDroot, options)
 %   options.SPIKE_bpLoHi       1×2 double Hz  [300 5000]
 %       Bandpass edges [low high] for spike-band filtering. Must satisfy
 %       low < high < SPIKE_Fs/2.
+%
+%   options.CSD_Fs             scalar Hz      1000
+%   options.CSD_bpLoHi         1×2 double Hz  [0 Inf]
+%   options.CSD_NotchHz        double vector Hz  []
+%   options.CSD_NotchBW        scalar Hz      2
+%       The rate and filters of the CSD's potentials, as LFP_Fs,
+%       LFP_bpLoHi, LFP_NotchHz and LFP_NotchBW are the LFP's.
+%
+%   options.csd                struct         struct()
+%       The CSD estimator's options (csdOptions: Method, Layout, Columns,
+%       Grid, StepUm, Cond, ...); missing fields take their defaults.
 %
 %   options.labelField         string         "custom"
 %       Intan channel name used to label amplifier and digital input lines:
@@ -213,7 +239,7 @@ arguments
     options.channelRemap (1,:) double {mustBeInteger,mustBePositive} = []
     options.badChannels double = []
     options.keepAmpChannels double {mustBeInteger} = []
-    options.dataTypeOut (1,:) string = "LFP"; % can be one or more values "LFP","MUA","SPIKE","AUX"
+    options.dataTypeOut (1,:) string = "LFP"; % can be one or more values "LFP","MUA","SPIKE","AUX","CSD"
     options.LFP_Fs (1,1) double {mustBePositive} = 1000
     options.LFP_bpLoHi (1,2) double {mustBeNonnegative} = [0 Inf] % 0 = no high-pass, Inf = no low-pass
     options.LFP_NotchHz (1,:) double {mustBePositive, mustBeFinite} = [] % [] = no notch
@@ -223,6 +249,11 @@ arguments
     options.MUA_IntegrationHz (1,1) double {mustBePositive} = 1000
     options.MUA_bpLoHi (1,2) double {mustBePositive} = [300 5000]
     options.SPIKE_bpLoHi (1,2) double {mustBePositive} = [300 5000]
+    options.CSD_Fs (1,1) double {mustBePositive} = 1000
+    options.CSD_bpLoHi (1,2) double {mustBeNonnegative} = [0 Inf] % 0 = no high-pass, Inf = no low-pass
+    options.CSD_NotchHz (1,:) double {mustBePositive, mustBeFinite} = [] % [] = no notch
+    options.CSD_NotchBW (1,1) double {mustBePositive, mustBeFinite} = 2
+    options.csd (1,1) struct = struct()
     options.labelField (1,1) string = "custom"
     options.lineNames (1,:) string = string.empty(1,0)
     options.invertedLines (1,:) string = string.empty(1,0)

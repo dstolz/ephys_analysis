@@ -52,7 +52,7 @@ function src = loadAnalysisSource(out, opts)
 %                       Inverted, Derived (a derived event's description,
 %                       "" for a recorded line)
 %     labels            amplifier channel labels (extract info.labels)
-%     signals           struct LFP / MUA / SPIKE / AUX -> logical: extract
+%     signals           struct LFP / MUA / SPIKE / AUX / CSD -> logical: extract
 %                       file present
 %     signalFs          struct: signal -> Hz (from the extract's
 %                       importOptions / info; NaN when not known yet)
@@ -188,6 +188,7 @@ if ~isempty(files)
             src.signalFs.LFP = numOr(o, 'LFP_Fs', NaN);
             src.signalFs.MUA = numOr(o, 'MUA_Fs', NaN);
             src.signalFs.SPIKE = numOr(o, 'SPIKE_Fs', NaN);
+            src.signalFs.CSD = numOr(o, 'CSD_Fs', NaN);   % (only when the CSD was derived)
         end
         for sig = sigs
             if isfield(I, sig) && isstruct(I.(sig)) && isfield(I.(sig), 'Fs')

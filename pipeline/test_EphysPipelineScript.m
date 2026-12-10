@@ -12,7 +12,9 @@ function test_EphysPipelineScript()
 %   the standalone script never uses the EphysPipeline runner, that
 %   literal(v) round-trips through eval, and that ICA denoising is written
 %   into the script only while it is on (its stepOptions then hash as the
-%   pipeline does).
+%   pipeline does). The CSD likewise: nothing of it while it is off; on,
+%   the script carries its settings (never kCSD's machine settings), hashes
+%   as the pipeline does and writes the same _CSD file as the runner.
 %
 %   Usage:  test_EphysPipelineScript
 
@@ -375,6 +377,53 @@ txtStale = EphysPipelineScript.standalone(cfgSt);
 check(count(txtStale, "EphysPipeline.outputDecision(stepOptions") == 2 ...
     && count(txtStale, "EphysPipeline.signalsDecision(stepOptions") == 2 && ~contains(txtStale, "exists, skipped"), ...
     'Signals (per signal file, signalsDecision), Spikes and Export all decide by the runner''s rule');
+
+fprintf('\n== 6. the CSD: written only while it is on, made as the runner makes it ==\n');
+check(~any(contains(scriptBody(txtS), "CSD_")) && ~contains(txtS, "stepOptions.Signals.CSD") ...
+    && EphysPipeline.configHash(scriptStepOptions(txtS), "signals", d) == EphysPipeline.configHash(cfgB, "signals", d), ...
+    'CSD off: the standalone script holds nothing of it but the config listing, and its stepOptions hash as the config''s');
+cfgCs = EphysPipelineConfig();
+cfgCs.Name = "csd";
+cfgCs.Project.Root = proj;
+cfgCs.Signals.Enabled = true; cfgCs.Signals.CSD = true; cfgCs.Signals.CSD_Method = "standard";
+cfgCs.Artifacts.Enabled = false;
+csdScript = fullfile(root, 'scripts', 'run_csd.m');
+cfgCs2 = cfgCs; cfgCs2.Project.OutputRoot = fullfile(root, 'outCsdS');
+txtCs = EphysPipelineScript.standalone(cfgCs2, File=csdScript);
+mCs = checkcode(csdScript, '-id');
+check(contains(txtCs, "signals.CSD = true;") && contains(txtCs, "signals.CSD_Method = ""standard"";") ...
+    && contains(txtCs, "stepOptions.Signals.CSD_Method = ""standard"";") ...
+    && contains(txtCs, "if isfield(sigOpts, 'badChannels') || any(sigOpts.dataTypeOut == ""CSD"")") ...
+    && ~contains(lower(txtCs), "kcsdfolder") && ~contains(lower(txtCs), "kcsdpython") && (isempty(mCs) || ~any(isErr(mCs))), ...
+    ['CSD on: the script carries its settings (no machine setting: kCSD''s folder and Python), places its ' ...
+     'columns on the probe in effect, and has no checkcode errors']);
+soCs = scriptStepOptions(txtCs);
+check(EphysPipeline.configHash(soCs, "signals", d) == EphysPipeline.configHash(cfgCs2, "signals", d) ...
+    && EphysPipeline.configHash(soCs, "signals:csd", d) == EphysPipeline.configHash(cfgCs2, "signals:csd", d), ...
+    'CSD on: the script''s stepOptions give the hashes a pipeline run with the config records (the signals'' and the CSD file''s)');
+check(contains(txtCs, "writeTypes = writeTypes(toWrite); end") && contains(txtCs, "~any(writeTypes == ""CSD"")") ...
+    && contains(txtCs, "r.csdError") && min(strfind(txtCs, "d.prepareBadChannels()")) < min(strfind(txtCs, "EphysPipeline.signalsDecision(stepOptions, d, there);")), ...
+    ['CSD on: the script settles the bad channels before it decides the files, derives the CSD only when its file ' ...
+     'is written and says when its estimate failed']);
+if exist('csdEstimator', 'file') == 2 && license('test', 'Signal_Toolbox')
+    outCs = runScript(csdScript);
+    cfgCs1 = cfgCs; cfgCs1.Project.OutputRoot = fullfile(root, 'outCsdP');
+    pipeCs = EphysPipeline(cfgCs1);
+    pipeCs.runSignals();
+    fS = fullfile(cfgCs2.Project.OutputRoot, 'A1_260101_120000', 'A1_260101_120000_extract_CSD.mat');
+    fP = fullfile(cfgCs1.Project.OutputRoot, 'A1_260101_120000', 'A1_260101_120000_extract_CSD.mat');
+    check(~contains(outCs, "FAILED") && isfile(fS) && isfile(fP) && all(pipeCs.Results.Status == "done"), ...
+        'the standalone script and the runner both write the _CSD file');
+    if isfile(fS) && isfile(fP)
+        CS = load(fS); CP = load(fP);
+        check(isequal(CS.Y, CP.Y) && isequaln(CS.info.CSD, CP.info.CSD) && ~isempty(CS.Y.CSD) ...
+            && isequaln(CS.info.importOptions, CP.info.importOptions), ...
+            'the same CSD (Y.CSD, info.CSD, the options as run) from the script and the runner');
+    end
+    if contains(outCs, "FAILED"); disp(outCs); end
+else
+    fprintf('  (CSD run skipped: no csdEstimator or no Signal Processing Toolbox)\n');
+end
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

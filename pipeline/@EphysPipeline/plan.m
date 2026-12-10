@@ -27,6 +27,20 @@ function T = plan(obj, opts)
 %                                  asked for AUX and the recording had none
 %                                  (written along when another file is, or
 %                                  with AUX_Overwrite)
+%     skip: no probe column for CSD
+%                                  the Signals step's _CSD file: the
+%                                  channels the run keeps, on the dataset's
+%                                  probe (its own, a rule, the default),
+%                                  give the CSD no column of 3 or more
+%                                  channels with positions, or there is no
+%                                  probe (the Note says which, and that a
+%                                  CSD file there is kept, not up to date);
+%                                  one file holding the other signals too
+%                                  says it in its Note. The _CSD file is
+%                                  otherwise stale on the CSD's own
+%                                  settings, the shared ones and the probe
+%                                  (EphysPipeline.configHash "signals:csd"),
+%                                  the other files on theirs alone
 %     exists: skip (SkipExisting)  sorted output exists and Sorting.SkipExisting
 %                                  (the Note says "up to date" or "stale")
 %     skip: Kilosort4 running / queued
@@ -92,7 +106,8 @@ function T = plan(obj, opts)
 %                                  An ICA value out of range is left to
 %                                  validate (checkRun), not marked per row
 %     error: ...                   a setting cannot apply to this dataset
-%                                  (e.g. LFP_Fs above the recording rate)
+%                                  (e.g. LFP_Fs, MUA_Fs or CSD_Fs above the
+%                                  recording rate)
 %     error: analysis config       the Analysis step's config cannot be
 %                                  loaded (Note: why)
 %     error: figure folder / report folder
@@ -301,12 +316,14 @@ for step = steps
                         add(step, k, out, "error: LFP_Fs above the recording rate", sprintf("%g > %g Hz", c.Signals.LFP_Fs, d.Fs));
                     elseif c.Signals.MUA && ~isnan(d.Fs) && c.Signals.MUA_Fs > d.Fs
                         add(step, k, out, "error: MUA_Fs above the recording rate", sprintf("%g > %g Hz", c.Signals.MUA_Fs, d.Fs));
+                    elseif c.Signals.CSD && ~isnan(d.Fs) && c.Signals.CSD_Fs > d.Fs
+                        add(step, k, out, "error: CSD_Fs above the recording rate", sprintf("%g > %g Hz", c.Signals.CSD_Fs, d.Fs));
                     elseif busy ~= ""
                         add(step, k, out, "skip: in use by another session", busy);
-                    elseif there(j)
+                    elseif there(j) && ~startsWith(sst(j), "skip:")
                         add(step, k, out, sst(j), existingNote(sst(j), smsg(j), true));
                     else
-                        add(step, k, out, sst(j), smsg(j));   % ready, or skip: no aux inputs recorded
+                        add(step, k, out, sst(j), smsg(j));   % ready, or skip: no aux inputs recorded / no probe column for CSD
                     end
                 end
 
@@ -437,7 +454,8 @@ if c.Reference.Local
     G = c.Signals;
     reads = startsWith(T.Status, ["ready" "exists: overwrite" "exists: will re-sort"]) & ...
         (T.Step == "sorting" | T.Step == "spikes" | (T.Step == "artifacts" & c.Artifacts.Enabled) | ...
-        (T.Step == "signals" & any([G.LFP & G.LFP_Reference, G.MUA & G.MUA_Reference, G.SPIKE & G.SPIKE_Reference])));
+        (T.Step == "signals" & any([G.LFP & G.LFP_Reference, G.MUA & G.MUA_Reference, G.SPIKE & G.SPIKE_Reference, ...
+        G.CSD & G.CSD_Reference])));
     for k = 1:numel(ds)
         rows = reads & Idx == obj.DatasetIdx(k);
         if ~any(rows); continue; end
@@ -479,7 +497,7 @@ if c.ICA.Enabled && icaValid
     G = c.Signals;
     reads = startsWith(T.Status, ["ready" "exists: overwrite" "exists: will re-sort"]) & ...
         (T.Step == "sorting" | T.Step == "spikes" | (T.Step == "artifacts" & c.Artifacts.Enabled) | ...
-        (T.Step == "signals" & (any([G.LFP & G.LFP_ICA, G.MUA & G.MUA_ICA, G.SPIKE & G.SPIKE_ICA]) | ...
+        (T.Step == "signals" & (any([G.LFP & G.LFP_ICA, G.MUA & G.MUA_ICA, G.SPIKE & G.SPIKE_ICA, G.CSD & G.CSD_ICA]) | ...
         (G.BlankArtifacts & c.Artifacts.Enabled & c.Artifacts.ApplyToSignals))));   % or erases periods detected on the denoised signal
     for k = 1:numel(ds)
         rows = reads & Idx == obj.DatasetIdx(k);

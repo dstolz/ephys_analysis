@@ -1,5 +1,5 @@
 classdef DownsampleDialog < handle
-    %DownsampleDialog  The rate each signal (LFP, MUA, SPIKE, AUX) is downsampled to before it is computed or loaded.
+    %DownsampleDialog  The rate each signal (LFP, MUA, SPIKE, AUX, CSD) is downsampled to before it is computed or loaded.
     %   A small modal window with a row per signal: its rate on file (from
     %   one dataset), a field for the rate to bring it to (blank = the rate
     %   on file), and the band that comes through unchanged. Each signal

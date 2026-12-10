@@ -3,7 +3,7 @@ classdef EphysTraceSource < handle
     %   An EphysTraceSource is what the app's Visualize tab (EphysTraceViewer)
     %   draws: the recording itself, the Kilosort4 .bin the Sorting step
     %   wrote, or one derived signal of the Signals step (LFP, MUA, SPIKE,
-    %   AUX). Every kind answers the same question -
+    %   AUX, CSD). Every kind answers the same question -
     %
     %     X = src.read(r0, n)     rows r0 .. r0+n-1 (0-based) of every channel,
     %                             [n x NumChannels] single, in Units
@@ -25,7 +25,10 @@ classdef EphysTraceSource < handle
     %                  subtracted when one was on.
     %     "signal"     Y.<TYPE> of an extract file (EphysDataset.toMat). A
     %                  -v7.3 file is HDF5 and its rows are read with h5read;
-    %                  a -v7 file is loaded once and kept.
+    %                  a -v7 file is loaded once and kept. The CSD's columns
+    %                  are its points (info.CSD), not amplifier channels:
+    %                  they are named by info.CSD.labels, Units is its own
+    %                  ("uA/mm^3"), and Geometry says where each sits.
     %     "components" the activity of each component of an ICA model
     %                  (EphysDataset.prepareICA's state), one column per
     %                  component: the recording as stored (readWindowUV,
@@ -44,7 +47,13 @@ classdef EphysTraceSource < handle
     %   recording's clock, as sorted spike times and the artifact periods.
     %   RecordingChannels gives the recording channel (1-based) each column
     %   holds, so probe layouts and the peak channels of sorted units apply
-    %   to any kind (NaN for AUX inputs and ICA components).
+    %   to any kind (NaN for AUX inputs and ICA components, and for the CSD's
+    %   points between sites: only a CSD on the "sites" grid has the channel
+    %   under each point). A source whose columns are not channels may also
+    %   carry its own lane geometry, Geometry: the CSD's points have a shank
+    %   and a place on it (including those with no recording channel) which
+    %   the Visualize tab orders and filters its lanes by. Every other kind
+    %   has Geometry [].
     %
     %   Sources are built with the static constructors:
     %
@@ -72,7 +81,14 @@ classdef EphysTraceSource < handle
         NumChannels (1,1) double = 0           % columns
         ChannelNames (1,:) string = string.empty(1,0)
         RecordingChannels (1,:) double = double.empty(1,0)   % recording channel of each column
-        Units (1,1) string = "uV"              % "uV", or "V" for AUX inputs
+        Units (1,1) string = "uV"              % "uV", "V" for AUX inputs, "uA/mm^3" for the CSD
+        % Where each column sits, for a source whose columns are not recording
+        % channels (the CSD's points): [] (no geometry of its own: the lanes
+        % take the probe layout of RecordingChannels), else a struct of 1 x
+        % NumChannels rows: shank, x_um, y_um (probe coordinates, as
+        % EphysDataset.channelLayout: y_um larger = nearer the top of the
+        % shank), depth_mm (below the top of the column).
+        Geometry = []
         Dataset = []                           % the EphysDataset it belongs to ([] = a bare file)
     end
 
@@ -371,7 +387,8 @@ classdef EphysTraceSource < handle
             %   S = EphysTraceSource.forDataset(DS) returns a 1 x k array, the
             %   recording first when its files can be read, then the .bin
             %   (DS.BinFile) when it exists, then the extract's LFP, MUA,
-            %   SPIKE and AUX (DatasetOutputs.signalFile). Not the ICA
+            %   SPIKE, AUX and CSD (DatasetOutputs.signalFile; an extract
+            %   without Y.CSD has no CSD source). Not the ICA
             %   components (components): they are not a signal to view. A
             %   source that cannot be opened is left out: SKIPPED says why, one string
             %   each, or without that output a warning does
@@ -505,11 +522,20 @@ classdef EphysTraceSource < handle
         end
 
         function src = signal(file, type, opts)
-            %signal  Derived signal TYPE ("LFP" | "MUA" | "SPIKE" | "AUX") of an extract file.
+            %signal  Derived signal TYPE ("LFP" | "MUA" | "SPIKE" | "AUX" | "CSD") of an extract file.
             %   Dataset=DS names the channels as DS does when the file has no labels.
+            %   The columns of an LFP, MUA or SPIKE are amplifier channels
+            %   named by info.labels; those of an AUX its inputs
+            %   (info.AUX.labels, volts); those of the CSD its points:
+            %   named by info.CSD.labels, in info.CSD.units (uA/mm^3),
+            %   RecordingChannels the channel under each point
+            %   (info.CSD.points.channel: NaN between sites) and Geometry
+            %   their shank and place (info.CSD.points). Error
+            %   EphysTraceSource:NoSignal when the file holds no such signal
+            %   (an extract without Y.CSD has no info.CSD).
             arguments
                 file (1,1) string
-                type (1,1) string {mustBeMember(type, ["LFP" "MUA" "SPIKE" "AUX"])}
+                type (1,1) string {mustBeMember(type, ["LFP" "MUA" "SPIKE" "AUX" "CSD"])}
                 opts.Dataset = []
             end
             if ~isfile(file)
@@ -561,6 +587,10 @@ classdef EphysTraceSource < handle
                 labels = string(field(info.AUX, 'labels', strings(0, 1)));
                 src.Units = "V";
                 src.Note = "auxiliary inputs (volts)";
+            elseif type == "CSD"
+                labels = string(field(info.CSD, 'labels', strings(0, 1)));
+                src.Units = string(field(info.CSD, 'units', "uA/mm^3"));
+                src.Note = signalNote(info, type);
             else
                 labels = string(field(info, 'labels', strings(0, 1)));
                 src.Note = signalNote(info, type);
@@ -575,8 +605,11 @@ classdef EphysTraceSource < handle
             src.ChannelNames = channelNames(reshape(labels, 1, []), nCols);
             if type == "AUX"
                 src.RecordingChannels = NaN(1, nCols);
+            elseif type == "CSD"
+                src.RecordingChannels = reshape(recordingChannels(info, nCols, "CSD"), 1, []);
+                src.Geometry = csdGeometry(info.CSD, nCols);
             else
-                src.RecordingChannels = recordingChannels(info, nCols);
+                src.RecordingChannels = amplifierChannels(info, nCols);
             end
         end
 
@@ -808,9 +841,29 @@ tf = startsWith(hdr, 'MATLAB 7.3');
 end
 
 
-function ch = recordingChannels(info, nCols)
-% The recording channel of each column: keepAmpChannels, then channelRemap
-% (EphysDataset.deriveSignals), else 1..nCols.
+function G = csdGeometry(csd, nCols)
+% The shank and place of each of the CSD's NCOLS points (info.CSD.points):
+% a struct of 1 x NCOLS rows (shank, x_um, y_um, depth_mm), or [] when the
+% file holds no points that fit.
+G = [];
+if ~(isstruct(csd) && isfield(csd, 'points') && isstruct(csd.points))
+    return
+end
+p = csd.points;
+names = ["shank" "x_um" "y_um" "depth_mm"];
+if ~all(isfield(p, names)) || any(arrayfun(@(n) numel(p.(n)) ~= nCols, names))
+    return
+end
+G = struct();
+for n = names
+    G.(n) = reshape(double(p.(n)), 1, []);
+end
+end
+
+
+function ch = amplifierChannels(info, nCols)
+% The recording channel of each amplifier column: keepAmpChannels, then channelRemap
+% (EphysDataset.deriveSignals), else 1..nCols (the CSD's: recordingChannels).
 ch = 1:nCols;
 if ~isfield(info, 'importOptions') || ~isstruct(info.importOptions); return; end
 o = info.importOptions;
@@ -855,6 +908,9 @@ end
 function s = signalNote(info, type)
 % What the derived signal is: its band, its reference and the artifact erase.
 parts = strings(1, 0);
+if type == "CSD"
+    parts(end+1) = csdNote(info.CSD);
+end
 band = [];
 if isfield(info, type) && isfield(info.(type), 'bpLoHi'); band = double(info.(type).bpLoHi); end
 if numel(band) == 2
@@ -885,4 +941,66 @@ if isfield(info, 'artifacts') && isstruct(info.artifacts) && isfield(info.artifa
     parts(end+1) = sprintf("%d artifact period(s) erased", size(info.artifacts.intervals, 1));
 end
 s = strjoin(parts, "; ");
+end
+
+
+function s = csdNote(csd)
+% What the CSD is: its unit, its method and where it is estimated.
+how = "";
+method = lower(string(field(csd, 'method', "")));
+switch method
+    case ""
+    case "kcsd",     how = "kCSD";
+    case "standard", how = "standard iCSD";
+    otherwise,       how = method + " iCSD";
+end
+if how ~= "" && string(field(csd, 'layout', "1d")) == "2d"
+    how = how + " (2-D)";
+end
+where = "";
+switch string(field(csd, 'grid', ""))
+    case "sites"
+        where = "at the electrode sites";
+    case "step"
+        % the step each column used (the request, or the column's own spacing when that is smaller), not the request
+        steps = double.empty(1, 0);
+        if isfield(csd, 'columns') && isstruct(csd.columns) && isfield(csd.columns, 'step_um')
+            steps = reshape(double([csd.columns.step_um]), 1, []);
+            steps = steps(isfinite(steps));
+        end
+        where = "on a depth grid";
+        if ~isempty(steps) && max(steps) - min(steps) < 1e-6
+            where = sprintf("every %g um", steps(1));
+        elseif ~isempty(steps)
+            where = sprintf("every %g to %g um (by column)", min(steps), max(steps));
+        end
+end
+s = "current source density in " + string(field(csd, 'units', "uA/mm^3")) + ", positive = source";
+bits = [how, where];
+bits = bits(bits ~= "");
+if ~isempty(bits)
+    s = s + ": " + strjoin(bits, " ");
+end
+nBad = badPoints(csd);
+if nBad == 1
+    s = s + "; 1 point estimated at a bad channel's site";
+elseif nBad > 1
+    s = s + sprintf("; %d points estimated at bad channels' sites", nBad);
+end
+end
+
+
+function n = badPoints(csd)
+% How many of the CSD's points sit at the site of a bad channel (a column's `bad`, which a file
+% written before it existed lacks: 0). Only the "sites" grid has points at sites.
+n = 0;
+if ~(isfield(csd, 'grid') && string(csd.grid) == "sites" && isfield(csd, 'columns') && isstruct(csd.columns) ...
+        && isfield(csd.columns, 'bad') && isfield(csd, 'points') && isstruct(csd.points) && isfield(csd.points, 'channel'))
+    return
+end
+bad = [];
+for k = 1:numel(csd.columns)
+    bad = [bad, reshape(double(csd.columns(k).bad), 1, [])]; %#ok<AGROW>
+end
+n = nnz(ismember(double(csd.points.channel(:)), bad));
 end

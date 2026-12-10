@@ -210,12 +210,84 @@ for t = ["LFP" "MUA" "SPIKE"]
         c.key = [c.key; kv(t + " rate (Hz)", fieldText(o, t + "_Fs")); kv(t + " band (Hz)", fieldText(o, t + "_bpLoHi"))];
     end
 end
+c.key = [c.key; csdRows(ManifestText.field(r, 'csd', []))];
 c.key = [c.key; kv("LFP notch (Hz)", fieldText(o, 'LFP_NotchHz')); ...
     kv("LFP filter", fieldText(r, 'lfp_filter')); ...
     kv("Periods erased", fieldText(r, 'artifacts.periods')); ...
     kv("Erased (s)", fieldText(r, 'artifacts.erased_s')); ...
     kv("Bad channels", fieldText(r, 'bad_channels.channels'))];
 c.all = recordRows(r);
+end
+
+
+function R = csdRows(q)
+%csdRows  How the CSD was made (Processing.signals.csd, EphysDataset.toMat's
+%   csdRecord), as key rows: the method, layout and depths, the potentials'
+%   rate, filter, reference and ICA, the columns and points, the channels
+%   left out as bad (their potentials were not used; on the sites grid they
+%   are still points) or in no column, and for kCSD the R and lambda chosen
+%   per column. None when the record has no CSD.
+R = strings(0, 2);
+if ~isstruct(q) || ~isscalar(q); return; end
+layout = ManifestText.text(ManifestText.field(q, 'layout', ""));
+layoutText = layout;
+if layout == "1d"; layoutText = "a depth profile per column"; end
+if layout == "2d"; layoutText = "(x, depth) over each shank"; end
+grid = ManifestText.text(ManifestText.field(q, 'grid', ""));
+gridText = grid;
+if grid == "sites"; gridText = "at the electrode sites"; end
+step = ManifestText.number(ManifestText.field(q, 'step_um', NaN));
+if grid == "step" && ~isnan(step); gridText = sprintf("every %g um", step); end
+methods = ["spline" "iCSD spline"; "delta" "iCSD delta source"; "step" "iCSD step"; ...
+    "standard" "iCSD standard (second difference)"; "kcsd" "kCSD"];
+method = ManifestText.text(ManifestText.field(q, 'method', ""));
+if any(methods(:, 1) == method); method = methods(methods(:, 1) == method, 2); end
+cols = csdColumns(ManifestText.field(q, 'columns', []));
+nPoints = sum([cols.points], 'omitnan');
+bad = ManifestText.text(ManifestText.field(q, 'bad_channels', ""));
+ica = ManifestText.field(q, 'ica', []);
+if islogical(ica) && isscalar(ica); ica = ternaryText(ica, "ICA components removed", "no ICA"); else; ica = ""; end
+R = [kv("CSD method", method); kv("CSD layout", layoutText); kv("CSD depths", gridText); ...
+    kv("CSD rate (Hz)", fieldText(q, 'fs')); kv("CSD filter", ManifestText.text(ManifestText.field(q, 'filter', ""))); ...
+    kv("CSD reference", ManifestText.text(ManifestText.field(q, 'reference', ""))); kv("CSD ICA", ica); ...
+    kv("CSD columns", sprintf("%d column(s), %d point(s)", numel(cols), nPoints)); ...
+    kv("CSD bad (left out)", bad); kv("CSD in no column", ManifestText.text(ManifestText.field(q, 'skipped', "")))];
+for k = 1:numel(cols)   % kCSD: R and lambda, chosen once per column
+    if cols(k).select ~= ""
+        R = [R; kv("kCSD column " + k, "shank " + cols(k).shank + " (channels " + cols(k).channels + "): " + ...
+            cols(k).select + ", R " + cols(k).r + " mm, lambda " + cols(k).lambda)]; %#ok<AGROW>
+    end
+end
+end
+
+
+function C = csdColumns(v)
+%csdColumns  The CSD record's columns (a JSON list: a struct array when every
+%   entry has the same fields, else a cell array of structs) as a struct array
+%   of the fields the card shows, in text.
+C = struct('shank', {}, 'channels', {}, 'points', {}, 'select', {}, 'r', {}, 'lambda', {});
+if isstruct(v)
+    v = num2cell(v);
+elseif ~iscell(v)
+    return
+end
+for k = 1:numel(v)
+    e = v{k};
+    if ~isstruct(e); continue; end
+    C(end+1) = struct( ...
+        'shank', numText(ManifestText.field(e, 'shank', [])), ...
+        'channels', ManifestText.text(ManifestText.field(e, 'channels', "")), ...
+        'points', ManifestText.number(ManifestText.field(e, 'points', NaN)), ...
+        'select', ManifestText.text(ManifestText.field(e, 'kcsd_select', "")), ...
+        'r', numText(ManifestText.field(e, 'kcsd_r_mm', [])), ...
+        'lambda', numText(ManifestText.field(e, 'kcsd_lambda', []))); %#ok<AGROW>
+end
+end
+
+
+function s = numText(v)
+%numText  A manifest value as text ("" when it is missing or null).
+if isempty(v); s = ""; else; s = ManifestText.value(v); end
 end
 
 

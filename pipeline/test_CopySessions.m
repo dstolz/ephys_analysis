@@ -288,6 +288,54 @@ classdef test_CopySessions < matlab.unittest.TestCase
             end
         end
 
+        function epsychNamedByTheDayPairsByItsStartTime(tc)
+            % ePsych names its files by the day only: the start time is the file's (Info.StartTime, a date vector)
+            ed = fullfile(tc.Epsych, tc.Subj);
+            e = tc.addDaySession(ed, tc.Subj + "_16-Sep-2026_4Hr.mat", tc.Subj, [2026 9 16 11 5 30.25], 3);
+            i = tc.addIntan(tc.Subj, "260916_110907");
+            other = tc.addDaySession(ed, tc.Subj + "_16-Sep-2026_Other.mat", "SUBJ-ID-9999", [2026 9 16 14 0 0], 2);
+            noTime = tc.addDaySession(ed, tc.Subj + "_16-Sep-2026_NoTime.mat", tc.Subj, [], 2);
+            notEpsych = string(fullfile(ed, "RUNTIME_DATA_Box_01_260916T1114.mat"));   % a MAT file without Info
+            Data = struct('TrialType', {1, 0}); save(notEpsych, 'Data');
+            old = tc.addDaySession(ed, tc.Subj + "_01-Sep-2026_4Hr.mat", tc.Subj, [2026 9 16 9 0 0], 2);
+            ms = posixtime(datetime(2026, 9, 1, 'TimeZone', 'local')) * 1000;
+            tc.assertTrue(java.io.File(old).setLastModified(ms));   % written before the range: not read
+
+            [T, S] = tc.find(tc.Subj, "260916");
+            tc.verifyEqual(height(T), 1);
+            tc.verifyEqual(T.Status, "paired");
+            tc.verifyEqual([T.EpsychFile, T.RecordingDir], [e, i]);
+            tc.verifyEqual(T.EpsychTime, datetime(2026, 9, 16, 11, 5, 30.25));
+            tc.verifyEqual(T.EpsychTrials, 3);
+            tc.verifyEqual(sort(S.Path), sort([other; noTime; notEpsych]));
+            tc.verifySubstring(char(S.Reason(S.Path == other)), 'of SUBJ-ID-9999');
+            tc.verifySubstring(char(S.Reason(S.Path == noTime)), 'Info.StartTime');
+            tc.verifySubstring(char(S.Reason(S.Path == notEpsych)), 'not an ePsych session file');
+
+            % stitching takes each file's time from its row
+            e2 = tc.addDaySession(ed, tc.Subj + "_16-Sep-2026_4Hr-2.mat", tc.Subj, [2026 9 16 11 30 0], 1);
+            T = tc.find(tc.Subj, "260916");
+            tc.verifyEqual(T.Status, ["paired"; "epsych_only"]);
+            T = stitchCopySessions(T, [1 2]);
+            tc.verifyEqual(T.StitchFiles{1}, [e; e2]);
+            tc.verifyEqual(T.EpsychTrials, 4);
+        end
+
+        function epsychFilesDirectlyInTheRoot(tc)
+            % no subject folder under the ePsych root: the files named <subject>_*.mat in the root itself
+            flat = fullfile(tc.Root, "epsych_flat");
+            e = tc.addDaySession(flat, tc.Subj + "_4Hr_260916_110907.mat", tc.Subj, [2026 9 16 11 5 30], 3);
+            tc.addDaySession(flat, tc.Subj + "5_4Hr_260916_110907.mat", tc.Subj + "5", [2026 9 16 11 5 30], 3);
+            tc.addIntan(tc.Subj, "260916_110907");
+            logged = containers.Map('KeyType', 'double', 'ValueType', 'any');
+            [T, S] = findCopySessions(tc.Subj, "260916", EpsychRoot=flat, RecordingRoots=tc.Intan, ...
+                DestRoot=tc.Dest, LogFcn=@(m) appendLog(logged, m));
+            tc.verifyEqual(T.Status, "paired");
+            tc.verifyEqual(T.EpsychFile, e);
+            tc.verifyEmpty(S);
+            tc.verifyTrue(any(contains(string(logged.values), "reading the 1 file(s)")));
+        end
+
         function openEphysSessionsPairAcrossRoots(tc)
             % An Open Ephys GUI session (named <subject>_yyyy-MM-dd_HH-mm-ss
             % with appended text) under a second root pairs like an Intan
@@ -316,6 +364,43 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifyEqual(T.Status, ["epsych_only"; "epsych_only"]);
             tc.verifyEqual(S.Path, o);
             tc.verifySubstring(char(S.Reason), 'does not match');
+        end
+
+        function projectNamePatternFindsItsFolders(tc)
+            % NamePattern (the Project tab's) is tried before the formats'
+            % patterns: a folder with text between the subject and the date
+            % is found, and a default-named one still is.
+            p = tc.addIntan(tc.Subj, "Psychometric_260916_110907");
+            eP = tc.addEpsych(tc.Subj, "260916T110742");
+            i = tc.addIntan(tc.Subj, "260916_140000");
+            eI = tc.addEpsych(tc.Subj, "260916T135900");
+            pattern = "{SubjectID}_*_{Date:yyMMdd}_{Time:HHmmss}";
+
+            [T, S] = tc.find(tc.Subj, "260916");
+            tc.verifyEqual(T.Status, ["epsych_only"; "paired"], "without it the folder is skipped");
+            tc.verifyEqual(S.Path, p);
+
+            [T, S] = tc.find(tc.Subj, "260916", NamePattern=pattern);
+            tc.verifyEmpty(S);
+            tc.verifyEqual(T.Status, ["paired"; "paired"]);
+            tc.verifyEqual([T.RecordingDir, T.EpsychFile], [p, eP; i, eI]);
+            tc.verifyEqual(T.RecordingTime(1), datetime(2026, 9, 16, 11, 9, 7));
+            tc.verifyEqual(T.DestDir(1), string(fullfile(tc.Dest, tc.Subj, tc.Subj + "_Psychometric_260916_110907")));
+
+            % the name does not match: the log names the project's pattern first
+            q = tc.addIntan(tc.Subj, "Psychometric_260916");
+            [~, S] = tc.find(tc.Subj, "260916", NamePattern=pattern);
+            tc.verifyEqual(S.Path, q);
+            tc.verifyTrue(startsWith(S.Reason, "the name does not match " + replace(pattern, "{SubjectID}", tc.Subj) + " or "));
+
+            % a pattern without a start time is logged and left out, not an error
+            logged = containers.Map('KeyType', 'double', 'ValueType', 'any');
+            [T, S] = findCopySessions(tc.Subj, "260916", EpsychRoot=tc.Epsych, RecordingRoots=tc.Intan, ...
+                DestRoot=tc.Dest, NamePattern="{SubjectID}_*", LogFcn=@(m) appendLog(logged, m));
+            tc.verifyEqual(T.Status, ["epsych_only"; "paired"]);
+            tc.verifyEqual(sort(S.Path), sort([p; q]));
+            tc.verifyTrue(any(startsWith(string(logged.values), ...
+                "Recording folders are not matched with the project's name pattern")));
         end
 
         function tdtBlockPaired(tc)
@@ -828,6 +913,37 @@ classdef test_CopySessions < matlab.unittest.TestCase
             p = AppPrefs.getpref(g, 'CopyOptions');
             tc.verifyEqual(string(p.destRoot), tc.Dest, "the Copy tab settings are preferences");
             tc.verifyEqual(p.minDurationMin, 2);
+        end
+
+        function appFindUsesTheProjectNamePattern(tc)
+            % The Copy tab's Name pattern is the Project tab's (editing either
+            % changes both), and Find sessions matches recording folders with
+            % it too, so it finds what the project will scan.
+            tc.applyFixture(AppPrefsFixture);   % preferences in a temporary file, never the user's
+            p = tc.addIntan(tc.Subj, "Psychometric_260916_110907");
+            tc.addEpsych(tc.Subj, "260916T110742");
+            pattern = '{SubjectID}_*_{Date:yyMMdd}_{Time:HHmmss}';
+
+            app = EphysPipelineApp;
+            tc.addTeardown(@() delete(app.Fig));
+            tc.verifyEqual(app.CopyNamePatternField.Value, app.NamePatternField.Value, "the same at start");
+            app.NamePatternField.Value = '{SubjectID}-{Date:yyMMdd}-{Time:HHmmss}';   % typed on the Project tab
+            app.onNameTokensChanged();
+            tc.verifyEqual(app.CopyNamePatternField.Value, app.NamePatternField.Value, "the Copy tab follows the Project tab");
+            app.selectTab(app.TabCopy);
+            app.CopyNamePatternField.Value = pattern;                            % typed on the Copy tab
+            app.onNameTokensChanged(app.CopyNamePatternField);
+            tc.verifyEqual(app.NamePatternField.Value, pattern, "the Project tab follows the Copy tab");
+            tc.verifyEqual(string({app.NameTokenChecks.Text}), ["SubjectID" "Date" "Time"]);
+            app.CopySubjectField.Value = char(tc.Subj);
+            app.CopyFromDatePicker.Value = datetime(2026, 9, 16);
+            app.CopyToDatePicker.Value = NaT;
+            app.CopyEpsychRootField.Value = char(tc.Epsych);
+            app.CopyRecordingRootsField.Value = char(tc.Intan);
+            app.CopyDestRootField.Value = char(tc.Dest);
+            app.onCopyFind();
+            tc.verifyEqual(app.CopySessions.Status, "paired");
+            tc.verifyEqual(app.CopySessions.RecordingDir, p);
         end
 
         function appStitchAndUnstitch(tc)
@@ -1705,10 +1821,14 @@ classdef test_CopySessions < matlab.unittest.TestCase
             app.CopyScheduleSubjectsField.Value = '';          % blank: the Subject ID above
             app.CopyScheduleEveryField.Value = 30;
             app.CopyScheduleDaysField.Value = 2;
+            app.NamePatternField.Value = '{SubjectID}_*_{Date:yyMMdd}_{Time:HHmmss}';
             app.onCopyScheduleSave();
             s = sch.read();
             tc.assertNotEmpty(s, "the schedule was not saved");
             tc.verifyEqual([s.Subjects, s.DestRoot, s.EpsychRoot], [tc.Subj, tc.Dest, tc.Epsych]);
+            tc.verifyEqual(s.NamePattern, "{SubjectID}_*_{Date:yyMMdd}_{Time:HHmmss}", "the Project tab's Name pattern");
+            tc.verifySubstring(string(app.CopyScheduleStatusLabel.Tooltip), ...
+                "Recording folders named {SubjectID}_*_{Date:yyMMdd}_{Time:HHmmss}, or as a recording format names them");
             tc.verifyEqual([s.EveryMin, s.LookBackDays, s.QuietMin], [30, 2, 15]);
             tc.verifyEqual(string(app.CopyScheduleSubjectsField.Value), tc.Subj, "the panel shows what is saved");
             txt = string(app.CopyScheduleStatusLabel.Text);
@@ -1876,6 +1996,17 @@ classdef test_CopySessions < matlab.unittest.TestCase
             Data = struct('TrialType', num2cell(mod(1:nTrials, 2)), 'TrialIndex', num2cell(1:nTrials), ...
                 'computerTimestamp', num2cell(t0 + seconds(10 * (1:nTrials))));
             Info = struct('Subject', struct('Name', tc.Subj), 'StartTime', t0);
+            save(f, 'Data', 'Info');
+        end
+
+        function f = addDaySession(~, folder, name, subject, startVec, nTrials)
+            %addDaySession  An ePsych session file as ePsych saves it: Info.Name and Info.StartTime
+            %   a date vector ([] leaves StartTime out); the name holds no time.
+            f = string(fullfile(folder, name));
+            if ~isfolder(folder); mkdir(folder); end
+            Data = struct('TrialType', num2cell(mod(1:nTrials, 2)));
+            Info = struct('BoxID', 1, 'Name', char(subject), 'Date', '16-Sep-2026');
+            if ~isempty(startVec); Info.StartTime = startVec; end
             save(f, 'Data', 'Info');
         end
 

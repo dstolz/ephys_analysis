@@ -375,7 +375,7 @@ switch section
         s = struct( ...
             'name',        "", ...              % legend / aesthetics label ("" = automatic: the unit label, "LFP ch 3", the event label, the measure's label)
             'enabled',     true, ...            % unticked, it stays in the config but is not drawn
-            'source',      "units", ...         % one of FigureSources: units | detected | events | LFP | MUA | SPIKE | AUX | trials
+            'source',      "units", ...         % one of FigureSources: units | detected | events | LFP | MUA | SPIKE | AUX | CSD | trials
             'binding',     "observation", ...   % "observation" (the observed unit / channel) | "fixed" (units / channels / event / measure); events and trials are always fixed
             'units',       rmfield(u, 'source'), ...   % fixed point / unit layers: which units (may keep several)
             'channels',    [], ...              % fixed continuous layers: the extract's columns ([] = all)
@@ -415,7 +415,7 @@ switch section
         % what a figure is drawn for: what Generate iterates and the preview picker lists
         u = EphysAnalysisConfig.defaults("UnitSelection");
         s = struct( ...
-            'data',        "units", ...         % ObserveData: "units" (each sorted unit) | "detected" (each channel's detections) | a signal ("LFP" | "MUA" | "SPIKE" | "AUX": each channel of its extract) | "dataset" (one figure)
+            'data',        "units", ...         % ObserveData: "units" (each sorted unit) | "detected" (each channel's detections) | a signal ("LFP" | "MUA" | "SPIKE" | "AUX" | "CSD": each channel of its extract, the CSD's each point) | "dataset" (one figure)
             'units',       rmfield(u, 'source'), ...   % units / detected: the filter
             'channels',    [], ...              % a signal: the extract's columns ([] = all)
             'starred',     false, ...           % true: only the starred units, channels or dataset (DatasetFavorites; a session figure: starred on any session)

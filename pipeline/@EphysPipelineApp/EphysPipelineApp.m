@@ -51,7 +51,7 @@ classdef EphysPipelineApp < handle
     %     Sorting    Kilosort4 settings (Optimize for probe,
     %                Reset to defaults), sorted-output association, Run this
     %                step, background-run log
-    %     Signals    derived LFP / MUA / SPIKE / AUX (.mat) settings, plan, Run
+    %     Signals    derived LFP / MUA / SPIKE / AUX / CSD (.mat) settings, plan, Run
     %     Spikes     threshold detection / sorted units (.mat), preview, Run
     %     Export     NWB 2 files (one per format), plan, Run
     %     Analysis   the Analysis step: an EphysFigGenApp config (its figures,
@@ -222,6 +222,9 @@ classdef EphysPipelineApp < handle
         CopyEpsychRootField   matlab.ui.control.DropDown
         CopyRecordingRootsField  matlab.ui.control.DropDown   % one or more roots, separated by ";"
         CopyDestRootField     matlab.ui.control.DropDown
+        % The Project tab's Name pattern, shown and edited on the Copy tab too
+        % (config, not a preference; onNameTokensChanged keeps the two in step).
+        CopyNamePatternField  matlab.ui.control.EditField
         CopyMaxLeadField      matlab.ui.control.NumericEditField   % minutes
         CopyMaxLagField       matlab.ui.control.NumericEditField   % minutes
         CopyMarginField       matlab.ui.control.NumericEditField   % seconds
@@ -391,6 +394,7 @@ classdef EphysPipelineApp < handle
         VizSpacingField    matlab.ui.control.NumericEditField
         VizModeDropDown    matlab.ui.control.DropDown
         VizColormapDropDown matlab.ui.control.DropDown
+        VizClipCheckBox    matlab.ui.control.CheckBox     % Clip to lanes: each trace cut at its lane's edges (off by default)
         VizSortByProbeCheckBox matlab.ui.control.CheckBox % lanes in probe order (syncVizShanks: per probe)
         VizShankGrid       matlab.ui.container.GridLayout % holds the Shanks toggles (syncVizShanks)
         VizShankButtons    matlab.ui.control.StateButton  % one per shank of the probe: the lanes shown
@@ -408,6 +412,7 @@ classdef EphysPipelineApp < handle
         VizEventPrevButton matlab.ui.control.Button       % its previous onset (onVizEventJump)
         VizEventNextButton matlab.ui.control.Button       % its next onset
         VizHelpButton      matlab.ui.control.Button       % "?": showVizHelp
+        VizControlsButton  matlab.ui.control.Button       % Hide / Show controls: the toolbar and the lanes' row (showPlotControls)
         VizToolbarButtons  % 1 x 8 matlab.ui.control.Button: page, zoom, scale, auto scale, reset
         VizStatusLabel     matlab.ui.control.Label
         VizAxes            matlab.ui.control.UIAxes
@@ -496,6 +501,7 @@ classdef EphysPipelineApp < handle
         ArtViewChannelsField matlab.ui.control.NumericEditField
         ArtViewScaleDropDown matlab.ui.control.DropDown
         ArtViewLanesField   matlab.ui.control.NumericEditField   % uV between lanes (Scale: Manual)
+        ArtViewClipCheckBox matlab.ui.control.CheckBox           % Clip to lanes: values past a lane's edges cut there (off by default)
         ArtViewShankGrid    matlab.ui.container.GridLayout       % holds the Shanks toggles (setShankButtons)
         ArtViewShankButtons matlab.ui.control.StateButton        % one per shank, in its color: the shanks drawn (the plot's legend)
         ArtViewShankAllButton matlab.ui.control.Button           % All, after them (two shanks or more): every shank shown
@@ -512,6 +518,7 @@ classdef EphysPipelineApp < handle
         ArtViewShadeButton  matlab.ui.control.StateButton        % shade the artifacts over the signal (S)
         ArtViewResetButton  matlab.ui.control.Button
         ArtViewHelpButton   matlab.ui.control.Button             % "?": the plot's colors, mouse and keys
+        ArtControlsButton   matlab.ui.control.Button             % Hide / Show controls: the rows above the plot (showPlotControls)
         ArtViewNoteLabel    matlab.ui.control.Label              % what red / black mean on a run
         ArtViewAxes         matlab.ui.control.UIAxes
         ArtOverviewAxes     matlab.ui.control.UIAxes             % the whole recording under the plot: click to show a time (drawArtifactOverview)
@@ -527,7 +534,8 @@ classdef EphysPipelineApp < handle
         ProbeTable          matlab.ui.control.Table
         ProbeInfoLabel      matlab.ui.control.Label
         ProbeCheckLabel     matlab.ui.control.Label
-        ProbePreviewAxes    matlab.ui.control.UIAxes
+        ProbePreviewAxes    matlab.ui.control.UIAxes   % the axes of ProbePreview
+        ProbePreview = []                             % the ProbePicker drawing the selected probe (onProbeSelected)
         AssignSelectedButton matlab.ui.control.Button
         AssignAllButton     matlab.ui.control.Button
         ProbeDatasetDropDown matlab.ui.control.DropDown
@@ -703,9 +711,9 @@ classdef EphysPipelineApp < handle
         SigOverwriteLFPCheckBox   matlab.ui.control.CheckBox   % Overwrite existing: Signals.LFP_Overwrite (always in view)
         SigOverwriteMUACheckBox   matlab.ui.control.CheckBox   % ... MUA_Overwrite
         SigOverwriteSPIKECheckBox matlab.ui.control.CheckBox   % ... SPIKE_Overwrite
-        SigOverwriteAUXCheckBox   matlab.ui.control.CheckBox   % ... AUX_Overwrite
+        SigOverwriteAUXCheckBox   matlab.ui.control.CheckBox   % ... AUX_Overwrite (and CSD_Overwrite below)
         SigSummaryLabel         matlab.ui.control.Label        % one line: computed, replaced, kept (syncConvertEnableStates)
-        SigSettingsTabs         matlab.ui.container.TabGroup   % LFP | MUA | SPIKE | AUX | Channels & artifacts | Output
+        SigSettingsTabs         matlab.ui.container.TabGroup   % LFP | MUA | SPIKE | AUX | CSD | Channels & artifacts | Output
         SigLFPTab               matlab.ui.container.Tab        % a signal's tab: "(off)" while it is not computed
         SigMUATab               matlab.ui.container.Tab
         SigSPIKETab             matlab.ui.container.Tab
@@ -740,8 +748,48 @@ classdef EphysPipelineApp < handle
         ConvBadThresholdField   matlab.ui.control.NumericEditField
         ConvBadListField        matlab.ui.control.EditField
         ConvRemapField          matlab.ui.control.EditField
+        ConvCSDCheckBox         matlab.ui.control.CheckBox     % ... CSD (Signals.CSD)
+        SigOverwriteCSDCheckBox   matlab.ui.control.CheckBox   % ... CSD_Overwrite
+        SigCSDTab               matlab.ui.container.Tab
+        SigRefCSDCheckBox       matlab.ui.control.CheckBox     % ... from the CSD's potentials
+        SigICACSDCheckBox       matlab.ui.control.CheckBox     % ... from the CSD's potentials (Signals.CSD_ICA)
+        ConvCSDFsField          matlab.ui.control.NumericEditField   % the CSD tab: the potentials' rate and filters (Signals.CSD_Fs ... CSD_NotchBW)
+        ConvCSDHighpassCheckBox matlab.ui.control.CheckBox
+        ConvCSDHighpassField    matlab.ui.control.NumericEditField
+        ConvCSDLowpassCheckBox  matlab.ui.control.CheckBox
+        ConvCSDLowpassField     matlab.ui.control.NumericEditField
+        ConvCSDNotchCheckBox    matlab.ui.control.CheckBox
+        ConvCSDNotchField       matlab.ui.control.EditField
+        ConvCSDNotchBWField     matlab.ui.control.NumericEditField
+        ConvCSDMethodDropDown   matlab.ui.control.DropDown     % the estimate (Signals.CSD_Method ... CSD_StepUm)
+        ConvCSDLayoutDropDown   matlab.ui.control.DropDown
+        ConvCSDColumnsDropDown  matlab.ui.control.DropDown
+        ConvCSDGridDropDown     matlab.ui.control.DropDown
+        ConvCSDStepUmField      matlab.ui.control.NumericEditField
+        ConvCSDCondField        matlab.ui.control.NumericEditField   % tissue and smoothing (iCSD; CSD_Cond ... CSD_SurfaceMm)
+        ConvCSDCondTopField     matlab.ui.control.EditField          % blank = NaN
+        ConvCSDDiamField        matlab.ui.control.NumericEditField
+        ConvCSDSmoothField      matlab.ui.control.NumericEditField
+        ConvCSDThreePointCheckBox matlab.ui.control.CheckBox
+        ConvCSDVakninCheckBox   matlab.ui.control.CheckBox
+        ConvCSDSurfaceField     matlab.ui.control.EditField          % blank = NaN
+        ConvCSDKSelectDropDown  matlab.ui.control.DropDown     % kCSD (Signals.CSD_KSelect ... CSD_KExtMm)
+        ConvCSDKRField          matlab.ui.control.NumericEditField
+        ConvCSDKLambdaField     matlab.ui.control.NumericEditField
+        ConvCSDKRsField         matlab.ui.control.EditField
+        ConvCSDKLambdasField    matlab.ui.control.EditField
+        ConvCSDKSampleNField    matlab.ui.control.NumericEditField
+        ConvCSDKHField          matlab.ui.control.NumericEditField
+        ConvCSDKNSourcesField   matlab.ui.control.NumericEditField
+        ConvCSDKSrcTypeDropDown matlab.ui.control.DropDown
+        ConvCSDKExtField        matlab.ui.control.NumericEditField
+        ConvCSDKFolderField     matlab.ui.control.EditField    % kCSD-python on this computer: AppPrefs group CSD, not the config
+        ConvCSDKBrowseFolderButton matlab.ui.control.Button
+        ConvCSDKPythonField     matlab.ui.control.EditField
+        ConvCSDKBrowsePythonButton matlab.ui.control.Button
         ConvResetButton         matlab.ui.control.Button
         ConvTargetsTable        matlab.ui.control.Table
+        ConvPlanDetailLabel     matlab.ui.control.Label        % the selected plan row's status and note in full
         RunStepSignalsButton    matlab.ui.control.Button
         ConvRefreshButton       matlab.ui.control.Button
 
@@ -1327,7 +1375,7 @@ classdef EphysPipelineApp < handle
         % --- Project tab ---
         onScan(obj)
         refreshDatasetsTable(obj, opts)
-        onNameTokensChanged(obj)
+        onNameTokensChanged(obj, source)
         setNameTokenChecks(obj, tokenNames, shown)
         syncTokenFilters(obj, tokenNames, values)
         idx = tickedDatasetIndices(obj)
@@ -1425,6 +1473,7 @@ classdef EphysPipelineApp < handle
         refreshArtChannelTable(obj)
         measureArtifactSelection(obj)
         showArtResults(obj, on)
+        on = showPlotControls(obj, which, on)
         routeFigureInput(obj)
 
         % --- Visualize tab ---

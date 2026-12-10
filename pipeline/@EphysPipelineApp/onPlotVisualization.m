@@ -2,7 +2,7 @@ function onPlotVisualization(obj)
 %onPlotVisualization  Load the active dataset into the Visualize tab and draw it.
 %   Finds what the dataset has on disk (EphysDataset.outputs): the
 %   recording when its files can be read, the Sorting .bin, the Signals
-%   step's LFP / MUA / SPIKE / AUX (EphysTraceSource.forDataset), its
+%   step's LFP / MUA / SPIKE / AUX / CSD (EphysTraceSource.forDataset), its
 %   sorted units (readSortedUnits on the associated sort, with every
 %   channel's template for the units' footprints, then let go), the Spikes
 %   step's detected spikes (<Name>_spikes.mat), the artifact periods the
@@ -187,8 +187,10 @@ end
 
 
 function s = sourceItem(src)
-%sourceItem  The Show box's text for a source.
-s = sprintf('%s (%g Hz, %d ch)', src.Name, src.Fs, src.NumChannels);
+%sourceItem  The Show box's text for a source: its rate and its columns (the CSD's are points, not channels).
+unit = "ch";
+if ~isempty(src.Geometry); unit = "points"; end
+s = sprintf('%s (%g Hz, %d %s)', src.Name, src.Fs, src.NumChannels, unit);
 end
 
 
@@ -197,7 +199,7 @@ function k = sourceKey(src)
 switch src.Kind
     case "recording", k = "recording";
     case "bin",       k = "bin";
-    otherwise,        k = src.Name;          % LFP, MUA, SPIKE, AUX
+    otherwise,        k = src.Name;          % LFP, MUA, SPIKE, AUX, CSD
 end
 end
 

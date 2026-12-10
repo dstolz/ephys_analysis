@@ -6,6 +6,7 @@ function text = figureSkipRemedy(reason)
 %   supplies it, the way the apps show it to someone who does not read
 %   code:
 %     "no LFP extract"         "No LFP signal: switch on LFP in the pipeline's Signals tab and run it."
+%     "no CSD extract"         "No CSD: switch on CSD in the pipeline's Signals tab and run it (...)."
 %     "no paired trials"       "No paired trials: approve the pairing on the pipeline's Trials tab."
 %     "no sorted units"        "No sorted units: run the pipeline's Sorting step on this dataset, or observe another kind of data."
 %     "no line Stim"           "No line Stim in this dataset: pick a line it has (Alignment tab), or check its lines on the Data tab."
@@ -32,6 +33,9 @@ elseif reason == "no sorted units"
     text = "No sorted units: run the pipeline's Sorting step on this dataset, or observe another kind of data.";
 elseif reason == "no detected spikes"
     text = "No detected spikes: run the pipeline's Spikes step on this dataset, or observe another kind of data.";
+elseif reason == "no CSD extract"
+    text = "No CSD: switch on CSD in the pipeline's Signals tab and run it (a dataset whose probe has no column of " + ...
+        "3 or more sites gets none).";
 elseif ~isempty(tok('^no (\w+) extract$'))
     t = tok('^no (\w+) extract$');
     text = "No " + t{1} + " signal: switch on " + t{1} + " in the pipeline's Signals tab and run it.";

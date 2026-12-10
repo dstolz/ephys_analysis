@@ -4,7 +4,7 @@ function data = sessionDataFieldTrip(D, opts)
 %   B.Sessions after Load whole sessions) into FieldTrip structures, a cell
 %   column, one per element of D.
 %
-%   A signal (data LFP, MUA, SPIKE or AUX) gives a raw structure
+%   A signal (data LFP, MUA, SPIKE, AUX or CSD) gives a raw structure
 %   (ft_datatype_raw), built by FieldTripExport.continuous:
 %     trial{1}    [nChan x nSamples], the whole signal, sample k at (k-1)/fs
 %     elec        the channels' probe positions, um (when every one is known)

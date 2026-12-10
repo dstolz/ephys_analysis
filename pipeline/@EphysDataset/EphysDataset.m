@@ -41,6 +41,8 @@ classdef EphysDataset < handle
     %     [Y, ev, info] = ds.deriveSignals(dataTypeOut=["LFP" "MUA"]);
     %     out = ds.toMat(File="D:\out\subj1.mat", ...
     %                    SignalOptions=struct('dataTypeOut', "LFP"));
+    %     % the current source density along the probe's columns (iCSD spline)
+    %     [Y, ~, info] = ds.deriveSignals(dataTypeOut="CSD", csd=struct('Method', "spline"));
     %
     %   Neurodata Without Borders
     %   -------------------------
@@ -487,8 +489,9 @@ classdef EphysDataset < handle
         r      = setProcessing(obj, kind, r, opts)
         [iv, detected] = artifactIntervals(obj, opts)
         L      = channelLayout(obj, opts)
+        [C, why] = csdColumns(obj, opts)
         [P, info] = recordedProbe(obj, P)
-        [Y, ev, info] = deriveSignals(obj, opts)   % "events" is reserved in classdef
+        [Y, ev, info, csdError] = deriveSignals(obj, opts)   % "events" is reserved in classdef
         out    = toMat(obj, opts)
 
         function obj = EphysDataset(folder, opts)
@@ -1774,7 +1777,8 @@ classdef EphysDataset < handle
             tf = any(own) || sorted || obj.hasPhyOutput();
             mats = names(own & endsWith(names, ".mat", 'IgnoreCase', true));
             % A per-signal extract (<Name><Suffix>_<TYPE>.mat) first: it holds info.
-            perSignal = ~cellfun('isempty', regexpi(cellstr(mats), '_(LFP|MUA|SPIKE|AUX)\.mat$', 'once'));
+            perSignal = ~cellfun('isempty', regexpi(cellstr(mats), ...
+                "_(" + strjoin(DatasetOutputs.SignalTypes, "|") + ")\.mat$", 'once'));
             mats = [mats(perSignal), mats(~perSignal)];
             ws = warning('off', 'MATLAB:load:variableNotFound');
             restore = onCleanup(@() warning(ws));
@@ -2559,15 +2563,17 @@ classdef EphysDataset < handle
         end
 
         function files = recordedSignalFiles(files)
-            %recordedSignalFiles  Signal files minus an _AUX file that was not written.
+            %recordedSignalFiles  Signal files minus an _AUX or _CSD file that was not written.
             %   toMat writes <base>_AUX.mat only when the recording has aux
-            %   (accelerometer) inputs, so a missing one is not a missing
-            %   extract. FILES = EphysDataset.recordedSignalFiles(FILES) drops
-            %   it; every other file is kept whether it exists or not.
+            %   (accelerometer) inputs, and <base>_CSD.mat only when the
+            %   probe gives the CSD a column (deriveSignals' NoCSD), so a
+            %   missing one is not a missing extract. FILES =
+            %   EphysDataset.recordedSignalFiles(FILES) drops them; every
+            %   other file is kept whether it exists or not.
             arguments
                 files (1,:) string
             end
-            files = files(isfile(files) | ~endsWith(files, "_AUX.mat", 'IgnoreCase', true));
+            files = files(isfile(files) | ~endsWith(files, ["_AUX.mat" "_CSD.mat"], 'IgnoreCase', true));
         end
 
         function saveAtomically(outFile, S, matVersion)

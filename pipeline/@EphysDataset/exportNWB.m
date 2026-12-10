@@ -2,7 +2,8 @@ function out = exportNWB(obj, opts)
 %exportNWB  Write this dataset as a Neurodata Without Borders (NWB 2) file, with pynwb.
 %   OUT = ds.exportNWB(Name=Value) writes <outputFolder>/<Name>.nwb:
 %     electrodes          one row per amplifier channel that the exported
-%                         signals or the units use, in recording order: the
+%                         signals (a CSD at the electrode sites: the channels
+%                         under its points) or the units use, in recording order: the
 %                         electrode group of its probe shank ("shank<k>";
 %                         "unmapped" off the probe; "electrodes" without a
 %                         probe), its site on the probe (rel_x, rel_y, um;
@@ -19,6 +20,37 @@ function out = exportNWB(obj, opts)
 %                         sample i (0-based) is at i / rate s on the
 %                         continuous clock. filtering lists the importOptions
 %                         that made the signal, exactly
+%     processing/ecephys/CSD
+%                         the current source density, when the extract
+%                         holds one (Y.CSD; an older extract without the
+%                         field exports as before). It is no voltage at an
+%                         electrode, so no ElectricalSeries and no 1e-6: a
+%                         TimeSeries of the extract's float32 samples as
+%                         they are, one column per point, in uA/mm^3 with
+%                         positive = source; its unit is "A/m^3", with
+%                         conversion 1e3 (1 uA/mm^3 = 1e3 A/m^3), the CSD's
+%                         rate and starting_time 0. Its description says how
+%                         it was made: the method (iCSD toolbox or
+%                         kCSD-python), layout and grid, the potentials'
+%                         rate, filter and reference; its comments hold the
+%                         same as JSON, with the CSD options, the columns
+%                         and kCSD's chosen R and lambda.
+%     processing/ecephys/CSD_points
+%                         the CSD's points, a DynamicTable of one row per
+%                         column of CSD: label (the channel's label at the
+%                         site, or shank and depth for the grid "step"),
+%                         column (1-based index of the CSD column), shank,
+%                         x_um and y_um (the probe's coordinates, as the
+%                         electrodes' rel_x / rel_y), depth_mm (below the top
+%                         channel of the point's column) and electrode (the
+%                         row, 0-based, of the electrodes table at the point;
+%                         -1 between electrodes, as for every point of the
+%                         grid "step"). With the grid "sites" the channels
+%                         under the points are in the electrodes table too.
+%                         Depth against time: CSD.data[:] with
+%                         CSD_points["depth_mm"][:] per column (one shank
+%                         and column: the rows of CSD_points with that
+%                         shank and column)
 %     acquisition/AUX     the accelerometer inputs, volts, as a TimeSeries
 %     units               the sorted units: spike_times (s, the continuous
 %                         clock), id (the cluster id), electrodes (the peak
@@ -69,7 +101,8 @@ function out = exportNWB(obj, opts)
 %   it: pynwb's schema validation and the NWB best practices. The finished
 %   file is then reopened with pynwb and its units compared with the
 %   staged arrays (their number, the number of spike times and a SHA-256 of
-%   the spike times): OUT.verified is "verified", or "unchecked" with a
+%   the spike times) and, with a CSD, its data (shape and a SHA-256 of the
+%   float32 samples), rate, unit, conversion and point table: OUT.verified is "verified", or "unchecked" with a
 %   warning (EphysDataset:exportNWB:Unchecked) when the file could not be
 %   read back here, and a difference is an error (:Mismatch). The staging
 %   folder needs as much disk as the signals and is deleted afterwards
@@ -84,7 +117,10 @@ function out = exportNWB(obj, opts)
 %                   of toMat(SeparateFiles=true), of which only those of
 %                   Signals are read -- or a toMat-shaped struct (Y,
 %                   events, info)
-%     Signals       subset of ["LFP" "MUA" "SPIKE" "AUX"] ([] = all present)
+%     Signals       subset of ["LFP" "MUA" "SPIKE" "AUX" "CSD"] ([] = all
+%                   present). "CSD" named with other signals, for an extract
+%                   that holds none, is left out with the warning
+%                   EphysDataset:exportNWB:NoCSD (named alone, an error)
 %     Units         [] (default: the associated sorted units when present)
 %                   | a units struct | false (none)
 %     Groups        phy groups to keep when reading units (default
@@ -135,7 +171,8 @@ function out = exportNWB(obj, opts)
 %   violation for nwbinspector, so give them in Metadata.
 %
 %   Errors: EphysDataset:exportNWB:Exists, :NoPython, :ScriptMissing,
-%   :NoStartTime, :BadTimeZone, :NoBehavior, :Python (the driver failed:
+%   :NoStartTime, :BadTimeZone, :NoBehavior, :BadCSD (the extract's CSD has no
+%   table of its points), :Python (the driver failed:
 %   its message), :Mismatch (the file read back differs from what was
 %   staged; it is left in place), and resolveExportInputs'.
 %
@@ -211,16 +248,24 @@ recAll = zeros(0, 1);
 labelOf = containers.Map('KeyType', 'double', 'ValueType', 'any');
 for sig = elecSigs
     nCol = size(S.Y.(sig), 2);
-    rec = recordingChannels(S.info, nCol);
+    rec = recordingChannels(S.info, nCol, sig);   % the CSD's: the channel at each point, NaN between sites
     sigRec.(sig) = rec;
-    recAll = [recAll; rec(:)]; %#ok<AGROW>
+    recAll = [recAll; rec(isfinite(rec))]; %#ok<AGROW>
     lab = "ch" + string(rec);
-    if isfield(S.info, 'labels') && numel(S.info.labels) == nCol
+    if sig == "CSD"
+        % the CSD's columns are points, not amplifier columns: their labels are info.CSD's
+        % (the label of the channel at a site; "a+b" when channels share the site)
+        if isfield(S.info.CSD, 'labels') && numel(S.info.CSD.labels) == nCol
+            l = reshape(string(S.info.CSD.labels), [], 1);
+            keepLabel = l ~= "" & ~contains(l, "+");
+            lab(keepLabel) = l(keepLabel);
+        end
+    elseif isfield(S.info, 'labels') && numel(S.info.labels) == nCol
         l = reshape(string(S.info.labels), [], 1);
         lab(l ~= "") = l(l ~= "");
     end
     for i = 1:nCol
-        if ~isKey(labelOf, rec(i)); labelOf(rec(i)) = lab(i); end
+        if isfinite(rec(i)) && ~isKey(labelOf, rec(i)); labelOf(rec(i)) = lab(i); end
     end
 end
 U = in.units;
@@ -327,6 +372,14 @@ for sig = in.signals
         A.AUX_conversion = 1;
         s.kind = "aux";
         s.description = "Auxiliary (accelerometer) inputs, volts, as recorded; sample i (0-based) at i / rate s.";
+    elseif sig == "CSD"
+        % Not a voltage at an electrode: no ElectricalSeries (volts), no 1e-6. Stored as it is,
+        % uA/mm^3; x 1e3 = the SI unit A/m^3.
+        A.CSD_conversion = 1e3;
+        s.kind = "csd";
+        s.unit = "A/m^3";
+        [s.description, s.comments] = csdTexts(S.info.CSD, filteringText(S.info, sig));
+        [s.points, A, shapes] = csdPointTable(S.info.CSD, sigRec.CSD, recAll, size(S.Y.CSD, 2), A, shapes);
     else
         A.(sig + "_conversion") = 1e-6;
         [~, rows] = ismember(sigRec.(sig), recAll);
@@ -696,6 +749,140 @@ if isfield(info, sig) && isstruct(info.(sig)) && isfield(info.(sig), 'reference'
     if isstring(r) || ischar(r); parts(end+1) = "reference=" + string(r); end
 end
 t = strjoin(parts, "; ");
+end
+
+
+function [desc, comments] = csdTexts(C, filtering)
+%csdTexts  The CSD series' description (how it was made, in words) and comments (the same, as JSON).
+method = fieldText(C, 'method');
+tool = "kCSD-python";
+if method ~= "kcsd"; tool = "the iCSD toolbox"; end
+grid = fieldText(C, 'grid');
+colsIn = struct('shank', {}, 'step_um', {});
+if isfield(C, 'columns') && isstruct(C.columns); colsIn = C.columns; end
+if grid == "sites"
+    where = "at the electrode sites";
+else
+    where = gridStepText(C, colsIn);
+end
+ref = "none";
+if isfield(C, 'reference') && ~isempty(C.reference); ref = string(C.reference); end
+filt = "no filter text";
+if isfield(C, 'filter') && ~isempty(C.filter); filt = string(C.filter); end
+desc = "Current source density (CSD) derived by the Signals step (deriveSignals, csdEstimator) with " + tool + ": " + ...
+    "method " + method + ", layout " + fieldText(C, 'layout') + ", " + where + " (grid " + grid + "). " + ...
+    "One column per point of the table CSD_points in this processing module (label, shank, x_um, y_um, " + ...
+    "depth_mm, electrode); depth_mm is below the top channel of the point's column. " + ...
+    "Stored as float32 uA/mm^3, positive = current source; x conversion 1e3 = A/m^3 (the unit). " + ...
+    "Estimated over the whole session from potentials in microvolts at " + string(C.Fs) + " Hz, filter: " + filt + ...
+    "; reference: " + ref + ". Sample i (0-based) at i / rate s on the continuous clock. " + ...
+    badText(colsIn) + "The comments hold the same, with the options, as JSON.";
+cols = {};
+if isfield(C, 'columns') && isstruct(C.columns)
+    for k = 1:numel(C.columns)
+        c = C.columns(k);
+        r = struct('shank', c.shank, 'x_um', c.x_um, 'dim', c.dim, 'channels', c.channels(:).', ...
+            'h_mm', c.h_mm, 'step_um', c.step_um);
+        if isfield(c, 'bad'); r.bad = double(c.bad(:)).'; end   % channels left out of the estimate
+        if isfield(c, 'kcsd') && isstruct(c.kcsd)
+            r.kcsd = struct('select', string(c.kcsd.select), 'R_mm', c.kcsd.R, 'lambda', c.kcsd.lambd);
+        end
+        cols{end+1} = r; %#ok<AGROW>
+    end
+end
+pot = struct('Fs', C.Fs, 'bpLoHi', C.bpLoHi, 'NotchHz', C.NotchHz, 'NotchBW', C.NotchBW, ...
+    'filter', filt, 'reference', ref, 'importOptions', filtering);
+if isfield(C, 'ica'); pot.ica = C.ica; end
+info = struct('method', method, 'layout', fieldText(C, 'layout'), 'grid', grid, 'units', fieldText(C, 'units'), ...
+    'potentialUnits', fieldText(C, 'potentialUnits'), 'potentials', pot, 'columns', {cols});
+if isfield(C, 'options'); info.options = C.options; end
+comments = string(jsonencode(info));
+end
+
+
+function t = gridStepText(C, cols)
+%gridStepText  The grid "step" in words, with the step each column used (info.CSD.columns.step_um) and the one asked for.
+req = NaN;
+if isfield(C, 'options') && isstruct(C.options) && isfield(C.options, 'StepUm'); req = double(C.options.StepUm); end
+reqText = "";
+if isfinite(req); reqText = sprintf(" (requested %g um; a column takes the smaller of that and its channel spacing)", req); end
+used = [];
+if ~isempty(cols); used = reshape([cols.step_um], 1, []); end
+if isempty(used) || ~all(isfinite(used))
+    t = "on a regular grid along each column from its top channel" + reqText;
+elseif all(used == used(1))
+    t = sprintf("every %g um along each column from its top channel", used(1)) + reqText;
+else
+    each = strings(1, numel(cols));
+    for k = 1:numel(cols)
+        each(k) = sprintf("column %d (shank %g) %g um", k, cols(k).shank, used(k));
+    end
+    t = "on a regular grid along each column from its top channel, at the spacing each column used: " + ...
+        strjoin(each, ", ") + reqText;
+end
+end
+
+
+function t = badText(cols)
+%badText  A sentence naming the channels left out of the estimate (bad channels), "" when none.
+t = "";
+parts = strings(1, 0);
+for k = 1:numel(cols)
+    if isfield(cols, 'bad') && ~isempty(cols(k).bad)
+        parts(end+1) = sprintf("column %d: recording channel(s) %s", k, strjoin(string(cols(k).bad(:).'), ", ")); %#ok<AGROW>
+    end
+end
+if ~isempty(parts)
+    t = "Potentials of bad channels were left out of the estimate (" + strjoin(parts, "; ") + "): the points at those " + ...
+        "sites are model estimates from the good sites, not measurements. ";
+end
+end
+
+
+function [pts, A, shapes] = csdPointTable(C, rec, recAll, n, A, shapes)
+%csdPointTable  The table of the CSD's points: its description and columns for the staging file, its numbers in A.
+%   One row per column of the series: label, column (1-based index of the
+%   CSD column), shank, x_um, y_um, depth_mm and electrode (the row, 0-based,
+%   of the electrodes table at the point; -1 for a point between sites).
+if ~isfield(C, 'points') || ~isstruct(C.points) || ~isfield(C, 'labels') ...
+        || ~all(isfield(C.points, {'column', 'shank', 'x_um', 'y_um', 'depth_mm'})) ...
+        || any(structfun(@numel, C.points) ~= n) || numel(C.labels) ~= n
+    error('EphysDataset:exportNWB:BadCSD', ...
+        'The CSD has no table of its %d points (info.CSD.labels and info.CSD.points); run the Signals step again.', n);
+end
+P = C.points;
+[~, row] = ismember(rec(:), recAll);
+want = {"column", "column", "1-based index of the CSD column (a depth profile, or a shank's (x, depth) grid) the point belongs to"
+    "shank", "shank", "Probe shank (kcoords)"
+    "x_um", "x_um", "Position x of the point on the probe, um (the frame of electrodes rel_x)"
+    "y_um", "y_um", "Position y of the point on the probe, um (the frame of electrodes rel_y)"
+    "depth_mm", "depth_mm", "Depth of the point below the top channel of its CSD column, mm (negative above it)"
+    "electrode", "electrode", "Row (0-based) of the electrodes table at the point; -1 for a point between electrodes"};
+cols = {};
+cols{end+1} = struct('name', "label", 'description', ...
+    "Label of the point: the channel's label at the site (a+b when channels share one), else shank and depth", ...
+    'kind', "text", 'values', {cellstr(reshape(string(C.labels), [], 1))});
+for i = 1:size(want, 1)
+    f = want{i, 1};
+    if f == "electrode"
+        x = double(row - 1);
+    else
+        x = double(P.(f)(:));
+    end
+    key = "csd_points_" + want{i, 2};
+    kind = "number";
+    if all(isfinite(x)) && all(x == round(x)) && ismember(f, ["column" "shank" "electrode"])
+        kind = "int";
+        A.(key) = int64(x);
+    else
+        A.(key) = x;
+    end
+    shapes.(key) = "vector";
+    cols{end+1} = struct('name', want{i, 2}, 'description', want{i, 3}, 'kind', kind, 'key', key); %#ok<AGROW>
+end
+pts = struct('count', n, 'description', ...
+    "The points of the CSD series of this module: row j describes column j of its data (positions on the probe, depth below the top channel, the electrode under the point).", ...
+    'columns', {cols});
 end
 
 

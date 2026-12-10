@@ -19,7 +19,10 @@ function [S, ID, name] = epochMatrixSettings(S0, opts)
 %   (no probe) takes all its columns: signal.channels and signal.shanks
 %   are the probe's pick then, so K = "AUX" clears them; and
 %   signal.magnitude is AUX's, so a probe signal K clears it when AUX is
-%   in data. A signal K keeps only its own signal.downsample rate (the
+%   in data, and K = "CSD" always does (a CSD's points are no vector's
+%   axes). The CSD is a probe kind: the pick of channels and shanks is
+%   its too (its points at the sites by their channels, every point by
+%   its shank). A signal K keeps only its own signal.downsample rate (the
 %   others become []).
 %
 %   Fields of S, in this order
@@ -28,8 +31,9 @@ function [S, ID, name] = epochMatrixSettings(S0, opts)
 %                at a time: Kind=): "units" (default; the sorted units of
 %                the sorting folder) | "detected" (the Spikes step's
 %                threshold detections, one train per channel) | "LFP" |
-%                "MUA" | "SPIKE" | "AUX" (a derived signal). The fields
-%                of every kind in data are checked
+%                "MUA" | "SPIKE" | "AUX" | "CSD" (a derived signal; the
+%                CSD's rows are the points it was estimated at, in
+%                uA/mm^3). The fields of every kind in data are checked
 %     ref        eventRef: the event each epoch is aligned to
 %     window     epochWindow; its mode must be "fixed" (default [-1 1] s)
 %     selection  trialSelection: the trials kept and their groups
@@ -45,23 +49,27 @@ function [S, ID, name] = epochMatrixSettings(S0, opts)
 %                [-0.5 0]; b0 < b1 with measure "auroc")
 %     auroc      the Auroc section (aurocCurves' settings), with cutoff
 %                "none" by default
-%   Signals (data "LFP", "MUA", "SPIKE" or "AUX")
+%   Signals (data "LFP", "MUA", "SPIKE", "AUX" or "CSD")
 %     signal     struct:
 %                  channels   recording channels kept, 1-based (the probe
 %                             map's chanMap + 1, as units.channels; AUX:
-%                             its 1-based columns) ([] = all)
+%                             its 1-based columns; CSD: its points at
+%                             those channels' sites, none of the points
+%                             between sites) ([] = all)
 %                  shanks     probe shanks kept ([] = all; selectChannels'
-%                             meta.shank, the probe map's kcoords; not used
-%                             for AUX)
+%                             meta.shank, the probe map's kcoords; the
+%                             CSD's points' own shank; not used for AUX)
 %                  baseline   [b0 b1] s: each epoch's mean over it is
 %                             subtracted, per channel ([] = none)
 %                  detrend    remove each epoch's linear trend (false)
 %                  rectify    the absolute value before the average (false)
 %                  magnitude  the channels' vector magnitude, one row
-%                             (AUX's accelerometer; false)
+%                             (AUX's accelerometer; false). Not for the
+%                             CSD: data of no signal but the CSD with
+%                             magnitude true is an error
 %                  statistic  "mean" (default) | "median" over the epochs
 %                  downsample struct, one field per signal (LFP, MUA,
-%                             SPIKE, AUX): the rate, Hz, that signal is
+%                             SPIKE, AUX, CSD): the rate, Hz, that signal is
 %                             brought to before anything else is done
 %                             with it ([] = the rate on file, the
 %                             default for each). Anti-aliased
@@ -227,6 +235,10 @@ if signals
         error('epochMatrixSettings:BadValue', 'signal.baseline [%g %g] s lies outside the window [%g %g] s.', ...
             b(1), b(2), S.window.pre, S.window.post);
     end
+    if S.signal.magnitude && all(S.data(~isSpikes(S.data)) == "CSD")
+        error('epochMatrixSettings:BadValue', ['signal.magnitude (one row: the vector magnitude of the channels, ' ...
+            'an accelerometer''s axes) has no meaning for the CSD''s points: set it false.']);
+    end
 end
 
 % --- one kind of data ------------------------------------------------------------------------
@@ -238,8 +250,8 @@ if opts.Kind ~= ""
     if k == "AUX" && numel(S.data) > 1
         S.signal.channels = [];   % the probe's pick: AUX takes all its columns
         S.signal.shanks = [];
-    elseif ~isSpikes(k) && ismember("AUX", S.data)
-        S.signal.magnitude = false;   % AUX's (the accelerometer's), not the probe signal's
+    elseif k == "CSD" || (~isSpikes(k) && ismember("AUX", S.data))
+        S.signal.magnitude = false;   % AUX's (the accelerometer's), not the probe signal's; never the CSD's
     end
     if ~isSpikes(k)
         rate = S.signal.downsample.(k);
@@ -401,8 +413,10 @@ elseif ~isstring(d)
     error('epochMatrixSettings:BadValue', 'data must be text.');
 end
 d = reshape(d, 1, []);
+kinds = """" + strjoin(["units" "detected" DatasetOutputs.SignalTypes(1:end-1)], """, """) + """ or """ + ...
+    DatasetOutputs.SignalTypes(end) + """";   % "units", "detected", "LFP", ... or "CSD"
 if isempty(d) || any(ismissing(d)) || any(strtrim(d) == "")
-    error('epochMatrixSettings:BadValue', 'data must name at least one kind: "units", "detected", "LFP", "MUA", "SPIKE" or "AUX".');
+    error('epochMatrixSettings:BadValue', 'data must name at least one kind: %s.', kinds);
 end
 for k = 1:numel(d)
     if ismember(lower(d(k)), ["units" "detected"])
@@ -410,7 +424,7 @@ for k = 1:numel(d)
     elseif ismember(upper(d(k)), DatasetOutputs.SignalTypes)
         d(k) = upper(d(k));
     else
-        error('epochMatrixSettings:BadValue', 'data must be "units", "detected", "LFP", "MUA", "SPIKE" or "AUX" (got "%s").', d(k));
+        error('epochMatrixSettings:BadValue', 'data must be %s (got "%s").', kinds, d(k));
     end
 end
 d = reshape(unique(d, 'stable'), 1, []);

@@ -174,17 +174,21 @@ switch section
             'MUA',                false, ...
             'SPIKE',              false, ...
             'AUX',                false, ...   % aux (accelerometer) inputs, when recorded
+            'CSD',                false, ...   % current source density along the probe's columns (iCSD / kCSD), from potentials derived at CSD_Fs
             'LFP_Overwrite',      false, ...   % replace an existing LFP file (off: keep it); one combined file is replaced when any computed signal's is on
             'MUA_Overwrite',      false, ...   % ... the MUA file
             'SPIKE_Overwrite',    false, ...   % ... the SPIKE file
             'AUX_Overwrite',      false, ...   % ... the AUX file
+            'CSD_Overwrite',      false, ...   % ... the CSD file
             'BlankArtifacts',     true, ...    % erase the artifact periods before deriving; recorded in every file
             'LFP_Reference',      false, ...   % subtract the reference (the Reference section) from the LFP
             'MUA_Reference',      true, ...    % ... from the MUA
             'SPIKE_Reference',    true, ...    % ... from the SPIKE band
+            'CSD_Reference',      false, ...   % ... from the potentials the CSD is estimated from
             'LFP_ICA',            true, ...    % remove the ICA components (the ICA section, when on) from the LFP
             'MUA_ICA',            true, ...    % ... from the MUA
             'SPIKE_ICA',          true, ...    % ... from the SPIKE band
+            'CSD_ICA',            true, ...    % ... from the potentials the CSD is estimated from
             'LFP_Fs',             1000, ...
             'LFP_HighpassOn',     false, ...
             'LFP_HighpassHz',     1, ...
@@ -199,6 +203,36 @@ switch section
             'SPIKE_KeepOriginal', true, ...
             'SPIKE_Fs',           20000, ...   % used only when KeepOriginal is off
             'SPIKE_bpLoHi',       [300 5000], ...
+            'CSD_Fs',             1000, ...    % the CSD's potentials: their own rate and filters, as the LFP's
+            'CSD_HighpassOn',     false, ...
+            'CSD_HighpassHz',     1, ...
+            'CSD_LowpassOn',      false, ...
+            'CSD_LowpassHz',      300, ...
+            'CSD_NotchOn',        false, ...
+            'CSD_NotchHz',        "60", ...    % list text, e.g. "60, 120, 180"
+            'CSD_NotchBW',        2, ...
+            'CSD_Method',         "spline", ...  % iCSD: "spline" | "delta" | "step" | "standard"; kCSD-python: "kcsd"
+            'CSD_Layout',         "1d", ...    % "1d": a depth profile per column | "2d": (x, depth) over each shank (kcsd only)
+            'CSD_Columns',        "auto", ...  % a shank with several x positions, 1-D (laminarColumns): "auto" | "separate" | "merged"
+            'CSD_Grid',           "sites", ... % where the CSD is estimated: "sites" (at the electrodes) | "step" (every CSD_StepUm)
+            'CSD_StepUm',         20, ...      % um, for CSD_Grid "step": from 5 up to a column's own channel spacing (a larger step is that spacing)
+            'CSD_Cond',           0.3, ...     % S/m, the tissue's conductivity (iCSD and kCSD)
+            'CSD_CondTop',        NaN, ...     % S/m, the medium above the surface (iCSD); NaN = CSD_Cond
+            'CSD_DiamMm',         0.5, ...     % mm, the active column's diameter (iCSD delta / step / spline)
+            'CSD_SmoothMm',       0.1, ...     % mm, the Gaussian smoothing (iCSD spline / step); 0 = none
+            'CSD_ThreePoint',     true, ...    % the 3-point (Hamming) smoothing of iCSD delta / standard
+            'CSD_Vaknin',         true, ...    % iCSD standard: duplicate the end channels (Vaknin)
+            'CSD_SurfaceMm',      NaN, ...     % mm, the top channel's depth below the surface (iCSD); NaN = one channel spacing
+            'CSD_KSelect',        "cv", ...    % kCSD's R and lambda: "cv" (cross-validated on a sample) | "lcurve" (L-curve on a sample) | "fixed"
+            'CSD_KR',             0.23, ...    % mm, the basis width R ("fixed")
+            'CSD_KLambda',        0, ...       % the ridge lambda ("fixed")
+            'CSD_KRs',            "", ...      % list text, mm: the Rs tried ("cv" / "lcurve"); "" = from each column's spacing
+            'CSD_KLambdas',       "", ...      % list text: the lambdas tried; "" = kCSD's own
+            'CSD_KSampleN',       2000, ...    % samples of the session R and lambda are chosen on (evenly spread, outside the artifact periods)
+            'CSD_KH',             1, ...       % mm, the thickness the sources fill (kCSD's h)
+            'CSD_KNSources',      1000, ...    % basis sources requested (kCSD's n_src_init)
+            'CSD_KSrcType',       "gauss", ... % "gauss" | "step" | "gauss_lim"
+            'CSD_KExtMm',         0, ...       % mm the estimate extends past the channels (CSD_Grid "step")
             'LabelField',         "custom", ...  % "custom" | "native": channel, aux and digital-line names
             'LineNames',          string.empty(1,0), ...  % "native=name" digital-line names, e.g. "TTL4=InTrial"
             'InvertedLines',      string.empty(1,0), ...  % digital lines on while low (onset = falling edge)

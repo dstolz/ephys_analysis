@@ -8,7 +8,7 @@ function P = computeHeatmapPanel(src, panel, E, G, ctx)
 %         panel's bins, measure, baseline and maskAfterStop (no raster):
 %         R.rate [nBins x nUnits x nGroups]; baseline Mode "auroc" (with
 %         options.auroc) gives auROC curves and their calls (R.auroc)
-%     LFP / MUA / SPIKE / AUX           figureSignalLayer: evokedPotential
+%     LFP / MUA / SPIKE / AUX / CSD     figureSignalLayer: evokedPotential
 %         with the baseline subtracted (Mode other than "none"): R.mean
 %         [nTime x nChannels x nGroups]
 %   With options.rows "trials" a spike (or train) map layer keeps its

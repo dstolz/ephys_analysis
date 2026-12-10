@@ -6,7 +6,7 @@ function loadPreferences(obj)
 %   the datasets-table column order, the sort of each sortable table
 %   (TableSorts: Project, Trials, Review units, Clean up and the
 %   Artifacts tab's per-channel Selection table), the Artifacts tab's viewer options
-%   (context, channels, scale, lanes, color by shank, shading), the Review
+%   (context, channels, scale, lanes, clip to lanes, color by shank, shading), the Review
 %   tab's shank-plot options (Spikes, count, Mean, band), the Trials-table parameter columns and
 %   column order, the Trials-plot label parameters, the Visualize
 %   display options, the Copy tab settings (subject, roots and their recent
@@ -116,6 +116,7 @@ if AppPrefs.ispref(g, 'VizOptions')
         applyIf(v, 'placement', @(x) set(obj.VizPlacementDropDown, 'Value', char(x)));
         applyIf(v, 'mode',      @(x) set(obj.VizModeDropDown, 'Value', char(x)));
         applyIf(v, 'colormap',  @(x) set(obj.VizColormapDropDown, 'Value', char(x)));
+        applyIf(v, 'clip',      @(x) set(obj.VizClipCheckBox, 'Value', logical(x)));
         % (probeOrder, saved before 2026-12: probe order now follows the probe, as on the Artifacts plot)
         applyIf(v, 'traceColor', @(x) set(obj.VizTraceColorDropDown, 'Value', char(x)));
         applyIf(v, 'shading',   @(x) set(obj.VizShadingCheckBox, 'Value', logical(x)));
@@ -132,6 +133,7 @@ if AppPrefs.ispref(g, 'ArtifactViewOptions')
         applyIf(v, 'channels',   @(x) set(obj.ArtViewChannelsField, 'Value', x));
         applyIf(v, 'scale',      @(x) set(obj.ArtViewScaleDropDown, 'Value', char(x)));
         applyIf(v, 'lanes',      @(x) set(obj.ArtViewLanesField, 'Value', x));
+        applyIf(v, 'clip',       @(x) set(obj.ArtViewClipCheckBox, 'Value', logical(x)));
         applyIf(v, 'shankColor', @(x) set(obj.ArtViewShankColorCheckBox, 'Value', logical(x)));
         applyIf(v, 'shade',      @(x) set(obj.ArtViewShadeButton, 'Value', logical(x)));
         applyIf(v, 'icaView',    @(x) set(obj.ArtViewICADropDown, 'Value', char(x)));

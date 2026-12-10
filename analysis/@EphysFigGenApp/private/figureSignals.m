@@ -1,5 +1,5 @@
 function sigs = figureSignals(cfg)
-%figureSignals  The signals (LFP, MUA, SPIKE, AUX) the enabled figures read: their enabled layers' and what they observe.
+%figureSignals  The signals (LFP, MUA, SPIKE, AUX, CSD) the enabled figures read: their enabled layers' and what they observe.
 %   SIGS = figureSignals(CFG) is a string row in SignalSources order. The
 %   Downsample and Filter dialogs name these signals in bold and mark the
 %   others "no figure reads it" (onDownsample, onSignalFilter).

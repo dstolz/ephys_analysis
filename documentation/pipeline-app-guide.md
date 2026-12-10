@@ -20,7 +20,7 @@ For each recording (the app calls one recording a *dataset*), the app can:
 | Probe | say which probe was used, so every channel has its place on the shank | [Probe](EphysPipelineApp.md#probe) |
 | Artifacts | find the stretches ruined by movement or noise, so no later step uses them; mark more by hand | [Artifacts](EphysPipelineApp.md#artifacts) |
 | Sorting | sort spikes into units with Kilosort4 (or another sorter), to curate in phy afterward | [Sorting](EphysPipelineApp.md#sorting) |
-| Signals | make the LFP, multi-unit activity (MUA), spike band and accelerometer signals | [Signals](EphysPipelineApp.md#signals) |
+| Signals | make the LFP, multi-unit activity (MUA), spike band, accelerometer and current source density (CSD) signals | [Signals](EphysPipelineApp.md#signals) |
 | Spikes | detect spikes on every channel by a threshold, without sorting | [Spikes](EphysPipelineApp.md#spikes) |
 | Export | write an NWB file, the standard format for sharing data | [Export](EphysPipelineApp.md#export) |
 | Analysis | draw the analysis app's figures and report for every processed recording | [Analysis](EphysPipelineApp.md#analysis) |
@@ -92,6 +92,10 @@ tab without real data.
   and wheel moves: the wheel zooms time, Ctrl+wheel and the up / down arrows
   scale the voltage, the left / right arrows pan, **A** fits the voltage,
   **S** turns the shading on or off and **R** resets the view.
+  To give a plot more room, press **H** over it, or click the button with the
+  up arrow at the right end of the controls above it. The controls fold away
+  and the plot grows. Press **H** again, or click the down arrow beside the
+  note above the plot, to bring them back.
 
 Three ideas make the rest easy:
 
@@ -140,7 +144,9 @@ Three ideas make the rest easy:
    whose trial times disagree with the session's clock is left for you to
    look at.
 4. **Probe.** Pick your probe's map and press **Assign to all datasets** (or
-   make it the default probe). Type the bad channels of a recording in
+   make it the default probe). No map for your probe yet? Press **Map
+   channels...**, then **Save to probe folder** in that window: the new map
+   shows up in the list, selected. Type the bad channels of a recording in
    **Exclude channels**. To leave the same channels out of several
    recordings, tick them on the Project tab, type the channels and press
    **Apply to ticked datasets**.
@@ -350,13 +356,75 @@ without ICA, saying so. **Detect / Preview** and the Spikes preview also
 stop when an ICA setting changed since you reviewed, because the new fit
 voids your choice. Review the recording, or choose *Automatically*.
 
-On the **Signals** tab, each signal's own tab (LFP, MUA, SPIKE) has an **ICA
+On the **Signals** tab, each signal's own tab (LFP, MUA, SPIKE, CSD) has an **ICA
 denoising** box to say whether that signal takes it. Turning ICA on (even if you remove nothing), or changing a recording's
 components, makes the files written without them out of date: the plan lists them as
 stale, and a step writes them again only with its **Overwrite** ticked (on the
 Signals tab, the **Overwrite existing** box of each signal to write again). The
 details are in [the Artifacts tab page](EphysPipelineApp.md#ica-components), and the
 method in [ICA denoising](EphysDataset.md#ica-denoising).
+
+## Estimate the current source density (CSD)
+
+The current source density (CSD) says where, along the probe, current flows
+out of the tissue (a *source*) or into it (a *sink*) at each moment. The app
+estimates it from the voltages of the sites that sit in a line on a shank,
+and saves it as a signal of its own, beside the LFP and the others. It needs
+a probe map (the Probe tab) with at least 3 sites in a column on a shank. A
+recording without one gets no CSD.
+
+1. On the **Signals** tab, tick **Enable the Signals step**, and tick **CSD**
+   in the **Compute** row. A **CSD** tab holds its settings; the defaults are
+   a good start. To keep your LFP file as it is, leave **LFP** under
+   **Overwrite existing** unticked.
+2. Look at the choices on the **CSD** tab that matter most:
+   - **Method**: *iCSD spline* (the default) takes any spacing of the sites.
+     *iCSD delta source*, *iCSD step* and *iCSD standard (second
+     difference)* need the sites of a column equally spaced. *kCSD* fits a
+     smooth estimate to the voltages ([below](#when-you-choose-kcsd)).
+   - **Depths**: *at the electrode sites* gives one value per site.
+     *every N um* gives one every N Âµm along each column (N is at least 5; a
+     larger N is cut to the spacing of the sites).
+   - **Potentials: rate and filters**: the voltages the CSD is estimated
+     from have their own sampling rate (**CSD_Fs (Hz)**), filters, **Common
+     reference** box and **ICA denoising** box, apart from the LFP tab's. The
+     voltages themselves are not saved, only the CSD.
+   - **Conductivity (S/m)** is the tissue's (0.3 at first); change it only
+     if you know yours.
+3. Press **Run this step**. The table on the right is the plan; click a row and
+   the line under the table says its status and note in full. It writes `<Name>_extract_CSD.mat`, in ÂµA/mmÂ³,
+   positive for a source and negative for a sink.
+
+A channel the step replaces as bad never feeds the CSD. With *iCSD spline*
+or *kCSD* its site still gets a value, estimated from the good sites (a bad
+channel at the very top or bottom of a column gets only the spline model's
+edge value, 0). A CSD that cannot be made, or fails, does not stop the other
+signals' files.
+
+To look at it, open the **Visualize** tab and set **Show** to *CSD*: each
+point is a lane, and **Spacing** is in ÂµA/mmÂ³. The
+[analysis app](analysis-app-guide.md) draws it as a heat map over time, and
+the [dataset browser](dataset-browser-guide.md) takes it with the other
+signals.
+
+### When you choose kCSD
+
+kCSD finds how wide its basis (**R**) and how smooth its estimate
+(**Lambda**) should be before it estimates anything. With **R and lambda**
+at *cross-validate on a sample* (the default), the app tries widths R of 1,
+2, 3, 4 and 6 times the spacing of a column's sites on a sample of your
+recording (**Sample size**, 2000 moments, spread evenly and clear of the
+artifacts), keeps the best pair for each column, and applies it to the whole
+session. *L-curve on a sample* picks another way; *fixed values* uses the
+**R (mm)** and **Lambda** you type. **R values (mm)** and **Lambda values**
+change what is tried.
+
+kCSD runs in Python, with the kCSD-python package, which does not come with
+the app. The bottom of the **CSD** tab, **kCSD-python on this computer**,
+says where it is: **kCSD folder** (a copy of kCSD-python) and **Python** (the
+`python.exe` that runs it). Leave them blank and the app looks for them. They
+are settings of this computer: they are not saved in the config, and a
+colleague's computer has its own.
 
 ## Tag your datasets
 
@@ -475,7 +543,10 @@ any processing.
 | choose which datasets a run takes | tick them in the Project table, or use the **Tick Datasets** buttons above it: **All Visible** ticks every row the filters show, **All Selected** ticks the rows you selected (Shift / Ctrl+click for several) and keeps the ticks you have, **Clear all ticks** unticks every row. With no row ticked a run takes all the datasets |
 | find the recordings that still need work | Project tab, the **Status:** boxes under the table's filters: **No behavior**, **Not paired**, **Not approved**, **Not sorted**, **Not curated in phy**, **No probe**. Tick one and only those recordings show; tick several and a recording in any of them shows. [More](EphysPipelineApp.md#status-filter) |
 | run one step again, on the ticked datasets | that step's tab: **Run this step** |
-| make one derived signal again (say the LFP with a new filter) and keep the others | Signals tab, at the top: tick the signal under **Overwrite existing** and leave the others unticked, then **Run this step**. Only that signal's file is written again; the plan on the right says which files are replaced and which are kept. Set the signal's options on its own tab (LFP, MUA, SPIKE, AUX) below. [More](EphysPipelineApp.md#signals) |
+| make one derived signal again (say the LFP with a new filter) and keep the others | Signals tab, at the top: tick the signal under **Overwrite existing** and leave the others unticked, then **Run this step**. Only that signal's file is written again; the plan on the right says which files are replaced and which are kept. Set the signal's options on its own tab (LFP, MUA, SPIKE, AUX, CSD) below. [More](EphysPipelineApp.md#signals) |
+| make a probe map from your probe, its package and its headstage (NeuroNexus, Intan) | Probe tab: press **Map channels...**. Pick the probe design, the package and the headstage. The window shows which recording channel each site lands on. Press **Save to probe folder** and give the map a name. It appears in the Probe tab's list, selected; then assign it to your datasets. [More](ChannelMapperApp.md#workflow) |
+| estimate the current source density along the probe | Signals tab: tick **Enable the Signals step** and **CSD** in the **Compute** row, choose the **Method** and **Depths** on the **CSD** tab, then **Run this step**. It writes `<Name>_extract_CSD.mat`. Look at it on the Visualize tab (**Show**: *CSD*). [The task](#estimate-the-current-source-density-csd) |
+| set where kCSD finds Python and kCSD-python | Signals tab, **CSD** tab, at the bottom (**kCSD-python on this computer**): type or browse to the **kCSD folder** (a copy of kCSD-python) and the **Python** (`python.exe`). They belong to this computer, not to the config. Blank: the app looks for them. [More](EphysPipelineApp.md#signals) |
 | reference each shank, or the whole probe, to one channel | Artifacts tab, **Reference**: tick **Local reference first**, then press **Local reference...**. The window draws the probe. Click a site and it becomes the reference of its own shank. To use it for other shanks, click those shanks first, then the site. Pick **One reference for the whole probe** to use one site for every shank. Each reference gets its own color, and its site is drawn as a diamond. Press **Save**, or **Save to ticked datasets** for recordings on the same probe. A recording with channels switched off during recording gets the channels it has; the ones it lacks are left out. A reference on its own shank becomes zeros and is left out of every step. A common reference, if you chose one, comes after it. [More](EphysPipelineApp.md#local-reference) |
 | use the same reference channels for every new recording on a probe | In the **Local reference...** window, pick the references and press **Save and use for new datasets**. This saves them on the recording and makes them the default for its probe. It also ticks **Give new datasets their probe's default** on the Artifacts tab (**Reference**). Save the config. From then on, each recording on that probe that has no references of its own gets the default when you press **Scan** and when a run starts. A recording that already has its own keeps them. [More](EphysPipelineApp.md#a-probes-default) |
 | mark a noisy stretch by hand, so no step uses it | Artifacts tab: press **Manual periods...**. In the window that opens, turn on **Mark artifacts**, then drag over the plot. Click a purple period to remove it. The window stays in front of the app while you work; untick **Keep on top of the app** if it is in your way. [More](EphysPipelineApp.md#artifacts) |
@@ -487,12 +558,13 @@ any processing.
 | see the digital lines (TTL inputs, such as the stimulus) on the Artifacts plot, to tell an artifact that follows a stimulus | Artifacts tab: set **Events** above the plot to *Above the traces (TTL)*, *Over the traces* or *Both*, as on the Visualize tab. **Lines** picks which lines are drawn. If it says *none*, open it and press **Read events** to read them from the recording; this can take a while, and they are kept for next time. [More](EphysPipelineApp.md#artifacts) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
 | look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. Another recording on the same probe keeps the shanks you hid |
+| keep a large artifact from covering the channels next to it | Artifacts tab (next to **Lanes**) or Visualize tab (under **Traces**): tick **Clip to lanes**. Each trace is then cut at the edges of its own lane. It is off at first, so you see the whole signal. Only the plot changes. [More](EphysPipelineApp.md#artifacts) |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |
 | see units side by side on their shanks, in a figure of their own | Review tab: select the units in the table (Ctrl+click for more), set Spikes, Mean and the band above the shank plot, then **Plot in new figure** |
 | label datasets (a brain area, a condition) to find them later | [tag them](#tag-your-datasets): Project tab, select rows, **Tags...** |
 | make figures of every processed recording | make them in the [analysis app](analysis-app-guide.md), then choose that config on the Analysis tab |
-| analyze on another computer | **File → Copy files for the analysis app...** copies just what the analysis app reads |
+| analyze on another computer | **File → Copy files for the analysis app...** copies just what the analysis app reads. Its **CSD** box is ticked at first; a recording without a CSD file is copied without it, with the note *no CSD file* |
 | send a colleague the record of how datasets were processed | Project tab, Tools panel: **Copy manifests** puts each dataset's manifest file on the clipboard; paste them into a folder, an e-mail or a chat. A message lists the files copied |
 | repeat this processing without the app | **File → Generate script**, or the script every run saves in the project folder |
 | free disk space | [Clean up](EphysPipelineApp.md#clean-up) tab: **Preview**, then remove |
@@ -504,7 +576,7 @@ the recording's own folder when no output folder is set. The main ones:
 
 | File | Holds |
 | --- | --- |
-| `<Name>_extract.mat` | the LFP, MUA, spike-band and accelerometer signals, and the digital events |
+| `<Name>_extract.mat` | the LFP, MUA, spike-band and accelerometer signals, and the digital events. With one file per signal (the default) it is `<Name>_extract_LFP.mat`, `_MUA.mat`, `_SPIKE.mat`, `_AUX.mat` and, for the current source density, `_CSD.mat` |
 | `<Name>_spikes.mat` | the spikes detected by threshold |
 | `<Name>_ica.mat` | the fitted ICA components, when ICA denoising is on |
 | `kilosort4/` (or the sorter's folder) | the sorted units, as phy reads them |
@@ -553,13 +625,71 @@ See [Lab database](database.md) for the details.
 - **A tab is red or amber.** Its name ends in `x` (red) or `!` (amber). The
   status bar says why while you are on it, and hovering over it shows the
   same. Press **Validate config** on the Run tab for the full list, and
-  double-click a row there to go to the setting.
+  double-click a row there to go to the setting (a problem with a CSD setting
+  opens the Signals tab on its **CSD** tab, at the control concerned).
 - **A run stopped on a dataset.** A message names the datasets that failed
   and why; its **Show results** and **Show log** buttons take you to the Run
   tab's results table and its **Log**.
 - **The Sorting step wrote files but did not sort.** A red bar at the top of
   the Run tab's step list says the Sorting tab's **Dry run** box is ticked.
   Untick it.
+- **Find sessions on the Copy tab skips your recordings.** The log says
+  *the name does not match*. Set **Name pattern** on the Copy tab to how
+  your recording folders are named, then press **Find sessions** again. For
+  example, `{SubjectID}_*_{Date:yyMMdd}_{Time:HHmmss}` finds
+  `SUBJ-ID-1026_Psychometric_251231_113438`. If some folders put a hyphen
+  after the subject ID instead (`SUBJ-ID-1026-4Hr_260108_152101`), spell out
+  what a subject ID looks like:
+  `{SubjectID:SUBJ-ID-\d+}*_{Date:yyMMdd}_{Time:HHmmss}` finds both kinds.
+  (`{SubjectID}*_...` does not: a plain `{SubjectID}` takes as few letters
+  as it can, here just `S`.) It is the same setting as the
+  Project tab's **Name pattern**, so the project reads the copies the same
+  way. If you use the scheduled copy, press **Save schedule** again.
+- **Find sessions finds your recordings but no ePsych files** (every row is
+  *recording_only*). Set **ePsych root** to the folder that holds one folder
+  per subject, such as `S:\RIG2_Backup_2025\epsych_files\Data`, not to a
+  subject's own folder. The app reads each file's start time from inside
+  the file, so the file names can stay as ePsych wrote them. The log names
+  any file it skipped and why.
+- **The plan says "skip: no probe column for CSD".** The channels the run
+  keeps, on the recording's probe map, give no shank a column of at least 3
+  sites with positions, or the recording has no probe map. The Note column
+  says which. Pick a probe on the Probe tab (the CSD needs the sites'
+  places), keep more channels, or untick **CSD**. If the recording already
+  has a CSD file, the Note says it was made with other settings: the file is
+  kept, shown as not up to date, and not deleted.
+- **The CSD stops with "is not equally spaced".** You chose *iCSD delta
+  source*, *iCSD step* or *iCSD standard*, and the sites of a column are not
+  evenly spaced: a channel is left out (a bad channel that the Artifacts tab
+  leaves out, an excluded channel with **Manifest exclusions** on *drop*, or
+  a channel missing from **Keep amp channels**). The message names the
+  column. Set **Method** to *iCSD spline* or *kCSD*, which take uneven
+  spacing.
+- **The CSD stops with "has bad channel(s)".** The Signals step replaces a
+  bad channel's voltage with a mean of its neighbors, and that must not
+  enter a CSD, so the CSD leaves it out. *iCSD spline* and *kCSD* still give
+  that site a value, estimated from the good sites. *iCSD delta source*,
+  *iCSD step* and *iCSD standard* cannot leave a site out and stop; the
+  message names the column and the channels. Set **Method** to *iCSD
+  spline* or *kCSD*. A bad channel at the very top or bottom of a column
+  gets only the spline model's edge value (0), not a real estimate.
+- **The CSD failed but the other signals were written.** A CSD error is
+  reported on the CSD file's own row on the Run tab, with its message (the log
+  says *CSD ERROR*), and the LFP, MUA, SPIKE and AUX files are still
+  written. The CSD is worked out only on a run that writes its file.
+- **The CSD stops with "No Python imports numpy, scipy and kcsd".** *kCSD*
+  needs kCSD-python. Install it in a Python (`pip install kcsd`), then type
+  that `python.exe` into **Python**, and a copy of kCSD-python into **kCSD
+  folder** if you did not install it, on the **CSD** tab (**kCSD-python on
+  this computer**). Or choose an iCSD method, which needs no Python.
+- **The plan shows "exists: stale (options changed)" for a file you did not
+  expect.** The CSD file is judged apart from the others. Ticking **CSD**, or
+  changing a setting only the CSD uses (its method, depths or filters, say),
+  leaves your LFP, MUA, SPIKE and AUX files *up to date*, and a CSD file the
+  step has just written reads *up to date*. A setting every signal shares
+  (the channels kept, the bad channels, the artifact periods, line noise)
+  makes every file stale, the CSD's too. A stale file is kept unless its box
+  under **Overwrite existing** is ticked.
 - **The Project tab is empty.** It offers **Choose project root...** (the
   folder that holds your recordings), **Scan** (if the project root is
   already set) and **Try with made-up data**.

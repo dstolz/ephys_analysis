@@ -105,14 +105,14 @@ if ~isempty(S.Devices); w(4) = w(4) + ", on " + strjoin(S.Devices, " / "); end
 if S.DryRun; w(4) = w(4) + " (run files only)"; end
 
 G = cfg.Signals;
-types = ["LFP" "MUA" "SPIKE" "AUX"];
-types = types([G.LFP G.MUA G.SPIKE G.AUX]);
+types = ["LFP" "MUA" "SPIKE" "AUX" "CSD"];
+types = types([G.LFP G.MUA G.SPIKE G.AUX G.CSD]);
 if isempty(types)
     w(5) = "no signal ticked";
 else
     w(5) = join(types, " + ") + " .mat";
-    ica = ["LFP" "MUA" "SPIKE"];
-    ica = ica([G.LFP G.MUA G.SPIKE] & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA]);
+    ica = ["LFP" "MUA" "SPIKE" "CSD"];
+    ica = ica([G.LFP G.MUA G.SPIKE G.CSD] & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA G.CSD_ICA]);
     if cfg.ICA.Enabled && ~isempty(ica)   % named only while on: the line reads as before otherwise
         w(5) = w(5) + ", " + join(ica, " + ") + " ICA denoised";
     end

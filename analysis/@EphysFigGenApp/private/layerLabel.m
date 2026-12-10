@@ -8,6 +8,7 @@ function t = layerLabel(L, type)
 %               trialMeasureLabel); on a trial scatter "trials: <y> vs
 %               <x>" (its xMeasure's)
 %     fixed     "units, fixed: ids 3 5 (mean)", "LFP, fixed: ch 3 5" or
+%               "CSD, fixed: points 1 2 3" (the CSD's columns) or
 %               "..., fixed: all"; the mean when it averages them, the
 %               magnitude when a signal's are one ("AUX, fixed: ch 1 2 3
 %               (magnitude)")
@@ -33,6 +34,10 @@ switch L.source
             if ismember(L.source, EphysAnalysisConfig.SignalSources)
                 what = "all channels";
                 if ~isempty(L.channels); what = "ch " + strjoin(string(L.channels), " "); end
+                if L.source == "CSD"   % its columns are its points
+                    what = "all points";
+                    if ~isempty(L.channels); what = "points " + strjoin(string(L.channels), " "); end
+                end
             else
                 what = "all kept units";
                 if ~isempty(L.units.ids); what = "ids " + strjoin(string(L.units.ids), " "); end

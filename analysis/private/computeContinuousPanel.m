@@ -3,7 +3,7 @@ function P = computeContinuousPanel(src, panel, E, G, ctx)
 %   P = computeContinuousPanel(SRC, PANEL, E, G, CTX) (figurePanelRegistry's
 %   compute for "continuous"; CTX from EphysAnalysisRunner.computeFigure)
 %   has P.layers, one per layer of PANEL (figurePanelLayers):
-%     LFP / MUA / SPIKE / AUX   figureSignalLayer: evokedPotential over the
+%     LFP / MUA / SPIKE / AUX / CSD   figureSignalLayer: evokedPotential over the
 %         layer's columns (the observed unit's channel, the observed
 %         channel, or the fixed channels) with the panel's baseline (Mode
 %         "subtract": each epoch's mean over its Window), transform

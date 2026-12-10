@@ -24,10 +24,19 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %
 %   Names are matched whole, and the subject ID must match exactly
 %   (SUBJ-ID-125 never matches SUBJ-ID-1255_...):
-%     ePsych      <EpsychRoot>/<SUBJ>/<SUBJ>_<yyMMdd>T<HHmmss>.mat     (file)
+%     ePsych      <EpsychRoot>/<SUBJ>/<file>.mat                       (file)
 %     recording   <RecordingRoot>/<SUBJ>/<name>                        (folder)
-%   where <name> matches one of NamePatterns with SubjectID = SUBJ (see
-%   parseNameTokens): by default Intan's <SUBJ>_<yyMMdd>_<HHmmss>, the Open
+%   An ePsych file named <SUBJ>_<yyMMdd>T<HHmmss>.mat starts at that time.
+%   Any other .mat is read (epsychSessionMeta): it is taken when it is an
+%   Epsych2 session (Data + Info) of SUBJ, or of no named subject, with a
+%   start time (Info.StartTime). ePsych itself names its files by the day
+%   only (<SUBJ>_01-Jan-2026_4Hr.mat), so their time is the file's. A file
+%   last written before the days asked for (less MaxLeadTime + MaxLagTime)
+%   is not read: it started before them. When EpsychRoot has no folder for
+%   SUBJ, the files named <SUBJ>_*.mat directly in EpsychRoot are used.
+%   where <name> matches NamePattern (the project's, when given) or one of
+%   NamePatterns with SubjectID = SUBJ (see parseNameTokens): by default
+%   Intan's <SUBJ>_<yyMMdd>_<HHmmss>, the Open
 %   Ephys GUI's <SUBJ>_<yyyy-MM-dd>_<HH-mm-ss>[<appended text>] and a TDT
 %   Synapse block's <SUBJ>-<yyMMdd>-<HHmmss> (a tank named by the subject
 %   holding its blocks). Anything else
@@ -68,6 +77,13 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %     NamePatterns     recording folder name patterns (default
 %                      [EphysDataset.DefaultNamePattern, OpenEphysReader.DefaultNamePattern,
 %                      TDTReader.DefaultNamePattern])
+%     NamePattern      the project's name pattern (Project.NamePattern), tried
+%                      before NamePatterns, so folders named as the project
+%                      names its datasets are found, e.g.
+%                      "{SubjectID}_*_{Date:yyMMdd}_{Time:HHmmss}" for
+%                      SUBJ_Psychometric_251231_113438 (default "": none). One
+%                      that cannot give a subject and a start time is logged
+%                      and left out
 %     ReaderOptions    reader options for reading the recordings' headers
 %                      (a pipeline config's Acquisition section; default struct())
 %     DestRoot         (default "D:/EPHYS") only fills the DestDir column
@@ -111,8 +127,8 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %
 %   Errors with findCopySessions:RootNotFound when EpsychRoot or a
 %   RecordingRoots folder is not a folder (e.g. the source drive is not
-%   mounted), with findCopySessions:BadPattern when a name pattern cannot
-%   give a subject and a start time, and with findCopySessions:BadSubject
+%   mounted), with findCopySessions:BadPattern when one of NamePatterns
+%   cannot give a subject and a start time, and with findCopySessions:BadSubject
 %   when a subject holds a character a folder name cannot (\ / : " < > |),
 %   and with findCopySessions:Canceled once CancelFcn returns true (no
 %   rows are returned: a list missing some subjects would look complete).
@@ -137,6 +153,7 @@ arguments
     opts.RecordingRoots (1,:) string {mustBeNonempty} = "S:/RIG3_Backup_2025/intan_files/Data"
     opts.NamePatterns (1,:) string {mustBeNonempty} = [EphysDataset.DefaultNamePattern, OpenEphysReader.DefaultNamePattern, ...
         TDTReader.DefaultNamePattern]
+    opts.NamePattern (1,1) string = ""
     opts.ReaderOptions struct = struct()
     opts.DestRoot (1,1) string = "D:/EPHYS"
     opts.MaxLeadTime (1,1) duration {mustBeNonnegativeDuration} = minutes(10)
@@ -166,6 +183,7 @@ for p = opts.NamePatterns
         error('findCopySessions:BadPattern', '%s', id.message);
     end
 end
+opts.NamePatterns = withProjectPattern(strtrim(opts.NamePattern), opts.NamePatterns, logFcn);
 
 ids = resolveSubjects(spec, [opts.EpsychRoot, opts.RecordingRoots], logFcn);
 T = emptySessions();
@@ -204,30 +222,62 @@ skipped = table(strings(0, 1), strings(0, 1), 'VariableNames', {'Path', 'Reason'
 subj = regexptranslate('escape', char(subjID));
 epsychExpr = ['^' subj '_(\d{6})T(\d{6})\.mat$'];
 
+% Files up to MaxLeadTime + MaxLagTime outside the days asked for take part in
+% the pairing, so that edge sessions pair the same way whatever range is asked.
+pad = opts.MaxLeadTime + opts.MaxLagTime;
+lo = day0 - pad; hi = day1 + days(1) + pad;
+
 % --- ePsych files --------------------------------------------------------------
-eFile = strings(0, 1); eTime = NaT(0, 1);
+% The time is the name's (<SUBJ>_yyMMddTHHmmss.mat) or, for any other name,
+% the session's own start (Info.StartTime): ePsych names its files by the day
+% only (<SUBJ>_01-Jan-2026_4Hr.mat). A file last written before the padded
+% range cannot have started in it, so it is not read.
+eFile = strings(0, 1); eTime = NaT(0, 1); eTrials = zeros(0, 1);
 eDir = fullfile(opts.EpsychRoot, subjID);
-if ~isfolder(eDir)
-    logFcn(sprintf("No ePsych folder for %s: %s", subjID, eDir));
+flat = ~isfolder(eDir);
+if flat
+    % No subject folder: the subject's files directly under the root, if any
+    eDir = char(opts.EpsychRoot);
+    D = dir(fullfile(eDir, '*.mat'));
+    D = D(~[D.isdir] & startsWith({D.name}, [char(subjID) '_']));
+    if isempty(D)
+        logFcn(sprintf("No ePsych folder for %s: %s", subjID, fullfile(opts.EpsychRoot, subjID)));
+    else
+        logFcn(sprintf("No ePsych folder for %s: reading the %d file(s) named %s_*.mat in %s", ...
+            subjID, numel(D), subjID, eDir));
+    end
 else
     D = dir(eDir);
-    for k = 1:numel(D)
-        name = D(k).name;
-        if any(strcmp(name, {'.', '..'})); continue; end
-        path = string(fullfile(eDir, name));   % spelled from the root as given
-        tok = regexp(name, epsychExpr, 'tokens', 'once');
-        if isempty(tok)
-            skip(path, "name is not " + subjID + "_yyMMddTHHmmss.mat");
-        elseif D(k).isdir
-            skip(path, "a folder, not an ePsych .mat file");
+end
+for k = 1:numel(D)
+    name = D(k).name;
+    if any(strcmp(name, {'.', '..'})); continue; end
+    path = string(fullfile(eDir, name));   % spelled from the root as given
+    tok = regexp(name, epsychExpr, 'tokens', 'once');
+    if D(k).isdir
+        skip(path, "a folder, not an ePsych .mat file");
+    elseif ~isempty(tok)
+        t = nameTime(tok);
+        if isnat(t)
+            skip(path, "the name holds an invalid date or time");
         else
-            t = nameTime(tok);
-            if isnat(t)
-                skip(path, "the name holds an invalid date or time");
-            else
-                eFile(end+1, 1) = path; %#ok<AGROW>
-                eTime(end+1, 1) = t;    %#ok<AGROW>
-            end
+            eFile(end+1, 1) = path; %#ok<AGROW>
+            eTime(end+1, 1) = t;    %#ok<AGROW>
+            eTrials(end+1, 1) = NaN; %#ok<AGROW>   % read for the listed rows only
+        end
+    elseif ~endsWith(name, '.mat', 'IgnoreCase', true)
+        skip(path, "not an ePsych .mat file");
+    elseif datetime(D(k).datenum, 'ConvertFrom', 'datenum') < lo
+        continue   % last written before the range: started before it
+    else
+        stopIfCanceled(opts);
+        [t, n, why] = sessionStart(path, subjID);
+        if why ~= ""
+            skip(path, why);
+        else
+            eFile(end+1, 1) = path; %#ok<AGROW>
+            eTime(end+1, 1) = t;    %#ok<AGROW>
+            eTrials(end+1, 1) = n;  %#ok<AGROW>
         end
     end
 end
@@ -259,11 +309,9 @@ for root = opts.RecordingRoots
 end
 
 % --- pair within a padded window so edge sessions pair consistently ------------
-pad = opts.MaxLeadTime + opts.MaxLagTime;
-lo = day0 - pad; hi = day1 + days(1) + pad;
 keepE = eTime >= lo & eTime < hi;
 keepI = iTime >= lo & iTime < hi;
-eFile = eFile(keepE); eTime = eTime(keepE);
+eFile = eFile(keepE); eTime = eTime(keepE); eTrials = eTrials(keepE);
 iDir = iDir(keepI); iTime = iTime(keepI);
 
 % --- recording durations: a recording shorter than the minimum is not paired -------
@@ -331,6 +379,11 @@ end
 % --- trial count, for the listed rows only ------------------------------------------
 for k = 1:height(T)
     if T.EpsychFile(k) ~= ""
+        known = eTrials(eFile == T.EpsychFile(k));
+        if ~isempty(known) && ~isnan(known(1))   % read already, for its start time
+            T.EpsychTrials(k) = known(1);
+            continue
+        end
         stopIfCanceled(opts);
         [T.EpsychTrials(k), msg] = epsychTrials(T.EpsychFile(k));
         if msg ~= ""; logFcn(sprintf("Could not read the ePsych file %s: %s", T.EpsychFile(k), msg)); end
@@ -354,6 +407,22 @@ bad = spec(contains(spec, ["\", "/", ":", """", "<", ">", "|"]) | ismember(spec,
 if ~isempty(bad)
     error('findCopySessions:BadSubject', 'Not a subject ID or pattern: %s', bad(1));
 end
+end
+
+
+function patterns = withProjectPattern(project, patterns, logFcn)
+%withProjectPattern  PATTERNS with the project's name pattern first (each once);
+%   a project pattern that cannot give a subject and a start time is logged
+%   and left out, so it never stops the search.
+if project == ""
+    return
+end
+id = EphysDataset.nameIdentity("", project);
+if id.reason == "pattern"
+    logFcn("Recording folders are not matched with the project's name pattern: " + id.message);
+    return
+end
+patterns = unique([project, patterns], 'stable');
 end
 
 
@@ -465,6 +534,35 @@ try
     d = seconds(r.Duration);
 catch ME
     msg = string(ME.message);
+end
+end
+
+
+function [t, n, why] = sessionStart(file, subjID)
+%sessionStart  Start time and trials of an ePsych session FILE of SUBJID, read
+%   from the file (epsychSessionMeta); WHY says why it cannot be used.
+t = NaT; n = NaN; why = "";
+w = warning('off', 'epsychSessionMeta:BadStartTime');
+restore = onCleanup(@() warning(w));
+try
+    meta = epsychSessionMeta(file);
+catch ME
+    if ME.identifier == "readEpsychSession:NotEpsych"
+        why = "not an ePsych session file (it needs the variables Data and Info)";
+    else
+        why = "cannot read the file: " + string(ME.message);
+    end
+    return
+end
+if meta.subject ~= "" && ~strcmpi(meta.subject, subjID)
+    why = "the session is of " + meta.subject + ", not " + subjID;
+elseif isnat(meta.startTime)
+    why = "neither the name (" + subjID + "_yyMMddTHHmmss.mat) nor the file (Info.StartTime) gives the start time";
+else
+    t = meta.startTime;
+    t.TimeZone = '';   % local clock time, as the recordings' names give
+    t.Format = 'default';
+    n = meta.nTrials;
 end
 end
 

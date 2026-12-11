@@ -15,8 +15,9 @@ function hk = drawSpectrogramPanel(ax, P, look)
 %   drawn: colorLimits), else the 1st to 99th percentile
 %   (chronuxAutoLimits; symmetric when signed). Style.ShowZeroLine draws
 %   the event's line; a color bar (role "colorbar") names the units,
-%   inside the axes at their right edge when another time panel shares the
-%   column (so the time axes line up, as a heat map's). With several groups
+%   placed by options.colorbar (placeColorbar: "auto" inside the axes at
+%   their right edge when another time panel shares the column, so the
+%   time axes line up, as a heat map's). With several groups
 %   the title names the group and its epochs. The events layers drawn as
 %   marks become latency lines of the group and a rug (figEventMarks).
 %   options.stack "groups" draws every trial group instead, an image row
@@ -128,9 +129,7 @@ elseif numel(R.f) > 1 && ~stacked
 end
 cb = tagPart(colorbar(ax), "colorbar");
 cb.Label.String = units;
-if look.panel.sharesTime && inTimeColumn(look)
-    cb.Location = 'east';   % beside the axes it would narrow them, out of line with the time panels above and below
-end
+placeColorbar(cb, look);   % inside when another time panel shares the column (options.colorbar "auto")
 if nG > 1 && ~stacked
     title(ax, sprintf('%s (n = %d)', string(R.groups.label(g)), R.nTrials(1, g)), 'FontWeight', 'normal', 'Interpreter', 'none');
 end

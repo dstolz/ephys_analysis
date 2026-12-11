@@ -165,6 +165,7 @@ T.stack = o(["psth" "continuous" "heatmap" "tuning" "spectrum" "spectrogram" "co
     "panel has no groups over a shared axis to stack)");
 T.stackSpacing = T.stack;
 T.panelColormap = o("psth", "with Draw as: heat map");
+T.colorbarLoc = o(["psth" "heatmap" "spectrogram" "coherence" "itpc"], "on a PSTH with Draw as: heat map, on a coherence or phase coherence panel over time");
 T.param = o("tuning", "");
 T.rateDisplay = o("rate", "");
 T.waveLayout = o("waveforms", "");

@@ -354,6 +354,7 @@ end
 if isfield(op, 'yLim'); op.yLim = limits(E.yLim.Value); end
 if isfield(op, 'yLimMode'); op.yLimMode = string(E.yLimMode.Value); end
 if isfield(op, 'cLim'); op.cLim = colorLimitsText(E.cLim.Value); end
+if isfield(op, 'colorbar'); op.colorbar = string(E.colorbarLoc.Value); end
 if isfield(op, 'taperMode')   % a spectral panel's Chronux rows
     op.taperMode = string(E.spTaperMode.Value);
     op.TW = E.spTW.Value;

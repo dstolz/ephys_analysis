@@ -210,7 +210,8 @@ function [h, how] = renderFigure(F, spec, target, opts)
 %                     panel spec, group colors, batch range, the user's
 %                     remembered looks of its kind, whether another time
 %                     panel shares its column (inTimeColumn: a heat map's
-%                     color bar goes inside it then) and the place where a
+%                     color bar goes inside it then with options.colorbar
+%                     "auto") and the place where a
 %                     new drawing of it starts (its plot area before the
 %                     layout, from the rects: a panel moved or resized by
 %                     an edit that is not inPlace's is drawn again), while
@@ -1404,9 +1405,10 @@ K.ownTime = false(1, np);
 for k = 1:np
     kind = PlotAesthetics.emptyRules();
     if opts.UserAesthetics && isvarname(P(k).type); kind = PlotAesthetics.userRules(P(k).type, opts.UserRules); end
-    column = false;   % (drawHeatmapPanel, drawPsthPanel's heat map, drawSpectrogramPanel: a color bar inside)
+    column = false;   % (placeColorbar's "auto": the color bar inside when another time panel shares the column)
     heat = P(k).type == "psth" && isfield(P(k).options, 'display') && string(P(k).options.display) == "heatmap";
-    if P(k).sharesTime && (ismember(P(k).type, ["heatmap" "spectrogram"]) || heat)
+    fixedBar = isfield(P(k).options, 'colorbar') && ismember(string(P(k).options.colorbar), ["inside" "outside"]);
+    if P(k).sharesTime && (ismember(P(k).type, ["heatmap" "spectrogram" "itpc"]) || heat) && ~fixedBar
         column = inTimeColumn(struct('spec', spec, 'panel', P(k)));
     end
     K.panels{k} = struct('P', F.panels(k), 'p', rmfield(P(k), 'rect'), 'colors', colorsOf{k}, 'isTime', isTime(k), ...

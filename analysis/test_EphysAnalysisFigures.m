@@ -749,7 +749,7 @@ if S.sec("1", "config: defaults and the tables")
     Oit = T.DefaultOptions{T.Type == "itpc"};
     Lit = layerOf("itpc");
     check(isequal(string(fieldnames(Oit)).', ["filter" "taperMode" "TW" "K" "W" "p" "pad" "fpass" "err" "errP" "band" "detrend" ...
-            "overTime" "movingwin" "freqScale" "yLimMode" "yLim" "cLim" "group" "stack" "stackSpacing"]) ...
+            "overTime" "movingwin" "freqScale" "yLimMode" "yLim" "cLim" "colorbar" "group" "stack" "stackSpacing"]) ...
         && Oit.TW == 2 && Oit.K == 3 && isequal(Oit.fpass, [2 100]) && Oit.err == "jackknife" && Oit.errP == 0.05 && ~Oit.overTime ...
         && isequal(Oit.movingwin, cxs.movingwin) && Oit.freqScale == "linear" && ~isfield(Oit, 'timeBase') && ~isfield(Oit, 'spikeFs') ...
         && isequal(cfo("itpc"), ["stack" "stackSpacing" "yLimMode" "filter"]) && isequal(EphysAnalysisConfig.stackModes("itpc"), ["off" "groups"]) ...
@@ -2004,6 +2004,10 @@ if S.sec("6", "config: validate")
     b8 = b; b8.Figures(1).panels(1).overlays = o4; b8.Figures(1).panels(2).overlays = o4;
     check(has(b8, "figure_1.psth_1.overlays(1).name", "warning") && ~has(b8, "figure_1.raster_1.overlays(1).name", "warning"), ...
         'two panels'' overlays of one name warn (one aesthetics rule on the name reaches both)');
+    bCo = b; bCo.Figures(1).panels(2).options.colorbar = "outside";
+    bCx = b; bCx.Figures(1).panels(2).options.colorbar = "left";
+    check(~has(bCo, "figure_1.psth_1.options.colorbar", "error") && has(bCx, "figure_1.psth_1.options.colorbar", "error"), ...
+        'a PSTH''s colorbar: auto, inside or outside; anything else is an error');
     bR = base; kR = find([bR.Figures(1).panels.type] == "raster", 1);
     bRg = bR; bRg.Figures(1).panels(kR).options.tickColor = "groups";
     bRb = bR; bRb.Figures(1).panels(kR).options.tickColor = "";
@@ -5043,6 +5047,27 @@ if S.sec("8", "render: renderFigure, its layout, the draw functions")
     check(howH1 == "drawn" && DH.axes(1) ~= DH0.axes(2) && locH0 == "east" && locH == "eastoutside" && sameH1, ...
         sprintf(['Reuse with a heat map left alone in its column: drawn again, its color bar now %s (%s with the raster), ' ...
         'the drawing a whole one''s (%s)'], locH, locH0, whyH1));
+    sOut = sHm;   % options.colorbar "outside" under the raster: the bar outside, the raster narrowed with the heat map
+    sOut.panels(2).options.colorbar = "outside";
+    [~, howO2] = renderFigure(F1, sOut, pA, Reuse=true);
+    DO2 = getappdata(pA, 'FigureDrawing');
+    renderFigure(F1, sOut, pB);
+    drawnow;
+    [sameO2, whyO2] = sameDrawing(pA, pB);
+    locO2 = "none";
+    if ~isempty(DO2.axes(2).Colorbar); locO2 = string(DO2.axes(2).Colorbar.Location); end
+    pr = getpixelposition(DO2.axes(1));
+    ph = getpixelposition(DO2.axes(2));
+    check(howO2 == "drawn" && locO2 == "eastoutside" && abs((pr(1) + pr(3)) - (ph(1) + ph(3))) <= 1 && abs(pr(1) - ph(1)) <= 1 && sameO2, ...
+        sprintf(['colorbar "outside" with the raster in its column: the bar %s, the raster''s plot [%g %g] and the heat map''s ' ...
+        '[%g %g] (px, left and right) in line, the drawing a whole one''s (%s)'], locO2, pr(1), pr(1) + pr(3), ph(1), ph(1) + ph(3), whyO2));
+    sIn = sHm1;   % options.colorbar "inside" alone in its column: inside all the same
+    sIn.panels(1).options.colorbar = "inside";
+    renderFigure(F1h, sIn, pB);
+    cbI2 = findall(pB, 'Type', 'colorbar');
+    locI2 = "none";
+    if isscalar(cbI2); locI2 = string(cbI2.Location); end
+    check(locI2 == "east", sprintf('colorbar "inside" alone in its column: the bar %s (inside all the same)', locI2));
     % KeptOnly: nothing done when a panel must be drawn; "kept" when none must
     renderFigure(F3, s3, pA, Reuse=true);
     DK0 = getappdata(pA, 'FigureDrawing');

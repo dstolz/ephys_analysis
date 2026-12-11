@@ -10,9 +10,10 @@ function hk = drawHeatmapPanel(ax, P, look)
 %   drawn by renderHeatmap into AX (Order = options.order, Style.CLim =
 %   options.cLim, fixed or from the data: colorLimits): an image of the
 %   rows by time, titled with the group and
-%   its epochs, with its color bar. A panel that shares the figure's time
-%   axis with other time panels in its column keeps the color bar inside
-%   the axes, at their right edge, so its time axis lines up with theirs.
+%   its epochs, with its color bar, placed by options.colorbar
+%   (placeColorbar: "auto" keeps it inside the axes, at their right edge,
+%   when other time panels share its column, so its time axis lines up
+%   with theirs; "inside"; "outside").
 %   The events
 %   layers drawn as marks become latency lines of the drawn group and a
 %   rug (figEventMarks, in the marks' colors). Skipped layers are noted
@@ -81,9 +82,7 @@ end
 ax = h.axes(1);
 hk.axes = ax;
 tagPart(ax, "axes", "", look.panelId);
-if look.panel.sharesTime && inTimeColumn(look) && ~isempty(h.colorbar) && isgraphics(h.colorbar)
-    h.colorbar.Location = 'east';   % beside the axes it would narrow them, out of line with the time panels above and below
-end
+placeColorbar(h.colorbar, look);   % inside when another time panel shares the column (options.colorbar "auto")
 if numel(look.W) == 2 && look.W(2) > look.W(1); xlim(ax, look.W); end
 [hm, lm] = figEventMarks(ax, P, look, g, "mark");
 for m = 1:numel(hm)
@@ -150,9 +149,7 @@ xlim(ax, W);
 ylim(ax, [0.5 max(1, nE) + 0.5]);
 cb = colorbar(ax);
 cb.Label.String = R.units;
-if look.panel.sharesTime && inTimeColumn(look)
-    cb.Location = 'east';   % beside the axes it would narrow them, out of line with the time panels above and below
-end
+placeColorbar(cb, look);   % inside when another time panel shares the column (options.colorbar "auto")
 title(ax, sprintf('%s (%d epochs)', P.layers(j).name, nE), 'FontWeight', 'normal', 'Interpreter', 'none');
 [hm, lm] = figEventMarks(ax, P, look, 1:max(1, nG), "mark");
 for m = 1:numel(hm)

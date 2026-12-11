@@ -5,10 +5,10 @@ function tf = inTimeColumn(look)
 %   time axis (panelTypes: SharesTime) lies in its column, apart or not
 %   (figureNeighbors' inColumn: their rects share at least half the
 %   narrower one's width). A panel drawing a color bar then keeps it inside
-%   its axes (Location "east"), so its time axis lines up with theirs
-%   (drawHeatmapPanel, drawPsthPanel, drawSpectrogramPanel).
+%   its axes (Location "east") when its options.colorbar is "auto", so its
+%   time axis lines up with theirs (placeColorbar).
 %
-%   See also drawHeatmapPanel, drawPsthPanel, drawSpectrogramPanel, renderFigure.
+%   See also placeColorbar, drawHeatmapPanel, drawPsthPanel, drawSpectrogramPanel, renderFigure.
 PT = EphysAnalysisConfig.panelTypes();
 P = look.spec.panels;
 tf = false;

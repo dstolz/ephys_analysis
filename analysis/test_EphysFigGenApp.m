@@ -3672,17 +3672,24 @@ if S.sec("5d.psth", "a PSTH's Stack row, auROC rows, Display and Y limits mode; 
     % a PSTH's Display: a heat map shows its colormap and color limits, hides the trace rows; back to trace
     FE.psthDisplay.Value = "heatmap";
     app.onConfigChanged("figure");
-    heatShown = shown(FE.panelColormap) && shown(FE.cLim) && shown(FE.normalize) && ~shown(FE.histStyle) ...
+    heatShown = shown(FE.panelColormap) && shown(FE.cLim) && shown(FE.colorbarLoc) && shown(FE.normalize) && ~shown(FE.histStyle) ...
         && ~shown(FE.fill) && ~shown(FE.stack) && ~shown(FE.yLim);
     FE.panelColormap.Value = "hot";
     FE.cLim.Value = '0 30';
+    FE.colorbarLoc.Value = "outside";
     app.onConfigChanged("figure");
     app.refreshFigurePreview(Force=true);
     oH = app.Config.Figures(1).panels(2).options;
     imH = findall(app.FigurePreviewPanel, 'Type', 'image');
-    check(heatShown && oH.display == "heatmap" && oH.colormap == "hot" && isequal(oH.cLim, [0 30]) && app.FigurePreviewState == "drawn" ...
-        && isscalar(imH) && isequal(clim(ancestor(imH, 'axes')), [0 30]), ...
-        'a PSTH''s Draw as "heat map": Colormap and Color limits shown (Trace, Fill, Stack, Y limits hidden), reaching the options and the preview''s image');
+    locHm = "none";
+    if isscalar(imH)
+        axHm = ancestor(imH, 'axes');
+        if ~isempty(axHm.Colorbar); locHm = string(axHm.Colorbar.Location); end
+    end
+    check(heatShown && oH.display == "heatmap" && oH.colormap == "hot" && isequal(oH.cLim, [0 30]) && oH.colorbar == "outside" && app.FigurePreviewState == "drawn" ...
+        && isscalar(imH) && isequal(clim(ancestor(imH, 'axes')), [0 30]) ...
+        && locHm == "eastoutside", ...
+        'a PSTH''s Draw as "heat map": Colormap, Color limits and Color bar shown (Trace, Fill, Stack, Y limits hidden), reaching the options and the preview''s image');
     FE.cLim.Value = '0 50% OF MAX';
     app.onConfigChanged("figure");
     app.refreshFigurePreview(Force=true);
@@ -3694,12 +3701,13 @@ if S.sec("5d.psth", "a PSTH's Stack row, auROC rows, Display and Y limits mode; 
         'Color limits typed as text naming the data ("0 50% OF MAX"): kept tidied ("0 50%max"), the preview''s scale from the unit''s rows');
     FE.psthDisplay.Value = "trace";
     FE.panelColormap.Value = "auto";
+    FE.colorbarLoc.Value = "auto";
     FE.cLim.Value = '';
     app.onConfigChanged("figure");
     app.refreshFigurePreview(Force=true);
     oT = app.Config.Figures(1).panels(2).options;
     check(oT.display == "trace" && oT.colormap == "" && isempty(oT.cLim) && shown(FE.histStyle) && shown(FE.stack) && shown(FE.yLim) ...
-        && ~shown(FE.panelColormap) && ~shown(FE.cLim) && isempty(findall(app.FigurePreviewPanel, 'Type', 'image')) ...
+        && ~shown(FE.panelColormap) && ~shown(FE.cLim) && ~shown(FE.colorbarLoc) && oT.colorbar == "auto" && isempty(findall(app.FigurePreviewPanel, 'Type', 'image')) ...
         && app.FigurePreviewState == "drawn", 'back to Display "trace": the trace rows again, the colormap "auto" stored as "", no image');
     % the Y limits row: the mode drop-down, its lo-hi field only for Fixed
     yOff = FE.yLim.Enable == "off" && string(FE.yLimMode.Value) == "auto" && isequal(string(FE.yLimMode.ItemsData), EphysAnalysisConfig.YLimModes);

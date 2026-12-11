@@ -35,7 +35,8 @@ function hk = drawCoherencePanel(ax, P, look)
 %   of the first pair's coherence over time and frequency for the trial
 %   group options.group, 0 to 1 (options.cLim: fixed, or ends from the
 %   coherence drawn, colorLimits) in the heat colormap, with
-%   a color bar ("Coherence") and the event's line; on the epochs it
+%   a color bar ("Coherence"; placed by options.colorbar: placeColorbar,
+%   "auto" inside the axes when it shares the time axis) and the event's line; on the epochs it
 %   shares the figure's time axis (renderFigure), on the range time base
 %   its x is the recording's time. With options.stack "groups" every group
 %   is an image row of its own (drawImageStack: the first on top, its
@@ -280,9 +281,7 @@ end
 if ~R.aligned; xlabel(ax, "Time (s)"); end   % the recording's clock (an aligned one: renderFigure's time axis)
 cb = tagPart(colorbar(ax), "colorbar");
 cb.Label.String = "Coherence";
-if look.panel.sharesTime
-    cb.Location = 'east';   % inside, so its time axis lines up with the other time panels'
-end
+placeColorbar(cb, look, look.panel.sharesTime);   % "auto": inside whenever it shares the time axis, so its time axis lines up
 ttl = name;
 if nG > 1 && ~stacked; ttl = name + " · " + string(R.groups.label(g)); end
 title(ax, ttl, 'FontWeight', 'normal', 'Interpreter', 'none');

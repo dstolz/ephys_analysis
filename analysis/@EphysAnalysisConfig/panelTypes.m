@@ -97,8 +97,14 @@ function T = panelTypes()
 %   trial group, the first on top, colored on that item's own range
 %   (cLim, else its rows' range; an auROC: 0 to 1) in colormap ("" = the
 %   design's heat colormap); histStyle, fill, fillAlpha, stack,
-%   stackSpacing and yLim are not used then. A rate panel shows each epoch window's rate per
-%   trial group (firingRate), a tuning panel the rate against a trial
+%   stackSpacing and yLim are not used then.
+%   A heat map, a PSTH drawn as one, a spectrogram, and a coherence or ITPC
+%   panel over time place their color bar by options.colorbar
+%   (placeColorbar): "auto" inside the axes when another time panel shares
+%   the column (a coherogram: whenever it shares the time axis), "inside",
+%   or "outside" on the right, where the panels whose edges line up with
+%   it move in with it, so the time axes still line up. A rate panel shows each epoch
+%   window's rate per trial group (firingRate), a tuning panel the rate against a trial
 %   parameter (tuningCurve: param, "" = the figure's first groupBy
 %   parameter, else the trials' first numeric one; seriesParam, "" = one
 %   curve). Their baseline Modes are firingRate's: none, subtract, ratio,
@@ -311,6 +317,7 @@ opts.psth = struct( ...
     'yLim',          [], ...            % yLimMode "fixed": [lo hi]
     'colormap',      "", ...            % display "heatmap": "" (the design's heat colormap, Style.HeatColormap) | a colormap function
     'cLim',          [], ...            % display "heatmap": [] = the unit's own range (auROC: [0 1]), else [lo hi] or text ("0 max": colorLimits)
+    'colorbar',      "auto", ...        % display "heatmap": where its color bar goes, "auto" | "inside" | "outside" (placeColorbar)
     'waveform',      waveform);
 opts.continuous = struct( ...
     'filter',     signalFilter, ...     % its signal layers (LFP, MUA, SPIKE, AUX, CSD) filtered over the whole recording before the epochs are cut (SignalFilter; enabled false = none)
@@ -342,6 +349,7 @@ opts.heatmap = struct( ...
     'stack',         "off", ...         % rows "items": "off" (one group) | "groups" (a block of rows per trial group, the first on top)
     'stackSpacing',  1.1, ...           % stack: the block step, x the block's height (an image never overlaps: below 1 counts as 1)
     'cLim',          [], ...
+    'colorbar',      "auto", ...        % where its color bar goes: "auto" (inside when another time panel shares its column) | "inside" | "outside" (placeColorbar)
     'maskAfterStop', false);
 opts.waveforms = struct( ...
     'layout',   "grid", ...             % "grid" (the unit's waveform, or several overlaid) | "probe" (every unit at its place on the probe)
@@ -425,6 +433,7 @@ opts.spectrogram = struct( ...
     'movingwin',  [0.5 0.05], ...       % [window step] s
     'baseline',   struct('Mode', "none", 'Window', [-0.5 0]), ...   % Mode "none" | "db" | "percent" | "zscore" | "ratio" against Window
     'cLim',       [], ...
+    'colorbar',   "auto", ...           % as a heat map's (placeColorbar)
     'group',      1, ...                % the trial group drawn (not with stack "groups")
     'stack',      "off", ...            % "off" (one group) | "groups" (an image row per trial group, the first on top, on one time axis)
     'stackSpacing', 1.1);               % stack: the block step, x the block's height (below 1 counts as 1)
@@ -452,6 +461,7 @@ opts.coherence = struct( ...
     'yLimMode',   "auto", ...  % as a PSTH's (EphysAnalysisConfig.YLimModes)
     'yLim',       [], ...               % [] = [0 1]
     'cLim',       [], ...               % over time: [] = [0 1]
+    'colorbar',   "auto", ...           % over time: as a heat map's (a coherogram's "auto": inside whenever it shares the time axis; placeColorbar)
     'group',      1, ...                % over time: the trial group drawn (not with stack "groups")
     'stack',      "off", ...            % "off" (the groups overlaid; over time one group) | "groups" (a row per trial group, the first on top)
     'stackSpacing', 1.1);               % stack: the row step, x the row height (an image's: below 1 counts as 1)
@@ -474,6 +484,7 @@ opts.itpc = struct( ...
     'yLimMode',   "auto", ...  % as a PSTH's (EphysAnalysisConfig.YLimModes); "auto": 0 to 1
     'yLim',       [], ...
     'cLim',       [], ...               % over time: [] = [0 1]
+    'colorbar',   "auto", ...           % over time: as a heat map's (placeColorbar)
     'group',      1, ...                % over time: the trial group drawn (not with stack "groups")
     'stack',      "off", ...            % "off" (the groups overlaid; over time one group) | "groups" (a row per trial group, the first on top)
     'stackSpacing', 1.1);               % stack: the row step, x the row height (an image's: below 1 counts as 1)

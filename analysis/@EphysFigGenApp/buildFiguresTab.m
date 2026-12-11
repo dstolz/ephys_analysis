@@ -1737,7 +1737,7 @@ sec(end+1) = Sd;
 % axis, the y limits and the color scale
 Sx = formSection(eg, 21, "axes", "Axes", Color=tint("axes"), Icon="axes");
 E.axesApplyAll = applyAllButton(obj, Sx, "axes", "Copy this panel's X axis and Y axis sides to every other panel (not their " + ...
-    "label texts), and its Y limits mode, Y limits, Colormap, Color limits and Frequency axis to the panels that have them.");
+    "label texts), and its Y limits mode, Y limits, Colormap, Color limits, Color bar and Frequency axis to the panels that have them.");
 [Sx, r] = formRow(Sx, "panelBox", "Axes box:");
 E.panelBox = uidropdown(Sx.Body, "Items", ["auto (the design's)" "on" "off"], "ItemsData", ["auto" "on" "off"], ...
     "ValueChangedFcn", changed, "Tooltip", "The frame around the panel's axes. auto: the design's (and the looks remembered for " + ...
@@ -1806,6 +1806,13 @@ E.cLim = uieditfield(Sx.Body, "text", "Placeholder", "automatic, or lo hi (0 max
     "Tooltip", "This panel's color scale: low then high. Each end is a number, or min or max (the smallest or " + ...
     "largest value drawn), or a percentage of either: 0 max, min 0.5, min 80%max, -max max. Blank: automatic.");
 place(E.cLim, r, 2);
+[Sx, r] = formRow(Sx, "colorbarLoc", "Color bar:");
+E.colorbarLoc = uidropdown(Sx.Body, "Items", ["auto" "inside the axes" "outside, on the right"], ...
+    "ItemsData", ["auto" "inside" "outside"], "Value", "auto", "ValueChangedFcn", changed, "Tooltip", "Where the color " + ...
+    "bar goes. auto: inside the axes, at their right edge, when another time panel shares this panel's column (so " + ...
+    "the time axes line up), else outside. Outside: on the right of the axes; the panels lined up with this one " + ...
+    "narrow with it, so their time axes still line up.");
+place(E.colorbarLoc, r, 2);
 sec(end+1) = Sx;
 
 % the selected panel's unit waveform: its own section, for every type whose layers may be spikes (waveformSection)
@@ -2572,7 +2579,7 @@ T = {
     "display"   ["orientation" "columns" "align" "valign" "unitLabels" "waveColor" "waveform"]
     "display"   ["view" "crhScale" "showSig" "contour" "stats"]   % an STRF panel's
     "axes"      ["xSide" "ySide"]
-    "axes"      ["yLim" "yLimMode" "cLim" "colormap" "xLim" "xScale" "yScale" "freqScale"]
+    "axes"      ["yLim" "yLimMode" "cLim" "colorbar" "colormap" "xLim" "xScale" "yScale" "freqScale"]
     };
 f = unique([T{[T{:, 1}] == section, 2}], 'stable');
 end

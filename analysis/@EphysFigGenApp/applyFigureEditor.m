@@ -329,6 +329,7 @@ end
 if isfield(op, 'yLim'); E.yLim.Value = listText(op.yLim); end
 if isfield(op, 'yLimMode'); E.yLimMode.Value = char(pickFrom(op.yLimMode, EphysAnalysisConfig.YLimModes, "auto")); end
 if isfield(op, 'cLim'); E.cLim.Value = listText(op.cLim); end
+if isfield(op, 'colorbar'); E.colorbarLoc.Value = char(pickFrom(op.colorbar, string(E.colorbarLoc.ItemsData), "auto")); end
 if isfield(op, 'waveform')
     wv = op.waveform;
     fallback = ch.WaveModes(1);

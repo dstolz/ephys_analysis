@@ -25,8 +25,8 @@ function hk = drawItpcPanel(ax, P, look)
 %       the figure's time axis) and frequency (y) for the trial group
 %       options.group, 0 to 1 (options.cLim: fixed, or ends from the ITPC
 %       drawn, colorLimits) in the design's heat colormap,
-%       with a color bar ("ITPC"; inside the axes at their right edge when
-%       another time panel shares the column) and the event's line
+%       with a color bar ("ITPC"; placed by options.colorbar: placeColorbar,
+%       "auto" inside the axes when another time panel shares the column) and the event's line
 %       (Style.ShowZeroLine); options.stack "groups" draws every group as
 %       an image row (drawImageStack: the first on top, its color strip at
 %       the left, one color scale and color bar), the groups offered to the
@@ -227,9 +227,7 @@ elseif ~stacked && numel(fIn) > 1
 end
 cb = tagPart(colorbar(ax), "colorbar");
 cb.Label.String = "ITPC";
-if look.panel.sharesTime && inTimeColumn(look)
-    cb.Location = 'east';   % beside the axes it would narrow them, out of line with the time panels above and below
-end
+placeColorbar(cb, look);   % inside when another time panel shares the column (options.colorbar "auto")
 ttl = name;
 if nG > 1 && ~stacked; ttl = sprintf('%s · %s (n = %d)', name, string(R.groups.label(g)), R.nTrials(1, g)); end
 title(ax, ttl, 'FontWeight', 'normal', 'Interpreter', 'none');

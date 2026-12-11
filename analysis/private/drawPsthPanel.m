@@ -40,8 +40,8 @@ function hk = drawPsthPanel(ax, P, look)
 %   (options.cLim, else its rows' min to max; an auROC 0 to 1), never
 %   across units, in options.colormap ("" = the design's heat colormap,
 %   Style.HeatColormap, as a heat map panel's); role "image", the color bar
-%   "colorbar" (in R.units; inside the axes when the panel shares a column
-%   with other time panels: inTimeColumn), y label the rows' parameters
+%   "colorbar" (in R.units; placed by options.colorbar: placeColorbar, "auto" inside
+%   the axes when the panel shares a column with other time panels), y label the rows' parameters
 %   (rowLabels). The zero line and stop latencies are drawn over it, an
 %   auROC's modulation window as a bar along its top; histStyle, fill,
 %   fillAlpha, stack, stackSpacing and yLim are not used, nor a merged
@@ -394,9 +394,9 @@ function yName = drawHeat(ax, d, layerName, look, o, style, cnt)
 %   else the range of this item's rows (an auROC: 0 to 1), never another
 %   unit's; the colormap is heatColormap's. The rows are
 %   labeled with the groups' values on the y axis (rowLabels; YNAME: their
-%   parameters); a color bar in the rows' unit (d.units) is the scale, kept
-%   inside the axes when the panel shares a column with other time panels
-%   (inTimeColumn). Over the image: the zero line, each group's mean stop
+%   parameters); a color bar in the rows' unit (d.units) is the scale, placed by
+%   options.colorbar (placeColorbar: "auto" inside the axes when the panel
+%   shares a column with other time panels). Over the image: the zero line, each group's mean stop
 %   latency in its row and, for an auROC with a cutoff and its marks on, a
 %   bar along the top over the modulation window (a line: an xregion is
 %   drawn behind an image). CNT (trialCount): "text" writes each row's
@@ -455,9 +455,7 @@ if nG <= 40
 end
 cb = tagPart(colorbar(ax), "colorbar");
 cb.Label.String = d.units;
-if look.panel.sharesTime && inTimeColumn(look)
-    cb.Location = 'east';   % beside the axes it would narrow them, out of line with the time panels above and below
-end
+placeColorbar(cb, look);   % inside when another time panel shares the column (options.colorbar "auto")
 end
 
 

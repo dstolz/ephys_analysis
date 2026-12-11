@@ -609,6 +609,21 @@ at its automatic scale. The renderers take the same text in `Style.CLim`
 values, auto)` resolves one for any image. Validate: `[]`, an ascending pair,
 or text of two ends of these kinds.
 
+### Color bar
+
+A panel drawn as an image over time (a PSTH drawn as a heat map, a heat map,
+a spectrogram, and a coherence or phase coherence panel over time) takes
+`options.colorbar`, where its color bar goes:
+
+| `colorbar` | Color bar |
+| --- | --- |
+| `"auto"` (default) | inside the axes, at their right edge, when another time panel shares the panel's column (so the plot keeps the full width and its time axis lines up with theirs), else outside on the right. A coherogram's: inside whenever it shares the figure's time axis |
+| `"inside"` | inside the axes, at their right edge |
+| `"outside"` | outside, on the right of the axes. The layout makes room for it, and the panels whose edges line up with this one move in with it, so a time stack's time axes still line up |
+
+It is the drawing's alone: changing it computes nothing again. Validate:
+`"auto"`, `"inside"` or `"outside"`.
+
 ### auROC
 
 `baseline.Mode "auroc"` (a PSTH panel, a heat map of spikes) draws, instead of a
@@ -1860,6 +1875,7 @@ refuses.
 | `coherence` | `showPhase` | `true` | the phase strip under the magnitude (not over time) |
 | `spectrum`, `coherence` | `yLimMode`, `yLim` | `"auto"`, `[]` | the power or coherence axis ([Y limits](#y-limits)); a coherence's automatic axis is `[0 1]` |
 | `spectrogram`, `coherence` | `cLim` | `[]` | the color scale; a coherogram `[]` = `[0 1]` |
+| `spectrogram`, `coherence` | `colorbar` | `"auto"` | where the color bar goes (a coherence: with `overTime`; [Color bar](#color-bar)) |
 | `spectrogram`, `coherence` | `group` | 1 | the trial group drawn (a coherence: with `overTime`); not used in a stack |
 | all three | `stack`, `stackSpacing` | `"off"`, 1.1 | `"groups"`: a row per trial group, the first on top: line rows for a spectrum or coherence, image rows for a spectrogram or coherogram ([Stacks](#stacks)) |
 
@@ -1936,6 +1952,7 @@ and 1). Over time there is no band or line.
 | `freqScale` | `"linear"` | the frequency axis, `"linear"` or `"log"` (by frequency a log x axis; over time the image on rows evenly spaced in log10 Hz, as a spectrogram's). The drawing's alone |
 | `yLimMode`, `yLim` | `"auto"`, `[]` | the ITPC axis by frequency ([Y limits](#y-limits)); automatic: `[0 1]` |
 | `cLim` | `[]` | over time: the color scale, `[]` = `[0 1]` |
+| `colorbar` | `"auto"` | over time: where the color bar goes ([Color bar](#color-bar)) |
 | `group` | 1 | over time: the trial group drawn; not used in a stack |
 | `stack`, `stackSpacing` | `"off"`, 1.1 | `"groups"`: a row per trial group, the first on top: line rows by frequency, image rows over time ([Stacks](#stacks)) |
 | `filter` | off | the [signal filter](#filtered-signals) its layer is read through |
@@ -2554,6 +2571,7 @@ them across types ([Copying options between panels](#copying-options-between-pan
 | `psth` | `yLimMode`, `yLim` | `"auto"`, `[]` | the rate axis ([Y limits](#y-limits): auto, rows, batch or fixed at `yLim`); in a stack the rows' scale; not used by a heat map |
 | `psth` | `colormap` | `""` | `display "heatmap"`: `""` is the style's `HeatColormap`, else the design's heat colormap (an auROC: its diverging one); or a colormap function (`"turbo"`, `"hot"`, `"blueWhiteRed"`). A name that is no function is a validation warning and takes the default |
 | `psth` | `cLim` | `[]` | `display "heatmap"`: the color limits; `[]` = the drawn item's own range (an auROC: 0 to 1) |
+| `psth` | `colorbar` | `"auto"` | `display "heatmap"`: where the color bar goes, `"auto"`, `"inside"` or `"outside"` ([Color bar](#color-bar)) |
 | `psth` | `waveform` | [Waveform](#unit-waveforms), `mode "off"` | the first unit's waveform in a box in the panel |
 | `continuous`, `heatmap`, `spectrum`, `spectrogram`, `coherence` | `filter` | off | the [filter](#filtered-signals) the panel's signal layers are read through, after `Source.SignalFilter`'s: each channel's whole recording filtered before the epochs are cut. A [shared option](#copying-options-between-panels) of these types; spike layers are not filtered |
 | `continuous` | `baseline` | `Mode "none"`, `Window [-0.2 0]` | `Mode` `"none"` or `"subtract"` (each epoch's mean over `Window`, per channel). The window must overlap the panel's window |
@@ -2576,6 +2594,7 @@ them across types ([Copying options between panels](#copying-options-between-pan
 | `heatmap` | `group` | 1 | rows `"items"`: the trial group drawn (clipped to the groups there are). Not used for `"trials"` or a stack |
 | `heatmap` | `stack`, `stackSpacing` | `"off"`, 1.1 | rows `"items"`: `"groups"` draws a block of rows per trial group, the first on top, on one color scale ([Stacks](#stacks)) |
 | `heatmap` | `cLim` | `[]` | the color scale |
+| `heatmap` | `colorbar` | `"auto"` | where the color bar goes ([Color bar](#color-bar)) |
 | `heatmap` | `maskAfterStop` | `false` | spike layers: as the PSTH's |
 | `waveforms` | `layout` | `"grid"` | `"grid"`: the observed unit's waveform, or the means of a fixed layer's units overlaid; `"probe"`: every unit of the first enabled layer at its place on the probe, a further layer's units framed in red (bind the first layer to fixed units: validate warns when it follows the observation, which draws one glyph). Several enabled layers are not a warning in the probe layout |
 | `waveforms` | `band` | `defaults("ErrorBand")` | the look of the means' bands (`waveform.band`), as the PSTH's |

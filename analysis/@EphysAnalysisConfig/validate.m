@@ -678,6 +678,9 @@ for k = 1:numel(obj.Figures)
             firstSignal = ismember(firstSrc, EphysAnalysisConfig.SignalSources);
         end
         if isfield(op, 'filter'); checkPanelFilter(op.filter, Lp(on), o0); end
+        if isfield(op, 'colorbar') && ~ismember(string(op.colorbar), ["auto" "inside" "outside"])
+            add("Figures", o0 + ".colorbar", "error", "A panel's color bar is auto (inside its axes when another time panel shares its column), inside or outside.");
+        end
         switch pj.type
             case "raster"
                 checkRasterSort(op, o0);

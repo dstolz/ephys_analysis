@@ -17,7 +17,10 @@ classdef LabCapture
     %   writes a bundle for it to the outbox (labclient.Outbox): the event, the files
     %   it read (inputs, with their ids when this computer knows them) and the
     %   files it wrote, each as storage root and path (labclient.Roots). Small files
-    %   are hashed at once, large ones out of process (labclient.Hasher). Nothing is
+    %   are hashed at once, large ones out of process (labclient.Hasher); a large
+    %   one written again at its place with the size it had is hashed at once
+    %   too, when the hash of the version before is known (hashRewritten), since
+    %   only its bytes say whether it is that file or one that replaces it. Nothing is
     %   sent from here, and nothing here ever stops a step: a failure is a
     %   warning (LabCapture:Failed).
     %
@@ -163,6 +166,7 @@ classdef LabCapture
             if on
                 items = LabCapture.locate(items, s);
                 items = LabCapture.hashSmall(items, s);
+                [items, known] = LabCapture.hashRewritten(items, known, s);
                 for j = 1:numel(items)
                     % rewritten with the same bytes: the same file, not a replacement
                     k = LabCapture.findKnown(known, items(j).path);
@@ -550,6 +554,7 @@ classdef LabCapture
             end
             items = LabCapture.locate(items, s);
             items = LabCapture.hashSmall(items, s);
+            [items, known] = LabCapture.hashRewritten(items, known, s);
             files = LabCapture.noKnown();
             keep = true(1, numel(items));
             id = LabBridge.newId();
@@ -1436,6 +1441,61 @@ classdef LabCapture
                 if strlength(items(k).sha256) == 64 || items(k).bytes > limit; continue; end
                 h = labclient.Hasher.hashNow(items(k));   % "" when it changed meanwhile: left to labclient.Hasher.work
                 items(k).sha256 = h;
+            end
+        end
+
+        function [items, known] = hashRewritten(items, known, s)
+            %hashRewritten  Hash here the large files written again at their place with the size they had.
+            %   A file a record names (KNOWN), written again: with the same
+            %   bytes it is that file and keeps its id, with other bytes it is
+            %   a new file that replaces it. Only the bytes say which, and a
+            %   file over the in-process limit is otherwise hashed later, out
+            %   of process, when the record is already made: it would be
+            %   recorded as a new file under a new id either way. The database
+            %   registers a file's bytes once, so for the same bytes it keeps
+            %   the first id and never has the new one, and every later record
+            %   that names the new one (a step that read the file, a file that
+            %   replaces it) names a file the database does not have.
+            %
+            %   So such a file (ITEMS(j).replaces set, larger than the limit,
+            %   the size of the version before) is hashed here, in MATLAB,
+            %   when the SHA-256 of the version before is known: from the
+            %   dataset's record, or from this computer's outbox, where the
+            %   hash made out of process is kept (sentSha; KNOWN comes back
+            %   with it). It costs one read of the file, in the step that
+            %   wrote it again. With no hash of the version before there is
+            %   nothing to compare with: the file is left to the hasher, a new
+            %   file that replaces the earlier one, as before.
+            limit = labclient.Hasher.limitBytes(s);
+            for j = 1:numel(items)
+                if strlength(items(j).sha256) == 64 || items(j).replaces == "" || ~(items(j).bytes > limit)
+                    continue
+                end
+                k = LabCapture.findKnown(known, items(j).path);
+                if k == 0 || ~isequal(double(known(k).bytes), double(items(j).bytes)); continue; end
+                if strlength(known(k).sha256) ~= 64
+                    known(k).sha256 = LabCapture.sentSha(known(k));
+                end
+                if strlength(known(k).sha256) ~= 64; continue; end
+                items(j).sha256 = labclient.Hasher.hashNow(items(j));   % "" when it changed meanwhile: left to the hasher
+            end
+        end
+
+        function h = sentSha(k)
+            %sentSha  The SHA-256 this computer's outbox holds for known file K ("" when it holds none).
+            %   A large file's hash is made after its record (labclient.Hasher)
+            %   and written into the record in the outbox, not into the
+            %   dataset's manifest: K names the event that wrote the file and
+            %   its artifact id, which is where it is found. Never an error.
+            h = "";
+            try
+                if string(k.event_id) == "" || string(k.artifact_id) == ""; return; end
+                b = labclient.Outbox.read(string(k.event_id), Tool=LabBridge.Tool);
+                if isempty(b) || ~isfield(b.record, "outputs") || isempty(b.record.outputs); return; end
+                o = b.record.outputs;
+                j = find([o.artifact_id] == string(k.artifact_id), 1);
+                if ~isempty(j) && strlength(o(j).sha256) == 64; h = string(o(j).sha256); end
+            catch
             end
         end
 

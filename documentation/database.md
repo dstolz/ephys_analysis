@@ -90,7 +90,14 @@ one by a separate process (PowerShell's `Get-FileHash` on Windows,
 only for the bytes that were captured: when a file's size or time changes
 before it is hashed, its record is held, with the reason, for you to look at.
 A file a step rewrote is recorded as a new file that replaces the earlier one;
-rewritten with the same bytes, it is the same file.
+rewritten with the same bytes, it is the same file. Only the bytes say which,
+so a file over the limit that a step writes again with the size it had is
+hashed at once after all, in MATLAB, when the hash of the version before is
+known (from the dataset's record or this computer's outbox): the step waits
+for one read of the file. When that hash is not known (the earlier version
+was recorded on another computer and its hash is not in the record), the file
+is hashed later as usual and recorded as a new file that replaces the earlier
+one.
 
 For the files of a run of figures, which no dataset's record lists, this
 computer keeps its own list of the last file recorded at each place:
@@ -278,6 +285,7 @@ T = labclient.Outbox.list(Tool="ephys_analysis");   % id, tool, state, type, cap
 c = labclient.Outbox.counts(Tool="ephys_analysis");   % pending, claimed, held, failed, done, discarded
 n = labclient.Hasher.work(Budget=30);   % finish the hashes that are still needed
 r = LabBridge.flush(Budget=30);    % send for up to 30 s: sent, pending, held, failed, message
+                                   % (nothing while a run in this MATLAB has sending suspended: message says so)
 r = ds.Processing.spikes;          % event_id, outputs (path, bytes, mtime, artifact_id, sha256)
 ```
 

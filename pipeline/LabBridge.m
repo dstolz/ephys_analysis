@@ -144,6 +144,11 @@ classdef LabBridge
 
         function res = flush(opts)
             %flush  labclient.Sync.flush, with this toolbox's hooks registered; the same fields while the client is missing.
+            %   Nothing is sent while sending is suspended in this MATLAB
+            %   (suspend: a run of this or another program that must not be
+            %   disturbed is going): labclient.Sync.flush sends whatever is
+            %   suspended, so it is not called then. RES counts what waits
+            %   and its message says why nothing went.
             arguments
                 opts.Budget (1,1) double {mustBeNonnegative} = 10
             end
@@ -152,6 +157,12 @@ classdef LabBridge
                 return
             end
             LabBridge.registerTool();
+            if labclient.Sync.suspended()
+                c = labclient.Outbox.counts();
+                res = struct("sent", 0, "pending", c.pending + c.claimed, "held", c.held, "failed", c.failed, ...
+                    "message", "A run is going in this MATLAB: what waits is sent when it ends.");
+                return
+            end
             res = labclient.Sync.flush(Budget=opts.Budget);
         end
 

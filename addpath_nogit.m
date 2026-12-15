@@ -44,7 +44,7 @@ pth = genpath(rootpth);
 pth = split(pth,sep);
 
 rel = cellfun(@(a) a(min(numel(rootpth), numel(a))+1:end), pth, 'UniformOutput', false);
-i = cellfun(@isempty, pth) | ~cellfun(@isempty, regexp(rel, '(^|[\\/])\.|^[\\/]external[\\/]CarasLabDB-client([\\/]|$)', 'once'));
+i = cellfun(@isempty, pth) | ~cellfun(@isempty, regexp(rel, '(^|[\\/])\.|^[\\/]?external[\\/]CarasLabDB-client([\\/]|$)', 'once'));
 
 pth(i) = [];
 

@@ -128,7 +128,7 @@ classdef test_LabDB < matlab.unittest.TestCase
                 tc.verifyEqual(labclient.Outbox.counts(Tool=LabBridge.Tool).pending, double(on), ...
                     "only the database being on writes to the outbox");
                 % what the step is, apart from the stamps the database adds
-                for k = ["event_id" "created_at" "started_at" "outputs" "performer" "code_version"]
+                for k = ["event_id" "created" "created_at" "started_at" "outputs" "performer" "code_version"]
                     if isfield(p, k); p = rmfield(p, k); end
                 end
                 p = rmfield(p, intersect(fieldnames(p), {'file', 'results_dir', 'files'}));

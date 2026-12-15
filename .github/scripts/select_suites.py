@@ -64,8 +64,9 @@ RUN_ALL = {
     "pipeline/LegacySuiteTest.m",
     "pipeline/findTestSuites.m",
     ".github/workflows/matlab-tests.yml",
+    ".gitmodules",
 }
-RUN_ALL_PREFIXES = (".github/scripts/",)
+RUN_ALL_PREFIXES = (".github/scripts/", "external/")   # external/: a submodule moved forward
 METADATA_FILES = {"VERSION", "CITATION.cff", "CHANGELOG.md"}
 METADATA_SUITE = "test_RepositoryMetadata"
 CLASSDEF_SUITE = "test_ClassdefDeclarations"
@@ -486,7 +487,7 @@ def select(base, head=None, sections=False, untracked=False):
 
     code = {}
     for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and not (dirpath == ROOT and d == "external")]   # external/ holds submodules
         for f in filenames:
             rel = os.path.relpath(os.path.join(dirpath, f), ROOT).replace("\\", "/")
             if f.endswith(".m") and rel not in suite_paths and rel not in RUN_ALL:   # not the test runner

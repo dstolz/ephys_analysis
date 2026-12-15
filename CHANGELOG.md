@@ -202,6 +202,18 @@ says how to cut a release.
 
 ### Changed
 
+- The lab database client is now the git submodule `external/CarasLabDB-client`
+  ([CarasLabDB-client](https://github.com/dstolz/CarasLabDB-client), interface version 10), which `LabBridge` loads
+  with `useLabClient(10)`: clone with `--recurse-submodules` (or `git submodule update --init`). It is no longer
+  looked for in a `CarasLabDB` folder beside the repository or in `CARASLABDB_DIR`, and `useCarasLabDB` is gone.
+  The records this program writes name their tool, `ephys_analysis` (record format `caraslabdb-bundle/2`), and
+  have an outbox of its own under `tools\ephys_analysis` in the client's folder. What is recorded, when and with
+  which fields is as before. The earlier settings and outbox (`LabBridge.migrate`, the `LabDB` app preference,
+  `%LOCALAPPDATA%\ephys_analysis\labdb`) are no longer taken over, and records written before
+  records named their tool (`TakesUntagged`) are not sent. `addpath_nogit` and the CI test job leave the
+  submodule's folder out of the path and the tree walks; CI checks the submodule out instead of cloning
+  CarasLabDB.
+
 - EphysPipelineApp: the Artifacts plot no longer clips its lanes by default. A value larger than the lanes now
   crosses into the neighboring lanes, as it does on the Visualize plot. The new **Clip to lanes** check box (beside
   **Lanes (µV)**, off by default) cuts each lane at its edges as before, and the y-axis label then says *larger

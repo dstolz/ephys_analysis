@@ -1848,9 +1848,9 @@ run records it under that id.
 `EphysDataset.writeManifest` moves it into the manifest once the run is
 `"done"` and deletes it; a failed or stopped run records nothing.
 
-## Lab database bundle (`caraslabdb-bundle/1`)
+## Lab database bundle (`caraslabdb-bundle/2`)
 
-Path: `<labclient.DB.folder()>/outbox/<state>/<bundle_id>.json`, `<state>` one of
+Path: `<labclient.DB.folder()>/tools/ephys_analysis/outbox/<state>/<bundle_id>.json`, `<state>` one of
 `pending`, `claimed`, `held`, `failed`, `done`, `discarded`; `labclient.DB.folder()` is
 `%LOCALAPPDATA%\caraslabdb\client` (or `CARASLABDB_CLIENT_DIR`). Written by
 `LabCapture` when the [lab database](database.md) is turned on here, one per
@@ -1859,7 +1859,8 @@ record to send, and sent by `labclient.Sync`. Compact JSON, written by
 
 ```text
 {
-  "format":      "caraslabdb-bundle/1",
+  "format":      "caraslabdb-bundle/2",
+  "tool":        "ephys_analysis",
   "bundle_id":   <the event's id, a uuid>,
   "type":        "event" | "edges" | "files",
   "captured_at": <yyyy-MM-ddTHH:mm:ss.SSSSSS±hh:mm>,
@@ -1867,11 +1868,8 @@ record to send, and sent by `labclient.Sync`. Compact JSON, written by
   "after":       [<bundle ids to send first>],
   "digest":      <SHA-256 of the record's JSON text; "" until every output's SHA-256 is known>,
   "record": {
-    "dataset": { "name", "folder", "session_id", "subject_folder_id", "recording_start", "tool" },
-                  "tool" is the toolbox that owns the dataset ("ephys_analysis"): left out while
-                  "". A record of a folder with none (written before records named their
-                  toolbox) is sent only by the toolbox registered as taking those records
-                  (labclient.Sync.registerTool, TakesUntagged=true), which is this one
+    "dataset": { "name", "folder", "session_id", "subject_folder_id", "recording_start" },
+                  a record with a folder is sent through the hooks its "tool" registered
     "subject_id": <the subject of an event of no dataset, left out while "">,
     "event":   { "event_id", "event_type": "analysis" | "recording" | "behavior" | "husbandry",
                  "occurred_at", "notes", "performer": { "person_id", "person_email" },
@@ -1939,9 +1937,9 @@ from it.
   try found (`flags`: `on_behalf` for "Send as me", `needs_subject`,
   `needs_login`); a claimed bundle has a heartbeat,
   `<bundle_id>.claim.json`. The out-of-process hashes are in
-  `<labclient.DB.folder()>/hashing`.
-- `tests/matlab/testdata/bundle_event_v1.json` of the CarasLabDB repository is a complete example,
-  checked byte for byte by its `LabClientTests`.
+  `<labclient.DB.folder()>/tools/ephys_analysis/hashing`.
+- `tests/matlab/testdata/bundle_event_v2.json` of the CarasLabDB-client repository
+  (`external/CarasLabDB-client`) is a complete example, checked byte for byte by its tests.
 
 ## Lab database session file (`<Name>_labdb.json`)
 

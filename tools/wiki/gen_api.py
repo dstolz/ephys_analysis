@@ -1019,7 +1019,7 @@ PIPE_GROUPS = [
                         "syntheticModel", "syntheticTaskSchedule",
                         "benchmarkDetection"]),
     ("Probe maps and sites", ["probeMapProblems", "writeProbeMap", "siteNeighbors"]),
-    ("Folders and network shares", ["folderReachable", "listTree", "matchFiles", "useCarasLabDB"]),
+    ("Folders and network shares", ["folderReachable", "listTree", "matchFiles"]),
     ("File I/O", ["addToManifest", "writeManifestTags", "writeManifestVariables", "readJsonFile", "writeJsonFile", "stringifyNonFinite", "readNPY", "writeNPY", "readNPZ",
                   "writeNPZ", "readNewLines", "read_Intan_RHD2000_file_modified"]),
     ("Version and provenance", ["ephysVersion", "ephysUpdateCheck", "ephysProvenance", "provenanceForJson"]),

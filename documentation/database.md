@@ -1,7 +1,7 @@
 # Lab database
 
 The toolbox can record its work in the lab's
-[CarasLabDB](https://github.com/dstolz/CarasLabDB) database: which recordings
+lab database: which recordings
 there are, which files every step wrote, from what and with which settings,
 and where those files are now. The apps also use it to find files. It is
 optional. With the database turned off, or out of reach, every app and every
@@ -13,7 +13,7 @@ nothing fails because of it.
 > every pipeline step, copied session, file movement, phy curation and run of
 > figures is recorded on this computer as it is written; sending it to the
 > server; and finding recordings and files through the database. The client
-> itself is the `labclient` package of the CarasLabDB repository (see
+> itself is the `labclient` package of the CarasLabDB-client repository, held here as a submodule (see
 > [One client for every toolbox](#one-client-for-every-toolbox-on-the-computer)
 > and [Requirements](#requirements)).
 
@@ -227,7 +227,7 @@ folder that holds them, as the apps use it).
 | Database: off | not set up, or turned off, on this computer |
 | Database: connected | the connection is open |
 | Database: offline | the server did not answer; the apps keep working, and a new try waits a pause that grows with each failure (5 s, 10 s, ... up to 5 minutes) |
-| Database: attention | the server answered, but something here must be fixed: no password stored, the login refused, CarasLabDB or the Database Toolbox missing. The tooltip says what |
+| Database: attention | the server answered, but something here must be fixed: no password stored, the login refused, the lab database client (the submodule) or the Database Toolbox missing. The tooltip says what |
 | ... · N to send | N records wait to be sent |
 | ... · N need you | N records are held or failed (the lamp is red): see the outbox in the Database window |
 
@@ -239,31 +239,22 @@ a few seconds once, not a window that hangs.
 ## One client for every toolbox on the computer
 
 The client, the Database window and its lamp are not part of this toolbox:
-they are the `+labclient` package of the CarasLabDB repository, shared with
-the lab's other MATLAB toolboxes (EPsych records its sessions and weights
-through it). A computer is set up once, whichever toolbox records: one set of
-settings, one vault password, one map of storage roots, one outbox, one lamp.
-Records from several MATLABs wait in the one outbox; a MATLAB sends what it
-can send, and leaves a record about a dataset of another toolbox for a MATLAB
-that runs that toolbox. This toolbox registers its own (the dataset session
-files, `LabCapture.readSession` and the others) under the name
-`ephys_analysis`; `LabBridge` does it, the first time anything is captured.
-A record written before records named their toolbox (every record from
-before the client was shared) names none. The client assumes no toolbox for
-it; this toolbox wrote those records, says so when it registers
-(`TakesUntagged=true`), and sends them. In a MATLAB that does not run this
-toolbox they wait, untouched.
+they are the `+labclient` package of the
+[CarasLabDB-client](https://github.com/dstolz/CarasLabDB-client) repository,
+which this repository holds as the submodule `external/CarasLabDB-client`
+(`LabBridge` loads it with `useLabClient(10)`; nothing else here puts it on
+the path, and `addpath_nogit` leaves the folder out). A computer is set up
+once, whichever program records: one set of settings, one vault password, one
+map of storage roots, one lamp. Each program has an outbox of its own, named
+by its tool: this toolbox's is `ephys_analysis`, every record it writes names
+that tool, and a MATLAB sends only the tools registered in it. This toolbox
+registers its hooks (the dataset session files, `LabCapture.readSession` and
+the others) under that name; `LabBridge` does it, the first time anything is
+captured.
 
 The settings are kept in the MATLAB preferences, group `CarasLabDBClient`;
-the outbox, the hashes and the caches in `%LOCALAPPDATA%\caraslabdb\client`.
-**The first time this toolbox starts after the client was shared**, it takes
-over what it had kept before, once, and says so in
-`migration_from_ephys_analysis.log` in the new folder: the settings of the
-app preferences (group `LabDB`, preference `Settings`), copied when the
-client has none yet, and every file of `%LOCALAPPDATA%\ephys_analysis\labdb`
-(the outbox and its notes, the hashes, the finder's cache) that is not at
-the same place in the new folder yet, which is moved. A file already there is
-never overwritten; what was being sent (`outbox\claimed`) stays where it is.
+the outboxes, the hashes and the caches in `%LOCALAPPDATA%\caraslabdb\client`
+(this toolbox's records in `tools\ephys_analysis` below it).
 
 ## In scripts
 
@@ -283,8 +274,8 @@ A writer called from a script records its work as the pipeline does. What
 waits in the outbox, and sending it:
 
 ```matlab
-T = labclient.Outbox.list();       % id, state, type, captured_at, sealed, file, note
-c = labclient.Outbox.counts();     % pending, claimed, held, failed, done, discarded
+T = labclient.Outbox.list(Tool="ephys_analysis");   % id, tool, state, type, captured_at, sealed, file, note
+c = labclient.Outbox.counts(Tool="ephys_analysis");   % pending, claimed, held, failed, done, discarded
 n = labclient.Hasher.work(Budget=30);   % finish the hashes that are still needed
 r = LabBridge.flush(Budget=30);    % send for up to 30 s: sent, pending, held, failed, message
 r = ds.Processing.spikes;          % event_id, outputs (path, bytes, mtime, artifact_id, sha256)
@@ -298,30 +289,25 @@ of datasets wait for a MATLAB that has.
 
 ## Requirements
 
-- The [CarasLabDB](https://github.com/dstolz/CarasLabDB) repository on the
-  MATLAB path (its `+labclient` package and its `@CarasLabDB` class folder),
-  a version whose `labclient.Api.Version` is 3 or later
-  (`LabBridge.ClientVersion`) and that has `recordEvent`. An older checkout is
-  not used: the lamp reads "Database: attention" and says to update it
-  (`git pull` in the CarasLabDB folder), and the apps work without the
-  database until then. `useCarasLabDB` puts it on the path when it is
-  a folder `CarasLabDB` beside this repository (or beside the folder that
-  holds it), or the folder the environment variable `CARASLABDB_DIR` names;
-  `run_all_tests` calls it. Otherwise add the checkout to the path yourself
-  (`addpath('C:\src\CarasLabDB')`).
-- The Database Toolbox (CarasLabDB connects with its native `postgresql`
-  interface).
-- MATLAB R2024a or later for the vault (`setSecret`, `getSecret`).
+- The submodule `external/CarasLabDB-client`: clone with
+  `git clone --recurse-submodules`, or run `git submodule update --init` in
+  an existing clone. `LabBridge` loads it (`useLabClient(10)`, interface
+  version 10). Without it, or with a client another program loaded in the same
+  MATLAB that is older, the lamp reads "Database: attention" and says which,
+  and the apps work without the database.
+- MATLAB R2024b or later and the Database Toolbox (the client connects with
+  its native `postgresql` interface). On less, the lamp says why the database
+  is off and nothing else changes.
+- MATLAB's vault (`setSecret`, `getSecret`) for the password.
 
-Without these, the lamp says **attention** with the reason (the
-`labclient` package missing is told in the same way as the CarasLabDB class
-missing), and the apps work without the database: nothing is recorded or
-sent, and the few things every step stamps in its record (a uuid, a time, a
-file's size) are done by `LabBridge` itself.
+Without these, the lamp says **attention** with the reason, and the apps work
+without the database: nothing is recorded or sent, and the few things every
+step stamps in its record (a uuid, a time, a file's size) are done by
+`LabBridge` itself.
 
 ## Where the code is
 
-The client is in the CarasLabDB repository (`+labclient`: `DB`, `Settings`,
+The client is in the CarasLabDB-client repository (`matlab/+labclient`: `DB`, `Settings`,
 `Secrets`, `Roots`, `Bundles`, `Outbox`, `Hasher`, `Sync`, `SubjectCache`,
 `Backend`, `CarasBackend`, `FakeBackend`, `Panel`, `Lamp`,
 `SubjectAssignDialog`, `Prefs`, `fileSha256`, `pathKey`); see its README. In
@@ -329,16 +315,16 @@ this repository:
 
 | File | What |
 | --- | --- |
-| [`LabBridge`](../pipeline/LabBridge.m) | the door to the client: whether it is on the path, the lamp, the window, the sending timer, `suspend` and `flush` (all safe with the client missing), this toolbox's tool hooks, the take-over of the earlier settings and outbox |
-| [`useCarasLabDB`](../pipeline/useCarasLabDB.m) | puts a CarasLabDB checkout on the path |
+| [`LabBridge`](../pipeline/LabBridge.m) | the door to the client: loading it from the submodule, the lamp, the window, the sending timer, `suspend` and `flush` (all safe with the client missing), this toolbox's tool hooks |
 | [`LabCapture`](../pipeline/LabCapture.m) | what a step or a copy records, and the session file; `EphysDataset.setProcessing` calls it |
 | [`LabLocator`](../pipeline/LabLocator.m), [`LabLocatorDialog`](../pipeline/LabLocatorDialog.m) | finding recordings through the database, and where they are here |
 
 ## Tests
 
 `test_LabDB` tests this toolbox's side: `LabBridge`, the hooks it registers,
-the hand-over of the test preference store to the client and the take-over of
-the earlier settings and outbox. `test_LabCapture` checks what the steps and
+the hand-over of the test preference store to the client, a missing client
+turning recording off with a sentence, and a step's record being the same with
+the database off and on. `test_LabCapture` checks what the steps and
 copies record, in a temporary preference store and a temporary client folder,
 and `test_LabSync` the sending of those records against the client's in-memory
 database (`labclient.FakeBackend`): once, a lost answer, a conflict, subjects
@@ -349,5 +335,4 @@ kept figure files, the output ledger),
 a discarded record. They need no server and no
 Database Toolbox, and touch nothing of yours. The client's own tests (the
 bundles, the outbox, the hashes, the settings, the window, the lamp, the
-records of no dataset, the subject cache) are in the CarasLabDB repository,
-`tests/matlab/LabClientTests.m`.
+records of no dataset, the subject cache) are in the CarasLabDB-client repository.

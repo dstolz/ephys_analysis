@@ -64,7 +64,7 @@ classdef LabLocator
             end
             if height(S) > 0 && any(strcmp(S.Properties.VariableNames, "started_at")) && isdatetime(S.started_at)
                 t = S.started_at;
-                if isempty(t.TimeZone); t.TimeZone = "local"; end   % CarasLabDB gives the workstation's time
+                if isempty(t.TimeZone); t.TimeZone = "local"; end   % the client gives the workstation's time
                 keep = true(height(S), 1);
                 if ~isnat(opts.From); keep = keep & ~isnat(t) & t >= LabLocator.zoned(opts.From); end
                 if ~isnat(opts.To); keep = keep & ~isnat(t) & t < LabLocator.zoned(opts.To) + days(1); end

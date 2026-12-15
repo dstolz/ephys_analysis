@@ -259,11 +259,11 @@ classdef ManifestViewerApp < handle
             %hereText  Where record ID stands in this computer's outbox, in words.
             t = "";
             if ~LabCapture.enabled(); return; end
-            switch labclient.Outbox.stateOf(id)
+            switch labclient.Outbox.stateOf(id, Tool=LabBridge.Tool)
                 case "done";               t = "sent";
                 case {"pending", "claimed"}; t = "to send";
-                case "held";               t = "held: " + labclient.Outbox.note(id, "held").reason;
-                case "failed";             t = "failed: " + labclient.Outbox.note(id, "failed").reason;
+                case "held";               t = "held: " + labclient.Outbox.note(id, "held", Tool=LabBridge.Tool).reason;
+                case "failed";             t = "failed: " + labclient.Outbox.note(id, "failed", Tool=LabBridge.Tool).reason;
                 case "discarded";          t = "discarded";
                 otherwise;                 t = "not recorded here";
             end
@@ -727,10 +727,10 @@ classdef ManifestViewerApp < handle
             out = cell(0, 4);
             if isstruct(m) && obj.File ~= "" && LabCapture.enabled()
                 folder = EphysDataset.pathKey(string(fileparts(obj.File)));
-                T = labclient.Outbox.list();
+                T = labclient.Outbox.list(Tool=LabBridge.Tool);
                 for k = 1:height(T)
                     try
-                        b = labclient.Outbox.read(T.id(k));
+                        b = labclient.Outbox.read(T.id(k), Tool=LabBridge.Tool);
                     catch
                         continue
                     end

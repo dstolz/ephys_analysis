@@ -1,177 +1,79 @@
 classdef LabBridge
-    % LabBridge  ephys_analysis's door to the shared lab database client, the labclient package of CarasLabDB.
-    %   The client lives in the CarasLabDB repository (its +labclient folder,
-    %   beside @CarasLabDB), shared with the other toolboxes of the lab
-    %   (EPsych): one settings struct, one vault password, one storage-root
-    %   map, one outbox and one lamp per computer. This toolbox needs that
-    %   checkout on the MATLAB path (documentation/database.md, Requirements):
-    %   `useCarasLabDB` puts it there when it is a sibling of this checkout or
-    %   CARASLABDB_DIR names it.
+    % LabBridge  ephys_analysis's door to the lab database client, the labclient package of CarasLabDB-client.
+    %   The client is the git submodule external/CarasLabDB-client of this
+    %   repository (a clone needs --recurse-submodules, or git submodule
+    %   update --init). It is shared with the other programs of the lab:
+    %   one settings struct, one vault password, one storage-root map and one
+    %   lamp per computer; this program's records have an outbox of their own
+    %   (Tool). This class is the only place that loads the client and the
+    %   only place that knows it may be absent (documentation/database.md).
     %
-    %   Without it the apps still work, as with the database turned off: the
-    %   lamp reads "Database: attention" and says what is missing, the
-    %   Database window explains it, nothing is recorded or sent, and the few
-    %   helpers every step needs to stamp its record (a uuid, a time, a
-    %   file's size and time) are done here. This class is the only place that
-    %   knows the package may be absent:
+    %   Without it, or on a MATLAB it does not run on (it needs R2024b and the
+    %   Database Toolbox), the apps still work, as with the database turned
+    %   off: the lamp reads "Database: attention" and says why, the Database
+    %   window explains it, nothing is recorded or sent, and the few helpers
+    %   every step needs to stamp its record (a uuid, a time, a file's size and
+    %   time) are done here.
     %
-    %     LabBridge.available()          the package is on the path, in a version this toolbox can use
+    %     LabBridge.available()          the client is loaded and can be used here
     %     LabBridge.lamp(grid, Row=, Column=, Parent=)   the status-bar lamp
     %     LabBridge.openWindow(Parent=)  the Database window
     %     LabBridge.start(Parent=, IfEnabled=)           the sending timer
     %     r = LabBridge.suspend()        no sending until R is cleared
     %     res = LabBridge.flush(Budget=) send what waits, for up to Budget s
-    %     LabBridge.registerTool()       this toolbox's hooks with the client
+    %     LabBridge.registerTool()       this program's hooks with the client
     %
-    %   The tool hooks (labclient.Sync.registerTool) are the toolbox's session
+    %   The tool hooks (labclient.Sync.registerTool) are the program's session
     %   files: readSession, copyOfSession, assignSubject of LabCapture. They
     %   are registered the first time LabCapture.enabled() is true, by the
     %   lamp, the window and a flush, so a MATLAB that captured a dataset's
-    %   record is one that can send it. A MATLAB without them (EPsych's, say)
-    %   leaves those records in the shared outbox for one that has them.
-    %   The records this toolbox wrote before records named their tool (no
-    %   dataset.tool: every record from before the client was shared) are
-    %   its own too, and it says so when it registers (TakesUntagged=true);
-    %   the client assumes no tool for them, so they would wait unsent.
+    %   record is one that can send it.
     %
-    %   See also LabCapture, useCarasLabDB, labclient.Sync, labclient.Lamp.
+    %   See also LabCapture, labclient.Sync, labclient.Lamp.
 
     properties (Constant)
-        Tool = "ephys_analysis"   % the name of this toolbox's hooks, and dataset.tool of its records
-        % The version of the client's interface this toolbox is written for
-        % (labclient.Api.Version). It calls what version 2 added
-        % (TakesUntagged); the class that says the version came with 3, so 3
-        % is the least that can be asked for.
-        ClientVersion = 3
+        Tool = "ephys_analysis"   % the name of this program in the lab database: its outbox, its hooks, the tool of its records
+        ClientVersion = 10        % the interface version of the client this program is written for (labclient.Api.Version)
     end
 
     methods (Static)
-        function tf = available()
-            %available  True when the labclient package is on the MATLAB path, in a version this toolbox can use.
-            %   One look in the usual places first (useCarasLabDB). A package
-            %   that is there but older than ClientVersion is not used:
-            %   calling it would fail part way (recentEnough, missingMessage).
-            persistent found
-            if ~isempty(found) && found; tf = true; return; end
-            tf = LabBridge.packageThere();
-            if ~tf
-                useCarasLabDB();
-                tf = LabBridge.packageThere();
+        function [tf, why] = available()
+            %available  True when the client (the submodule external/CarasLabDB-client) is loaded and usable here.
+            %   WHY is "" or one sentence for a person. Never an error.
+            persistent known reason
+            if isempty(known) || ~known
+                [known, reason] = LabBridge.loadClient(fileparts(fileparts(mfilename("fullpath"))));
             end
-            tf = tf && LabBridge.recentEnough();
-            found = tf;
-            if tf; LabBridge.migrate(); end
+            tf = known;
+            why = string(reason);
         end
 
-        function tf = recentEnough(needed)
-            %recentEnough  True when the labclient package on the path is version NEEDED of its interface, or later.
-            %   NEEDED is ClientVersion when left out. A package from before
-            %   labclient.Api has no version to ask for, and is older than any
-            %   this toolbox can use.
-            arguments
-                needed (1,1) double = LabBridge.ClientVersion
-            end
-            tf = exist("labclient.Api", "class") == 8 && labclient.Api.Version >= needed;
-        end
-
-        function migrate(opts)
-            %migrate  Once per MATLAB, bring this toolbox's earlier settings and outbox into the shared client's places.
-            %   Before the client was shared, this toolbox kept the database
-            %   settings in its app preferences (group LabDB, preference
-            %   Settings) and the outbox, hash jobs and caches in
-            %   %LOCALAPPDATA%\ephys_analysis\labdb. Each is taken over once:
-            %     - the settings, when the client has none yet (they are
-            %       copied, checked, not removed from the old place);
-            %     - every file of the old folder (but what is being sent
-            %       right now, outbox\claimed) that is not at the same place
-            %       in the client's folder yet is MOVED there; a file already
-            %       there is never overwritten (the old one stays where it was).
-            %   What was done is written to migration_from_ephys_analysis.log in
-            %   the client folder, whose presence says it was done: the next
-            %   MATLAB does nothing. Not while tests keep the preferences or the
-            %   client folder somewhere temporary. Never an error: a failure is
-            %   a warning, and the next MATLAB tries again.
-            arguments
-                opts.Force (1,1) logical = false   % tests: do it now, whatever stores are in use
-            end
-            persistent tried
-            if ~opts.Force
-                if ~isempty(tried); return; end
-                tried = true;
-                if labclient.Prefs.storeFile() ~= "" || string(getenv(labclient.DB.EnvVar)) ~= ""; return; end
-            end
-            try
-                dest = labclient.DB.folder();
-                logFile = fullfile(dest, "migration_from_ephys_analysis.log");
-                if isfile(logFile); return; end
-                lines = strings(0, 1);
-                if ~labclient.Prefs.ispref(labclient.Settings.Name) && AppPrefs.ispref("LabDB", "Settings")
-                    old = AppPrefs.getpref("LabDB", "Settings");
-                    labclient.Settings.save(old);
-                    lines(end + 1, 1) = "settings: copied from the app preferences (group LabDB, Settings)";
-                end
-                base = string(getenv("LOCALAPPDATA"));
-                if base == ""; base = string(tempdir); end
-                src = string(getenv("EPHYS_LABDB_DIR"));
-                if src == ""; src = string(fullfile(base, "ephys_analysis", "labdb")); end
-                nMoved = 0; nKept = 0;
-                if isfolder(src) && ~strcmpi(char(src), char(dest))
-                    L = dir(fullfile(src, "**", "*"));
-                    L = L(~[L.isdir]);
-                    for k = 1:numel(L)
-                        from = string(fullfile(L(k).folder, L(k).name));
-                        rel = extractAfter(from, strlength(src) + 1);
-                        if startsWith(replace(rel, "\", "/"), "outbox/claimed/"); continue; end
-                        to = string(fullfile(dest, rel));
-                        if isfile(to); nKept = nKept + 1; continue; end
-                        if ~isfolder(fileparts(to)); mkdir(fileparts(to)); end
-                        [ok, ~] = movefile(from, to);
-                        if ok; nMoved = nMoved + 1; end
-                    end
-                    lines(end + 1, 1) = sprintf("files: %d moved from %s, %d left because they were at the destination already", ...
-                        nMoved, src, nKept);
-                end
-                if isempty(lines); lines = "nothing to take over"; end
-                lines = string(datetime("now", "Format", "yyyy-MM-dd HH:mm:ss")) + " " + lines;
-                writelines(lines, logFile);
-                if nMoved > 0
-                    fprintf("ephys_analysis: %d lab database outbox/cache file(s) moved into %s (see migration_from_ephys_analysis.log).\n", ...
-                        nMoved, dest);
-                end
-            catch ME
-                warning("LabBridge:Migrate", "The earlier lab database settings and outbox were not taken over (tried again next time): %s", ...
-                    ME.message);
-                tried = [];
+        function [tf, why] = loadClient(root)
+            %loadClient  Put the client of the program checked out in ROOT on the path (useLabClient); never an error.
+            folder = fullfile(root, "external", "CarasLabDB-client");
+            if isfile(fullfile(folder, "useLabClient.m"))
+                addpath(folder);   % never genpath
+                [tf, why] = useLabClient(LabBridge.ClientVersion);
+            else
+                tf = false;
+                why = "The lab database client is missing: run git submodule update --init.";
             end
         end
 
         function m = missingMessage()
-            %missingMessage  What the lamp and the window say while the client is missing, or too old to use.
-            if LabBridge.packageThere() && ~LabBridge.recentEnough()
-                m = "The labclient package on the MATLAB path (the CarasLabDB repository) is older than this " + ...
-                    "toolbox needs, which is version " + LabBridge.ClientVersion + " of its interface " + ...
-                    "(labclient.Api): update the CarasLabDB checkout (git pull). Nothing is recorded or sent " + ...
-                    "to the lab database until then; the apps work as before.";
-                return
-            end
-            m = "The labclient package (the CarasLabDB repository) is not on the MATLAB path: add a current " + ...
-                "CarasLabDB checkout to the path, or name it in the environment variable CARASLABDB_DIR. " + ...
-                "Nothing is recorded or sent to the lab database until then; the apps work as before.";
+            %missingMessage  What the lamp and the window say while the client cannot be used.
+            [~, why] = LabBridge.available();
+            m = why + " Nothing is recorded or sent to the lab database until then; the apps work as before.";
         end
 
         function registerTool()
-            %registerTool  Give the client this toolbox's session-file hooks (once per MATLAB).
-            %   TakesUntagged: a dataset record that names no tool was written
-            %   by this toolbox, before its records said so (dataset.tool), and
-            %   the outbox taken over from then holds such records. The client
-            %   sends them only through the tool that says they are its own.
-            if ~LabBridge.available() || labclient.Sync.hasTool(LabBridge.Tool); return; end
+            %registerTool  Give the client this program's session-file hooks (once per MATLAB).
+            if ~LabBridge.available() || labclient.Sync.hasHooks(LabBridge.Tool); return; end
             labclient.Sync.registerTool(LabBridge.Tool, struct( ...
                 "readSession", @(folder, name) LabCapture.readSession(folder, name), ...
                 "copyOfSession", @(folder, name, sessionId, kind, eventId) ...
                     LabCapture.copyOfSession(folder, name, sessionId, kind, eventId), ...
-                "assignSubject", @(folder, name, subjectId) LabCapture.assignSubject(folder, name, subjectId)), ...
-                TakesUntagged=true);
+                "assignSubject", @(folder, name, subjectId) LabCapture.assignSubject(folder, name, subjectId)));
         end
 
         function s = offSettings()
@@ -405,12 +307,6 @@ classdef LabBridge
                 md.update(typecast(b, 'int8'));
             end
             h = string(lower(reshape(dec2hex(typecast(md.digest(), 'uint8'), 2).', 1, [])));
-        end
-    end
-
-    methods (Static, Access = private)
-        function tf = packageThere()
-            tf = exist("labclient.DB", "class") == 8;
         end
     end
 end

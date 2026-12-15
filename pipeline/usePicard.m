@@ -17,7 +17,7 @@ function found = usePicard()
 %   without any setup. icaFit calls this before it says Picard is missing;
 %   EphysPipelineConfig.validate does too.
 %
-%   See also icaFit, useCarasLabDB, addpath_nogit.
+%   See also icaFit, addpath_nogit.
 
 found = hasPicard();
 if found; return; end

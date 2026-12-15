@@ -123,3 +123,25 @@ people learn to use this repository. Keep it current; the mechanics are in
   (`helpURL.m`, `buildMenus.m`, `EphysDatasetBrowser.m`); `test_gen_pages.py`
   checks them. Keep those pages and headings, or change the menus with them.
 - American spelling everywhere (color, gray, canceled, labeled).
+
+## Lab database
+
+This program records to the lab database through the submodule
+`external/CarasLabDB-client` (https://github.com/dstolz/CarasLabDB-client).
+Before changing anything about it, read `external/CarasLabDB-client/INTEGRATING.md`.
+
+- The server repository `CarasLabDB` is never used here: not as a submodule,
+  not as a path, not as a copy, not as a folder to look for. Do not add it.
+- All calls to the client are in `pipeline/LabBridge.m` (and, for what it
+  records, `pipeline/LabCapture.m`, `LabLocator.m` and the few apps that show
+  the outbox). Its name in the database is `ephys_analysis`. No other code here
+  names `labclient`.
+- No SQL, table names or connection code in this repository.
+- Recording never raises an error, opens a dialog or waits for the server, and
+  nothing is sent while a run or an acquisition is going.
+- Never edit files under `external/CarasLabDB-client`. A missing feature is a
+  pull request there; then move the submodule.
+- The submodule stays out of `addpath_nogit` (genpath), the wiki and API
+  generators and every test that walks the tree.
+- Run `python external/CarasLabDB-client/tools/check_integration.py .` before
+  you finish.

@@ -45,7 +45,7 @@ organized by event.
 | [NeuroGLMExport](NeuroGLMExport.md) | connector that hands the browser's whole sessions to the neuroGLM toolbox (Park et al. 2014) and fits its Poisson GLM |
 | [mTRFExport](mTRFExport.md) | stimulus / response pairs for the mTRF-Toolbox (Crosse et al. 2016: temporal response functions, decoders): `mTRFExport`, `epochMatrixMTRF`, `sessionDataMTRF` |
 | [CSDEstimate](CSDEstimate.md) | current source density (the Signals step's `CSD`, and an estimate from potentials you hold: `csdOptions`, `csdEstimator`, `csdApply`) of laminar potentials with the iCSD toolbox (`icsdEstimate`: Pettersen et al. 2006) or kCSD-python (`kcsdEstimate`: Potworowski et al. 2012): `laminarColumns`, `epochMatrixCSD`, `sessionDataCSD` |
-| [Lab database](database.md) | the optional link to the lab's CarasLabDB database: the Database window, the storage roots on each computer, the status lamp, `labclient.DB` / `labclient.Settings` / `labclient.Roots` in scripts |
+| [Lab database](database.md) | the optional link to the lab database: the Database window, the storage roots on each computer, the status lamp, `labclient.DB` / `labclient.Settings` / `labclient.Roots` in scripts |
 | [Platforms](platforms.md) | what runs on Windows, macOS and Linux; `platformSupport`, `openInSystem` |
 | [Analysis](EphysAnalysis.md) | the `analysis` folder: event references, epochs, trial selection and grouping, PSTH / evoked / rate / tuning computations, response statistics, population analysis, figures merged across sessions and their data export, renderers, export, HTML / PDF reports, `EphysAnalysisRunner`, `EphysAnalysisScript` |
 | [EphysAnalysisConfig](EphysAnalysisConfig.md) | the analysis config (JSON `ephys-analysis-config`): every field, panel types, version 1 migration, validation, tokens |
@@ -437,17 +437,18 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   the ICA fit on the GPU (`ICA.Device = "gpu"`, `icaFit`'s `Device`: Picard's
   iterations run there; `canUseGPU` decides, and without a GPU it can use the
   fit runs on the CPU with a warning).
-- Database Toolbox (optional; the lab database, through the
-  [CarasLabDB](https://github.com/dstolz/CarasLabDB) class on the path, which
-  connects with the toolbox's native `postgresql` interface:
+- Database Toolbox (optional; the lab database, through the shared client, the
+  git submodule `external/CarasLabDB-client`, which needs MATLAB R2024b or later
+  and connects with the toolbox's native `postgresql` interface:
   `labclient.CarasBackend`). MATLAB's secret vault (`setSecret`, `getSecret`,
   R2024a or later) keeps the database password (`labclient.Secrets`), and
   `tcpclient` checks that the server answers before a connection is opened
   (`labclient.CarasBackend.probe`). See [Lab database](database.md).
 - The shared lab database client (the `+labclient` package of the
-  [CarasLabDB](https://github.com/dstolz/CarasLabDB) repository, which must be
-  on the MATLAB path; `useCarasLabDB` finds a sibling checkout or the folder
-  `CARASLABDB_DIR` names). It ranks the subjects nearest a folder's subject id
+  [CarasLabDB-client](https://github.com/dstolz/CarasLabDB-client) repository,
+  the submodule `external/CarasLabDB-client`; clone with `--recurse-submodules`,
+  or run `git submodule update --init`; `LabBridge` loads it). It ranks the
+  subjects nearest a folder's subject id
   first, by an edit distance of its own, when a folder names a subject the
   database does not have (`labclient.SubjectAssignDialog`); no toolbox needed.
 - No Report Generator: the analysis module's PDF reports are vector pages

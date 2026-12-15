@@ -18,8 +18,11 @@ reference and [pipeline/INSTALL.md](pipeline/INSTALL.md) for setup.
 | [`pipeline/extract_trials.m`](pipeline/extract_trials.m), [`pipeline/matrix2kilosort.m`](pipeline/matrix2kilosort.m) | Stand-alone helpers: `extract_trials` cuts trials out of a continuous signal around event times (not called by the pipeline; tested in `test_ChronuxDataset`), and `matrix2kilosort` writes a matrix as a Kilosort `.bin` (behind `EphysDataset.matrixToBin`) |
 | [`vendor/`](vendor) | Copies of a few `helper_fnc` utilities this pipeline depends on — see [vendor/README.md](vendor/README.md) |
 | [`toolboxes/chronux`](toolboxes/chronux) | Bundled copy of the [Chronux](http://chronux.org) toolbox, used with `ChronuxDataset` |
+| [`external/CarasLabDB-client`](external/CarasLabDB-client) | The lab database client, a git submodule ([CarasLabDB-client](https://github.com/dstolz/CarasLabDB-client)), used through `LabBridge` ([docs](documentation/database.md)); never on the path with `genpath` |
 
 ## Quick start
+
+Clone with `git clone --recurse-submodules https://github.com/dstolz/ephys_analysis.git` (in an existing clone: `git submodule update --init`); without the submodule everything works but nothing is recorded in the lab database.
 
 ```matlab
 addpath_nogit('C:\src\ephys_analysis')   % once per session

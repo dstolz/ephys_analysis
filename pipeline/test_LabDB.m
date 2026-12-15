@@ -1,13 +1,13 @@
 classdef test_LabDB < matlab.unittest.TestCase
     %test_LabDB  This toolbox's side of the shared lab database client: LabBridge and the hooks it registers.
     %   The client itself (settings, vault, storage roots, connection, window,
-    %   lamp, outbox, sending) lives in the CarasLabDB repository's +labclient
-    %   package and is tested there (tests/matlab/LabClientTests.m). What is
-    %   tested here is what this toolbox adds: the bridge's door to the
-    %   package, the session-file hooks it registers under the name
-    %   ephys_analysis, the hand-over of the test preference store to the
-    %   client, the take-over of the settings and outbox of the time before the
-    %   client was shared, and the lamp.
+    %   lamp, outbox, sending) is the submodule external/CarasLabDB-client and
+    %   is tested in its own repository. What is tested here is what this
+    %   toolbox adds: the bridge's door to the package (found only in the
+    %   submodule; a missing one turns recording off with a sentence), the
+    %   session-file hooks it registers under the name ephys_analysis, the
+    %   hand-over of the test preference store to the client, the lamp, and
+    %   that a step's record is the same with the database off and on.
     %
     %   Everything runs in a temporary preference store, a fake password vault
     %   and a temporary client folder: no server, nothing of the user's touched.
@@ -37,8 +37,10 @@ classdef test_LabDB < matlab.unittest.TestCase
     methods (Test)
         function theClientIsThere(tc)
             tc.verifyTrue(LabBridge.available());
-            tc.verifyTrue(LabBridge.recentEnough(), "the package is the version this toolbox is written for");
-            tc.verifyFalse(LabBridge.recentEnough(labclient.Api.Version + 1), "a later version than the package has is not there");
+            [ok, why] = LabBridge.available();
+            tc.verifyTrue(ok);
+            tc.verifyEqual(why, "");
+            tc.verifyTrue(labclient.Api.atLeast(LabBridge.ClientVersion), "the interface version this toolbox is written for");
             tc.verifyEqual(LabBridge.Tool, "ephys_analysis");
             tc.verifyFalse(LabCapture.enabled(), "off until set up");
             s = labclient.Settings.defaults();
@@ -55,9 +57,7 @@ classdef test_LabDB < matlab.unittest.TestCase
             labclient.Settings.save(s);
             tc.verifyTrue(LabCapture.enabled());
             tc.verifyTrue(labclient.Sync.hasTool("ephys_analysis"), "the first time it is true");
-            tc.verifyEqual(labclient.Sync.untaggedTool(), LabBridge.Tool, ...
-                "the records that name no tool are this toolbox's: it wrote them");
-            tc.verifyTrue(labclient.Sync.hasTool(labclient.Bundles.Untagged), "so they can be sent from here");
+            tc.verifyTrue(labclient.Sync.hasHooks("ephys_analysis"), "with its three session-file hooks");
             h = labclient.Sync.hooks("ephys_analysis");
             top = string(tempname);
             mkdir(top);
@@ -83,17 +83,58 @@ classdef test_LabDB < matlab.unittest.TestCase
             tc.verifyEqual(string(h.readSession(top, name).session_id), other, "the folder takes the recording's session");
         end
 
-        function aDatasetRecordNamesThisTool(tc)
-            b = labclient.Bundles.event(EventId=labclient.Bundles.newId(), EventType="analysis", ...
+        function aRecordNamesThisTool(tc)
+            b = labclient.Bundles.event(Tool=LabBridge.Tool, EventId=labclient.Bundles.newId(), EventType="analysis", ...
                 OccurredAt=labclient.Bundles.now(), Dataset=struct("name", "n", "folder", "/f/n", ...
-                "session_id", "", "subject_folder_id", "G-1", "recording_start", "", "tool", LabBridge.Tool));
+                "session_id", "", "subject_folder_id", "G-1", "recording_start", ""));
             tc.verifyEqual(labclient.Bundles.toolOf(b), "ephys_analysis");
-            old = labclient.Bundles.event(EventId=labclient.Bundles.newId(), EventType="analysis", ...
-                OccurredAt=labclient.Bundles.now(), Dataset=struct("name", "n", "folder", "/f/n"));
-            tc.verifyEqual(labclient.Bundles.toolOf(old), labclient.Bundles.Untagged, ...
-                "a record from before records named their tool: the client assumes none");
-            LabBridge.registerTool();
-            tc.verifyEqual(labclient.Sync.untaggedTool(), LabBridge.Tool, "this toolbox takes them: it wrote them");
+            tc.verifyError(@() labclient.Bundles.event(EventId=labclient.Bundles.newId(), EventType="analysis", ...
+                OccurredAt=labclient.Bundles.now()), "labclient:Bundles:BadTool");
+        end
+
+        function aMissingClientTurnsRecordingOffWithASentence(tc)
+            empty = string(tempname);
+            mkdir(empty);
+            tc.addTeardown(@() rmdir(empty, "s"));
+            [ok, why] = LabBridge.loadClient(empty);
+            tc.verifyFalse(ok);
+            tc.verifySubstring(why, "git submodule update --init");
+            tc.verifyFalse(contains(why, "CarasLabDB checkout"), "no word of a checkout to find or update");
+        end
+
+        function aStepIsTheSameWithTheDatabaseOffAndOn(tc)
+            top = string(tempname);
+            mkdir(top);
+            tc.addTeardown(@() rmdir(top, "s"));
+            kept = strings(1, 2);
+            for on = [false true]
+                if on
+                    s = labclient.Settings.defaults();
+                    s.Enabled = true; s.Server = "labdb.test"; s.Username = "jdoe";
+                    s.Roots = struct("Name", "nas", "Path", top);
+                    labclient.Settings.save(s);
+                end
+                folder = string(fullfile(top, "S" + on, "SYNTH-01", "SYNTH-01_260702_141210"));
+                makeSyntheticRecording(folder, Subject="SYNTH-01", Format="one-file-per-signal", ...
+                    NumChannels=2, NumTrials=4, Fs=2000, SortedOutput=false, Artifacts=false, WriteManifest=false);
+                ds = EphysDataset(folder);
+                f = string(fullfile(ds.outputFolder(), ds.Name + "_spikes.mat"));
+                fid = fopen(f, "w"); fwrite(fid, uint8(1:64), "uint8"); fclose(fid);
+                r = EphysDataset.processingRecord("file", f, struct("runId", "run1"), struct("A", 1));
+                ds.setProcessing("spikes", r);
+                p = ds.Processing.spikes;
+                tc.verifyEqual(LabCapture.enabled(), on);
+                tc.verifyEqual(p.outputs{1}.bytes, 64);
+                tc.verifyEqual(labclient.Outbox.counts(Tool=LabBridge.Tool).pending, double(on), ...
+                    "only the database being on writes to the outbox");
+                % what the step is, apart from the stamps the database adds
+                for k = ["event_id" "created_at" "started_at" "outputs" "performer" "code_version"]
+                    if isfield(p, k); p = rmfield(p, k); end
+                end
+                p = rmfield(p, intersect(fieldnames(p), {'file', 'results_dir', 'files'}));
+                kept(on + 1) = string(jsonencode(p));
+            end
+            tc.verifyEqual(kept(1), kept(2), "the step's own record is the same");
         end
 
         function theTestPreferenceStoreCarriesToTheClient(tc)
@@ -108,43 +149,6 @@ classdef test_LabDB < matlab.unittest.TestCase
             tc.verifyFalse(isfile(file), "deleted with the temporary store");
             tc.verifyNotEqual(labclient.Prefs.storeFile(), file, "and the store before it is back");
             tc.Restore{1} = AppPrefs.useTemporary();   % what the teardown expects to clear
-        end
-
-        function theEarlierSettingsAndOutboxAreTakenOver(tc)
-            old = string(tempname);
-            mkdir(fullfile(old, "outbox", "pending"));
-            mkdir(fullfile(old, "outbox", "claimed"));
-            tc.addTeardown(@() rmdir(old, "s"));
-            id1 = labclient.Bundles.newId(); id2 = labclient.Bundles.newId(); id3 = labclient.Bundles.newId();
-            writelines("old one", fullfile(old, "outbox", "pending", id1 + ".json"));
-            writelines("old two", fullfile(old, "outbox", "pending", id2 + ".json"));
-            writelines("busy", fullfile(old, "outbox", "claimed", id3 + ".json"));
-            % one of them is in the client's outbox already: never overwritten
-            mkdir(fullfile(labclient.DB.folder(), "outbox", "pending"));
-            writelines("new two", fullfile(labclient.DB.folder(), "outbox", "pending", id2 + ".json"));
-            s = labclient.Settings.defaults();
-            s.Server = "from-the-old-prefs"; s.Username = "jdoe";
-            AppPrefs.setpref("LabDB", "Settings", s);
-            tc.verifyFalse(labclient.Prefs.ispref(labclient.Settings.Name));
-
-            setenv("EPHYS_LABDB_DIR", char(old));
-            tc.addTeardown(@() setenv("EPHYS_LABDB_DIR", ""));
-            LabBridge.migrate(Force=true);
-            tc.verifyEqual(labclient.Settings.load().Server, "from-the-old-prefs", "settings copied");
-            dest = labclient.DB.folder();
-            tc.verifyEqual(strtrim(string(fileread(fullfile(dest, "outbox", "pending", id1 + ".json")))), "old one", "moved");
-            tc.verifyFalse(isfile(fullfile(old, "outbox", "pending", id1 + ".json")));
-            tc.verifyEqual(strtrim(string(fileread(fullfile(dest, "outbox", "pending", id2 + ".json")))), "new two", "never overwritten");
-            tc.verifyTrue(isfile(fullfile(old, "outbox", "pending", id2 + ".json")), "the one not moved stays");
-            tc.verifyTrue(isfile(fullfile(old, "outbox", "claimed", id3 + ".json")), "what is being sent is left");
-            log = string(fileread(fullfile(dest, "migration_from_ephys_analysis.log")));
-            tc.verifySubstring(log, "1 moved");
-            tc.verifySubstring(log, "settings");
-
-            % done once: the log's presence says so
-            writelines("old four", fullfile(old, "outbox", "pending", "x.json"));
-            LabBridge.migrate(Force=true);
-            tc.verifyFalse(isfile(fullfile(dest, "outbox", "pending", "x.json")));
         end
 
         function theLampIsTheClientsLamp(tc)

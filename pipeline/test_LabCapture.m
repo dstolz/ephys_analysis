@@ -5,7 +5,7 @@ classdef test_LabCapture < matlab.unittest.TestCase
     %   the user's is touched.
     %
     %   The shared client's own tests (the SHA-256 vectors, bundles, the golden
-    %   bundle, the outbox and its claims, the hashes) are in the CarasLabDB
+    %   bundle, the outbox and its claims, the hashes) are in the CarasLabDB-client
     %   repository: tests/matlab/LabClientTests.m.
     %
     %   Covered: EphysDataset.setProcessing through LabCapture (off:

@@ -44,7 +44,7 @@ classdef LabCapture
         function tf = enabled(s)
             %enabled  True when records are to be kept for the lab database on this computer.
             %   The shared client's own test (labclient.Sync.enabled: the
-            %   settings say Enabled and CarasLabDB can be used), false while
+            %   settings say Enabled and the client can be used), false while
             %   the labclient package is not on the path (LabBridge).
             %   Registers this toolbox's hooks with the client the first time
             %   it is true, so what is captured here can also be sent from here.

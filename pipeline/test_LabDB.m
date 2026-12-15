@@ -46,7 +46,7 @@ classdef test_LabDB < matlab.unittest.TestCase
             s = labclient.Settings.defaults();
             s.Enabled = true; s.Server = "labdb.test"; s.Username = "jdoe";
             labclient.Settings.save(s);
-            tc.verifyTrue(LabCapture.enabled(), "on once set up (CarasLabDB is on the path)");
+            tc.verifyTrue(LabCapture.enabled(), "on once set up (the client is loaded)");
         end
 
         function enabledRegistersTheHooks(tc)

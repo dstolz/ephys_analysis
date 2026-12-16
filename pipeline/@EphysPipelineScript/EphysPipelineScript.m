@@ -166,7 +166,7 @@ classdef EphysPipelineScript
             if ~lineOn
                 acfg = rmfield(acfg, 'LineNoise');   % off: written as before the section existed (the dataset's default is off)
             end
-            orderSet = ~isequal(cfg.Denoise.Order, EphysDataset.DenoiseSteps);
+            orderSet = ~isequal(cfg.Denoise.Order, EphysDataset.DefaultDenoiseOrder);   % the config holds the four steps (normalizeSection)
             if ~orderSet
                 acfg = rmfield(acfg, 'DenoiseOrder');   % the default order: likewise
             end

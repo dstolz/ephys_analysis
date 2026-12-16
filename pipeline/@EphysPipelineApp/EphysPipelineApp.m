@@ -423,8 +423,8 @@ classdef EphysPipelineApp < handle
 
         % --- Artifacts tab ---
         ArtDatasetDropDown  matlab.ui.control.DropDown
-        ArtDenoiseOrderDropDown matlab.ui.control.DropDown       % Denoise.Order: the orders of the steps on (syncDenoiseOrder); UserData the whole order of the three
-        ArtSettingsTabs     matlab.ui.container.TabGroup         % left column: Bad channels | the three in Denoise order | Detection (syncArtSettingsTabs)
+        ArtDenoiseOrderDropDown matlab.ui.control.DropDown       % Denoise.Order: the orders of the steps on (syncDenoiseOrder); UserData the whole order of the four (the detection's place too)
+        ArtSettingsTabs     matlab.ui.container.TabGroup         % left column: Bad channels | the four in Denoise order, Detection among them (syncArtSettingsTabs)
         ArtBadCheckBox      matlab.ui.control.CheckBox           % Artifacts.ExcludeBadChannels
         ArtBadField         matlab.ui.control.EditField          % active dataset's bad channels
         ArtBadSuggestButton matlab.ui.control.Button

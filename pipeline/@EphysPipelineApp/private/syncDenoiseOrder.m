@@ -1,13 +1,14 @@
 function syncDenoiseOrder(obj)
 %syncDenoiseOrder  The Artifacts tab's Denoise order list: the orders of the steps that are on.
 %   syncDenoiseOrder(obj) fills ArtDenoiseOrderDropDown with every order of
-%   the denoising steps whose controls have them on (Remove line noise;
-%   Enable ICA denoising; a common reference other than None, or Local
-%   reference first), the default order of those first, and selects the
-%   one the whole order in its UserData (Denoise.Order, all three steps)
-%   gives them. With fewer than two steps on there is nothing to order: the
-%   list shows the one step, or that none is on, and is off. The whole
-%   order is kept as it is, so a step turned on takes the place it had.
+%   the steps whose controls have them on (Remove line noise; Enable ICA
+%   denoising; a common reference other than None, or Local reference
+%   first; Enable automatic detection, the place the detection reads the
+%   recording at), the default order of those first, and selects the one
+%   the whole order in its UserData (Denoise.Order, all four steps) gives
+%   them. With fewer than two steps on there is nothing to order: the list
+%   shows the one step, or that none is on, and is off. The whole order is
+%   kept as it is, so a step turned on takes the place it had.
 %
 %   Called from buildArtifactsTab, applyDenoiseSection and
 %   refreshReferencePanel (on every change to the Artifacts tab's controls).
@@ -15,8 +16,8 @@ function syncDenoiseOrder(obj)
 %   See also orderDenoiseTabs, gatherDenoiseSection, EphysDataset.denoiseSteps.
 dd = obj.ArtDenoiseOrderDropDown;
 if isempty(dd) || ~isvalid(dd); return; end
-full = reshape(string(dd.UserData), 1, []);
-steps = EphysDataset.DenoiseSteps;
+full = EphysDataset.checkDenoiseOrder(dd.UserData);   % the four steps
+steps = EphysDataset.DefaultDenoiseOrder;
 on = stepsOn(obj);
 act = full(ismember(full, steps(on)));   % the steps on, in the whole order
 if numel(act) < 2
@@ -50,13 +51,14 @@ end
 
 
 function on = stepsOn(obj)
-% [LineNoise ICA Reference]: on in the Artifacts tab's controls.
-on = false(1, 3);
+% [LineNoise ICA Reference Detection]: on in the Artifacts tab's controls.
+on = false(1, 4);
 on(1) = controlOn(obj.LineNoiseEnableCheckBox);
 on(2) = controlOn(obj.ICAEnableCheckBox);
 if ~isempty(obj.ArtRefDropDown) && isvalid(obj.ArtRefDropDown)
     on(3) = string(obj.ArtRefDropDown.Value) ~= "none" || controlOn(obj.ArtRefLocalCheckBox);
 end
+on(4) = controlOn(obj.ArtEnableCheckBox);
 end
 
 

@@ -192,24 +192,25 @@ obj.ScanStatusLabel = uilabel(tb, "Text", "No datasets scanned yet.", "FontColor
     "HorizontalAlignment", "right");
 obj.ScanStatusLabel.Layout.Row = 2; obj.ScanStatusLabel.Layout.Column = 7;
 % The status filter, under the tag filter: a box per state a dataset can be
-% in (behavior, pairing, sorting, phy, probe); refreshDatasetsTable keeps the
-% rows in any ticked state (datasetStatus).
-sf = uigridlayout(tb, [1 7]);
-sf.Layout.Row = 3; sf.Layout.Column = [5 7];
-sf.RowHeight   = {'fit'};
-sf.ColumnWidth = repmat({'fit'}, 1, 7);
-sf.Padding     = [12 0 0 0];
-sf.ColumnSpacing = 14;
-uilabel(sf, "Text", "Status:", "Tooltip", ...
-    ["Show only the datasets in a ticked state: with several ticked, a dataset in any of them shows." ...
-    "Combined with the token and tag filters: a row shows when it passes them all. A view only: not saved."]);
+% in (behavior, pairing, sorting, phy, probe, impedance file);
+% refreshDatasetsTable keeps the rows in any ticked state (datasetStatus).
 states = { ...
     "nobehavior", "No behavior",  "No trial source: no Epsych2 session associated (or the one associated is not there now), and no TDT trial epocs."
     "unpaired",   "Not paired",   "A trial source, but no trial pairing recorded yet (Trials tab, or the run's behavior step)."
     "unapproved", "Not approved", "A trial pairing recorded but not approved yet (Trials tab: Approve pairing)."
     "unsorted",   "Not sorted",   "No sorted output there: never sorted, or the folder associated is not there now."
     "uncurated",  "Not curated in phy", "Sorted, but phy has not saved labels, merges or splits there yet (the Sorting cell reads ""auto"")."
-    "noprobe",    "No probe",     "No probe of its own and no default probe, or the probe file is not there now."};
+    "noprobe",    "No probe",     "No probe of its own and no default probe, or the probe file is not there now."
+    "noimpedance", "No impedance", "No Intan impedance file (*_impedance.csv) in the dataset's folder, and none beside it measured on the recording's day (the Copy tab copies it into the session folder)."};
+sf = uigridlayout(tb, [1 1 + height(states)]);
+sf.Layout.Row = 3; sf.Layout.Column = [5 7];
+sf.RowHeight   = {'fit'};
+sf.ColumnWidth = repmat({'fit'}, 1, 1 + height(states));
+sf.Padding     = [12 0 0 0];
+sf.ColumnSpacing = 14;
+uilabel(sf, "Text", "Status:", "Tooltip", ...
+    ["Show only the datasets in a ticked state: with several ticked, a dataset in any of them shows." ...
+    "Combined with the token and tag filters: a row shows when it passes them all. A view only: not saved."]);
 obj.StatusFilterChecks = matlab.ui.control.CheckBox.empty;
 for k = 1:height(states)
     obj.StatusFilterChecks(k) = uicheckbox(sf, "Text", states{k, 2}, "UserData", states{k, 1}, ...

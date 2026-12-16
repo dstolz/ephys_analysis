@@ -49,15 +49,10 @@ end
 
 
 function tf = anyImpedance(obj, idx)
-%anyImpedance  Whether one of datasets IDX has an impedance file (ImpedanceViewer.fileFor): the first found ends the look.
+%anyImpedance  Whether one of datasets IDX has an impedance file (hasImpedanceFile): the first found ends the look.
 tf = false;
 for i = idx
-    d = obj.Project.Datasets(i);
-    try
-        tf = ImpedanceViewer.fileFor(d.Folder, d.AcqDate) ~= "";
-    catch
-        tf = false;   % a folder that cannot be listed: none
-    end
+    tf = hasImpedanceFile(obj.Project.Datasets(i));
     if tf; return; end
 end
 end

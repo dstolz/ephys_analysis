@@ -1,17 +1,16 @@
 function orderDenoiseTabs(obj)
 %orderDenoiseTabs  Put the Artifacts tab's settings tabs in the order a read applies them.
-%   orderDenoiseTabs(obj): Bad channels first, then Line noise, ICA and
-%   Reference in the whole order the Denoise order list keeps
+%   orderDenoiseTabs(obj): Bad channels first, then Line noise, ICA,
+%   Reference and Detection in the whole order the Denoise order list keeps
 %   (ArtDenoiseOrderDropDown.UserData; a step that is off has its tab at
-%   its place too), then Detection and any other tab. The tab shown stays
-%   shown.
+%   its place too), then any other tab. The tab shown stays shown.
 %
 %   See also buildArtifactsTab, applyDenoiseSection, syncArtSettingsTabs.
 tg = obj.ArtSettingsTabs;
 dd = obj.ArtDenoiseOrderDropDown;
 if isempty(tg) || ~isvalid(tg) || isempty(dd) || ~isvalid(dd); return; end
-order = reshape(string(dd.UserData), [], 1);
-tags = ["badchannels"; lower(order); "detection"];   % the tabs' tags: "linenoise", "ica", "reference"
+order = reshape(EphysDataset.checkDenoiseOrder(dd.UserData), [], 1);
+tags = ["badchannels"; lower(order)];   % the tabs' tags: "linenoise", "ica", "reference", "detection"
 tabs = tg.Children;
 have = string(get(tabs, 'Tag'));
 pos = zeros(numel(tabs), 1);

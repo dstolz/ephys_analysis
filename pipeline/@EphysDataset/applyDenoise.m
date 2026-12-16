@@ -35,12 +35,15 @@ function X = applyDenoise(obj, X, opts)
 %               the manual artifact periods cover.
 %     Steps     the steps to take, in their order (default
 %               denoiseSteps(): every one that acts). A step named here
-%               that does not act (ICA off, no reference) leaves X as it is.
+%               that does not act (ICA off, no reference) leaves X as it is,
+%               and so does "Detection" (where the automatic artifact
+%               detection reads: denoiseSteps(Until="Detection")).
 %     ICAFcn    a function Y = ICAFcn(X) taken for the "ICA" step in place
 %               of applyICA (default []): the Artifacts plot takes out the
 %               components ticked in the ICA components window this way.
 %
-%   An order that is not a permutation of DenoiseSteps is the error
+%   An order that is not a permutation of DenoiseSteps (or of
+%   DefaultDenoiseOrder, with "Detection") is the error
 %   EphysDataset:DenoiseOrder, and line-noise options out of their range
 %   the error EphysDataset:LineNoise:Bad (lineNoiseProblem).
 %
@@ -75,9 +78,11 @@ for s = steps
             end
         case "Reference"
             X = obj.applyReference(X);
+        case "Detection"
+            % the automatic detection's place in the order: it changes no read
         otherwise
             error('EphysDataset:DenoiseOrder', 'Unknown denoising step "%s": use %s.', s, ...
-                strjoin("""" + EphysDataset.DenoiseSteps + """", ", "));
+                strjoin("""" + EphysDataset.DefaultDenoiseOrder + """", ", "));
     end
 end
 end

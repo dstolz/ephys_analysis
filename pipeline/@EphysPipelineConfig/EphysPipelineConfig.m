@@ -66,11 +66,15 @@ classdef EphysPipelineConfig
     %                Configs saved before it had it as Signals.LineNoise,
     %                which loads here
     %     Denoise    Order: the order every read takes the line noise, ICA
-    %                and the reference in, a permutation of "LineNoise"
-    %                "ICA" "Reference" (the default, in that order). The ICA
-    %                model is fitted on the recording as the steps before it
-    %                leave it, so changing them fits it again. Carried onto
-    %                the datasets' ArtifactConfig.DenoiseOrder
+    %                and the reference in, and where the automatic artifact
+    %                detection reads the recording ("Detection": as the steps
+    %                before it leave it), a permutation of "LineNoise" "ICA"
+    %                "Reference" "Detection" (the default, in that order; the
+    %                first three alone put Detection last). The ICA model is
+    %                fitted on the recording as the steps before it leave it,
+    %                leaving out the detected periods when Detection is among
+    %                them, so changing them fits it again. Carried onto the
+    %                datasets' ArtifactConfig.DenoiseOrder
     %     Behavior   Enabled, Search (off: the associated sessions only, no
     %                search), SearchDirs, Match, MaxStartOffsetMin, Overwrite,
     %                WriteFile, PairTrials, AutoApprove, TrialLine

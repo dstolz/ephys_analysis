@@ -12,7 +12,8 @@ function summary = analyzeArtifacts(obj, opts)
 %   context beside each, and their runs stitched (MergeGapMs) and padded
 %   (PadMs) once over the whole list (artifactRun), so the summary is the
 %   same whatever MaxChunkSamples is, and its intervals are
-%   artifactIntervals' automatic ones.
+%   artifactIntervals' automatic ones. Each chunk is read as the detection
+%   reads it (the steps placed before "Detection" in DenoiseOrder).
 %
 %   Options (any omitted option falls back to ds.ArtifactConfig)
 %   -----------------------------------------------------------
@@ -85,10 +86,11 @@ end
 if isnan(obj.Fs) || isempty(obj.PerFile)
     obj.refreshMetadata();
 end
-% Settle the common reference's channels, the ICA model and its
-% components before any chunk is read.
+% Settle the common reference's channels (and the bad channels), and the ICA
+% model and its components while ICA is placed before the detection
+% (DenoiseOrder), before any chunk is read.
 obj.prepareReference();
-if icaMayApply(obj)
+if icaMayApply(obj) && any(obj.denoiseSteps(Until="Detection") == "ICA")
     obj.prepareICA();   % no fit while no read would take the model (nothing chosen, Selection "manual")
 end
 

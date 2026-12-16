@@ -52,7 +52,12 @@ function [inputs, ch, fp, groups] = icaFingerprint(obj, c, ~)
 %   each (the line-noise options; the reference's mode, channels and local
 %   map), since the fit sample is taken through them (prepareICA). Changing
 %   one fits the model again, and the components chosen on the old one are
-%   voided. Absent while no step before ICA acts (the default order with
+%   voided. The automatic detection counts as such a step while it is on
+%   and placed before ICA (EphysDataset.detectsBefore): the fit then leaves
+%   out the periods it finds (prepareICA), so before holds it at its place
+%   in order and its detector settings (detection: what decides the periods
+%   but the steps it reads, which before holds already, and the channels,
+%   INPUTS' own). Absent while no step before ICA acts (the default order with
 %   the line noise off), so the models fitted before the order existed
 %   keep their keys.
 %
@@ -106,15 +111,23 @@ function b = stepsBefore(obj)
 %   act), and what decides each: order, the steps in their order;
 %   lineNoise, ArtifactConfig.LineNoise but Enabled; reference, its mode,
 %   the channels it is taken over (referenceChannels) and, while the local
-%   reference is on, LocalReferenceMap (localReferenceRecord). An empty
-%   struct when no step before ICA acts.
+%   reference is on, LocalReferenceMap (localReferenceRecord); detection,
+%   the detector settings while the automatic detection is placed before
+%   ICA (order then holds "Detection" at its place). An empty struct when
+%   no step before ICA acts.
 b = struct();
 pre = obj.denoiseSteps(Until="ICA");
-if isempty(pre)
+acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
+detects = EphysDataset.detectsBefore(acfg, "ICA");
+if isempty(pre) && ~detects
     return
 end
-b.order = strjoin(pre, ">");
-acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
+order = pre;
+if detects
+    whole = EphysDataset.checkDenoiseOrder(acfg.DenoiseOrder);
+    order = whole(ismember(whole, [pre "Detection"]));
+end
+b.order = strjoin(order, ">");
 if any(pre == "LineNoise")
     b.lineNoise = rmfield(acfg.LineNoise, 'Enabled');
 end
@@ -127,5 +140,26 @@ if any(pre == "Reference")
         r.local = EphysDataset.localReferenceRecord(obj.LocalReferenceMap);
     end
     b.reference = r;
+end
+if detects
+    b.detection = detectorSettings(obj, acfg);
+end
+end
+
+
+function s = detectorSettings(obj, acfg)
+%detectorSettings  What decides the periods the automatic detection finds,
+%   but the steps it reads through (stepsBefore holds them) and the channels
+%   (the fingerprint's own): the detector and its filter, and the
+%   common-mode test of the recording as stored while a reference is
+%   placed before the detection (artifactRun: it is skipped otherwise).
+f = ["Method" "Threshold" "RmsWindowMs" "MergeGapMs" "MinChannels" "PadMs" ...
+    "Filter" "FilterType" "FilterCutoff" "FilterOrder"];
+if any(obj.denoiseSteps(Until="Detection") == "Reference")
+    f = [f "CommonModeUnreferenced" "CommonModeThreshold"];
+end
+s = struct();
+for k = f
+    s.(k) = acfg.(k);
 end
 end

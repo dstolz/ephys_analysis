@@ -440,12 +440,17 @@ classdef EphysDataset < handle
         MinReferenceChannels = 5
 
         % The denoising steps a read of the recording takes, in their
-        % default order (ArtifactConfig.DenoiseOrder holds the order in
-        % force, a permutation of these): the line noise removed
-        % (removeLineNoise), the ICA components taken out (applyICA), the
-        % local then the common reference subtracted (applyReference).
-        % See applyDenoise.
+        % default order: the line noise removed (removeLineNoise), the ICA
+        % components taken out (applyICA), the local then the common
+        % reference subtracted (applyReference). See applyDenoise.
         DenoiseSteps = ["LineNoise" "ICA" "Reference"]
+
+        % The default ArtifactConfig.DenoiseOrder: the denoising steps, then
+        % "Detection", the automatic artifact detection, which reads the
+        % recording as the steps placed before it leave it and changes no
+        % read. The order in force is a permutation of these four
+        % (checkDenoiseOrder; one of the three alone puts Detection last).
+        DefaultDenoiseOrder = ["LineNoise" "ICA" "Reference" "Detection"]
 
         % Empty file a background Kilosort4 run leaves next to its
         % ks4_status.json once its process exits (see sortRunState).
@@ -718,16 +723,18 @@ classdef EphysDataset < handle
             %   Denoise (default: the value of Reference) sets the line
             %   noise and ICA on their own: Reference=false, Denoise=true
             %   is the denoised recording without any reference. Until
-            %   ("" by default, or "ICA"): only the steps placed before that
-            %   one in the order (still as Reference and Denoise say), so
-            %   readChunkUV(CHUNK, Until="ICA") is the recording as the ICA
-            %   model is fitted on and applied to.
+            %   ("" by default, or a step of DefaultDenoiseOrder): only the
+            %   steps placed before that one in the order (still as
+            %   Reference and Denoise say), so readChunkUV(CHUNK,
+            %   Until="ICA") is the recording as the ICA model is fitted on
+            %   and applied to, and Until="Detection" the recording as the
+            %   automatic artifact detection reads it.
             arguments
                 obj (1,1) EphysDataset
                 chunk (1,1) struct
                 opts.Reference (1,1) logical = true
                 opts.Denoise (1,:) logical {mustBeScalarOrEmpty} = logical.empty(1, 0)   % empty = Reference
-                opts.Until (1,1) string {mustBeMember(opts.Until, ["" "LineNoise" "ICA" "Reference"])} = ""
+                opts.Until (1,1) string {mustBeMember(opts.Until, ["" "LineNoise" "ICA" "Reference" "Detection"])} = ""
             end
             obj.requireReader('readChunkUV');
             steps = obj.denoiseSteps(Reference=opts.Reference, Denoise=denoiseOption(opts), Until=opts.Until);
@@ -761,7 +768,7 @@ classdef EphysDataset < handle
                 nSamp (1,1) double
                 opts.Reference (1,1) logical = true
                 opts.Denoise (1,:) logical {mustBeScalarOrEmpty} = logical.empty(1, 0)   % empty = Reference
-                opts.Until (1,1) string {mustBeMember(opts.Until, ["" "LineNoise" "ICA" "Reference"])} = ""
+                opts.Until (1,1) string {mustBeMember(opts.Until, ["" "LineNoise" "ICA" "Reference" "Detection"])} = ""
             end
             obj.requireReader('readWindowUV');
             steps = obj.denoiseSteps(Reference=opts.Reference, Denoise=denoiseOption(opts), Until=opts.Until);
@@ -786,12 +793,15 @@ classdef EphysDataset < handle
             %   ArtifactConfig.ICA.Enabled is on (applyICA settles the
             %   components; it removes nothing while none are chosen),
             %   "Reference" while ArtifactConfig.Reference is not "none" or
-            %   LocalReference is on. Options as readChunkUV's: Reference
+            %   LocalReference is on. Never "Detection", which reads and
+            %   changes nothing. Options as readChunkUV's: Reference
             %   (true) keeps "Reference", Denoise (default: Reference)
             %   keeps "LineNoise" and "ICA", Until ("" = all) keeps only the
             %   steps placed before the one it names in the order, whether
-            %   that one acts or not. An order that is not a permutation of
-            %   DenoiseSteps is the error EphysDataset:DenoiseOrder.
+            %   that one acts or not: Until="Detection" gives the steps the
+            %   automatic artifact detection reads through. An order that
+            %   checkDenoiseOrder refuses is the error
+            %   EphysDataset:DenoiseOrder.
             arguments
                 obj (1,1) EphysDataset
                 opts.Reference (1,1) logical = true
@@ -1728,8 +1738,14 @@ classdef EphysDataset < handle
             end
         end
 
-        function r = referenceInfo(obj)
+        function r = referenceInfo(obj, opts)
             %referenceInfo  The common reference the dataset's streamed reads subtract.
+            %   R = ds.referenceInfo(Until=STEP) is that of a read that
+            %   stops before STEP (readChunkUV's Until): what a step that
+            %   is not placed before STEP in DenoiseOrder would add is left
+            %   out, as though it were off. Until="Detection" is what the
+            %   automatic artifact detection reads through.
+            %
             %   R = ds.referenceInfo(): mode ("none" | "car" | "cmr",
             %   ArtifactConfig.Reference) and channels (the 1-based channels
             %   it is taken over, referenceChannels; none for "none"). While
@@ -1748,22 +1764,33 @@ classdef EphysDataset < handle
             %   that act do not take their default order, order: that
             %   order (denoiseOrderKey, "ICA>LineNoise", ...). Each absent
             %   otherwise, for the same reason.
-            mode = obj.referenceMode();
+            arguments
+                obj (1,1) EphysDataset
+                opts.Until (1,1) string = ""
+            end
+            acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
+            pre = EphysDataset.DenoiseSteps;   % every step, as it is on or off
+            if opts.Until ~= ""
+                pre = obj.denoiseSteps(Until=opts.Until);   % the steps that act before it
+            end
+            mode = "none";
+            if any(pre == "Reference")
+                mode = obj.referenceMode();
+            end
             r = struct('mode', char(mode), 'channels', double.empty(1, 0));
             if mode ~= "none"
                 r.channels = obj.referenceChannels();
             end
-            if obj.localReferenceOn()
+            if any(pre == "Reference") && obj.localReferenceOn()
                 r.local = obj.LocalReferenceMap;
             end
-            if obj.icaOn()
+            if any(pre == "ICA") && obj.icaOn()
                 r.ica = obj.icaRecord();
             end
-            acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
-            if isequal(acfg.LineNoise.Enabled, true)
+            if any(pre == "LineNoise") && isequal(acfg.LineNoise.Enabled, true)
                 r.lineNoise = acfg.LineNoise;
             end
-            k = EphysDataset.denoiseOrderKey(acfg);
+            k = EphysDataset.denoiseOrderKey(EphysDataset.configBefore(acfg, opts.Until));
             if k ~= ""
                 r.order = k;
             end
@@ -2115,9 +2142,11 @@ classdef EphysDataset < handle
             %   LineNoise (defaultLineNoise; the config's LineNoise
             %   section) removes the mains interference (removeLineNoise).
             %   DenoiseOrder (the config's Denoise.Order) is the order the
-            %   three take in every read (applyDenoise): a permutation of
-            %   DenoiseSteps, by default the line noise, then ICA, then the
-            %   local and the common reference.
+            %   three take in every read (applyDenoise), with "Detection",
+            %   the automatic detection, at the place it reads the
+            %   recording: a permutation of DefaultDenoiseOrder, by default
+            %   the line noise, then ICA, then the local and the common
+            %   reference, then the detection (checkDenoiseOrder).
             cfg = struct( ...
                 'Reference',    "none", ...  % "none" | "car" (mean) | "cmr" (median)
                 'ReferenceBadLow',  0.3, ... % x median noise: quieter channels are left out of the reference
@@ -2142,7 +2171,7 @@ classdef EphysDataset < handle
                 'NoiseSeed',    0, ...       % RNG seed for the fill (NaN = a new draw each run)
                 'ICA',          EphysDataset.defaultICA(), ...   % ICA denoising (prepareICA, applyICA)
                 'LineNoise',    EphysDataset.defaultLineNoise(), ...   % mains interference removed (removeLineNoise)
-                'DenoiseOrder', EphysDataset.DenoiseSteps);   % the order of the line noise, ICA and the reference (applyDenoise)
+                'DenoiseOrder', EphysDataset.DefaultDenoiseOrder);   % the order of the line noise, ICA, the reference (applyDenoise) and the detection's read
         end
 
         function c = defaultLineNoise()
@@ -2237,19 +2266,100 @@ classdef EphysDataset < handle
         end
 
         function order = checkDenoiseOrder(order)
-            %checkDenoiseOrder  ArtifactConfig.DenoiseOrder as a string row, or the error EphysDataset:DenoiseOrder.
+            %checkDenoiseOrder  ArtifactConfig.DenoiseOrder as a string row of the four steps, or the error EphysDataset:DenoiseOrder.
             %   ORDER = EphysDataset.checkDenoiseOrder(ORDER): a permutation
-            %   of DenoiseSteps ("LineNoise", "ICA", "Reference"), each
-            %   once, else the error.
+            %   of DefaultDenoiseOrder ("LineNoise", "ICA", "Reference",
+            %   "Detection"), each once, as it is; a permutation of
+            %   DenoiseSteps (the three alone: an order saved before
+            %   "Detection" could be placed) with "Detection" added last,
+            %   where the detection read until then; else the error.
             try
                 order = reshape(string(order), 1, []);
             catch
                 order = strings(1, 0);
             end
-            if ~(numel(order) == numel(EphysDataset.DenoiseSteps) && all(ismember(EphysDataset.DenoiseSteps, order)))
+            all3 = EphysDataset.DenoiseSteps;
+            all4 = EphysDataset.DefaultDenoiseOrder;
+            if numel(order) == numel(all3) && all(ismember(all3, order))
+                order = [order "Detection"];
+            elseif ~(numel(order) == numel(all4) && all(ismember(all4, order)))
                 error('EphysDataset:DenoiseOrder', ...
-                    'DenoiseOrder must hold "LineNoise", "ICA" and "Reference", each once, in any order (it is %s).', ...
+                    ['DenoiseOrder must hold "LineNoise", "ICA", "Reference" and "Detection", each once, in any ' ...
+                     'order (or the first three alone: "Detection" is then last) (it is %s).'], ...
                     strjoin("""" + order + """", ", "));
+            end
+        end
+
+        function c = configBefore(acfg, step)
+            %configBefore  An ArtifactConfig as a read that stops before STEP sees it.
+            %   C = EphysDataset.configBefore(ACFG, STEP): ACFG (normalized)
+            %   with the denoising steps not placed before STEP in its
+            %   DenoiseOrder turned off: LineNoise.Enabled and ICA.Enabled
+            %   false, Reference "none" and LocalReference false. STEP is a
+            %   step of DefaultDenoiseOrder; "" leaves ACFG as it is.
+            %   configBefore(ACFG, "Detection") is the configuration the
+            %   automatic detection reads the recording under, so its
+            %   fingerprints and records hold only what it reads
+            %   (EphysPipeline.artifactFingerprint, referenceInfo). In the
+            %   default order (Detection last) it is ACFG.
+            c = EphysDataset.normalizeArtifactConfig(acfg);
+            if step == ""
+                return
+            end
+            order = EphysDataset.checkDenoiseOrder(c.DenoiseOrder);
+            k = find(order == step, 1);
+            if isempty(k)
+                error('EphysDataset:DenoiseOrder', 'Unknown step "%s": use %s.', step, ...
+                    strjoin("""" + EphysDataset.DefaultDenoiseOrder + """", ", "));
+            end
+            after = order(k:end);
+            if any(after == "LineNoise")
+                c.LineNoise.Enabled = false;
+            end
+            if any(after == "ICA")
+                c.ICA.Enabled = false;
+            end
+            if any(after == "Reference")
+                c.Reference = "none";
+                c.LocalReference = false;
+            end
+        end
+
+        function tf = detectsBefore(acfg, step)
+            %detectsBefore  Whether the automatic detection reads the recording before STEP.
+            %   TF = EphysDataset.detectsBefore(ACFG, STEP): ACFG.Enabled
+            %   is on (the automatic detection runs) and "Detection" is
+            %   placed before STEP ("LineNoise", "ICA" or "Reference") in
+            %   ACFG.DenoiseOrder. ICA's fit then leaves the detected
+            %   periods out, as it leaves the manual ones (prepareICA).
+            acfg = EphysDataset.normalizeArtifactConfig(acfg);
+            order = EphysDataset.checkDenoiseOrder(acfg.DenoiseOrder);
+            tf = isequal(logical(acfg.Enabled), true) && find(order == "Detection") < find(order == step);
+        end
+
+        function k = detectionOrderKey(acfg)
+            %detectionOrderKey  Where the automatic detection reads, when it is not after every step that acts; "" otherwise.
+            %   K = EphysDataset.detectionOrderKey(ACFG): "" while the
+            %   automatic detection is off (ACFG.Enabled) or placed after
+            %   every denoising step that acts (LineNoise.Enabled,
+            %   ICA.Enabled, a Reference not "none" or LocalReference), as
+            %   it always read; otherwise those steps and "Detection" in
+            %   their order joined by ">" ("LineNoise>Detection>ICA", ...).
+            %   The hashes of the outputs that erase the detected periods
+            %   hold it only when it is not "" (EphysPipeline.configHash),
+            %   so a detection that reads as it always did turns nothing
+            %   stale.
+            acfg = EphysDataset.normalizeArtifactConfig(acfg);
+            order = EphysDataset.checkDenoiseOrder(acfg.DenoiseOrder);
+            k = "";
+            if ~isequal(logical(acfg.Enabled), true)
+                return
+            end
+            on = [isequal(acfg.LineNoise.Enabled, true), isequal(acfg.ICA.Enabled, true), ...
+                string(acfg.Reference) ~= "none" || isequal(acfg.LocalReference, true)];
+            eff = order(ismember(order, [EphysDataset.DenoiseSteps(on) "Detection"]));
+            if eff(end) ~= "Detection"
+                k = strjoin(eff, ">");
             end
         end
 
@@ -2262,7 +2372,9 @@ classdef EphysDataset < handle
             %   "none" or LocalReference), their order in DenoiseOrder
             %   joined by ">" ("ICA>LineNoise", ...), or "" when that is
             %   their order in DenoiseSteps: no two steps act, or they act
-            %   in the default order. The fingerprints and hashes of what a
+            %   in the default order. "Detection" is never in it: where the
+            %   detection reads changes no read (detectionOrderKey says
+            %   where it reads). The fingerprints and hashes of what a
             %   read gives hold it only when it is not "" (EphysPipeline.
             %   configHash, artifactFingerprint, referenceInfo), so an order
             %   changed while it changes no read (one step acting, or none)

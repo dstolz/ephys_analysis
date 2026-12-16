@@ -257,12 +257,21 @@ useOverlap = opts.Filter && opts.FilterEdgeMode == "overlap" && opts.OverlapSamp
 
 % What decides the .bin's content, as a hash: the sidecar records it, and a
 % Reuse call keeps a .bin whose sidecar has the same one.
-fingerprint = binFingerprint(obj, plan, opts, struct('dtype', dtype, 'scale', scale, 'offset', opts.Offset, ...
+binSettings = struct('dtype', dtype, 'scale', scale, 'offset', opts.Offset, ...
     'blank', doBlank, 'method', artMethod, 'threshold', artThr, 'rmsWindowMs', artWinMs, ...
     'mergeGapMs', artGapMs, 'minChannels', artMinCh, 'padMs', artPadMs, 'listed', listIv, ...
     'detection', EphysDataset.detectionSettings(acfg), 'adjustments', obj.ArtifactAdjustments, ...
     'fill', artFill, 'noiseBandHz', noiseBand, 'noiseSeed', noiseSeed, ...
-    'reference', EphysDataset.referenceRecord(obj.referenceInfo())));
+    'reference', EphysDataset.referenceRecord(obj.referenceInfo()));
+if doBlank   % where the detection reads (DenoiseOrder), only while it is not after every step that acts: the .bin files written before keep their fingerprint
+    detAcfg = acfg;
+    detAcfg.Enabled = true;   % Blank detects with the detection off too
+    detKey = EphysDataset.detectionOrderKey(detAcfg);
+    if detKey ~= ""
+        binSettings.detectionOrder = detKey;
+    end
+end
+fingerprint = binFingerprint(obj, plan, opts, binSettings);
 if opts.Reuse && ~(artFill == "noise" && (doBlank || ~isempty(listIv)) && isnan(noiseSeed))
     info = reusedBin(binFile, metaFile, fingerprint, dtype);
     if ~isempty(info)

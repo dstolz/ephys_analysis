@@ -15,14 +15,16 @@ function r = artifactChunk(obj, chunk, chanOrder, filt, det, Fs)
 %   function shared by artifactIntervals and analyzeArtifacts, run serially or
 %   on a process pool by mapChunks; the chunk itself never leaves the worker.
 %
-%   The chunk is read denoised and referenced, as readChunkUV gives it (the
-%   denoising steps of applyDenoise in the order in force: the line noise,
-%   the ICA projection and the local and common reference), except for the
-%   "commonmode" method: the reference subtracts the very mean that method
-%   looks for, so it reads the chunk as recorded (no line noise or ICA
-%   either). A signal derived without
+%   The chunk is read as the automatic detection reads it:
+%   readChunkUV(Until="Detection"), the denoising steps of applyDenoise
+%   placed before "Detection" in the order in force (by default all of
+%   them: the line noise, the ICA projection and the local and common
+%   reference), except for the "commonmode" method: the reference subtracts
+%   the very mean that method looks for, so it reads the chunk as recorded
+%   (no line noise or ICA either). A signal derived without
 %   the reference (deriveSignals leaves the LFP unreferenced) would still
 %   carry a broad artifact the reference cancels, so with DET.alsoUnreferenced
+%   (artifactRun: only while a reference or ICA comes before the detection)
 %   the chunk is also scored, as recorded and unfiltered, with the
 %   "commonmode" test (DET.commonThreshold) and the two masks are combined.
 %   One read serves both: the chunk as recorded, with the line noise's
@@ -48,7 +50,7 @@ ctx = det.context;
 readCtx = ctx;
 steps = strings(1, 0);
 if share
-    steps = obj.denoiseSteps();
+    steps = obj.denoiseSteps(Until="Detection");   % the steps the detection reads through
     if any(steps == "LineNoise")
         readCtx = max(ctx, obj.lineNoiseMargin());   % the line noise settles over its margins
     end
@@ -102,11 +104,12 @@ end
 
 function [X, rows, first] = readRows(obj, chunk, ctx, usePad, reference)
 %readRows  The chunk, with up to CTX rows of the recording on either side
-%   when USEPAD. ROWS is [first last] of the chunk itself within X; the rows
-%   beyond the recording's ends are not there (a window read stops at the
-%   end). FIRST is the recording row (1-based) of X's first row.
+%   when USEPAD, as the detection reads it (Until="Detection"; REFERENCE
+%   false: as recorded). ROWS is [first last] of the chunk itself within X;
+%   the rows beyond the recording's ends are not there (a window read stops
+%   at the end). FIRST is the recording row (1-based) of X's first row.
 if ~usePad
-    X = obj.readChunkUV(chunk, Reference=reference);
+    X = obj.readChunkUV(chunk, Reference=reference, Until="Detection");
     rows = [1 size(X, 1)];
     first = 1;
     if isfinite(chunk.sampleOffset); first = chunk.sampleOffset + 1; end
@@ -114,7 +117,7 @@ if ~usePad
 end
 a = chunk.sampleOffset;
 a0 = max(0, a - ctx);
-X = obj.readWindowUV(a0, (a - a0) + chunk.nSamples + ctx, Reference=reference);
+X = obj.readWindowUV(a0, (a - a0) + chunk.nSamples + ctx, Reference=reference, Until="Detection");
 rows = [(a - a0) + 1, min((a - a0) + chunk.nSamples, size(X, 1))];
 first = a0 + 1;
 end

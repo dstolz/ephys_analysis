@@ -53,7 +53,13 @@ function st = prepareICA(obj, opts)
 %   count in lineRatio.
 %   The rows inside the manual artifact periods (ManualArtifacts) are left
 %   out of the fit (icaFit's Exclude) and used for its artifactRatio
-%   measure. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
+%   measure. While the automatic detection is on and placed before ICA in
+%   DenoiseOrder (detectsBefore(ArtifactConfig, "ICA")), the periods it
+%   finds are left out too, with their bounds moved by hand
+%   (ArtifactPeriods: by default artifactIntervals(), which detects on the
+%   recording as the steps before "Detection" leave it, so before ICA); in
+%   the default order the detection reads the denoised recording, after
+%   ICA, and only the manual periods are left out. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
 %   threshold (NaN = the method's own); a fit that does not reach it is
 %   the error icaFit:NotConverged. ICA.MaxIterations is icaFit's
 %   MaxIterations, the most iterations the fit may take before it is that
@@ -88,8 +94,10 @@ function st = prepareICA(obj, opts)
 %   not 0, so the models fitted before it existed keep theirs), and the
 %   steps placed before ICA with what decides each (only when there is
 %   one, icaFingerprint: so changing the order or such a step's settings
-%   fits the model again and voids the components chosen on it). Not the manual
-%   periods, MaxIterations, KeepUnconverged, Device, TaperUm (it shapes
+%   fits the model again and voids the components chosen on it; the
+%   detection placed before ICA counts as such a step, with its detector
+%   settings). Not the manual periods (nor the bounds moved by hand),
+%   MaxIterations, KeepUnconverged, Device, TaperUm (it shapes
 %   what is taken out, not the model: icaProjection), Selection, LineHz or
 %   the Suggest_* rules: changing those keeps the model (the measures
 %   icaSuggest reads were taken at the LineHz of the fit; a fit stops where
@@ -161,6 +169,16 @@ function st = prepareICA(obj, opts)
 %                   own (so a later call without Model reuses it from the
 %                   cache, as a fit, until Refresh). Without icaFit's
 %                   measures, Selection "auto" cannot suggest from it.
+%     ArtifactPeriods  the artifact periods the fit leaves out while the
+%                   automatic detection is placed before ICA: a [k x 2]
+%                   matrix of [tStart tEnd) seconds, the manual periods
+%                   merged with the detected ones (artifactIntervals'
+%                   output), or a function that returns one, called only
+%                   when a model is fitted ([] default: artifactIntervals(),
+%                   which detects over the whole recording).
+%                   EphysPipeline.prepareICAFor passes its cached detection
+%                   (artifactIntervalsFor). Not used otherwise: the fit
+%                   then leaves out the manual periods alone.
 %
 %   ST fields: icaFit's model (schema, method, options, Fs, nSamples,
 %   nChannels, nComponents, rank, mean, U, A, converged, iterations,
@@ -168,7 +186,9 @@ function st = prepareICA(obj, opts)
 %   without the files' times, which a held state is compared with),
 %   channels (the recording channels fitted, U's columns), fit (segments,
 %   segmentSamples, samplesWanted, starts: each segment's first sample,
-%   0-based, excludedIntervals: the manual periods left out, highpassHz,
+%   0-based, excludedIntervals: the artifact periods left out (the manual
+%   ones, and the detected ones while the detection comes before ICA),
+%   detected: true when the detected ones were among them, highpassHz,
 %   lowpassHz: the filter's cut-offs, 0 = none; NaN for a model given; a
 %   model fitted before the low-pass existed has no lowpassHz), seconds
 %   and created.
@@ -186,6 +206,7 @@ arguments
     opts.Cache (1,1) logical = true
     opts.ProgressFcn = []
     opts.Model = []
+    opts.ArtifactPeriods = []
 end
 
 st = [];
@@ -247,7 +268,7 @@ if given
     [~, ~, fp] = icaFingerprint(obj, c, true);
     tag = "given";
     fit = struct('segments', 0, 'segmentSamples', NaN, 'samplesWanted', NaN, 'starts', zeros(1, 0), ...
-        'excludedIntervals', zeros(0, 2), 'highpassHz', NaN, 'lowpassHz', NaN);
+        'excludedIntervals', zeros(0, 2), 'detected', false, 'highpassHz', NaN, 'lowpassHz', NaN);
     fprintf('ICA of %s: a model given over %d channel(s), %d component(s).\n', obj.Name, nGood, size(model.U, 1));
 else
     if ~obj.supportsRandomAccess()
@@ -283,9 +304,15 @@ else
         obj.Name, c.Method, onGPU(c.Method == "picard" && c.Device == "gpu"), ...
         nGood, shankText(groups, byShank), nSeg, segLen / Fs, nRows, fText);
 
+    % The artifact periods left out of the fit: the manual ones, and the
+    % detected ones while the detection is placed before ICA (fitPeriods).
+    [periods, detected] = fitPeriods(obj, acfg, opts.ArtifactPeriods, ...
+        @(i, n, name) report(0, total, sprintf('ICA: artifact detection before the fit, %s (%d/%d)', name, i, n), ...
+        "sample", 0));
+
     % The fit sample, as stored but for the steps placed before ICA (by
     % default the line noise, while it is on), filtered (fitFilter).
-    manualRows = EphysDataset.artifactSamples(obj.ManualArtifacts, Fs, N);   % [first last], 1-based
+    manualRows = EphysDataset.artifactSamples(periods, Fs, N);   % [first last], 1-based
     X = zeros(nRows, nGood);
     exclude = false(nRows, 1);
     for i = 1:nSeg
@@ -306,7 +333,7 @@ else
         end
         rows = (i - 1) * segLen + (1:segLen);
         X(rows, :) = R(a - r0 + (1:segLen), :);
-        for k = 1:size(manualRows, 1)   % the manual periods inside this segment
+        for k = 1:size(manualRows, 1)   % the artifact periods inside this segment
             lo = max(manualRows(k, 1), a + 1);
             hi = min(manualRows(k, 2), a + segLen);
             if hi >= lo
@@ -317,12 +344,13 @@ else
     R = []; %#ok<NASGU> frees the last segment
     if nnz(~exclude) < 2 * nGood
         error('EphysDataset:prepareICA:TooFewRows', ...
-            ['ICA of %s: %d of the %d rows of the fit sample are outside the manual artifact periods, ' ...
-             'fewer than twice the %d channel(s).'], obj.Name, nnz(~exclude), nRows, nGood);
+            ['ICA of %s: %d of the %d rows of the fit sample are outside the %s, ' ...
+             'fewer than twice the %d channel(s).'], obj.Name, nnz(~exclude), nRows, ...
+            ternaryText(detected, 'artifact periods (manual and detected)', 'manual artifact periods'), nGood);
     end
     fit = struct('segments', nSeg, 'segmentSamples', segLen, 'samplesWanted', want, 'starts', starts, ...
-        'excludedIntervals', periodsIn(obj.ManualArtifacts, starts, segLen, Fs), 'highpassHz', c.FitHighpassHz, ...
-        'lowpassHz', c.FitLowpassHz);
+        'excludedIntervals', periodsIn(periods, starts, segLen, Fs), 'detected', detected, ...
+        'highpassHz', c.FitHighpassHz, 'lowpassHz', c.FitLowpassHz);
     report(nSeg, total, sprintf('ICA: fitting (%s)', c.Method), "fit", 0);
     fitProgress = [];
     if ~isempty(opts.ProgressFcn)
@@ -594,6 +622,33 @@ for k = 1:size(iv, 1)
     keep(k) = iv(k, 2) > iv(k, 1) && any(iv(k, 1) < b & iv(k, 2) > a);
 end
 iv = iv(keep, :);
+end
+
+
+function [iv, detected] = fitPeriods(obj, acfg, given, progress)
+%fitPeriods  The artifact periods (s) the fit leaves out: DS's manual periods,
+%   merged with the detected ones (bounds moved by hand included) while the
+%   automatic detection is placed before ICA (EphysDataset.detectsBefore).
+%   GIVEN is prepareICA's ArtifactPeriods: those periods, a function that
+%   gives them, or [] for artifactIntervals() (PROGRESS hears its chunks).
+%   DETECTED is whether the detected periods are among them.
+iv = obj.ManualArtifacts;
+if isempty(iv); iv = zeros(0, 2); end
+detected = EphysDataset.detectsBefore(acfg, "ICA");
+if ~detected
+    return
+end
+if isa(given, 'function_handle')
+    given = given();
+elseif isequal(given, [])
+    given = obj.artifactIntervals(ProgressFcn=progress);   % never reads ICA: it is placed after the detection
+end
+iv = EphysDataset.mergeIntervals([iv; double(reshape(given, [], 2))]);
+end
+
+
+function t = ternaryText(tf, a, b)
+if tf; t = a; else; t = b; end
 end
 
 

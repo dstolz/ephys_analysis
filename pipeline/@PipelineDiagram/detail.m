@@ -89,7 +89,8 @@ for s = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order)
     switch s
         case "LineNoise"; denoise = [denoise, lineNoiseNodes(cfg)]; %#ok<AGROW>
         case "ICA";       denoise = [denoise, icaNodes(cfg, d)]; %#ok<AGROW>
-        otherwise;        denoise = [denoise, {referenceNode(cfg, d, L)}]; %#ok<AGROW>
+        case "Reference"; denoise = [denoise, {referenceNode(cfg, d, L)}]; %#ok<AGROW>
+        % "Detection" changes no read: the Artifacts branch says where it reads.
     end
 end
 raw = chain([{rawNode(d), leftOutNode(L, d)}, denoise]);
@@ -206,11 +207,17 @@ periods = node("link", "Artifact periods", ...
     "ArtManualButton");
 periods.children = readers;
 
+readLines = ["one file / bounded window per chunk", parallelText(cfg.Parallel)];
+readTarget = "RunParallelCheckBox,RunMaxWorkersField";
+place = detectionPlace(cfg);
+if place ~= ""   % Detection placed before a step that acts: said, as before the option otherwise
+    readLines(end+1) = place;
+    readTarget = readTarget + ",ArtDenoiseOrderDropDown";
+end
 n = step("artifacts", "Artifacts", A.Enabled, ...
     ternary(A.Enabled, "", "Detection is off: only the manual periods reach Sorting / Signals / Spikes."), ...
     "ArtEnableCheckBox", ...
-    {node("op", "Read in chunks", ["one file / bounded window per chunk", parallelText(cfg.Parallel)], ...
-    "RunParallelCheckBox,RunMaxWorkersField"), ...
+    {node("op", "Read in chunks", readLines, readTarget), ...
     filt, det, coinc, merge, pad, out});
 % Hung on after step(): the manual periods apply with detection off too, so
 % they do not fade with it.
@@ -342,6 +349,10 @@ else
     lines(end+1) = "components picked automatically: " + join(rules, ", ");
 end
 lines(end+1) = "taken out of each read " + icaPlace(cfg);
+if cfg.Artifacts.Enabled && detectionBefore(cfg, "ICA")   % the manual periods only otherwise: not said, as before the option
+    lines(end+1) = "fit leaves out the detected artifact periods too";
+    target = target + ",ArtDenoiseOrderDropDown";
+end
 if I.TaperUm > 0   % no taper otherwise: not said, as before the option
     lines(end+1) = sprintf("tapered with distance from each component's peak (%g µm)", I.TaperUm);
 end
@@ -373,6 +384,13 @@ function tf = icaBeforeReference(cfg)
 %icaBeforeReference  ICA comes before the reference in every read (Denoise.Order; true by default).
 order = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order);
 tf = find(order == "ICA") < find(order == "Reference");
+end
+
+
+function tf = detectionBefore(cfg, s)
+%detectionBefore  The automatic detection comes before the step S in Denoise.Order.
+order = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order);
+tf = find(order == "Detection") < find(order == s);
 end
 
 

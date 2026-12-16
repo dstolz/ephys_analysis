@@ -19,7 +19,10 @@ function out = artifactRun(obj, plan, chanOrder, filt, det, Fs, run)
 %   FILT, DET and FS are artifactChunk's; DET also holds mergeGapMs and padMs.
 %   RUN: UseParallel, MaxWorkers, ProgressFcn, caller (the name in a serial
 %   fall-back warning), CommonModeUnreferenced (also test the unreferenced
-%   recording for a common mode, see artifactChunk) and CommonModeThreshold.
+%   recording for a common mode, see artifactChunk; only while a reference,
+%   or an ICA projection, is placed before "Detection" in the order) and
+%   CommonModeThreshold. Every chunk is read as the detection reads it
+%   (Until="Detection").
 %
 %   OUT: intervals [k x 2] recording-relative seconds [tStart tEnd), the
 %   samples read before each chunk added (the listed chunks laid end to end),
@@ -49,14 +52,18 @@ det.baseline = [];
 if nChunks > 1
     det.baseline = artifactBaseline(obj, plan, chanOrder, filt, det, Fs, ctx);
 end
-det.alsoUnreferenced = run.CommonModeUnreferenced && (obj.referenceMode() ~= "none" || obj.localReferenceOn() ...
-    || icaMayApply(obj)) && det.method ~= "commonmode";   % ICA too can take a broad artifact out
+% The steps the detection reads through (Until="Detection"): a broad artifact
+% is cancelled only by a reference, or ICA, placed before it.
+pre = obj.denoiseSteps(Until="Detection");
+icaRead = any(pre == "ICA") && icaMayApply(obj);
+det.alsoUnreferenced = run.CommonModeUnreferenced && (any(pre == "Reference") || icaRead) ...
+    && det.method ~= "commonmode";   % ICA too can take a broad artifact out
 det.commonThreshold = run.CommonModeThreshold;
 
 pool = [];
 nWorkers = 1;
 if run.UseParallel && nChunks > 1
-    copies = 5 + icaCopies(obj) + det.alsoUnreferenced;
+    copies = 5 + icaCopies(obj) * icaRead + det.alsoUnreferenced;
     [pool, nWorkers] = parallelChunkPool(plan, obj.NumChannels, run.MaxWorkers, copies, run.caller);
 end
 R = mapChunks(@(i) artifactChunk(obj, plan(i), chanOrder, filt, det, Fs), ...

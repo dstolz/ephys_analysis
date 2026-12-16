@@ -164,8 +164,9 @@ for s = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order)
             if cfg.ICA.Enabled
                 ref(end+1) = "ICA denoising: " + cfg.ICA.Method; %#ok<AGROW>
             end
-        otherwise
+        case "Reference"
             ref(end+1) = common; %#ok<AGROW>
+        % "Detection" changes no read: the Artifacts box says where it reads.
     end
 end
 L = channelsLeftOut(cfg, d);
@@ -232,6 +233,10 @@ if A.Enabled
         otherwise;         m = "common-mode mean";
     end
     lines = "automatic detection: " + m;
+    place = detectionPlace(cfg);
+    if place ~= ""   % before a denoising step that acts (Denoise.Order): said, as before the option otherwise
+        lines(end+1) = place;
+    end
     periods = "automatic + manual";
     if A.CacheIntervals; periods(end+1) = "cached in " + dsName + "_artifacts.json"; end
 else

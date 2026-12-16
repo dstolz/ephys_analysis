@@ -941,6 +941,11 @@ classdef EphysPipeline < handle
             %   recording files and, while ICA.Enabled is on, the ICA
             %   components taken out (the model and the choice settled
             %   first, prepareICAFor); a change to any of them detects again.
+            %   The reference, ICA and the line noise count only while they
+            %   are placed before "Detection" in Denoise.Order: the
+            %   detection reads the recording as those steps leave it
+            %   (EphysDataset.configBefore), and ICA placed after it is
+            %   neither settled nor read here.
             %   cachedDetection asks whether the cache matches without
             %   detecting. The bounds moved by hand
             %   (d.ArtifactAdjustments, EphysDataset.adjustArtifacts) are
@@ -965,14 +970,22 @@ classdef EphysPipeline < handle
                 source = "manual periods only (auto-detection off)";
                 return
             end
-            % Detection runs on the denoised signal (ICA.Enabled): the ICA
+            % Detection reads the recording as the steps placed before it in
+            % Denoise.Order leave it (SEEN: those after it off). With
+            % ICA among them it runs on the ICA-denoised signal: the ICA
             % model and the components taken out are settled first, so the
             % fingerprint holds them; a fit is reported in the first quarter
-            % of the detection's progress.
-            icaLo = 0.25 * obj.prepareICAFor(d, report, [0 0.25]);
-            % Detection runs on the common-referenced signal: the channels
-            % the reference leaves out are settled first (nothing to do
-            % without a reference), so the fingerprint holds those it is
+            % of the detection's progress. ICA placed after the detection is
+            % not read here (its fit leaves these periods out instead).
+            seen = EphysDataset.configBefore(acfg, "Detection");
+            icaLo = 0;
+            if seen.ICA.Enabled
+                icaLo = 0.25 * obj.prepareICAFor(d, report, [0 0.25]);
+            end
+            % With a reference among them it runs on the common-referenced
+            % signal: the channels the reference leaves out are settled
+            % first (nothing to do without a reference; the bad channels
+            % are settled either way), so the fingerprint holds those it is
             % taken over.
             if d.prepareReference()
                 obj.log("[artifacts] %s: common reference leaves out suggested channel(s) [%s]", ...
@@ -995,18 +1008,19 @@ classdef EphysPipeline < handle
                     how = "from cache";
                     % The detection the steps take, for the manifest: the
                     % settings the fingerprint holds, the reference as
-                    % configured (its channels settled above).
-                    ref = struct('mode', char(acfg.Reference), 'channels', double.empty(1, 0));
-                    if string(acfg.Reference) ~= "none"; ref.channels = d.referenceChannels(); end
-                    if acfg.LocalReference
+                    % configured (its channels settled above), as the
+                    % detection reads it (the steps placed before it).
+                    ref = struct('mode', char(seen.Reference), 'channels', double.empty(1, 0));
+                    if string(seen.Reference) ~= "none"; ref.channels = d.referenceChannels(); end
+                    if seen.LocalReference
                         ref.local = d.LocalReferenceMap;   % subtracted first, as referenceInfo records it
                     end
-                    if d.icaOn()
+                    if seen.ICA.Enabled && d.icaOn()
                         ref.ica = d.icaRecord();   % taken out before both, as referenceInfo records it
                     end
                     created = "";
                     if isfield(c, 'created'); created = string(c.created); end
-                    d.recordDetection(EphysDataset.detectionSettings(acfg), auto, ref, ...
+                    d.recordDetection(EphysDataset.detectionSettings(seen), auto, ref, ...
                         File=cacheFile, Created=created, Capture=false);   % written by an earlier run
                     d.writeManifest();
                 end
@@ -1075,7 +1089,11 @@ classdef EphysPipeline < handle
             %   "manual" and its components never chosen, a choice made on
             %   another model, no random access) stops the step on it,
             %   before and after the fit (requireICA; plan() shows it as
-            %   "error: ICA").
+            %   "error: ICA"). While the automatic detection is placed
+            %   before ICA in Denoise.Order, a fit leaves out the periods it
+            %   finds: they are taken from artifactIntervalsFor (its cache,
+            %   or a detection the artifacts step then reuses), only when a
+            %   model is fitted.
             %
             %   See also EphysDataset.prepareICA, EphysDataset.icaProblems,
             %   EphysPipeline.requireICA.
@@ -1093,8 +1111,10 @@ classdef EphysPipeline < handle
             before = d.ICAState;
             choice = {d.ICARemove, d.ICARemoveSource, d.ICAModelKey};
             t0 = tic;
-            st = d.prepareICA(ProgressFcn=@(done, total, msg) ...
-                report(span(1) + (span(2) - span(1)) * done / max(total, 1), 1, msg));
+            fitReport = @(done, total, msg) report(span(1) + (span(2) - span(1)) * done / max(total, 1), 1, msg);
+            % The periods a fit leaves out while the detection comes before
+            % ICA: the run's own detection (cached), asked only for a fit.
+            st = d.prepareICA(ProgressFcn=fitReport, ArtifactPeriods=@() obj.artifactIntervalsFor(d, fitReport));
             EphysPipeline.requireICA(d);   % a model fitted again voids the choice made on the one before
             made = ~isequaln(before, d.ICAState);   % isequaln: a model holds NaN (artifactRatio without manual periods, iterations)
             if made
@@ -1309,7 +1329,15 @@ classdef EphysPipeline < handle
             %   stand (EphysDataset.referenceChannels), so a run settles them
             %   first (EphysDataset.prepareReference); so are the ICA
             %   components (EphysPipeline.prepareICAFor).
-            acfg = EphysDataset.normalizeArtifactConfig(acfg);
+            %
+            %   All of it as the detection reads the recording: ACFG with
+            %   the steps placed after "Detection" in its DenoiseOrder
+            %   turned off (EphysDataset.configBefore), since the detection
+            %   does not read them. A detection that reads the same steps
+            %   has the same fingerprint wherever it is placed, and in the
+            %   default order (Detection last) the fingerprint is the one it
+            %   always was.
+            acfg = EphysDataset.configBefore(acfg, "Detection");
             det = rmfield(acfg, intersect(fieldnames(acfg), {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA', 'LineNoise', 'DenoiseOrder'}));
             if ~acfg.LocalReference   % only while on, so the fingerprints without it stay as they were
                 det = rmfield(det, 'LocalReference');
@@ -1393,6 +1421,7 @@ classdef EphysPipeline < handle
             if ~acfg.Enabled || ~isfinite(d.NumSamples) || ~isfinite(d.NumChannels)
                 return
             end
+            acfg = EphysDataset.configBefore(acfg, "Detection");   % the steps the detection reads (a reference or ICA after it is not read)
             [fp, referenced] = EphysPipeline.artifactFingerprint(acfg, d);
             if (referenced && d.ReferenceExcludeSource == "") ...
                     || (acfg.ExcludeBadChannels && d.BadChannelsSource == "") ...

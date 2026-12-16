@@ -35,8 +35,17 @@ function test_DenoiseOrder()
 %        their default order; the line noise in the spikes and sorting
 %        hashes only while it is on
 %     7. the pipeline diagram draws the line noise and the order
-%   Needs the Signal Processing Toolbox; no Intan files. Section 4's fit
-%   needs Picard (bundled: usePicard).
+%     8. where the automatic detection reads ("Detection" in the order):
+%        checkDenoiseOrder (three steps put it last), configBefore,
+%        detectsBefore, detectionOrderKey; on a recording with a pulse on
+%        every channel at once, the detection finds it before the common
+%        reference and not after; the ICA key holds the detection's
+%        settings only while it comes before ICA, and a fit then leaves
+%        the detected periods out (or the ArtifactPeriods given); the
+%        hashes and the artifact cache's fingerprint change only while it
+%        is before a step that acts; the diagrams say where it reads
+%   Needs the Signal Processing Toolbox; no Intan files. The fits of
+%   sections 4 and 8 need Picard (bundled: usePicard).
 %
 %   Usage:  test_DenoiseOrder
 
@@ -241,6 +250,113 @@ check(contains(dI, "the reference, then ICA denoised") && contains(dI0, "ICA den
     && contains(dI, "after the references") && contains(dI0, "after the line noise"), ...
     'the detail view says where ICA sits: after the reference when it comes first, before it by default');
 
+fprintf('\n== 8. where the automatic detection reads ==\n');
+check(isequal(EphysDataset.DefaultDenoiseOrder, ["LineNoise" "ICA" "Reference" "Detection"]) ...
+    && isequal(EphysDataset.checkDenoiseOrder(["Reference" "ICA" "LineNoise"]), ["Reference" "ICA" "LineNoise" "Detection"]) ...
+    && isequal(EphysDataset.checkDenoiseOrder(["Detection" "Reference" "ICA" "LineNoise"]), ["Detection" "Reference" "ICA" "LineNoise"]) ...
+    && strcmp(errorId(@() EphysDataset.checkDenoiseOrder(["Detection" "ICA" "Reference"])), 'EphysDataset:DenoiseOrder') ...
+    && strcmp(errorId(@() EphysDataset.checkDenoiseOrder(["Detection" "ICA" "Reference" "Detection"])), 'EphysDataset:DenoiseOrder'), ...
+    'checkDenoiseOrder: the three denoising steps alone put Detection last; any order of the four; anything else refused');
+a8 = EphysDataset.defaultArtifactConfig();
+a8.Enabled = true; a8.Reference = "car"; a8.LineNoise.Enabled = true;
+a8.DenoiseOrder = ["LineNoise" "Detection" "ICA" "Reference"];
+b8 = EphysDataset.configBefore(a8, "Detection");
+off8 = a8; off8.Enabled = false;
+last8 = a8; last8.DenoiseOrder = EphysDataset.DefaultDenoiseOrder;
+check(EphysDataset.detectsBefore(a8, "Reference") && EphysDataset.detectsBefore(a8, "ICA") && ~EphysDataset.detectsBefore(a8, "LineNoise") ...
+    && ~EphysDataset.detectsBefore(off8, "ICA") && b8.Reference == "none" && ~b8.LocalReference && b8.LineNoise.Enabled ...
+    && isequaln(EphysDataset.configBefore(a8, ""), EphysDataset.normalizeArtifactConfig(a8)) ...
+    && isequaln(EphysDataset.configBefore(last8, "Detection"), EphysDataset.normalizeArtifactConfig(last8)) ...
+    && EphysDataset.detectionOrderKey(a8) == "LineNoise>Detection>Reference" ...
+    && EphysDataset.detectionOrderKey(off8) == "" && EphysDataset.detectionOrderKey(last8) == "", ...
+    ['configBefore turns off the steps from STEP on (nothing in the default order); detectsBefore and ' ...
+     'detectionOrderKey only while the detection is on and before a step that acts']);
+% A recording with a 2000 uV pulse on every channel at once, 3.00-3.05 s:
+% the common reference takes it out whole, so the detection finds it only
+% while it reads before the reference.
+Xa = 10 * randn(nS, nC);
+pulse = rows(3 * Fs, Fs / 20);
+Xa(pulse, :) = Xa(pulse, :) + 2000;
+Xa = double(single(Xa));
+recA = writeRecording(root, 'artrec', Xa, Fs);
+dsA = baseDataset(recA, fullfile(root, 'out_art'));
+detectOn(dsA);
+setConfig(dsA, Reference="car", Order=["Detection" "LineNoise" "ICA" "Reference"]);
+check(isequal(dsA.denoiseSteps(), "Reference") && isempty(dsA.denoiseSteps(Until="Detection")) ...
+    && near(dsA.readWindowUV(off, n, Until="Detection"), Xa(rows(off, n), :), 1e-9), ...
+    'Detection first: every read is referenced, the detection''s read (Until="Detection") is the recording as stored');
+ivFirst = dsA.artifactIntervals();
+refFirst = dsA.referenceInfo(Until="Detection");
+setConfig(dsA, Reference="car");
+ivLast = dsA.artifactIntervals();
+check(size(ivFirst, 1) == 1 && all(abs(ivFirst - [3 3.05]) < 2 / Fs) && isempty(ivLast), ...
+    'the detection reads where it is placed: before the reference it finds the common pulse; last (the default) the reference has taken it out');
+check(string(refFirst.mode) == "none" && string(dsA.referenceInfo(Until="Detection").mode) == "car" ...
+    && string(dsA.referenceInfo().mode) == "car", ...
+    'referenceInfo(Until="Detection"): what the detection read (unreferenced while it comes first, referenced last)');
+% The ICA model's key: the detection's settings in it only while it comes before ICA.
+dsK = baseDataset(recA, fullfile(root, 'out_key'));
+detectOn(dsK);
+setConfig(dsK, ICA=true);
+k0 = giveModel(dsK, A, 1).key;
+setThreshold(dsK, 600);
+k0t = giveModel(dsK, A, 1).key;
+setConfig(dsK, ICA=true, Order=["Detection" "LineNoise" "ICA" "Reference"]);
+stK1 = giveModel(dsK, A, 1);
+setThreshold(dsK, 500);
+k2 = giveModel(dsK, A, 1).key;
+a = dsK.ArtifactConfig; a.Enabled = false; dsK.ArtifactConfig = a;
+k3 = giveModel(dsK, A, 1).key;
+check(k0 == k0t && stK1.key ~= k0 && contains(stK1.inputs, """detection""") && k2 ~= stK1.key && k3 == k0 ...
+    && ~stK1.fit.detected, ...
+    ['the ICA key: the detection''s settings in it only while the detection is on and before ICA (a threshold ' ...
+     'then fits again); with it last or off, the key it always had']);
+if exist('usePicard', 'file') == 2 && usePicard()
+    dsP = baseDataset(recA, fullfile(root, 'out_fitdet'));
+    detectOn(dsP);
+    setConfig(dsP, ICA=true, Reference="car", Order=["Detection" "LineNoise" "ICA" "Reference"]);
+    a = dsP.ArtifactConfig; a.ICA.FitSamples = 2 * nS; a.ICA.Selection = "auto"; dsP.ArtifactConfig = a;
+    stP = dsP.prepareICA(Refresh=true);
+    exP = stP.fit.excludedIntervals;
+    stQ = dsP.prepareICA(Refresh=true, ArtifactPeriods=@() [1 1.2]);
+    exQ = stQ.fit.excludedIntervals;
+    setConfig(dsP, ICA=true, Reference="car");
+    stR = dsP.prepareICA(Refresh=true);
+    check(stP.fit.detected && any(all(abs(exP - [3 3.05]) < 2 / Fs, 2)) ...
+        && stQ.fit.detected && any(all(abs(exQ - [1 1.2]) < 1e-9, 2)) && ~any(abs(exQ(:, 1) - 3) < 0.01) ...
+        && ~stR.fit.detected && isempty(stR.fit.excludedIntervals), ...
+        ['Detection before ICA: the fit detects first and leaves the pulse out; ArtifactPeriods (a function) is ' ...
+         'used instead of detecting; last, only the manual periods are left out']);
+else
+    fprintf('  (the fit: skipped, no Picard)\n');
+end
+% The hashes and the artifact cache's fingerprint.
+cH = EphysPipelineConfig(); cH.Reference.Mode = "car"; cH.Artifacts.Enabled = true;
+cH.Signals.BlankArtifacts = true; cH.Spikes.ArtifactMode = "erase";
+cH2 = cH; cH2.Denoise.Order = ["Detection" "LineNoise" "ICA" "Reference"];
+cH3 = cH; cH3.Denoise.Order = ["LineNoise" "ICA" "Reference"];   % as saved before Detection could move
+hA = @(c, step) EphysPipeline.configHash(c, step, dsA);
+fpA = @(c) EphysPipeline.artifactFingerprint(EphysPipelineConfig.artifactConfig(c.Artifacts, c.Reference, c.ICA, ...
+    c.LineNoise, c.Denoise), dsA);
+check(hA(cH, "signals") ~= hA(cH2, "signals") && hA(cH, "sorting") ~= hA(cH2, "sorting") && hA(cH, "spikes") ~= hA(cH2, "spikes") ...
+    && hA(cH, "signals") == hA(cH3, "signals") && hA(cH, "sorting") == hA(cH3, "sorting") ...
+    && fpA(cH) ~= fpA(cH2) && fpA(cH) == fpA(cH3), ...
+    ['Detection before the reference: the hashes of the steps that erase the periods, and the cache''s fingerprint, ' ...
+     'change; the three steps alone (Detection last) are the default order']);
+cH4 = cH; cH4.Reference.Mode = "none"; cH5 = cH4; cH5.Denoise.Order = cH2.Denoise.Order;
+check(hA(cH4, "signals") == hA(cH5, "signals") && hA(cH4, "sorting") == hA(cH5, "sorting") && fpA(cH4) == fpA(cH5), ...
+    'Detection placed first while no step acts: nothing changes');
+% The pipeline diagram says where it reads, only when it is not last.
+dD = string(PipelineDiagram.detail(cH2, dsA)); oD = string(PipelineDiagram.overview(cH2, dsA));
+dD0 = string(PipelineDiagram.detail(cH, dsA)); oD0 = string(PipelineDiagram.overview(cH, dsA));
+cHI = cH2; cHI.ICA.Enabled = true;
+cHI0 = cHI; cHI0.Denoise = cH.Denoise;
+check(contains(dD, "reads the recording as stored, before the references") && contains(oD, "stored,") ...   % the overview wraps its lines
+    && ~contains(dD0, "reads the recording as stored") && ~contains(oD0, "stored,") ...
+    && contains(string(PipelineDiagram.detail(cHI, dsA)), "fit leaves out the detected artifact periods too") ...
+    && ~contains(string(PipelineDiagram.detail(cHI0, dsA)), "detected artifact periods too"), ...
+    'the diagrams say where the detection reads, and that the ICA fit leaves its periods out, only while it is before a step');
+
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0
     error('test_DenoiseOrder:Failures', '%d checks failed.', nFail);
@@ -284,6 +400,30 @@ a.Reference = opts.Reference;
 a.ICA.Enabled = opts.ICA;
 a.ICA.Selection = "manual";
 a.DenoiseOrder = opts.Order;
+ds.ArtifactConfig = a;
+end
+
+
+function detectOn(ds)
+%detectOn  DS's automatic detection on: absolute microvolts over 500 on 2 channels at once, unfiltered, no
+%   unreferenced common-mode test (so the reference alone decides what it sees).
+a = ds.ArtifactConfig;
+a.Enabled = true;
+a.Method = "microvolts";
+a.Threshold = 500;
+a.MinChannels = 2;
+a.MergeGapMs = 0;
+a.PadMs = 0;
+a.Filter = false;
+a.CommonModeUnreferenced = false;
+ds.ArtifactConfig = a;
+end
+
+
+function setThreshold(ds, thr)
+%setThreshold  DS's detection threshold.
+a = ds.ArtifactConfig;
+a.Threshold = thr;
 ds.ArtifactConfig = a;
 end
 

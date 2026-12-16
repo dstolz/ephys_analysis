@@ -25,6 +25,9 @@ says how to cut a release.
   row marks its site, and clicking a site or a shank selects its rows. `readImpedance` reads a file into a table
   (with each channel's hardware number, the probe's `chanMap` value), `impedanceFiles` lists a folder's files with
   when each was measured. See [ImpedanceViewer](documentation/ImpedanceViewer.md).
+- **No impedance** in the pipeline app's Project tab **Status:** boxes: ticked, the table shows only the datasets
+  without an impedance file (none in the dataset's folder, and none beside it measured on the recording's day: the
+  file the **Impedance** tool opens). It lists folders, so it is looked at only while ticked.
 - **Line noise removal in every step, with its own tab** (the pipeline app's Artifacts tab, **Line noise**; the
   config's new `LineNoise` section; a dataset's `ArtifactConfig.LineNoise`). With **Remove line noise** ticked, the
   mains hum (60 Hz or 50 Hz and the harmonics chosen) is fitted window by window and subtracted from every read of the
@@ -43,6 +46,19 @@ says how to cut a release.
   different steps. The settings tabs follow the order. The pipeline diagram draws the line noise and the order. In
   the default order with the line noise off, nothing changes: the models, outputs and hashes made before stay
   current. See [The order of the denoising steps](documentation/EphysDataset.md#the-order-of-the-denoising-steps).
+- **The automatic artifact detection takes a place in the denoise order.** **Denoise order** lists **Detection** too
+  while **Enable automatic detection** is ticked, and the Detection tab moves with it; `Denoise.Order` and
+  `ArtifactConfig.DenoiseOrder` hold `"Detection"` (`EphysDataset.DefaultDenoiseOrder`; an order of the three
+  denoising steps alone, as configs saved before hold, puts it last). The detection reads the recording as the steps
+  before it leave it (`readChunkUV(..., Until="Detection")`). Placed before ICA, the ICA fit leaves out the detected
+  periods as it leaves out the manual ones, so large artifacts take no components of their own: `prepareICA` detects
+  first (`ArtifactPeriods=` takes the periods instead; the pipeline passes its cached detection), records it in
+  `fit.detected`, and holds the detection settings in the model's key, so changing them fits the model again. The
+  line noise still leaves out only the manual periods. The Selection tab scores a stretch on the signal as the
+  detection reads it, and the pipeline diagram says where it reads. New `EphysDataset.configBefore`, `detectsBefore`
+  and `detectionOrderKey`. Last, the default, nothing changes: the artifact cache, the ICA models and the outputs'
+  hashes made before stay current. See
+  [Where the automatic detection reads](documentation/EphysDataset.md#where-the-automatic-detection-reads).
 
 ### Changed
 

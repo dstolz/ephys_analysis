@@ -1199,6 +1199,7 @@ need work. Tick a box and only the datasets in that state show:
 | Not sorted | no sorted output there: never sorted, or the folder associated is not there now |
 | Not curated in phy | sorted, but phy has not saved a label, merge or split there yet (the **Sorting** cell reads `auto`, not `phy`) |
 | No probe | no probe of its own, from a probe rule or the default, or its file is not there now |
+| No impedance | no Intan impedance file (`*_impedance.csv`) in the dataset's folder, and none beside it measured on the recording's day: the file the **Impedance** tool would open ([ImpedanceViewer](ImpedanceViewer.md)). The [Copy](#copy) tab copies it into each session folder |
 
 With several boxes ticked, a dataset in **any** of those states shows (tick
 **Not paired** and **Not approved** for every pairing still to do). The
@@ -1206,7 +1207,9 @@ status filter and the token and tag filters are combined: a row shows when it
 passes them all. Like them, it is a view only, not saved; ticks on hidden
 rows stay in the selection, and the label counts it as one filter. A box is
 looked at again on every refresh of the table, so a dataset leaves the view
-as soon as it is sorted, paired or approved.
+as soon as it is sorted, paired or approved. **No impedance** lists each
+dataset's folder (and the folder above it when its own has none), so it is
+looked at only while it is ticked.
 
 ### Dataset variables
 
@@ -1723,8 +1726,8 @@ The left column, from the top:
 | Part | Holds |
 | --- | --- |
 | **Dataset** | the active dataset: the one the tabs below show (its bad channels, its ICA components, the channels left out of its reference, its local reference), **Detect / Preview** analyzes and whose manual periods are marked |
-| **Denoise order** | the order in which every read of the recording takes out the line noise, the ICA components and the reference (`Denoise.Order`). It lists only the steps that are on (**Remove line noise**, **Enable ICA denoising**, a common reference other than *None* or **Local reference first**), in every order, the default order of them first: with all three on, *Line noise → ICA → Reference* and the five others. With one step on it names that step, and with none it says *No denoising step is on*; it is then grayed out. A step that is off keeps its place in the order, and takes it again when you turn it on; picking another order of the steps on leaves it there. The ICA model is fitted on the recording as the steps placed before ICA leave it, so moving a step across ICA fits a new model, and its components are picked again ([The order of the denoising steps](EphysDataset.md#the-order-of-the-denoising-steps)) |
-| **Bad channels**, **Line noise**, **ICA**, **Reference**, **Detection** | the settings, one tab each, in the order a read of the recording applies them: the **Line noise**, **ICA** and **Reference** tabs follow the **Denoise order** and move when it changes. **Detection** is shown when the app opens |
+| **Denoise order** | the order in which every read of the recording takes out the line noise, the ICA components and the reference, and where the automatic detection reads among them (`Denoise.Order`). It lists only the steps that are on (**Remove line noise**, **Enable ICA denoising**, a common reference other than *None* or **Local reference first**, and **Detection** while **Enable automatic detection** is ticked), in every order, the default order of them first: with all four on, *Line noise → ICA → Reference → Detection* and the 23 others. With one step on it names that step, and with none it says *No denoising step is on*; it is then grayed out. A step that is off keeps its place in the order, and takes it again when you turn it on; picking another order of the steps on leaves it there. The detection reads the recording as the steps placed before it leave it, and none after it. The ICA model is fitted on the recording as the steps placed before ICA leave it, so moving a step across ICA fits a new model, and its components are picked again. With **Detection** before **ICA**, the fit leaves out the detected periods too (as it does the manual ones), so changing the detection settings also fits a new model ([Where the automatic detection reads](EphysDataset.md#where-the-automatic-detection-reads)) |
+| **Bad channels**, **Line noise**, **ICA**, **Reference**, **Detection** | the settings, one tab each, in the order a read of the recording applies them: the **Line noise**, **ICA**, **Reference** and **Detection** tabs follow the **Denoise order** and move when it changes. **Detection** is shown when the app opens |
 | **Detect / Preview** and the line under it | the preview of the active dataset with the settings of all five tabs (below) |
 | **Manual periods (N)...** | how many manual periods the active dataset has; opens the Manual periods window, which lists them and holds **Mark artifacts** and **Clear all** (*Marking manual periods*, below) |
 
@@ -1802,7 +1805,7 @@ and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
 
 | Control | Maps to |
 | --- | --- |
-| **Enable ICA denoising** | `ICA.Enabled` (off): fit a model once per dataset, on a sample of its recording as the steps placed before ICA in the **Denoise order** leave it, and remove the components chosen for the dataset from every read of the recording at ICA's place in that order (by default after the line noise and before the local and the common reference): artifact detection, the sorting `.bin`, spike detection, the signals ticked for it on the Signals tab and the Visualize tab's *As the pipeline*. Which components is each dataset's own, kept in its manifest. The settings below show only while it is ticked |
+| **Enable ICA denoising** | `ICA.Enabled` (off): fit a model once per dataset, on a sample of its recording as the steps placed before ICA in the **Denoise order** leave it, and remove the components chosen for the dataset from every read of the recording at ICA's place in that order (by default after the line noise and before the local and the common reference): artifact detection, the sorting `.bin`, spike detection, the signals ticked for it on the Signals tab and the Visualize tab's *As the pipeline*. Which components is each dataset's own, kept in its manifest. The fit leaves out the manual artifact periods, and the detected ones too while **Detection** comes before ICA in the **Denoise order**. The settings below show only while it is ticked |
 | Method: *Picard (maximum likelihood)* / *RICA (MATLAB)* | `ICA.Method` (`"picard"` / `"rica"`). Picard is the default; it is a separate package (github.com/pierreablin/picard) that comes with this repository, in `toolboxes/picard_matlab`, so there is nothing to install (a copy on the MATLAB path, or one `PICARD_DIR` names, is used instead). RICA is MATLAB's `rica`, in the Statistics and Machine Learning Toolbox, with nothing to install. Another method fits another model, and its components are picked again |
 | Components: number, **Automatic** | `ICA.NumComponents`: ticked (the default) is `NaN`, as many components as the rank of the fit sample (one per channel fitted when the channels are all independent); untick it to type a number, at most the channels fitted |
 | Fit high-pass (Hz) | `ICA.FitHighpassHz` (1; 0 = none): a zero-phase high-pass of the sample the model is fitted on, so that slow drifts do not steer the fit. The recording itself is not filtered: the components are removed from the broadband read. Another value fits another model, and its components are picked again |
@@ -1904,7 +1907,10 @@ once (common mode aside). With a common or a local reference on, **Also test the
 signal for common-mode artifacts** (`Artifacts.CommonModeUnreferenced`, on by
 default) runs the common-mode test on the signal as recorded too, so broad
 artifacts the reference cancels (movement, chewing) are still flagged for the
-unreferenced LFP. Runs of artifact samples separated by at most
+unreferenced LFP. The detection reads the recording as the steps placed
+before **Detection** in the **Denoise order** leave it (by default all of
+them); placed before the reference and ICA, it reads the recording as stored,
+and this test has nothing more to read. Runs of artifact samples separated by at most
 **Stitch gap** of clean signal are joined, and each run is widened by **Pad**
 on both sides. The channels excluded on the Probe tab take no part. The
 detector works chunk by chunk as it streams the recording, but the result does
@@ -2288,7 +2294,10 @@ chosen on the left is held to its **Threshold** (marked *(set)*), and the
 others to their defaults. *Min channels*, the RMS window and the channels
 excluded on the Probe tab come from the left too. Editing them re-scores the
 selection. *Common mode* is scored on the signal as recorded, as its detector
-reads it: with a common reference the window is read again unreferenced. A
+reads it: with a common reference the window is read again unreferenced. With
+**Detection** placed before a step that is on in the **Denoise order**, the
+detection reads less than the plot shows, so the window is read again as the
+detection reads it and scored instead; the summary names what it read. A
 reader that cannot read a window leaves it out and the summary says so. A
 click clears the selection, and another window (stepping, paging, a new
 dataset) drops it. **Mark artifacts** and **Measure** are one drag in two

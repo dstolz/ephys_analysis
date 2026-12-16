@@ -19,7 +19,9 @@ The window shows the file three ways:
 ## Opening it
 
 From the GUI: **Impedance** in the Project tab's Tools panel (on when the
-dataset has an impedance file), or
+dataset has an impedance file; the table's **No impedance**
+[status box](EphysPipelineApp.md#status-filter) lists the datasets without
+one), or
 **Dataset → View impedance...**, opens the impedance file of the
 [active dataset](EphysPipelineApp.md#which-dataset-does-an-action-act-on)
 ([`onViewImpedance`](../pipeline/@EphysPipelineApp/onViewImpedance.m)), on the

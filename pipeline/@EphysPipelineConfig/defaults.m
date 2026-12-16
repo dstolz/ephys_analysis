@@ -112,10 +112,11 @@ switch section
 
     case "Denoise"
         % The order every read takes the line noise, ICA and the reference in
-        % (EphysDataset.applyDenoise); carried onto the datasets'
-        % ArtifactConfig.DenoiseOrder.
+        % (EphysDataset.applyDenoise), with the place the automatic artifact
+        % detection reads the recording at ("Detection": the steps before it
+        % only); carried onto the datasets' ArtifactConfig.DenoiseOrder.
         s = struct( ...
-            'Order', EphysDataset.DenoiseSteps);   % a permutation of "LineNoise" "ICA" "Reference"
+            'Order', EphysDataset.DefaultDenoiseOrder);   % a permutation of "LineNoise" "ICA" "Reference" "Detection"
 
     case "Behavior"
         s = struct( ...

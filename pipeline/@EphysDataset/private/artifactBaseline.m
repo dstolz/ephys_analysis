@@ -4,7 +4,8 @@ function base = artifactBaseline(obj, plan, chanOrder, filt, det, Fs, ctx)
 %   struct(center, sigma), each [1 x nChan] (after CHANORDER): the median and
 %   the robust SD (1.4826 x MAD) of the statistic DET.method scores against
 %   -- the running RMS for "rms", the signal for "mad" -- read the way the
-%   detection reads it (common reference, CHANORDER, FILT). BASE is [] for the
+%   detection reads it (the steps placed before "Detection" in the order,
+%   CHANORDER, FILT). BASE is [] for the
 %   methods with no baseline ("microvolts", "commonmode"), when the chunks of
 %   PLAN do not say where they lie in the recording, or when the reader has no
 %   random access (every chunk then takes its own).
@@ -56,7 +57,7 @@ else
     end
 end
 
-reference = true;     % "rms" and "mad" read the referenced signal
+reference = true;     % "rms" and "mad" read the signal as the detection does (Until="Detection")
 w = 1;
 if det.method == "rms"
     [~, wms] = artifactScore(zeros(1, 1), "rms", Fs, det.rmsWindowMs);
@@ -67,7 +68,7 @@ for k = 1:size(pieces, 1)
     a = pieces(k, 1);
     n = pieces(k, 2);
     a0 = max(0, a - ctx);
-    X = obj.readWindowUV(a0, n + (a - a0) + ctx, Reference=reference);
+    X = obj.readWindowUV(a0, n + (a - a0) + ctx, Reference=reference, Until="Detection");
     if ~isempty(chanOrder)
         X = X(:, chanOrder);
     end

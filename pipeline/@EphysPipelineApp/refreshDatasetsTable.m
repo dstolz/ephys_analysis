@@ -16,8 +16,8 @@ function refreshDatasetsTable(obj, opts)
 %   key or tags; a typed term that is no valid tag matches nothing, and an
 %   empty filter passes every row. The status filter under it keeps the
 %   datasets in any of the states ticked (datasetStatus: no behavior, not
-%   paired, pairing not approved, not sorted, not curated in phy, no probe);
-%   none ticked passes every row.
+%   paired, pairing not approved, not sorted, not curated in phy, no probe,
+%   no impedance file); none ticked passes every row.
 %
 %   refreshDatasetsTable(Datasets=IDX) only recomputes the cells of the
 %   datasets IDX (indices into Project.Datasets) in the rows the table
@@ -311,12 +311,12 @@ want = statusTerms(obj);
 active = ~isempty(want);
 if ~active; return; end
 for i = reshape(find(shown), 1, [])
-    keep(i) = any(ismember(datasetStatus(obj, obj.Project.Datasets(i), Facts(i)), want));
+    keep(i) = any(ismember(datasetStatus(obj, obj.Project.Datasets(i), Facts(i), want), want));
 end
 end
 
 
-function states = datasetStatus(obj, d, F)
+function states = datasetStatus(obj, d, F, want)
 %datasetStatus  The states of dataset D the status filter tells apart, as keys:
 %   behavior   "nobehavior" no trial source (trialSource: no Epsych2 session,
 %                           or one not there now, and no TDT trial epocs)
@@ -326,6 +326,10 @@ function states = datasetStatus(obj, d, F)
 %              "uncurated"  sorted, phy has not changed it
 %   probe      "noprobe"    no probe (EphysPipeline.resolveProbe: its own, a
 %                           rule's or the default), or its file not there
+%   impedance  "noimpedance" no impedance file (hasImpedanceFile: in its
+%                           folder, or beside it of its day); looked at only
+%                           when WANT (the boxes ticked) holds it, as it
+%                           lists folders
 %   F: what D's files say (datasetFileFacts: the trial source and the sort).
 states = strings(1, 0);
 if F.trialSource == ""
@@ -343,6 +347,9 @@ end
 f = EphysPipeline.resolveProbe(obj.Config.Probe, d);
 if f == "" || ~isfile(f)
     states(end+1) = "noprobe";
+end
+if ismember("noimpedance", want) && ~hasImpedanceFile(d)
+    states(end+1) = "noimpedance";
 end
 end
 

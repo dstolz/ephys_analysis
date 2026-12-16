@@ -48,6 +48,13 @@ says how to cut a release.
 
 ### Fixed
 
+- Analysis configs saved before 2026-10-13 lost their raster marks' lines on load and kept a scope the figures
+  refuse: their `rasterEvents` was then one struct (`lines`, `sequences`, `edge`, `scope` "window" or "trial", one
+  look), and the migration read it as one new mark, so `lines` was dropped (the mark took the default line) and
+  `scope` "window" failed validation, which stops every run. Such a struct now becomes a mark per line and per
+  sequence, with its edge, `which` "all", scope "recording" for "window" ("trial" kept) and the look on each
+  (`legacyNormalizePlot`). A figure's `style.LegendLocation` "north", "south", "east" or "west" (outside the grid,
+  before panels had rects) failed validation the same way; it is now "auto" (`normalizeFigure`).
 - A file over the in-process hash limit (256 MB) that a step wrote again with the same bytes was recorded for the
   lab database as a new file under a new id, which the database never has: it registers a file's bytes once and
   keeps the first id. A later step that read the file then named an input the database does not have, and a later

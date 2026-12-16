@@ -6,15 +6,18 @@ function refreshDatasetMenu(obj)
 %   populateDatasetPickers). An item makes its dataset active (selectDataset);
 %   the active one is checked here and in the submenu. Every tab's Dataset
 %   box is limited to the same datasets (refreshDatasetPickers), and the
-%   Tools panel names them (syncToolsPanel). Called whenever the ticks
-%   change.
+%   Tools panel names them (syncToolsPanel). The Project tab's Tick Datasets
+%   panel counts them in its title, out of all the project's datasets.
+%   Called whenever the ticks change.
 delete(obj.DatasetTickedItems(isvalid(obj.DatasetTickedItems)));
 obj.DatasetTickedItems = matlab.ui.container.Menu.empty(1, 0);
 
+tickTitle = "Tick Datasets";   % no count until there are datasets
 if isempty(obj.Project) || obj.Project.NumDatasets == 0
     obj.DatasetTickedItems = uimenu(obj.DatasetMenu, "Text", "(scan first)", "Enable", "off");
 else
     idx = obj.tickedDatasetIndices();
+    tickTitle = sprintf("%s (%d of %d)", tickTitle, numel(idx), obj.Project.NumDatasets);
     if isempty(idx)
         obj.DatasetTickedItems = uimenu(obj.DatasetMenu, "Text", "(no datasets ticked)", "Enable", "off");
     end
@@ -32,6 +35,10 @@ end
 % New items land below "All datasets", "View manifest...", "Tags..." and
 % "Variables...": move those back to the bottom (Children lists the menu bottom-up).
 obj.DatasetMenu.Children = [obj.DatasetVariablesItem; obj.DatasetTagsItem; obj.DatasetManifestItem; obj.DatasetAllMenu; flipud(obj.DatasetTickedItems(:))];
+
+if ~isempty(obj.TickPanel)   % the menus are built before the Project tab
+    obj.TickPanel.Title = tickTitle;
+end
 
 obj.refreshDatasetPickers();
 obj.syncToolsPanel();

@@ -287,6 +287,7 @@ classdef EphysPipelineApp < handle
         TDTStatusLabel       matlab.ui.control.Label      % the stream the active block reads
         ScanButton        matlab.ui.control.Button
         RefreshMetaButton matlab.ui.control.Button
+        TickPanel         matlab.ui.container.Panel    % "Tick Datasets (k of n)": the count of ticked datasets (refreshDatasetMenu)
         SelectAllButton   matlab.ui.control.Button     % Tick Datasets: All Visible
         SelectSelectedButton matlab.ui.control.Button  % Tick Datasets: All Selected
         SelectNoneButton  matlab.ui.control.Button     % Tick Datasets: Clear all ticks

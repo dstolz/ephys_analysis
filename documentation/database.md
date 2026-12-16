@@ -19,7 +19,7 @@ nothing fails because of it.
 
 ## Set it up
 
-Open **File → Database...** in any of the apps (the pipeline app, the
+Open **File → Lab Database...** in any of the apps (the pipeline app, the
 analysis app, the dataset browser), or click the **Database** lamp in the
 status bar of the pipeline app, the analysis app or the manifest viewer.
 
@@ -234,7 +234,8 @@ folder that holds them, as the apps use it).
 | Database: off | not set up, or turned off, on this computer |
 | Database: connected | the connection is open |
 | Database: offline | the server did not answer; the apps keep working, and a new try waits a pause that grows with each failure (5 s, 10 s, ... up to 5 minutes) |
-| Database: attention | the server answered, but something here must be fixed: no password stored, the login refused, the lab database client (the submodule) or the Database Toolbox missing. The tooltip says what |
+| Database: attention | the server answered, but something here must be fixed: no password stored, the login refused. The tooltip says what |
+| Database: not available | a grey button in the lamp's place: the lab database client (the submodule) is missing or older than this toolbox needs, MATLAB is older than R2024b, or the Database Toolbox is missing. The tooltip and a click say which; the apps work as before |
 | ... · N to send | N records wait to be sent |
 | ... · N need you | N records are held or failed (the lamp is red): see the outbox in the Database window |
 
@@ -301,8 +302,8 @@ of datasets wait for a MATLAB that has.
   `git clone --recurse-submodules`, or run `git submodule update --init` in
   an existing clone. `LabBridge` loads it (`useLabClient(10)`, interface
   version 10). Without it, or with a client another program loaded in the same
-  MATLAB that is older, the lamp reads "Database: attention" and says which,
-  and the apps work without the database.
+  MATLAB that is older, the lamp's place holds a grey button, "Database: not
+  available", that says which, and the apps work without the database.
 - MATLAB R2024b or later and the Database Toolbox (the client connects with
   its native `postgresql` interface). On less, the lamp says why the database
   is off and nothing else changes.

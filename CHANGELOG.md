@@ -8,7 +8,24 @@ says how to cut a release.
 
 ## [Unreleased]
 
+### Changed
+
+- The lab database looks as it does in the lab's other programs (the client's guide, "One shape for every
+  program"). The menu entry reads **File → Lab Database...** in the pipeline app, the analysis app and the dataset
+  browser (it read **Database...**). Without the client, the lamp's place holds a grey button, **Database: not
+  available**, that says why (it read "Database: attention", in red). The lamp has a column of 190 pixels at the
+  right end of the status bar of the pipeline app and the analysis app. `run_all_tests` holds the new
+  `LabBridge.isolate()` for the whole run, so no suite reads this computer's database settings, puts a record in
+  your outbox or starts your sender. The client submodule is at its current main.
+
 ### Fixed
+
+- A file over the in-process hash limit (256 MB) that a step wrote again with the same bytes was recorded for the
+  lab database as a new file under a new id, which the database never has: it registers a file's bytes once and
+  keeps the first id. A later step that read the file then named an input the database does not have, and a later
+  rewrite named a file to replace that is not there. Such a file is now hashed at once, in MATLAB, when it has the
+  size of the version before and that version's hash is known (`LabCapture.hashRewritten`); the same bytes are the
+  same file. `LabBridge.flush` no longer sends while a run in the same MATLAB has sending suspended.
 
 - The Copy tab's **Find sessions** (and the scheduled copy) found no ePsych files on the rigs. It took an ePsych
   file only when it was named `<subject>_<yyMMdd>T<HHmmss>.mat` and read its start time from that name, but

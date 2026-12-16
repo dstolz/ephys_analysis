@@ -28,7 +28,7 @@ bar = uipanel(outer, "BorderType", "line", "BackgroundColor", [0.96 0.96 0.98]);
 bar.Layout.Row = 2;
 % the run strip, then the database lamp in a column of its own
 barGrid = uigridlayout(bar, [1 2], "Padding", [0 0 8 0], "ColumnSpacing", 0, ...
-    "RowHeight", {'1x'}, "ColumnWidth", {'1x', 'fit'});
+    "RowHeight", {'1x'}, "ColumnWidth", {'1x', 190});
 bg = uigridlayout(barGrid, [1 3]);
 bg.Layout.Row = 1; bg.Layout.Column = 1;
 bg.Padding = [8 2 8 2];

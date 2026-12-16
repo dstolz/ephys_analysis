@@ -10,8 +10,9 @@ classdef LabBridge
     %
     %   Without it, or on a MATLAB it does not run on (it needs R2024b and the
     %   Database Toolbox), the apps still work, as with the database turned
-    %   off: the lamp reads "Database: attention" and says why, the Database
-    %   window explains it, nothing is recorded or sent, and the few helpers
+    %   off: the lamp's place holds a grey button, "Database: not available",
+    %   that says why, File > Lab Database... says the same, nothing is
+    %   recorded or sent, and the few helpers
     %   every step needs to stamp its record (a uuid, a time, a file's size and
     %   time) are done here.
     %
@@ -19,6 +20,7 @@ classdef LabBridge
     %     LabBridge.lamp(grid, Row=, Column=, Parent=)   the status-bar lamp
     %     LabBridge.openWindow(Parent=)  the Database window
     %     LabBridge.start(Parent=, IfEnabled=)           the sending timer
+    %     g = LabBridge.isolate()        tests: temporary folder and vault, no sender, until G is cleared
     %     r = LabBridge.suspend()        no sending until R is cleared
     %     res = LabBridge.flush(Budget=) send what waits, for up to Budget s
     %     LabBridge.registerTool()       this program's hooks with the client
@@ -85,7 +87,7 @@ classdef LabBridge
         end
 
         function lamp(grid, opts)
-            %lamp  The Database lamp in cell (Row, Column) of GRID: labclient.Lamp, or an "attention" one while the client is missing.
+            %lamp  The Database lamp in cell (Row, Column) of GRID: labclient.Lamp, or a grey "Database: not available" button while the client is missing.
             arguments
                 grid
                 opts.Row (1,1) double = 1
@@ -97,8 +99,8 @@ classdef LabBridge
                 labclient.Lamp(grid, Row=opts.Row, Column=opts.Column, Parent=opts.Parent);
                 return
             end
-            b = uibutton(grid, "Text", "Database: attention", "FontSize", 11, "Tag", "LabClientLamp", ...
-                "FontColor", [0.75 0.10 0.10], "Tooltip", char(LabBridge.missingMessage()), ...
+            b = uibutton(grid, "Text", "Database: not available", "FontSize", 11, "Tag", "LabClientLamp", ...
+                "FontColor", [0.45 0.45 0.45], "Tooltip", char(LabBridge.missingMessage()), ...
                 "ButtonPushedFcn", @(~, ~) LabBridge.openWindow(Parent=opts.Parent));
             b.Layout.Row = opts.Row;
             b.Layout.Column = opts.Column;
@@ -136,6 +138,33 @@ classdef LabBridge
             labclient.Sync.start(Parent=opts.Parent, IfEnabled=opts.IfEnabled);
         end
 
+        function g = isolate()
+            %isolate  Test support: the client keeps its records in a temporary folder, its password in memory and starts no sender, until G is cleared.
+            %   With the temporary preference store the test runner already
+            %   uses (AppPrefs.useTemporary, which the client's settings
+            %   follow), no suite then reads this computer's database
+            %   settings, puts a record in a person's outbox or starts their
+            %   sender, whatever window it opens or step it runs. The Lab*
+            %   suites set up their own fake on top. An object whose clearing
+            %   does nothing while the client is missing. Never an error.
+            g = onCleanup(@() []);
+            try
+                if LabBridge.available()
+                    h = {labclient.DB.useTemporary(), labclient.Secrets.useFake(), labclient.Sync.useManual()};
+                    g = onCleanup(@() LabBridge.release(h));
+                end
+            catch ME
+                warning("LabBridge:Isolate", "The lab database client could not be isolated: %s", ME.message);
+            end
+        end
+
+        function release(h)
+            %release  Clear the cleanup objects H, last first (isolate).
+            for k = numel(h):-1:1
+                if isvalid(h{k}); delete(h{k}); end
+            end
+        end
+
         function r = suspend()
             %suspend  No sending until R is cleared (labclient.Sync.suspend); [] while the client is missing.
             r = [];
@@ -144,6 +173,11 @@ classdef LabBridge
 
         function res = flush(opts)
             %flush  labclient.Sync.flush, with this toolbox's hooks registered; the same fields while the client is missing.
+            %   Nothing is sent while sending is suspended in this MATLAB
+            %   (suspend: a run of this or another program that must not be
+            %   disturbed is going): labclient.Sync.flush sends whatever is
+            %   suspended, so it is not called then. RES counts what waits
+            %   and its message says why nothing went.
             arguments
                 opts.Budget (1,1) double {mustBeNonnegative} = 10
             end
@@ -152,6 +186,12 @@ classdef LabBridge
                 return
             end
             LabBridge.registerTool();
+            if labclient.Sync.suspended()
+                c = labclient.Outbox.counts();
+                res = struct("sent", 0, "pending", c.pending + c.claimed, "held", c.held, "failed", c.failed, ...
+                    "message", "A run is going in this MATLAB: what waits is sent when it ends.");
+                return
+            end
             res = labclient.Sync.flush(Budget=opts.Budget);
         end
 

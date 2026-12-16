@@ -145,3 +145,6 @@ Before changing anything about it, read `external/CarasLabDB-client/INTEGRATING.
   generators and every test that walks the tree.
 - Run `python external/CarasLabDB-client/tools/check_integration.py .` before
   you finish.
+- The door, the lamp, the menu entry, the wording and the records follow
+  "One shape for every program" in `INTEGRATING.md`, so every lab program
+  looks and reads alike.

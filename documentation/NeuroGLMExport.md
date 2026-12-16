@@ -308,7 +308,9 @@ while its onset or offset is in `opts.events`.
   deviation of the Laplace approximation. It is NaN at the lags of a basis
   function that was left out of the fit as a constant column (an event that
   never came up in the trials fitted): there the kernel is 0 by
-  construction and the data say nothing.
+  construction and the data say nothing. A kernel with no column left is NaN
+  at every lag. A fitted kernel's last lag is 0 with an error of 0: the
+  raised cosines all end there.
 - **Convergence.** `F.converged` is false when `glmfit` stopped at its
   iteration limit (its warning is not shown) or `fminunc` ended with an exit
   flag of 0 or less. Under maximum likelihood a basis function with no spike

@@ -1241,7 +1241,7 @@ classdef EphysPipeline < handle
             P.OutputRoot = cfg.Project.OutputRoot;
             P.NamePattern = cfg.Project.NamePattern;
             P.ReaderOptions = cfg.Acquisition;
-            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA);
+            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA, cfg.LineNoise, cfg.Denoise);
             tcfg = EphysPipelineConfig.trialConfig(cfg);
             handling = EphysPipelineConfig.artifactHandling(cfg);
             quiet = warning('off', 'EphysPipeline:probeFor:BadPattern');   % on every config change: the run's probe check says it
@@ -1273,11 +1273,12 @@ classdef EphysPipeline < handle
         function acfg = detectionConfig(cfg)
             %detectionConfig  The dataset ArtifactConfig CFG detects artifacts with.
             %   ACFG = EphysPipeline.detectionConfig(CFG): the detector
-            %   settings, the common reference and the ICA denoising as an
+            %   settings, the common reference, the ICA denoising, the line
+            %   noise and the order of the three as an
             %   EphysDataset.ArtifactConfig (EphysPipelineConfig.artifactConfig),
             %   what artifactIntervalsFor gives each dataset and
             %   cachedDetection compares with.
-            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA);
+            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA, cfg.LineNoise, cfg.Denoise);
         end
 
         function [fp, referenced] = artifactFingerprint(acfg, d)
@@ -1297,7 +1298,11 @@ classdef EphysPipeline < handle
             %   the probe's site positions; the other ICA
             %   options only decide the model, whose key holds
             %   them; with ICA off, or nothing taken out, the reads and so the
-            %   fingerprint are what they were without it). <Name>_artifacts.json is used while its
+            %   fingerprint are what they were without it), while
+            %   ArtifactConfig.LineNoise.Enabled is on its options, and while
+            %   the steps that act are not in their default order that order
+            %   (EphysDataset.denoiseOrderKey; each absent otherwise, for the
+            %   same reason). <Name>_artifacts.json is used while its
             %   fingerprint is FP (artifactIntervalsFor, cachedDetection).
             %   REFERENCED is true when ACFG has a common reference. Nothing
             %   is read or written: the reference channels are D's as they
@@ -1305,7 +1310,7 @@ classdef EphysPipeline < handle
             %   first (EphysDataset.prepareReference); so are the ICA
             %   components (EphysPipeline.prepareICAFor).
             acfg = EphysDataset.normalizeArtifactConfig(acfg);
-            det = rmfield(acfg, intersect(fieldnames(acfg), {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA'}));
+            det = rmfield(acfg, intersect(fieldnames(acfg), {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA', 'LineNoise', 'DenoiseOrder'}));
             if ~acfg.LocalReference   % only while on, so the fingerprints without it stay as they were
                 det = rmfield(det, 'LocalReference');
             end
@@ -1327,6 +1332,13 @@ classdef EphysPipeline < handle
                     ica.taper = taper;
                 end
                 s = struct('fingerprint', {s}, 'ica', {ica});
+            end
+            if isequal(acfg.LineNoise.Enabled, true)   % likewise: only while every read removes the line noise
+                s = struct('fingerprint', {s}, 'lineNoise', {rmfield(acfg.LineNoise, 'Enabled')});
+            end
+            order = EphysDataset.denoiseOrderKey(acfg);
+            if order ~= ""   % likewise: only while the steps that act are not in their default order
+                s = struct('fingerprint', {s}, 'order', order);
             end
             fp = string(jsonencode(s));
         end

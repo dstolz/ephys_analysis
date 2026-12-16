@@ -60,7 +60,7 @@ obj.ICAFitTickedButton.Enable = onOff(on && ~isempty(obj.Project) && obj.Project
 L = obj.ICAStatusLabel;
 L.FontColor = [0.4 0.4 0.4];
 if ~on
-    L.Text = "Off: every step reads the recording as stored.";
+    L.Text = "Off: no ICA components are taken out of the reads.";
     return
 end
 if isempty(d)

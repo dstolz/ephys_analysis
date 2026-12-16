@@ -7,9 +7,11 @@ function runSignals(obj, opts)
 %   ArtifactConfig) is subtracted, once, from the signals whose
 %   Signals.<TYPE>_Reference is on (MUA and SPIKE by default, not the LFP;
 %   see deriveSignals' referenceSignals). With ICA.Enabled, the dataset's ICA
-%   components (ICARemove) are taken out first, before the references, of
-%   the signals whose Signals.<TYPE>_ICA is on (deriveSignals' icaSignals;
-%   logged as ICA): the model and the components are settled before the
+%   components (ICARemove) are taken out of the signals whose
+%   Signals.<TYPE>_ICA is on (deriveSignals' icaSignals; logged as ICA),
+%   at ICA's place in Denoise.Order (by default after the line noise,
+%   before the references), and with LineNoise.Enabled the mains
+%   interference of every amplifier signal: the model and the components are settled before the
 %   signals are derived (prepareICAFor; a dataset whose components a run
 %   must not take, EphysDataset.icaProblems, is an "error" row). With
 %   Signals.BlankArtifacts the dataset's artifact periods (the manual ones,

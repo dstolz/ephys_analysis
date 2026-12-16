@@ -46,6 +46,16 @@ function [inputs, ch, fp, groups] = icaFingerprint(obj, c, ~)
 %   used while INPUTS, the probe's path, match). GROUPS is [] under
 %   "all", and FP and INPUTS are then as they were before the option.
 %
+%   While a denoising step comes before ICA in ArtifactConfig.DenoiseOrder
+%   and acts (denoiseSteps(Until="ICA"): the line noise, the reference),
+%   INPUTS also hold before: those steps in their order and what decides
+%   each (the line-noise options; the reference's mode, channels and local
+%   map), since the fit sample is taken through them (prepareICA). Changing
+%   one fits the model again, and the components chosen on the old one are
+%   voided. Absent while no step before ICA acts (the default order with
+%   the line noise off), so the models fitted before the order existed
+%   keep their keys.
+%
 %   See also EphysDataset.prepareICA, EphysDataset.icaProblems.
 
 N = obj.NumSamples;
@@ -62,6 +72,10 @@ byShank = isfield(m, 'Groups') && m.Groups == "shank";
 if byShank   % the probe the shanks come from (its path: the files are not looked at here)
     s.probe = obj.ProbeFile;
     if s.probe == ""; s.probe = obj.DefaultProbeFile; end
+end
+b = stepsBefore(obj);   % only when a step comes before ICA: the models fitted before the order existed keep theirs
+if ~isempty(fieldnames(b))
+    s.before = b;
 end
 inputs = string(jsonencode(s));
 fp = "";
@@ -83,4 +97,35 @@ if byShank   % each fitted channel's shank, as the probe has it now
     F.shanks = groups;
 end
 fp = string(jsonencode(F));
+end
+
+
+function b = stepsBefore(obj)
+%stepsBefore  The denoising steps the fit sample takes before ICA
+%   (denoiseSteps(Until="ICA"): those placed before it in DenoiseOrder that
+%   act), and what decides each: order, the steps in their order;
+%   lineNoise, ArtifactConfig.LineNoise but Enabled; reference, its mode,
+%   the channels it is taken over (referenceChannels) and, while the local
+%   reference is on, LocalReferenceMap (localReferenceRecord). An empty
+%   struct when no step before ICA acts.
+b = struct();
+pre = obj.denoiseSteps(Until="ICA");
+if isempty(pre)
+    return
+end
+b.order = strjoin(pre, ">");
+acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
+if any(pre == "LineNoise")
+    b.lineNoise = rmfield(acfg.LineNoise, 'Enabled');
+end
+if any(pre == "Reference")
+    r = struct('mode', obj.referenceMode(), 'channels', double.empty(1, 0));
+    if r.mode ~= "none"
+        r.channels = obj.referenceChannels();
+    end
+    if obj.localReferenceOn()
+        r.local = EphysDataset.localReferenceRecord(obj.LocalReferenceMap);
+    end
+    b.reference = r;
+end
 end

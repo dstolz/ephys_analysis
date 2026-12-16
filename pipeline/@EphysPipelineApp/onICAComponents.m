@@ -76,7 +76,7 @@ if isnan(d.Fs) || isempty(d.PerFile) || ~isfield(d.PerFile, 'numAmplifierSamples
 end
 
 dlg = uiprogressdlg(obj.Fig, "Title", "ICA components", "Indeterminate", "on", "Cancelable", "on", ...
-    "Message", "Fitting the components on a sample of the recording, as stored...");
+    "Message", "Fitting the components on a sample of the recording...");
 before = struct('remove', d.ICARemove, 'source', d.ICARemoveSource, 'model', d.ICAModelKey);
 try
     st = prepareICAInDialog(d, dlg);
@@ -152,7 +152,7 @@ end
 obj.ICADialogDataset = d;
 obj.ICADialog = ICAComponentsDialog(st, Remove=d.ICARemove, Source=d.ICARemoveSource, Dataset=d.Name, ...
     Probe=probe, NumChannels=d.NumChannels, NumSamples=d.NumSamples, ...
-    ReadFcn=@(off, n) readAsStored(obj, d, off, n), ...   % as stored: no ICA, no reference
+    ReadFcn=@(off, n) readAsStored(obj, d, off, n), ...   % as the model sees it: the steps before ICA only
     Rules=rules, FitFcn=@(pd) refitICA(obj, d, pd), OnSave=@(remove) saveICAChoice(obj, d, remove), ...
     OnChange=@() obj.refreshArtifactICA(), Time=tSec, Window=wSec, ...
     Position=pos, OnClose=@(p) AppPrefs.setpref(g, 'ICADialogPosition', p), ...
@@ -179,7 +179,11 @@ end
 
 
 function X = readAsStored(obj, d, off, n)
-%readAsStored  N samples of dataset D from sample OFF (0-based), as stored: from the Artifacts plot's window when it holds them.
+%readAsStored  N samples of dataset D from sample OFF (0-based), as the ICA model sees them: from the Artifacts plot's window when it holds them.
+%   The recording as stored through the denoising steps placed before ICA
+%   (Denoise.Order: by default the line noise, while it is on), as the
+%   model is fitted on (readWindowUV, Until="ICA"); the plot's window
+%   keeps it so (showArtifactView).
 w = obj.ArtView.win;
 if isstruct(w) && isfield(w, 'ica') && ~isempty(w.ica) && isequal(obj.currentDataset(), d)
     a = off - w.ica.raw0;
@@ -188,7 +192,7 @@ if isstruct(w) && isfield(w, 'ica') && ~isempty(w.ica) && isequal(obj.currentDat
         return
     end
 end
-X = d.readWindowUV(off, n, Reference=false);
+X = d.readWindowUV(off, n, Until="ICA");
 end
 
 

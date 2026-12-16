@@ -33,7 +33,11 @@ classdef EphysPipelineScript
     %   Selection "manual", components never chosen) and settles each
     %   dataset's ICA model and components (EphysDataset.prepareICA) before
     %   the steps, as the runner does; with it off, nothing of ICA is
-    %   written but the config listing.
+    %   written but the config listing. Likewise the line noise
+    %   (artifactConfig.LineNoise, stepOptions.LineNoise) only while
+    %   LineNoise.Enabled is on, and the order of the denoising steps
+    %   (artifactConfig.DenoiseOrder, stepOptions.Denoise) only while
+    %   Denoise.Order is not the default.
     %
     %   The literal(value) helper renders strings, string lists, numbers
     %   (including Inf / NaN / []), logicals and structs so that
@@ -150,13 +154,21 @@ classdef EphysPipelineScript
             L(end+1, 1) = "";
             L(end+1, 1) = "% Shared settings pushed onto every dataset";
             ica = logical(cfg.ICA.Enabled);
-            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA);
+            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA, cfg.LineNoise, cfg.Denoise);
             G = cfg.Signals;
             if ~ica
                 % ICA off: written as before the section existed (the
                 % dataset's own default is off, the hash drops the ticks).
                 acfg = rmfield(acfg, 'ICA');
                 G = rmfield(G, intersect(fieldnames(G), {'LFP_ICA', 'MUA_ICA', 'SPIKE_ICA', 'CSD_ICA'}));
+            end
+            lineOn = logical(cfg.LineNoise.Enabled);
+            if ~lineOn
+                acfg = rmfield(acfg, 'LineNoise');   % off: written as before the section existed (the dataset's default is off)
+            end
+            orderSet = ~isequal(cfg.Denoise.Order, EphysDataset.DenoiseSteps);
+            if ~orderSet
+                acfg = rmfield(acfg, 'DenoiseOrder');   % the default order: likewise
             end
             csdOn = logical(cfg.Signals.CSD);
             if ~csdOn
@@ -175,6 +187,12 @@ classdef EphysPipelineScript
                 'Artifacts', cfg.Artifacts, 'Signals', G, 'Spikes', cfg.Spikes, 'Export', cfg.Export);
             if ica
                 stepOptions.ICA = cfg.ICA;   % EphysPipeline.configHash hashes it while it is on
+            end
+            if lineOn
+                stepOptions.LineNoise = cfg.LineNoise;   % likewise: the line noise every read takes
+            end
+            if orderSet
+                stepOptions.Denoise = cfg.Denoise;       % likewise: the order the reads take the steps in
             end
             L = [L; EphysPipelineScript.structLiteral("stepOptions", stepOptions)];
             L(end+1, 1) = "provenance = ephysProvenance();";

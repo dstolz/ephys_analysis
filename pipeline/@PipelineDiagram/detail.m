@@ -11,12 +11,13 @@ function [html, summary] = detail(cfg, d, opts)
 %   recording. Under it, Leave out channels: the channels every step leaves
 %   out (the dataset's bad channels while Artifacts.ExcludeBadChannels is
 %   on, and its Probe-tab exclusions; EphysDataset.excludedChannels). The
-%   ICA denoising (the ICA section, when it is on) and then the common
-%   reference (the Reference section) come next, each drawn once. ICA is the
-%   first thing every step takes out of the recording as stored, before
-%   the local and the common reference: every step subtracts it once from its own read of the
-%   recording (the Signals it leaves out, such as the LFP, say so on their
-%   own branch). The tree then branches into Artifacts, Signals (LFP / MUA /
+%   line noise removal (the LineNoise section, when it is on), the ICA
+%   denoising (the ICA section, when it is on) and the common reference
+%   (the Reference section) come next, each drawn once, in the order every
+%   read takes them (Denoise.Order; by default line noise, ICA, then the
+%   local and the common reference): every step takes them once out of its
+%   own read of the recording (the Signals ICA leaves out, such as the LFP,
+%   say so on its box). The tree then branches into Artifacts, Signals (LFP / MUA /
 %   SPIKE / AUX / CSD / digital events) and Spikes (threshold detection), and runs
 %   each through its stages, with their filter and detection parameters, to
 %   what the step writes. Sorting (the selected sorter on a .bin), Signals and Spikes
@@ -80,10 +81,18 @@ if cfg.Signals.BlankArtifacts; hung{end+1} = signals; else; steps{end+1} = signa
 if cfg.Spikes.ArtifactMode == "erase"; hung{end+1} = spikes; else; steps{end+1} = spikes; end
 artifacts = artifactsTree(cfg, hung);
 steps = [{artifacts}, steps];
-% The recording, the channels every step leaves out and, once, the common
-% reference every step's read takes.
+% The recording, the channels every step leaves out and, once, the line
+% noise, ICA and the reference every step's read takes, in Denoise.Order.
 L = channelsLeftOut(cfg, d);
-raw = chain([{rawNode(d), leftOutNode(L, d)}, icaNodes(cfg, d), {referenceNode(cfg, d, L)}]);
+denoise = {};
+for s = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order)
+    switch s
+        case "LineNoise"; denoise = [denoise, lineNoiseNodes(cfg)]; %#ok<AGROW>
+        case "ICA";       denoise = [denoise, icaNodes(cfg, d)]; %#ok<AGROW>
+        otherwise;        denoise = [denoise, {referenceNode(cfg, d, L)}]; %#ok<AGROW>
+    end
+end
+raw = chain([{rawNode(d), leftOutNode(L, d)}, denoise]);
 if opts.HideUnused
     kept = pruneUnused(raw);
     raw = kept{1};
@@ -239,11 +248,43 @@ end
 end
 
 
+function list = lineNoiseNodes(cfg)
+%lineNoiseNodes  The line noise box (the LineNoise section) as a cell array: {} while it is off, so the
+%   page is what it was without the feature.
+%   Drawn once, at its place in Denoise.Order: every step subtracts the
+%   mains interference fitted on its own read (EphysDataset.applyDenoise,
+%   removeLineNoise).
+N = EphysDataset.normalizeLineNoise(cfg.LineNoise);
+if ~N.Enabled
+    list = {};
+    return
+end
+target = "LineNoiseEnableCheckBox,LineNoiseHzField,LineNoiseHarmonicsField,LineNoiseWindowField," + ...
+    "LineNoiseMaxDevField,LineNoiseTrackingDropDown,LineNoiseSmoothField,LineNoisePerChannelCheckBox," + ...
+    "LineNoiseGateDropDown,LineNoiseMinSNRField";
+lines = sprintf("%g Hz, harmonics %s", N.Hz, EphysDataset.formatChannelList(unique(N.Harmonics)));
+switch N.Tracking
+    case "window"; lines(end+1) = sprintf("frequency tracked in %g s windows (within %g Hz)", N.WindowSec, N.MaxDeviationHz);
+    case "global"; lines(end+1) = sprintf("one frequency for the recording (within %g Hz), %g s windows", N.MaxDeviationHz, N.WindowSec);
+    otherwise;     lines(end+1) = sprintf("fixed at %g Hz, %g s windows", N.Hz, N.WindowSec);
+end
+if N.PerChannel
+    lines(end+1) = "each channel its own frequency";
+end
+switch N.Gate
+    case "hard"; lines(end+1) = sprintf("removed where it stands %g dB above the background", N.MinSNR);
+    case "none"; lines(end+1) = "always removed whole";
+    otherwise;   lines(end+1) = "removed as far as it stands out of the background";
+end
+list = {node("op", "Line noise", lines, target)};
+end
+
+
 function list = icaNodes(cfg, d)
 %icaNodes  The ICA denoising box (the ICA section) as a cell array: {} while ICA is off, so the
 %   page is what it was without the feature.
-%   Drawn once, before the references: every step projects the components
-%   chosen out of its read of the recording as stored (EphysDataset.applyICA;
+%   Drawn once, at its place in Denoise.Order: every step projects the components
+%   chosen out of its read of the recording (EphysDataset.applyICA;
 %   the signals' own <TYPE>_ICA ticks decide which of Signals take it). The
 %   state of the dataset D is read from its properties only (ICARemove,
 %   ICARemoveSource, ICAModelKey): nothing here fits a model.
@@ -300,7 +341,7 @@ else
     if isempty(rules); rules = "no rule on"; end
     lines(end+1) = "components picked automatically: " + join(rules, ", ");
 end
-lines(end+1) = "taken out of each read as stored, before the references";
+lines(end+1) = "taken out of each read " + icaPlace(cfg);
 if I.TaperUm > 0   % no taper otherwise: not said, as before the option
     lines(end+1) = sprintf("tapered with distance from each component's peak (%g µm)", I.TaperUm);
 end
@@ -325,6 +366,33 @@ if ~isempty(d)
     end
 end
 list = {node("op", "ICA denoising", lines, target)};
+end
+
+
+function tf = icaBeforeReference(cfg)
+%icaBeforeReference  ICA comes before the reference in every read (Denoise.Order; true by default).
+order = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order);
+tf = find(order == "ICA") < find(order == "Reference");
+end
+
+
+function s = icaPlace(cfg)
+%icaPlace  Where ICA sits in each read, in words: after the steps before it that act.
+order = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order);
+before = order(1:find(order == "ICA") - 1);
+words = strings(1, 0);
+for b = before
+    if b == "LineNoise" && cfg.LineNoise.Enabled
+        words(end+1) = "the line noise"; %#ok<AGROW>
+    elseif b == "Reference" && (cfg.Reference.Mode ~= "none" || cfg.Reference.Local)
+        words(end+1) = "the references"; %#ok<AGROW>
+    end
+end
+if isempty(words)
+    s = "as stored";
+else
+    s = "after " + join(words, " and ");
+end
 end
 
 
@@ -447,8 +515,10 @@ if S.BinDir ~= ""
     binFile = "<Name>.bin in " + binLeaf + " (toBin)";
 end
 binLines = ["the recording, int16, channel-interleaved", binFile];
-if cfg.ICA.Enabled
+if cfg.ICA.Enabled && icaBeforeReference(cfg)
     binLines = ["the recording, ICA denoised first,", "int16, channel-interleaved", binFile];
+elseif cfg.ICA.Enabled
+    binLines = ["the recording, referenced, then ICA denoised,", "int16, channel-interleaved", binFile];
 end
 if isfield(S, 'BinFilter') && S.BinFilter
     if S.BinLowpassHz > 0
@@ -553,7 +623,8 @@ A = cfg.Artifacts;
 types = ["LFP" "MUA" "SPIKE" "AUX" "CSD"];
 host = types(find([G.LFP G.MUA G.SPIKE G.AUX G.CSD], 1));
 kids = @(type) downstreamUnder(host, type, downstream);
-stage = @(type, on) ampHead(cfg.Reference.Mode, type, on, cfg.Reference.Local, cfg.ICA.Enabled, G.(type + "_ICA"));
+refFirst = ~icaBeforeReference(cfg);
+stage = @(type, on) ampHead(cfg.Reference.Mode, type, on, cfg.Reference.Local, cfg.ICA.Enabled, G.(type + "_ICA"), refFirst);
 
 sel = strings(1, 0);
 if G.KeepChannels ~= ""; sel(end+1) = "keep " + G.KeepChannels; end
@@ -632,13 +703,15 @@ n = step("signals", "Signals", G.Enabled, "", "SigEnableCheckBox", {read});
 end
 
 
-function head = ampHead(ref, type, on, local, ica, icaOn)
+function head = ampHead(ref, type, on, local, ica, icaOn, refFirst)
 %ampHead  The first box of an amplifier signal's branch: the signal, which
 %   says the ICA denoising (ICA: ICA.Enabled; ICAON: its <TYPE>_ICA) and
 %   the reference it takes (ON: its <TYPE>_Reference; LOCAL:
 %   Reference.Local, the local reference first). ICA and ICAON are left
-%   out for the page drawn without ICA.
+%   out for the page drawn without ICA. REFFIRST (false): the reference
+%   comes before ICA (Denoise.Order), so ICA is said after it.
 if nargin < 5; ica = false; icaOn = false; end
+if nargin < 7; refFirst = false; end
 target = "Conv" + type + "CheckBox,SigRef" + type + "CheckBox";
 pre = "";
 if on && local; pre = "local, then "; end
@@ -649,12 +722,17 @@ elseif on && local
 else
     lines = ["amplifier", "as recorded (no common reference)"];
 end
-if ica   % ICA comes first, before what it says about the reference
+if ica   % in the order the reads take them: ICA first by default, before what it says about the reference
     target = target + ",SigICA" + type + "CheckBox";
     if icaOn && lines(2) == "as recorded (no common reference)"
         lines(2) = "no common reference";   % denoised: no longer as recorded
     end
-    lines = [lines(1), ternary(icaOn, "ICA denoised", "no ICA (not ticked)"), lines(2)];
+    icaLine = ternary(icaOn, "ICA denoised", "no ICA (not ticked)");
+    if refFirst
+        lines = [lines, icaLine];
+    else
+        lines = [lines(1), icaLine, lines(2)];
+    end
 end
 head = {node("stage", type, lines, target)};
 end
@@ -787,8 +865,10 @@ A = cfg.Artifacts;
 
 chunk = ["max chunk " + numOr(K.MaxChunkSamples, "auto") + " samples", ...
     "edge pad " + msOrAuto(K.EdgePadMs, "auto (>= 10 ms)"), parallelText(cfg.Parallel)];
-if cfg.ICA.Enabled
+if cfg.ICA.Enabled && icaBeforeReference(cfg)
     chunk(end+1) = "ICA denoised, then the reference";
+elseif cfg.ICA.Enabled
+    chunk(end+1) = "the reference, then ICA denoised";
 end
 switch K.Channels
     case "all";             ch = "all";

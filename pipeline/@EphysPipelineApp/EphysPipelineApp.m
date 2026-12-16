@@ -423,7 +423,8 @@ classdef EphysPipelineApp < handle
 
         % --- Artifacts tab ---
         ArtDatasetDropDown  matlab.ui.control.DropDown
-        ArtSettingsTabs     matlab.ui.container.TabGroup         % left column: Bad channels | ICA | Reference | Detection (syncArtSettingsTabs)
+        ArtDenoiseOrderDropDown matlab.ui.control.DropDown       % Denoise.Order: the orders of the steps on (syncDenoiseOrder); UserData the whole order of the three
+        ArtSettingsTabs     matlab.ui.container.TabGroup         % left column: Bad channels | the three in Denoise order | Detection (syncArtSettingsTabs)
         ArtBadCheckBox      matlab.ui.control.CheckBox           % Artifacts.ExcludeBadChannels
         ArtBadField         matlab.ui.control.EditField          % active dataset's bad channels
         ArtBadSuggestButton matlab.ui.control.Button
@@ -440,6 +441,17 @@ classdef EphysPipelineApp < handle
         ArtRefLocalButton   matlab.ui.control.Button             % Local reference...: the active dataset's map (LocalReferenceDialog)
         ArtRefLocalLabel    matlab.ui.control.Label              % the active dataset's map in words, and what a run would say of it
         ArtRefLocalDialog = []                                   % the open LocalReferenceDialog ([] when none)
+        LineNoiseEnableCheckBox    matlab.ui.control.CheckBox     % LineNoise.Enabled: the mains interference removed from every read
+        LineNoiseHzField           matlab.ui.control.NumericEditField   % LineNoise.Hz: the line frequency (60, or 50)
+        LineNoiseHarmonicsField    matlab.ui.control.EditField    % LineNoise.Harmonics, as "1-3"
+        LineNoiseWindowField       matlab.ui.control.NumericEditField   % LineNoise.WindowSec
+        LineNoiseMaxDevField       matlab.ui.control.NumericEditField   % LineNoise.MaxDeviationHz
+        LineNoiseTrackingDropDown  matlab.ui.control.DropDown     % LineNoise.Tracking: window / global / fixed
+        LineNoiseSmoothField       matlab.ui.control.NumericEditField   % LineNoise.SmoothWindows (odd; Tracking "window" only)
+        LineNoisePerChannelCheckBox matlab.ui.control.CheckBox    % LineNoise.PerChannel
+        LineNoiseGateDropDown      matlab.ui.control.DropDown     % LineNoise.Gate: soft / hard / none
+        LineNoiseMinSNRField       matlab.ui.control.NumericEditField   % LineNoise.MinSNR (Gate "hard" only)
+        LineNoiseStatusLabel       matlab.ui.control.Label        % what the active dataset's reads remove, or what a run would stop on
         ICAEnableCheckBox          matlab.ui.control.CheckBox     % ICA.Enabled: ICA denoising of every read
         ICAMethodDropDown          matlab.ui.control.DropDown     % ICA.Method: picard / rica
         ICAComponentsAutoCheckBox  matlab.ui.control.CheckBox     % ICA.NumComponents NaN = automatic (the rank)
@@ -1265,6 +1277,10 @@ classdef EphysPipelineApp < handle
         applyReferenceSection(obj, R)
         I = gatherICASection(obj)
         applyICASection(obj, I)
+        L = gatherLineNoiseSection(obj)
+        applyLineNoiseSection(obj, L)
+        D = gatherDenoiseSection(obj)
+        applyDenoiseSection(obj, D)
         B = gatherBehaviorSection(obj)
         applyBehaviorSection(obj, B)
         A = gatherArtifactsSection(obj)
@@ -1461,6 +1477,7 @@ classdef EphysPipelineApp < handle
         onManualArtifacts(obj)
         refreshReferencePanel(obj)
         refreshICAPanel(obj)
+        refreshLineNoisePanel(obj)
         onICAComponents(obj)
         refreshArtifactICA(obj)
         onICAFitTicked(obj)

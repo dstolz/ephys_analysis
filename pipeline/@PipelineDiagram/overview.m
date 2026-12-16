@@ -148,12 +148,25 @@ else
     rec = [d.Name, info];
 end
 switch cfg.Reference.Mode
-    case "car"; ref = "common reference: average (CAR)";
-    case "cmr"; ref = "common reference: median (CMR)";
-    otherwise;  ref = "no common reference";
+    case "car"; common = "common reference: average (CAR)";
+    case "cmr"; common = "common reference: median (CMR)";
+    otherwise;  common = "no common reference";
 end
-if cfg.ICA.Enabled   % ICA comes first: it is taken out before the references
-    ref = ["ICA denoising: " + cfg.ICA.Method, ref];
+% the line noise, ICA and the reference, in the order every read takes them (Denoise.Order)
+ref = strings(1, 0);
+for s = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order)
+    switch s
+        case "LineNoise"
+            if cfg.LineNoise.Enabled
+                ref(end+1) = sprintf("line noise removed: %g Hz", cfg.LineNoise.Hz); %#ok<AGROW>
+            end
+        case "ICA"
+            if cfg.ICA.Enabled
+                ref(end+1) = "ICA denoising: " + cfg.ICA.Method; %#ok<AGROW>
+            end
+        otherwise
+            ref(end+1) = common; %#ok<AGROW>
+    end
 end
 L = channelsLeftOut(cfg, d);
 if L.on   % Leave out bad channels: out of every step, so said on what they all read

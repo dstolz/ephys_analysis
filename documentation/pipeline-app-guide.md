@@ -151,9 +151,11 @@ Three ideas make the rest easy:
    **Exclude channels**. To leave the same channels out of several
    recordings, tick them on the Project tab, type the channels and press
    **Apply to ticked datasets**.
-5. **Artifacts** (optional). The settings are on three small tabs on the
-   left: **Bad channels**, **Reference** and **Detection**. Choose a common
-   reference on **Reference** if you want one, and press **Detect / Preview** to
+5. **Artifacts** (optional). The settings are on small tabs on the left:
+   **Bad channels**, **Line noise**, **ICA**, **Reference** and **Detection**.
+   Choose a common reference on **Reference** if you want one, turn on
+   [line noise](#remove-line-noise) removal if your recordings hum at 60 Hz,
+   and press **Detect / Preview** to
    see what the detector finds. Its summary and a table per channel are in a
    column on the right, hidden at first to give the plot room: press
    **Preview / Selection** above the plot to show or hide it. To mark extra noisy periods by hand, press
@@ -201,6 +203,36 @@ Three ideas make the rest easy:
     the raw recordings and the sorter's copies take, keeping what has a
     checked copy elsewhere.
 
+## Remove line noise
+
+Mains power adds a hum to a recording: 60 Hz (50 Hz in Europe) and its
+multiples. The app can take it out of every step: artifact detection,
+sorting, spike detection and the signals. It finds the hum in each stretch of
+a few seconds and subtracts it, so the rest of the signal is not filtered.
+It is off until you turn it on.
+
+1. On the **Artifacts** tab, open the **Line noise** tab and tick **Remove
+   line noise**.
+2. Check **Line frequency (Hz)**: 60 in the Americas, 50 in Europe and most
+   of the world. **Harmonics** *1-3* removes 60, 120 and 180 Hz. The other
+   settings are a good start.
+3. The line under the settings says what is removed from the active
+   recording, such as *removes 60, 120, 180 Hz from every read, in 2 s
+   windows.* If it is red, a run would stop there, and it says why.
+4. Look at the Artifacts plot, or at the Visualize tab with **Reference** set
+   to *As the pipeline (Artifacts tab)*: the hum is gone.
+5. Save the config. The next run takes the line noise out in every step.
+
+**Choose the order.** The line noise, ICA and the reference are taken out of
+the recording one after another. **Denoise order**, under **Dataset** on the
+Artifacts tab, sets that order. It lists only the steps you have turned on,
+so turn them on first; with fewer than two on, there is nothing to choose and
+it is grayed out. The default, *Line noise → ICA → Reference*, suits most
+recordings. The tabs below it follow the order you pick. ICA's
+components are found on the recording as the steps before ICA leave it, so
+when you move a step to before or after ICA, the components are found again
+and you pick them again.
+
 ## Remove shared noise with ICA
 
 Some noise reaches many channels at once: the animal moves, or the reference
@@ -210,8 +242,8 @@ into *components*. You mark the ones that are noise, and the app subtracts
 them from every channel before any step uses the data. It is off until you
 turn it on, and the components are chosen for each recording.
 
-1. On the **Artifacts** tab, in the panel *ICA denoising, before every step*,
-   tick **Enable ICA denoising**. The defaults are a good start. *Picard
+1. On the **Artifacts** tab, open the **ICA** tab and tick **Enable ICA
+   denoising**. The defaults are a good start. *Picard
    (maximum likelihood)* comes with this repository, so there is nothing to
    install; *RICA (MATLAB)* is the other method.
 2. Make the recording you want the active one, and press **ICA components...**.
@@ -552,6 +584,8 @@ any processing.
 | reference each shank, or the whole probe, to one channel | Artifacts tab, **Reference**: tick **Local reference first**, then press **Local reference...**. The window draws the probe. Click a site and it becomes the reference of its own shank. To use it for other shanks, click those shanks first, then the site. Pick **One reference for the whole probe** to use one site for every shank. Each reference gets its own color, and its site is drawn as a diamond. Press **Save**, or **Save to ticked datasets** for recordings on the same probe. A recording with channels switched off during recording gets the channels it has; the ones it lacks are left out. A reference on its own shank becomes zeros and is left out of every step. A common reference, if you chose one, comes after it. [More](EphysPipelineApp.md#local-reference) |
 | use the same reference channels for every new recording on a probe | In the **Local reference...** window, pick the references and press **Save and use for new datasets**. This saves them on the recording and makes them the default for its probe. It also ticks **Give new datasets their probe's default** on the Artifacts tab (**Reference**). Save the config. From then on, each recording on that probe that has no references of its own gets the default when you press **Scan** and when a run starts. A recording that already has its own keeps them. [More](EphysPipelineApp.md#a-probes-default) |
 | mark a noisy stretch by hand, so no step uses it | Artifacts tab: press **Manual periods...**. In the window that opens, turn on **Mark artifacts**, then drag over the plot. Click a purple period to remove it. The window stays in front of the app while you work; untick **Keep on top of the app** if it is in your way. [More](EphysPipelineApp.md#artifacts) |
+| remove the 60 Hz (or 50 Hz) hum from every step | Artifacts tab, **Line noise**: tick **Remove line noise** and check **Line frequency (Hz)**. [The task](#remove-line-noise) |
+| change the order of the line noise, ICA and the reference | Artifacts tab: pick it in **Denoise order**, under **Dataset**. Moving a step to before or after ICA means picking ICA's components again. [The task](#remove-line-noise) |
 | remove noise that many channels share (movement, the reference electrode) | Artifacts tab, **ICA**: tick **Enable ICA denoising**, press **ICA components...**, tick the noise components and **Save**. [The task](#remove-shared-noise-with-ica) |
 | see what ICA is taking out of the signal | Artifacts tab, with **ICA components...** open: set **Heatmap** to *What ICA removes*, or **ICA** to *What ICA removes*. [The task](#remove-shared-noise-with-ica) |
 | find where a component is active | Artifacts tab, with **ICA components...** open: pick the component. A teal line on the strip under the plot shows where it is active; press **Go to peak** in the window to see where it is largest. [The task](#remove-shared-noise-with-ica) |
@@ -630,6 +664,9 @@ See [Lab database](database.md) for the details.
   same. Press **Validate config** on the Run tab for the full list, and
   double-click a row there to go to the setting (a problem with a CSD setting
   opens the Signals tab on its **CSD** tab, at the control concerned).
+- **The Line noise tab is red** (*Line noise x*). Its bottom line says why.
+  Most often a harmonic is at or above half the recording's sample rate:
+  ask for fewer **Harmonics**.
 - **A run stopped on a dataset.** A message names the datasets that failed
   and why; its **Show results** and **Show log** buttons take you to the Run
   tab's results table and its **Log**.

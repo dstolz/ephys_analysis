@@ -51,8 +51,26 @@ classdef EphysPipelineConfig
     %                suggestion: independent-component denoising of the
     %                amplifier data. The components to remove are chosen per
     %                dataset (EphysDataset.ICARemove); every read then
-    %                projects them out before the references. A setting, not
-    %                a step; carried onto the datasets' ArtifactConfig.ICA
+    %                projects them out at ICA's place in Denoise.Order (by
+    %                default before the references). A setting, not a step;
+    %                carried onto the datasets' ArtifactConfig.ICA
+    %     LineNoise  Enabled, Hz (60; 50 in Europe), Harmonics, WindowSec,
+    %                MaxDeviationHz, Tracking ("window" | "global" |
+    %                "fixed"), SmoothWindows, PerChannel, Gate ("soft" |
+    %                "hard" | "none"), MinSNR: the mains interference
+    %                removed from every read of the recording
+    %                (removeLineNoise): artifact detection, the sorting
+    %                .bin, spike detection, the derived signals, the ICA
+    %                fit when it comes before ICA. A setting, not a step;
+    %                carried onto the datasets' ArtifactConfig.LineNoise.
+    %                Configs saved before it had it as Signals.LineNoise,
+    %                which loads here
+    %     Denoise    Order: the order every read takes the line noise, ICA
+    %                and the reference in, a permutation of "LineNoise"
+    %                "ICA" "Reference" (the default, in that order). The ICA
+    %                model is fitted on the recording as the steps before it
+    %                leave it, so changing them fits it again. Carried onto
+    %                the datasets' ArtifactConfig.DenoiseOrder
     %     Behavior   Enabled, Search (off: the associated sessions only, no
     %                search), SearchDirs, Match, MaxStartOffsetMin, Overwrite,
     %                WriteFile, PairTrials, AutoApprove, TrialLine
@@ -147,6 +165,8 @@ classdef EphysPipelineConfig
         Probe       struct = EphysPipelineConfig.defaults("Probe")
         Reference   struct = EphysPipelineConfig.defaults("Reference")
         ICA         struct = EphysPipelineConfig.defaults("ICA")
+        LineNoise   struct = EphysPipelineConfig.defaults("LineNoise")
+        Denoise     struct = EphysPipelineConfig.defaults("Denoise")
         Behavior    struct = EphysPipelineConfig.defaults("Behavior")
         Artifacts   struct = EphysPipelineConfig.defaults("Artifacts")
         Sorting     struct = EphysPipelineConfig.defaults("Sorting")
@@ -166,8 +186,8 @@ classdef EphysPipelineConfig
     properties (Constant)
         Schema   = "ephys-pipeline-config"
         Version  = 1
-        Sections = ["Project" "Acquisition" "Parallel" "Probe" "Reference" "ICA" "Behavior" "Artifacts" "Sorting" "Signals" "Spikes" "Export" "Analysis" "Transfer" "AnalysisCopy"]
-        % Execution order of the steps (Project, Acquisition, Parallel, Reference, ICA, Transfer and AnalysisCopy are not steps; Probe is a preflight).
+        Sections = ["Project" "Acquisition" "Parallel" "Probe" "Reference" "ICA" "LineNoise" "Denoise" "Behavior" "Artifacts" "Sorting" "Signals" "Spikes" "Export" "Analysis" "Transfer" "AnalysisCopy"]
+        % Execution order of the steps (Project, Acquisition, Parallel, Reference, ICA, LineNoise, Denoise, Transfer and AnalysisCopy are not steps; Probe is a preflight).
         StepNames = ["probe" "behavior" "artifacts" "sorting" "signals" "spikes" "export" "analysis"]
         % Section that holds each step's settings.
         StepSections = ["Probe" "Behavior" "Artifacts" "Sorting" "Signals" "Spikes" "Export" "Analysis"]
@@ -204,10 +224,20 @@ classdef EphysPipelineConfig
         function obj = set.Probe(obj, s);     obj.Probe     = EphysPipelineConfig.normalizeSection("Probe", s);     end
         function obj = set.Reference(obj, s); obj.Reference = EphysPipelineConfig.normalizeSection("Reference", s); end
         function obj = set.ICA(obj, s);       obj.ICA       = EphysPipelineConfig.normalizeSection("ICA", s);       end
+        function obj = set.LineNoise(obj, s); obj.LineNoise = EphysPipelineConfig.normalizeSection("LineNoise", s); end
+        function obj = set.Denoise(obj, s);   obj.Denoise   = EphysPipelineConfig.normalizeSection("Denoise", s);   end
         function obj = set.Behavior(obj, s);  obj.Behavior  = EphysPipelineConfig.normalizeSection("Behavior", s);  end
         function obj = set.Artifacts(obj, s); obj.Artifacts = EphysPipelineConfig.normalizeSection("Artifacts", s); end
         function obj = set.Sorting(obj, s);   obj.Sorting   = EphysPipelineConfig.normalizeSection("Sorting", s);   end
-        function obj = set.Signals(obj, s);   obj.Signals   = EphysPipelineConfig.normalizeSection("Signals", s);   end
+        function obj = set.Signals(obj, s)
+            % Signals.LineNoise moved to the LineNoise section: a script's
+            % cfg.Signals.LineNoise.Enabled = true (or a whole struct) goes there.
+            if isstruct(s) && isscalar(s) && isfield(s, 'LineNoise')
+                obj.LineNoise = mergeFields(obj.LineNoise, s.LineNoise); %#ok<MCSUP> the section it moved to
+                s = rmfield(s, 'LineNoise');
+            end
+            obj.Signals = EphysPipelineConfig.normalizeSection("Signals", s);
+        end
         function obj = set.Spikes(obj, s);    obj.Spikes    = EphysPipelineConfig.normalizeSection("Spikes", s);    end
         function obj = set.Export(obj, s);    obj.Export    = EphysPipelineConfig.normalizeSection("Export", s);    end
         function obj = set.Analysis(obj, s);  obj.Analysis  = EphysPipelineConfig.normalizeSection("Analysis", s);  end
@@ -322,6 +352,13 @@ classdef EphysPipelineConfig
             warn = string.empty(1, 0);
             if isfield(s, 'name');        obj.Name = string(s.name);               end
             if isfield(s, 'description'); obj.Description = string(s.description); end
+            % A config saved before the LineNoise section had it as
+            % Signals.LineNoise: it moves there (normalizeSection drops it
+            % from Signals without a word).
+            if ~isfield(s, 'LineNoise') && isfield(s, 'Signals') && isstruct(s.Signals) && isscalar(s.Signals) ...
+                    && isfield(s.Signals, 'LineNoise')
+                s.LineNoise = s.Signals.LineNoise;
+            end
             for sec = EphysPipelineConfig.Sections
                 if isfield(s, sec)
                     [v, unknown] = EphysPipelineConfig.normalizeSection(sec, s.(sec));
@@ -406,19 +443,24 @@ classdef EphysPipelineConfig
             tc.DerivedEvents  = B.DerivedEvents;
         end
 
-        function cfg = artifactConfig(a, r, i)
-            %artifactConfig  The Artifacts, Reference and ICA sections as an EphysDataset.ArtifactConfig.
-            %   CFG = EphysPipelineConfig.artifactConfig(A, R, I): the
+        function cfg = artifactConfig(a, r, i, l, d)
+            %artifactConfig  The Artifacts, Reference, ICA, LineNoise and Denoise sections as an EphysDataset.ArtifactConfig.
+            %   CFG = EphysPipelineConfig.artifactConfig(A, R, I, L, D): the
             %   detection and fill settings of the Artifacts section A, the
             %   common reference of the Reference section R (Mode, BadLow,
             %   BadHigh as Reference, ReferenceBadLow, ReferenceBadHigh; Local
-            %   as LocalReference) and the ICA denoising of the ICA section I
-            %   (as ICA, field for field), which every read of the
-            %   dataset's recording takes. Without I the ICA field keeps
-            %   the dataset's default (off), so CFG = artifactConfig(A, R)
-            %   is as it was before the ICA section existed.
+            %   as LocalReference), the ICA denoising of the ICA section I
+            %   (as ICA, field for field), the line noise of the LineNoise
+            %   section L (as LineNoise, field for field) and the order of
+            %   the Denoise section D (Order as DenoiseOrder), which every
+            %   read of the dataset's recording takes. Without I, L or D
+            %   their fields keep the dataset's defaults (ICA and the line
+            %   noise off, the default order), so CFG = artifactConfig(A, R)
+            %   is as it was before the ICA section existed, and
+            %   artifactConfig(A, R, I) as before the line noise and the
+            %   order did.
             %
-            %   See also EphysDataset.defaultArtifactConfig.
+            %   See also EphysDataset.defaultArtifactConfig, EphysDataset.applyDenoise.
             a = EphysPipelineConfig.normalizeSection("Artifacts", a);
             r = EphysPipelineConfig.normalizeSection("Reference", r);
             cfg = EphysDataset.defaultArtifactConfig();
@@ -431,6 +473,12 @@ classdef EphysPipelineConfig
             cfg.LocalReference   = r.Local;
             if nargin > 2
                 cfg.ICA = EphysPipelineConfig.normalizeSection("ICA", i);
+            end
+            if nargin > 3
+                cfg.LineNoise = EphysPipelineConfig.normalizeSection("LineNoise", l);
+            end
+            if nargin > 4
+                cfg.DenoiseOrder = EphysPipelineConfig.normalizeSection("Denoise", d).Order;
             end
         end
 
@@ -698,4 +746,15 @@ classdef EphysPipelineConfig
             end
         end
     end
+end
+
+
+function c = mergeFields(c, v)
+%mergeFields  Section C with the fields of the struct V put in (any other V
+%   is ignored); the setter normalizes the result.
+if isstruct(v) && isscalar(v)
+    for f = string(fieldnames(v)).'
+        c.(f) = v.(f);
+    end
+end
 end

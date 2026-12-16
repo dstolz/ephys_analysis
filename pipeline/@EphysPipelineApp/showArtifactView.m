@@ -43,11 +43,14 @@ function showArtifactView(obj, span)
 %
 %   ICA view: while the dataset has an ICA model to take components out
 %   with (artICAModel: the ICA components window open on it, or ICA on and
-%   its choice reviewed), the window is read as stored and the ICA
-%   projection, the reference and the filter are taken here
-%   (artICASignal), so that ArtView.win.ica keeps the recording as stored
-%   (raw, with the filter margin: for refreshArtifactICA to take other
-%   components out without reading again) and the window without ICA
+%   its choice reviewed), the window is read as stored, the denoising
+%   steps placed before ICA (Denoise.Order: by default the line noise)
+%   are taken once, and the ICA projection, the steps after it (by default
+%   the reference) and the filter are taken here (artICASignal), so that
+%   ArtView.win.ica keeps the window as the ICA model sees it (raw, with
+%   the filter margin, and the line noise's while it is on: for
+%   refreshArtifactICA to take other components out without reading
+%   again) and the window without ICA
 %   (before); win.X is the window with the components taken out (the
 %   window's ticks while it is open, else the dataset's choice).
 %   drawArtifactView draws one, the other or both (ArtViewICADropDown).
@@ -168,14 +171,19 @@ try
     im = artICAModel(obj, d, true);    % a model to take components out with: read as stored (a fit shown, with Cancel)
     % a canceled fit: as stored too, without ICA (a denoised read would start the fit again, unseen)
     asStored = ~isempty(im.state) || im.why ~= "";
-    [X, s0, reach] = readSpan(obj, d, max(0, a - pad), b + pad, anchor, asStored);
+    padRead = pad;
+    if asStored && any(d.denoiseSteps() == "LineNoise")   % the line noise is fitted on the margins too (lineNoiseMargin)
+        padRead = max(pad, d.lineNoiseMargin());
+    end
+    [X, s0, reach] = readSpan(obj, d, max(0, a - padRead), b + padRead, anchor, asStored);
     g = s0 + (0:size(X, 1) - 1)';      % recording sample of each row
     keep = g >= a & g <= b;             % drop the filter margin
     first = find(keep, 1);
     if isempty(first)
         error('EphysPipelineApp:ArtifactView:Empty', 'No samples around the artifact.');
     end
-    if asStored
+    if asStored   % the window as the ICA model sees it: the steps before ICA taken (Denoise.Order), once
+        X = d.applyDenoise(double(X), FirstRow=s0 + 1, Steps=d.denoiseSteps(Until="ICA"));
         ica = struct('raw', single(X), 'raw0', s0, 'keep', keep, 'Fs', Fs, 'acfg', acfg, 'before', [], 'key', "", ...
             'remove', zeros(1, 0), 'live', false, 'reviewed', im.reviewed, 'dropped', im.dropped, 'why', im.why);
         ica.before = single(artICASignal(d, ica, [], []));

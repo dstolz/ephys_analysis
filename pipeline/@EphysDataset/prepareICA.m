@@ -3,8 +3,10 @@ function st = prepareICA(obj, opts)
 %   ST = ds.prepareICA() readies the ICA denoising for the reads when
 %   ArtifactConfig.ICA.Enabled is on, and returns its state; ST is [] while
 %   it is off. readChunkUV and readWindowUV take the projection it gives
-%   (applyICA) out of the recording as stored, before the local and the
-%   common reference, so every streaming consumer - artifact detection,
+%   (applyICA) out of the recording at ICA's place in
+%   ArtifactConfig.DenoiseOrder (applyDenoise; by default after the line
+%   noise and before the local and the common reference), so every
+%   streaming consumer - artifact detection,
 %   the noise levels of the fill, the sorting .bin, spike detection and
 %   the app's views - reads the denoised signal. The streaming entry points
 %   (toBin, artifactIntervals, analyzeArtifacts, noiseLevels, detectSpikes)
@@ -31,7 +33,14 @@ function st = prepareICA(obj, opts)
 %   recording, but a last part shorter than a segment, when it is
 %   shorter), each read as stored (the reader's readWindowUV) with
 %   padding on both sides for the zero-phase filter of the sample and
-%   trimmed back to the segment. The filter (filterContinuous, 4th-order
+%   trimmed back to the segment. The denoising steps placed before ICA in
+%   ArtifactConfig.DenoiseOrder that act (denoiseSteps(Until="ICA"): in
+%   the default order, line noise, ICA, reference, the line noise while
+%   it is on; none while it is off, and the sample is then as stored)
+%   are taken first, over all channels (applyDenoise; the padding is at
+%   least lineNoiseMargin() with the line noise), so the model is fitted
+%   on the signal it is applied to; a reference placed before ICA has its
+%   channels settled first (prepareReference). The filter (filterContinuous, 4th-order
 %   Butterworth; the padding is where its memory of an edge has fallen to
 %   1e-6): a high-pass at ICA.FitHighpassHz, a low-pass at
 %   ICA.FitLowpassHz, a band-pass between them when both are above 0, none
@@ -76,7 +85,10 @@ function st = prepareICA(obj, opts)
 %   same model as NaN, so both keep the models fitted before the option
 %   existed, and their keys; Groups only when "shank", with the probe's
 %   path and each channel's shank, icaFingerprint; FitLowpassHz only when
-%   not 0, so the models fitted before it existed keep theirs). Not the manual
+%   not 0, so the models fitted before it existed keep theirs), and the
+%   steps placed before ICA with what decides each (only when there is
+%   one, icaFingerprint: so changing the order or such a step's settings
+%   fits the model again and voids the components chosen on it). Not the manual
 %   periods, MaxIterations, KeepUnconverged, Device, TaperUm (it shapes
 %   what is taken out, not the model: icaProjection), Selection, LineHz or
 %   the Suggest_* rules: changing those keeps the model (the measures
@@ -205,7 +217,12 @@ if ~opts.Refresh && ~given
         return
     end
 end
-obj.prepareBadChannels();   % the channels fitted leave out the bad channels in force
+pre = obj.denoiseSteps(Until="ICA");   % the steps the fit sample takes before ICA (DenoiseOrder: by default the line noise, while it is on)
+if any(pre == "Reference")
+    obj.prepareReference();    % the reference's channels settled before the sample is referenced (and the bad channels)
+else
+    obj.prepareBadChannels();  % the channels fitted leave out the bad channels in force
+end
 if ~opts.Refresh && ~given
     [held, loaded] = icaStateAtHand(obj, c, opts.Cache);
     if ~isempty(held)
@@ -258,12 +275,16 @@ else
     checkFitMemory(obj, nRows, nGood, c, want, nWide);
     [fType, fCut, fText] = fitFilter(c, Fs, obj.Name);
     pad = filterPad(fType, fCut, Fs, 1e-6);
+    if any(pre == "LineNoise")
+        pad = max(pad, obj.lineNoiseMargin());   % the line noise settles over its margins too
+    end
     total = 4 * nSeg;   % the sample's nSeg segments, then the fit as 3 * nSeg (see ProgressFcn)
     fprintf('ICA of %s: fitting (%s%s) on %d channel(s)%s, %d segment(s) of %.4g s (%d rows), %s.\n', ...
         obj.Name, c.Method, onGPU(c.Method == "picard" && c.Device == "gpu"), ...
         nGood, shankText(groups, byShank), nSeg, segLen / Fs, nRows, fText);
 
-    % The fit sample, as stored (no ICA, no reference), filtered (fitFilter).
+    % The fit sample, as stored but for the steps placed before ICA (by
+    % default the line noise, while it is on), filtered (fitFilter).
     manualRows = EphysDataset.artifactSamples(obj.ManualArtifacts, Fs, N);   % [first last], 1-based
     X = zeros(nRows, nGood);
     exclude = false(nRows, 1);
@@ -278,7 +299,8 @@ else
                 '%s returned %d x %d for rows %d-%d (expected %d x %d).', obj.Name, ...
                 size(R, 1), size(R, 2), r0 + 1, r1, r1 - r0, nCh);
         end
-        R = double(R(:, ch));
+        R = obj.applyDenoise(double(R), FirstRow=r0 + 1, Steps=pre);   % over all channels: the reference takes them
+        R = R(:, ch);
         if fType ~= ""
             R = obj.filterContinuous(R, Type=fType, Cutoff=fCut, Fs=Fs);
         end

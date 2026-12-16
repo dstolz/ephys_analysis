@@ -439,6 +439,14 @@ classdef EphysDataset < handle
         % one large unit can then dominate the average (Ludwig et al. 2009).
         MinReferenceChannels = 5
 
+        % The denoising steps a read of the recording takes, in their
+        % default order (ArtifactConfig.DenoiseOrder holds the order in
+        % force, a permutation of these): the line noise removed
+        % (removeLineNoise), the ICA components taken out (applyICA), the
+        % local then the common reference subtracted (applyReference).
+        % See applyDenoise.
+        DenoiseSteps = ["LineNoise" "ICA" "Reference"]
+
         % Empty file a background Kilosort4 run leaves next to its
         % ks4_status.json once its process exits (see sortRunState).
         SortExitMarker = "ks4_exit.txt"
@@ -483,6 +491,7 @@ classdef EphysDataset < handle
         [tf, info] = prepareBadChannels(obj)
         st     = prepareICA(obj, opts)
         X      = applyICA(obj, X)
+        X      = applyDenoise(obj, X, opts)
         r      = icaRecord(obj)
         p      = icaProblems(obj)
         ch     = referenceChannels(obj, opts)
@@ -688,56 +697,153 @@ classdef EphysDataset < handle
 
         function X = readChunkUV(obj, chunk, opts)
             %readChunkUV  One streamPlan chunk as [nSamp x nChan] double microvolts.
-            %   The local reference (ArtifactConfig.LocalReference, see
-            %   applyLocalReference), then the reference of
-            %   ArtifactConfig.Reference (CAR / CMR, see applyReference) are
-            %   subtracted, so every streaming consumer - the .bin, artifact detection, noise
-            %   levels, spike detection and the app's views - sees the
-            %   referenced signal. While ArtifactConfig.ICA.Enabled is on, the
-            %   ICA components ICARemove are taken out of the recording as
-            %   stored first (applyICA), before both references.
+            %   The chunk takes the denoising steps of applyDenoise, in the
+            %   order ArtifactConfig.DenoiseOrder gives them (by default the
+            %   line noise, then ICA, then the reference): the line noise
+            %   removed while ArtifactConfig.LineNoise.Enabled is on
+            %   (removeLineNoise), the ICA components ICARemove taken out
+            %   while ArtifactConfig.ICA.Enabled is on (applyICA), and the
+            %   local reference (ArtifactConfig.LocalReference) then the
+            %   common reference of ArtifactConfig.Reference (CAR / CMR)
+            %   subtracted (applyReference). So every streaming consumer -
+            %   the .bin, artifact detection, noise levels, spike detection
+            %   and the app's views - sees the denoised, referenced signal.
+            %   The line noise is fitted over windows of seconds: with it,
+            %   the chunk is read with lineNoiseMargin() rows of the
+            %   recording on either side (readers with random access),
+            %   which every step before it takes too, and the margins are
+            %   dropped after, so the chunk is what a read of the whole
+            %   recording gives (Tracking "window" or "fixed").
             %   readChunkUV(CHUNK, Reference=false) returns it as recorded.
-            %   Denoise (default: the value of Reference) takes the ICA
-            %   projection on its own: Reference=false, Denoise=true is the
-            %   denoised recording without any reference.
+            %   Denoise (default: the value of Reference) sets the line
+            %   noise and ICA on their own: Reference=false, Denoise=true
+            %   is the denoised recording without any reference. Until
+            %   ("" by default, or "ICA"): only the steps placed before that
+            %   one in the order (still as Reference and Denoise say), so
+            %   readChunkUV(CHUNK, Until="ICA") is the recording as the ICA
+            %   model is fitted on and applied to.
             arguments
                 obj (1,1) EphysDataset
                 chunk (1,1) struct
                 opts.Reference (1,1) logical = true
                 opts.Denoise (1,:) logical {mustBeScalarOrEmpty} = logical.empty(1, 0)   % empty = Reference
+                opts.Until (1,1) string {mustBeMember(opts.Until, ["" "LineNoise" "ICA" "Reference"])} = ""
             end
             obj.requireReader('readChunkUV');
-            denoise = denoiseOption(opts);
+            steps = obj.denoiseSteps(Reference=opts.Reference, Denoise=denoiseOption(opts), Until=opts.Until);
+            m = 0;
+            if any(steps == "LineNoise")
+                m = obj.lineNoiseMargin();
+            end
+            if m > 0 && isfinite(chunk.sampleOffset) && isfinite(chunk.nSamples) && chunk.nSamples > 0 ...
+                    && obj.supportsRandomAccess()
+                X = readMargined(obj, chunk.sampleOffset, chunk.nSamples, m, steps);
+                return
+            end
             X = obj.Reader.readChunkUV(chunk);
-            if denoise
-                X = obj.applyICA(X);
-            end
-            if opts.Reference
-                X = obj.applyReference(X);
-            end
+            first = 1;
+            if isfinite(chunk.sampleOffset); first = chunk.sampleOffset + 1; end
+            X = obj.applyDenoise(X, FirstRow=first, Steps=steps);
         end
 
         function X = readWindowUV(obj, sampleOffset, nSamp, opts)
             %readWindowUV  Bounded random-access read (readers that support it).
-            %   Denoised (applyICA) and referenced as readChunkUV is;
-            %   Reference=false skips both, and Denoise (default: the value
-            %   of Reference) sets the ICA projection on its own.
+            %   Denoised (applyDenoise: the line noise, ICA and the
+            %   reference in the order in force) and referenced as
+            %   readChunkUV is, with the line noise's margins read around
+            %   the window and dropped; Reference=false skips the
+            %   reference, Denoise (default: the value of Reference) sets
+            %   the line noise and ICA on their own, and Until stops before
+            %   the step it names (readChunkUV).
             arguments
                 obj (1,1) EphysDataset
                 sampleOffset (1,1) double
                 nSamp (1,1) double
                 opts.Reference (1,1) logical = true
                 opts.Denoise (1,:) logical {mustBeScalarOrEmpty} = logical.empty(1, 0)   % empty = Reference
+                opts.Until (1,1) string {mustBeMember(opts.Until, ["" "LineNoise" "ICA" "Reference"])} = ""
             end
             obj.requireReader('readWindowUV');
-            denoise = denoiseOption(opts);
+            steps = obj.denoiseSteps(Reference=opts.Reference, Denoise=denoiseOption(opts), Until=opts.Until);
+            m = 0;
+            if any(steps == "LineNoise")
+                m = obj.lineNoiseMargin();
+            end
+            if m > 0
+                X = readMargined(obj, sampleOffset, nSamp, m, steps);
+                return
+            end
             X = obj.Reader.readWindowUV(sampleOffset, nSamp);
-            if denoise
-                X = obj.applyICA(X);
+            X = obj.applyDenoise(X, FirstRow=sampleOffset + 1, Steps=steps);
+        end
+
+        function steps = denoiseSteps(obj, opts)
+            %denoiseSteps  The denoising steps a read takes, in the order in force.
+            %   STEPS = ds.denoiseSteps(): those of DenoiseSteps
+            %   ("LineNoise", "ICA", "Reference") that act on this dataset's
+            %   reads, in ArtifactConfig.DenoiseOrder's order: "LineNoise"
+            %   while ArtifactConfig.LineNoise.Enabled is on, "ICA" while
+            %   ArtifactConfig.ICA.Enabled is on (applyICA settles the
+            %   components; it removes nothing while none are chosen),
+            %   "Reference" while ArtifactConfig.Reference is not "none" or
+            %   LocalReference is on. Options as readChunkUV's: Reference
+            %   (true) keeps "Reference", Denoise (default: Reference)
+            %   keeps "LineNoise" and "ICA", Until ("" = all) keeps only the
+            %   steps placed before the one it names in the order, whether
+            %   that one acts or not. An order that is not a permutation of
+            %   DenoiseSteps is the error EphysDataset:DenoiseOrder.
+            arguments
+                obj (1,1) EphysDataset
+                opts.Reference (1,1) logical = true
+                opts.Denoise (1,:) logical {mustBeScalarOrEmpty} = logical.empty(1, 0)   % empty = Reference
+                opts.Until (1,1) string = ""
             end
-            if opts.Reference
-                X = obj.applyReference(X);
+            acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
+            order = EphysDataset.checkDenoiseOrder(acfg.DenoiseOrder);
+            denoise = denoiseOption(opts);
+            if opts.Until ~= ""
+                order = order(1:find(order == opts.Until, 1) - 1);
             end
+            on = [denoise && isequal(acfg.LineNoise.Enabled, true), ...
+                denoise && isequal(acfg.ICA.Enabled, true), ...
+                opts.Reference && (string(acfg.Reference) ~= "none" || isequal(acfg.LocalReference, true))];
+            act = EphysDataset.DenoiseSteps(on);
+            steps = order(ismember(order, act));
+        end
+
+        function tf = lineNoiseOn(obj)
+            %lineNoiseOn  ArtifactConfig.LineNoise.Enabled: true when every denoised read removes the line noise (applyDenoise).
+            tf = isequal(EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).LineNoise.Enabled, true);
+        end
+
+        function m = lineNoiseMargin(obj)
+            %lineNoiseMargin  The rows a read takes on either side of its window for the line noise to settle.
+            %   M = ds.lineNoiseMargin(): removeLineNoise's MarginRows for
+            %   ArtifactConfig.LineNoise at the recording's rate (0 while
+            %   it is off): a piece read with M more rows on either side
+            %   gives, between them, what a run over the whole recording
+            %   gives. Tracking "global" (one frequency for all the data
+            %   at hand) has no such margin; a read then takes that of
+            %   "fixed" (two hops), and its frequency is the read's own.
+            %   Options out of range are the error EphysDataset:LineNoise:Bad
+            %   (lineNoiseProblem), as applyDenoise gives it.
+            m = 0;
+            if ~obj.lineNoiseOn(); return; end
+            if isnan(obj.Fs) || isempty(obj.PerFile)
+                obj.refreshMetadata();
+            end
+            c = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).LineNoise;
+            [msg, field] = EphysDataset.lineNoiseProblem(c);
+            if msg ~= ""   % as applyDenoise refuses them
+                error('EphysDataset:LineNoise:Bad', 'ArtifactConfig.LineNoise.%s: %s', field, msg);
+            end
+            args = EphysDataset.lineNoiseArgs(c);
+            [~, info] = removeLineNoise(zeros(0, 1), 'Fs', obj.Fs, args{:});
+            m = info.MarginRows;
+            if ~isfinite(m)   % "global": as "fixed"
+                m = 2 * round(info.HopSec * info.Fs);
+            end
+            m = ceil(m);
         end
 
         function mode = referenceMode(obj)
@@ -1633,10 +1739,15 @@ classdef EphysDataset < handle
             %   were). What readChunkUV and readWindowUV subtract, so what
             %   toBin's .bin and spikesToMat's detections carry. While
             %   ArtifactConfig.ICA.Enabled is on, also ica: the ICA
-            %   projection taken out before the references (icaRecord,
+            %   projection taken out at its place in DenoiseOrder (icaRecord,
             %   with UR and AR, so the file alone rebuilds it); absent while
             %   it is off, so the records, the .bin's fingerprint and the
-            %   caches made without it stay as they were.
+            %   caches made without it stay as they were. While
+            %   ArtifactConfig.LineNoise.Enabled is on, also lineNoise: its
+            %   options (ArtifactConfig.LineNoise); and while the steps
+            %   that act do not take their default order, order: that
+            %   order (denoiseOrderKey, "ICA>LineNoise", ...). Each absent
+            %   otherwise, for the same reason.
             mode = obj.referenceMode();
             r = struct('mode', char(mode), 'channels', double.empty(1, 0));
             if mode ~= "none"
@@ -1647,6 +1758,14 @@ classdef EphysDataset < handle
             end
             if obj.icaOn()
                 r.ica = obj.icaRecord();
+            end
+            acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
+            if isequal(acfg.LineNoise.Enabled, true)
+                r.lineNoise = acfg.LineNoise;
+            end
+            k = EphysDataset.denoiseOrderKey(acfg);
+            if k ~= ""
+                r.order = k;
             end
         end
 
@@ -1980,8 +2099,8 @@ classdef EphysDataset < handle
             %   every channel as a signal discontinuity - its whitening,
             %   threshold and drift estimates all assume continuous noise.
             %   Reference/ReferenceBadLow/ReferenceBadHigh set the common
-            %   reference subtracted from every read before anything else
-            %   (applyReference): "none", "car" (mean) or "cmr" (median) of
+            %   reference subtracted from every read at its place in
+            %   DenoiseOrder (applyReference; last by default): "none", "car" (mean) or "cmr" (median) of
             %   the channels whose noise floor lies within [Low High] times
             %   the median across channels (suggestReferenceExclude). The
             %   pipeline sets them from its config's Reference section
@@ -1992,8 +2111,13 @@ classdef EphysDataset < handle
             %   (applyLocalReference); the common reference is then taken
             %   over the locally referenced channels. ICA (defaultICA; the
             %   config's ICA section) takes the dataset's ICA components
-            %   ICARemove out of the recording as stored before both
-            %   references (prepareICA, applyICA).
+            %   ICARemove out of the recording (prepareICA, applyICA).
+            %   LineNoise (defaultLineNoise; the config's LineNoise
+            %   section) removes the mains interference (removeLineNoise).
+            %   DenoiseOrder (the config's Denoise.Order) is the order the
+            %   three take in every read (applyDenoise): a permutation of
+            %   DenoiseSteps, by default the line noise, then ICA, then the
+            %   local and the common reference.
             cfg = struct( ...
                 'Reference',    "none", ...  % "none" | "car" (mean) | "cmr" (median)
                 'ReferenceBadLow',  0.3, ... % x median noise: quieter channels are left out of the reference
@@ -2016,7 +2140,144 @@ classdef EphysDataset < handle
                 'Fill',         "noise", ... % "noise" (Gaussian) | "zero"
                 'NoiseBandHz',  300, ...     % Hz; band the noise level is measured in (0 = broadband)
                 'NoiseSeed',    0, ...       % RNG seed for the fill (NaN = a new draw each run)
-                'ICA',          EphysDataset.defaultICA());   % ICA denoising before the references (prepareICA)
+                'ICA',          EphysDataset.defaultICA(), ...   % ICA denoising (prepareICA, applyICA)
+                'LineNoise',    EphysDataset.defaultLineNoise(), ...   % mains interference removed (removeLineNoise)
+                'DenoiseOrder', EphysDataset.DenoiseSteps);   % the order of the line noise, ICA and the reference (applyDenoise)
+        end
+
+        function c = defaultLineNoise()
+            %defaultLineNoise  The line-noise options (ArtifactConfig.LineNoise; the config's LineNoise section).
+            %   Enabled (false): every denoised read removes the mains
+            %   interference (applyDenoise, removeLineNoise), at its place
+            %   in DenoiseOrder. Hz: the nominal line frequency (60; 50 in
+            %   Europe). Harmonics: those removed (1 = Hz itself).
+            %   WindowSec, MaxDeviationHz, Tracking ("window" | "global" |
+            %   "fixed"), SmoothWindows (odd), PerChannel, Gate ("soft" |
+            %   "hard" | "none") and MinSNR (dB) are removeLineNoise's.
+            c = struct( ...
+                'Enabled',        false, ...
+                'Hz',             60, ...      % the nominal line frequency (50 in Europe)
+                'Harmonics',      1:3, ...     % 1 = Hz itself
+                'WindowSec',      2, ...       % the fit window
+                'MaxDeviationHz', 0.25, ...    % how far the line may be from Hz
+                'Tracking',       "window", ...  % "window" | "global" | "fixed"
+                'SmoothWindows',  5, ...       % odd: running median of the window frequencies
+                'PerChannel',     false, ...   % one frequency for all channels
+                'Gate',           "soft", ...  % "soft" | "hard" | "none"
+                'MinSNR',         6);          % dB: the "hard" gate's threshold
+        end
+
+        function c = normalizeLineNoise(c)
+            %normalizeLineNoise  The line-noise options (ArtifactConfig.LineNoise) filled from defaultLineNoise.
+            %   Field by field (unknown fields are dropped); Enabled and
+            %   PerChannel as logical, Tracking and Gate as strings when
+            %   they convert. Nothing is refused here: lineNoiseProblem
+            %   names a value out of its range.
+            d = EphysDataset.defaultLineNoise();
+            if isstruct(c) && isscalar(c)
+                for f = string(fieldnames(d)).'
+                    if isfield(c, f); d.(f) = c.(f); end
+                end
+            end
+            c = d;
+            for f = ["Enabled" "PerChannel"]
+                v = c.(f);
+                if isscalar(v) && (islogical(v) || isnumeric(v)) && ismember(double(v), [0 1])
+                    c.(f) = logical(v);
+                end
+            end
+            for f = ["Tracking" "Gate"]
+                try
+                    c.(f) = string(c.(f));
+                catch
+                end
+            end
+        end
+
+        function [msg, field] = lineNoiseProblem(c)
+            %lineNoiseProblem  What is wrong with the line-noise options C, "" when nothing.
+            %   [MSG, FIELD] = EphysDataset.lineNoiseProblem(C): the first
+            %   value out of its range (Hz more than 0, Harmonics whole
+            %   numbers of 1 or more, WindowSec more than 0,
+            %   MaxDeviationHz 0 or more, Tracking "window", "global" or
+            %   "fixed", SmoothWindows odd and 1 or more, Gate "soft",
+            %   "hard" or "none", MinSNR a number) and its field name; ""
+            %   for both when there is none. The config's validate and the
+            %   reads (applyDenoise) ask it.
+            c = EphysDataset.normalizeLineNoise(c);
+            num = @(v) isnumeric(v) && isscalar(v) && isreal(v);
+            msg = "";
+            field = "";
+            if ~(num(c.Hz) && isfinite(c.Hz) && c.Hz > 0)
+                field = "Hz"; msg = "Hz must be a positive line frequency in Hz (60, or 50).";
+            elseif ~(isnumeric(c.Harmonics) && ~isempty(c.Harmonics) && all(isfinite(c.Harmonics(:))) ...
+                    && all(c.Harmonics(:) >= 1 & c.Harmonics(:) == round(c.Harmonics(:))))
+                field = "Harmonics"; msg = "Harmonics must be positive whole numbers (1 = the line itself).";
+            elseif ~(num(c.WindowSec) && isfinite(c.WindowSec) && c.WindowSec > 0)
+                field = "WindowSec"; msg = "WindowSec must be a positive number of seconds.";
+            elseif ~(num(c.MaxDeviationHz) && isfinite(c.MaxDeviationHz) && c.MaxDeviationHz >= 0)
+                field = "MaxDeviationHz"; msg = "MaxDeviationHz must be 0 or more Hz.";
+            elseif ~(isstring(c.Tracking) && isscalar(c.Tracking) && ismember(c.Tracking, ["window" "global" "fixed"]))
+                field = "Tracking"; msg = "Tracking must be ""window"", ""global"" or ""fixed"".";
+            elseif ~(num(c.SmoothWindows) && isfinite(c.SmoothWindows) && c.SmoothWindows >= 1 && mod(c.SmoothWindows, 2) == 1)
+                field = "SmoothWindows"; msg = "SmoothWindows must be an odd number of windows.";
+            elseif ~(isstring(c.Gate) && isscalar(c.Gate) && ismember(c.Gate, ["soft" "hard" "none"]))
+                field = "Gate"; msg = "Gate must be ""soft"", ""hard"" or ""none"".";
+            elseif ~(num(c.MinSNR) && ~isnan(c.MinSNR))
+                field = "MinSNR"; msg = "MinSNR must be a number of dB.";
+            end
+        end
+
+        function args = lineNoiseArgs(c)
+            %lineNoiseArgs  The line-noise options C as removeLineNoise's name-value arguments (all but Fs and Exclude).
+            c = EphysDataset.normalizeLineNoise(c);
+            args = {'LineHz', c.Hz, 'Harmonics', c.Harmonics, 'WindowSec', c.WindowSec, ...
+                'MaxDeviationHz', c.MaxDeviationHz, 'Tracking', c.Tracking, 'SmoothWindows', c.SmoothWindows, ...
+                'PerChannel', c.PerChannel, 'Gate', c.Gate, 'MinSNR', c.MinSNR};
+        end
+
+        function order = checkDenoiseOrder(order)
+            %checkDenoiseOrder  ArtifactConfig.DenoiseOrder as a string row, or the error EphysDataset:DenoiseOrder.
+            %   ORDER = EphysDataset.checkDenoiseOrder(ORDER): a permutation
+            %   of DenoiseSteps ("LineNoise", "ICA", "Reference"), each
+            %   once, else the error.
+            try
+                order = reshape(string(order), 1, []);
+            catch
+                order = strings(1, 0);
+            end
+            if ~(numel(order) == numel(EphysDataset.DenoiseSteps) && all(ismember(EphysDataset.DenoiseSteps, order)))
+                error('EphysDataset:DenoiseOrder', ...
+                    'DenoiseOrder must hold "LineNoise", "ICA" and "Reference", each once, in any order (it is %s).', ...
+                    strjoin("""" + order + """", ", "));
+            end
+        end
+
+        function k = denoiseOrderKey(acfg)
+            %denoiseOrderKey  The order of the denoising steps that act, when it is not their default order; "" otherwise.
+            %   K = EphysDataset.denoiseOrderKey(ACFG), ACFG an
+            %   ArtifactConfig (or a struct with LineNoise, ICA,
+            %   Reference, LocalReference and DenoiseOrder): of the steps
+            %   that act (LineNoise.Enabled, ICA.Enabled, a Reference not
+            %   "none" or LocalReference), their order in DenoiseOrder
+            %   joined by ">" ("ICA>LineNoise", ...), or "" when that is
+            %   their order in DenoiseSteps: no two steps act, or they act
+            %   in the default order. The fingerprints and hashes of what a
+            %   read gives hold it only when it is not "" (EphysPipeline.
+            %   configHash, artifactFingerprint, referenceInfo), so an order
+            %   changed while it changes no read (one step acting, or none)
+            %   turns nothing stale, and those made before the order existed
+            %   stay as they were.
+            acfg = EphysDataset.normalizeArtifactConfig(acfg);
+            order = EphysDataset.checkDenoiseOrder(acfg.DenoiseOrder);
+            on = [isequal(acfg.LineNoise.Enabled, true), isequal(acfg.ICA.Enabled, true), ...
+                string(acfg.Reference) ~= "none" || isequal(acfg.LocalReference, true)];
+            act = EphysDataset.DenoiseSteps(on);
+            eff = order(ismember(order, act));
+            k = "";
+            if ~isequal(eff, act)
+                k = strjoin(eff, ">");
+            end
         end
 
         function c = defaultICA()
@@ -2159,6 +2420,11 @@ classdef EphysDataset < handle
                 end
             end
             def.ICA = EphysDataset.normalizeICA(def.ICA);
+            def.LineNoise = EphysDataset.normalizeLineNoise(def.LineNoise);
+            try
+                def.DenoiseOrder = reshape(string(def.DenoiseOrder), 1, []);   % checked where it is used (checkDenoiseOrder)
+            catch
+            end
             cfg = def;
         end
 
@@ -2886,9 +3152,11 @@ classdef EphysDataset < handle
             %   Never ICA: the projection a detection read through is in the
             %   reference record (referenceInfo's ica, its model key and the
             %   components removed), and the settings of a configuration
-            %   without ICA stay as they were.
+            %   without ICA stay as they were. Nor LineNoise or
+            %   DenoiseOrder, likewise (referenceInfo's lineNoise and
+            %   order).
             o = EphysDataset.normalizeArtifactConfig(acfg);
-            o = rmfield(o, {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA'});
+            o = rmfield(o, {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA', 'LineNoise', 'DenoiseOrder'});
             if ~o.LocalReference
                 o = rmfield(o, 'LocalReference');
             end
@@ -3070,7 +3338,10 @@ classdef EphysDataset < handle
             %   first, icaRecord), ica: icaCompactRecord's (enabled, and
             %   while it is enabled method, key, remove and channels as
             %   compact lists; without UR and AR, which the outputs' own
-            %   files keep).
+            %   files keep). When REF has lineNoise (referenceInfo, while
+            %   the line noise is removed), line_noise: its options; when
+            %   it has order (the steps' order, while not their default),
+            %   order.
             r = struct('mode', string(ref.mode), 'channels', EphysDataset.formatChannelList(ref.channels));
             if isfield(ref, 'signals')
                 r.signals = cellstr(string(ref.signals));   % a JSON list, also of one
@@ -3080,6 +3351,12 @@ classdef EphysDataset < handle
             end
             if isfield(ref, 'ica') && isstruct(ref.ica) && isscalar(ref.ica)
                 r.ica = EphysDataset.icaCompactRecord(ref.ica);
+            end
+            if isfield(ref, 'lineNoise') && isstruct(ref.lineNoise) && isscalar(ref.lineNoise)
+                r.line_noise = ref.lineNoise;   % the mains removal's options, while it is on
+            end
+            if isfield(ref, 'order') && string(ref.order) ~= ""
+                r.order = string(ref.order);    % the steps' order, while it is not their default
             end
         end
 
@@ -3207,6 +3484,22 @@ d = dir(file);
 b = 0;
 if ~isempty(d); b = d(1).bytes; end
 s = u + "|" + b;
+end
+
+
+function X = readMargined(obj, off, n, m, steps)
+%readMargined  Rows OFF .. OFF+N-1 (0-based) of the recording taken through
+%   STEPS (applyDenoise), read with M rows of the recording on either side
+%   (as far as it goes: the reader's window read stops at its end) so the
+%   line noise settles over them, then the margins dropped.
+N = obj.NumSamples;
+a = max(0, off - m);
+b = off + n + m;
+if isfinite(N); b = min(b, N); end
+X = obj.Reader.readWindowUV(a, max(0, b - a));
+X = obj.applyDenoise(X, FirstRow=a + 1, Steps=steps);
+k = off - a;
+X = X(k + 1 : min(size(X, 1), k + n), :);
 end
 
 

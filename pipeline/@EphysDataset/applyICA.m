@@ -35,9 +35,11 @@ function X = applyICA(obj, X)
 %   under Selection "auto"); with nothing chosen and nothing to suggest it
 %   fits nothing.
 %
-%   readChunkUV and readWindowUV call it on the recording as stored, before
-%   the local and the common reference (applyReference), unless Denoise is
-%   false.
+%   readChunkUV and readWindowUV call it (applyDenoise) at ICA's place in
+%   ArtifactConfig.DenoiseOrder: by default after the line noise and
+%   before the local and the common reference (applyReference), unless
+%   Denoise is false. X is then the recording as the steps placed before
+%   ICA leave it, the signal the model was fitted on (prepareICA).
 %
 %   A component ICARemove names that the model does not have is an error
 %   (EphysDataset:applyICA:BadComponents), and so is an X without the

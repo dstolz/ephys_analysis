@@ -23,6 +23,11 @@ function [s, unknown] = normalizeSection(section, in)
 %   (and dropped either way), so a saved config, or a script setting
 %   cfg.Signals.Overwrite = true, still overwrites.
 %
+%   Signals.LineNoise, which moved to the LineNoise section, is dropped
+%   without a word: EphysPipelineConfig.fromStruct and set.Signals move it
+%   there first, so a saved config and a script setting
+%   cfg.Signals.LineNoise.Enabled = true keep their line noise.
+%
 %   Reference.WCAR_* (Order, Alpha1k, DriftPerSec, Q, HighpassHz,
 %   Estimate), the options of the adaptive weighted CAR, which was removed,
 %   are dropped without a word: every config saved while it existed has
@@ -38,10 +43,20 @@ end
 def = EphysPipelineConfig.defaults(section);
 if section == "Signals"
     in = legacySignalsOverwrite(in);
+    in = movedLineNoise(in);
 elseif section == "Reference"
     in = removedWCAROptions(in);
 end
 [s, unknown] = coerceStruct(def, in, section);
+end
+
+
+function in = movedLineNoise(in)
+%movedLineNoise  Signals without LineNoise, which moved to a section of its
+%   own: fromStruct and set.Signals carry it there first.
+if isstruct(in) && isscalar(in) && isfield(in, 'LineNoise')
+    in = rmfield(in, 'LineNoise');
+end
 end
 
 

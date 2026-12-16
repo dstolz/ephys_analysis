@@ -25,6 +25,24 @@ says how to cut a release.
   row marks its site, and clicking a site or a shank selects its rows. `readImpedance` reads a file into a table
   (with each channel's hardware number, the probe's `chanMap` value), `impedanceFiles` lists a folder's files with
   when each was measured. See [ImpedanceViewer](documentation/ImpedanceViewer.md).
+- **Line noise removal in every step, with its own tab** (the pipeline app's Artifacts tab, **Line noise**; the
+  config's new `LineNoise` section; a dataset's `ArtifactConfig.LineNoise`). With **Remove line noise** ticked, the
+  mains hum (60 Hz or 50 Hz and the harmonics chosen) is fitted window by window and subtracted from every read of the
+  recording: artifact detection, the noise level of the artifact fill, the sorting `.bin`, spike detection, every
+  derived signal, the ICA fit when it comes before ICA, and Visualize's *As the pipeline*. Until now only the Signals
+  step removed it (`Signals.LineNoise`, with no control in the app). A read takes the fit's settling time beyond each
+  end and drops it (`EphysDataset.lineNoiseMargin`), so a window reads what one run over the whole recording gives.
+  The tab's status line says what is removed from the active dataset, or why a run would stop. Off by default.
+- **The order of the denoising steps** (the Artifacts tab's **Denoise order**, under **Dataset**; the config's new
+  `Denoise.Order`; a dataset's `ArtifactConfig.DenoiseOrder`): any order of the line noise, ICA and the reference.
+  The default, *Line noise → ICA → Reference*, is the order the pipeline used before. Every read takes the steps in
+  that order (`EphysDataset.applyDenoise`, `denoiseSteps`; `readChunkUV` and `readWindowUV` take `Until=`). The ICA
+  model is fitted on the recording as the steps placed before ICA leave it, so moving a step across ICA, or changing
+  the line noise placed before it, fits a new model. `deriveSignals` takes the same order, records another order than
+  the default in `info.denoiseOrder`, and reads the recording once more for each further group of signals that take
+  different steps. The settings tabs follow the order. The pipeline diagram draws the line noise and the order. In
+  the default order with the line noise off, nothing changes: the models, outputs and hashes made before stay
+  current. See [The order of the denoising steps](documentation/EphysDataset.md#the-order-of-the-denoising-steps).
 
 ### Changed
 
@@ -45,9 +63,18 @@ says how to cut a release.
   right end of the status bar of the pipeline app and the analysis app. `run_all_tests` holds the new
   `LabBridge.isolate()` for the whole run, so no suite reads this computer's database settings, puts a record in
   your outbox or starts your sender. The client submodule is at its current main.
+- **`Signals.LineNoise` moved to the `LineNoise` section.** A config or script that sets `Signals.LineNoise` has it
+  moved there when it is loaded or assigned (a `LineNoise` section of its own wins), so it now applies to every step,
+  not only the Signals step. A derived signal's hash counts it as before, so its files stay current.
+  `EphysPipelineConfig.artifactConfig(A, R, I, L, D)` takes the `LineNoise` and `Denoise` sections.
 
 ### Fixed
 
+- `removeLineNoise` let a channel holding nothing but rounding vote in the shared line frequency (`PerChannel` off),
+  such as a channel ICA emptied when a removed component held it alone. The frequency, and so every channel's fit,
+  then depended on that rounding: about 1 µV apart between the app's view and the derived signals with ICA before
+  the line noise. A channel whose background is a million times smaller, in amplitude, than the largest in its window
+  now takes no part. No recorded channel is that quiet, so other recordings are unchanged.
 - Analysis configs saved before 2026-10-13 lost their raster marks' lines on load and kept a scope the figures
   refuse: their `rasterEvents` was then one struct (`lines`, `sequences`, `edge`, `scope` "window" or "trial", one
   look), and the migration read it as one new mark, so `lines` was dropped (the mark took the default line) and

@@ -19,7 +19,9 @@ function X = applyReference(obj, X)
 %   into chunks or windows. With the local reference on, the common
 %   reference is taken over the locally referenced channels.
 %
-%   readChunkUV and readWindowUV call this on every read, so the reference
+%   readChunkUV and readWindowUV call this on every read (applyDenoise, at
+%   the reference's place in ArtifactConfig.DenoiseOrder: by default after
+%   the line noise and ICA), so the reference
 %   comes before artifact detection, the noise levels of the artifact fill,
 %   the Kilosort4 .bin and spike detection; deriveSignals subtracts the same
 %   reference (referenceTrace) from the derived signals that take it

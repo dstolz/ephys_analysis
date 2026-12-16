@@ -71,6 +71,8 @@ obj.applyParallelSection(cfg.Parallel);
 obj.applyProbeSection(cfg.Probe);
 obj.applyReferenceSection(cfg.Reference);
 obj.applyICASection(cfg.ICA);
+obj.applyLineNoiseSection(cfg.LineNoise);
+obj.applyDenoiseSection(cfg.Denoise);
 obj.applyBehaviorSection(cfg.Behavior);
 obj.applyArtifactsSection(cfg.Artifacts);
 obj.applySortingSection(cfg.Sorting);

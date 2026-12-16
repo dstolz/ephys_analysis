@@ -18,7 +18,9 @@ The window shows the file three ways:
 
 ## Opening it
 
-From the GUI: **Dataset → View impedance...** opens the impedance file of the
+From the GUI: **Impedance** in the Project tab's Tools panel (on when the
+dataset has an impedance file), or
+**Dataset → View impedance...**, opens the impedance file of the
 [active dataset](EphysPipelineApp.md#which-dataset-does-an-action-act-on)
 ([`onViewImpedance`](../pipeline/@EphysPipelineApp/onViewImpedance.m)), on the
 probe the steps would use for it (its own, a probe rule's, or the config's

@@ -325,6 +325,7 @@ classdef EphysPipelineApp < handle
         ToolsTargetLabel    matlab.ui.control.Label      % names what the buttons open (syncToolsPanel)
         ToolsManifestButton matlab.ui.control.Button
         ToolsCopyManifestsButton matlab.ui.control.Button   % the manifests onto the clipboard as files (onCopyManifests)
+        ToolsImpedanceButton matlab.ui.control.Button   % each dataset's impedance file in an ImpedanceViewer (onViewImpedance)
         ToolsAnalysisButton matlab.ui.control.Button
         ToolsPhyButton      matlab.ui.control.Button
         ToolsFolderButton   matlab.ui.control.Button
@@ -1411,7 +1412,7 @@ classdef EphysPipelineApp < handle
         refreshDatasetFacts(obj, idx)
         onDatasetStep(obj, dd, how)
         onViewManifest(obj, idx)
-        v = onViewImpedance(obj)
+        v = onViewImpedance(obj, idx)
         [dd, box] = datasetPicker(obj, parent, tab, opts)   % opts: Buttons
         highlightDatasetRow(obj, opts)   % opts: Scroll, ScrollRunning
 

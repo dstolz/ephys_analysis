@@ -1295,6 +1295,7 @@ if S.sec("3", "scan, selection, plan")
         && isempty(iv.Data) && contains(iv.Ctl.File.Text, "No impedance file") ...
         && contains(app.StatusBar.Text, "No impedance file for recA_260101_120000"), ...
         'Dataset > View impedance on a dataset without an impedance file opens the viewer empty, saying so');
+    check(app.ToolsImpedanceButton.Enable == "off", 'Tools > Impedance is off while the dataset has no impedance file');
     delete(iv);
     d1 = app.currentDataset();
     impFile = string(fullfile(d1.Folder, "recA_260101_120500_impedance.csv"));
@@ -1305,12 +1306,21 @@ if S.sec("3", "scan, selection, plan")
         impLines(end + 1) = sprintf("A-%03d,A-%03d,Port A,1,%g,-70,1e5,5e-10", kImp, kImp, 2e5 + 1e4 * kImp); %#ok<AGROW>
     end
     writelines(impLines, impFile);
+    app.syncToolsPanel();
     iv = app.onViewImpedance();
     check(iv.File == impFile && height(iv.Data) == nImp && isequal(iv.Data.HardwareNumber, (0:nImp - 1).') ...
         && height(iv.Ctl.Table.Data) == nImp && contains(app.StatusBar.Text, "Opened the impedance file of recA_260101_120000"), ...
         'Dataset > View impedance opens the impedance file in the dataset''s folder, one table row per channel');
     delete(iv);
+    app.onOpenTool("impedance");
+    ivf = findall(groot, 'Type', 'figure', 'Tag', 'ImpedanceViewer');
+    check(app.ToolsImpedanceButton.Enable == "on" && isscalar(ivf) && app.ToolsImpedanceButton.Text == "Impedance" ...
+        && contains(app.StatusBar.Text, "Opened the impedance file of recA_260101_120000"), ...
+        'Tools > Impedance opens the active dataset''s impedance file');
+    close(ivf);
     delete(impFile);
+    app.syncToolsPanel();
+    check(app.ToolsImpedanceButton.Enable == "off", 'and off again once the file is gone');
     check(app.ToolsTargetLabel.Text == "recA_260101_120000" && app.ToolsManifestButton.Enable == "on" ...
         && app.ToolsAnalysisButton.Enable == "on" && app.ToolsFolderButton.Enable == "on" ...
         && app.ToolsPhyButton.Enable == matlab.lang.OnOffSwitchState(app.currentDataset().hasPhyOutput()), ...

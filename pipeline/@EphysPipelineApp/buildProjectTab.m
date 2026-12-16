@@ -456,14 +456,15 @@ function buildToolsPanel(obj, parent)
 %   and each button opens them in one program (onOpenTool), or puts their
 %   manifest files on the clipboard (onCopyManifests). Everything
 %   is off until a scan (syncToolsPanel). The buttons are a list, one under
-%   the other: the manifest's two, the two programs, the folder. Each has
-%   its icon (manifest, clipboard, analysis app, phy, folder) and is
-%   left-aligned, so the icons line up; the rows are 28 px with 4 px between,
-%   which leaves the Notes panel under them more of the column.
+%   the other: the manifest's two, the impedance file (onViewImpedance), the
+%   two programs, the folder. Each has its icon (manifest, clipboard, probe,
+%   analysis app, phy, folder) and is left-aligned, so the icons line up;
+%   the rows are 28 px with 4 px between, which leaves the Notes panel
+%   under them more of the column.
 tp = uipanel(parent, "Title", "Tools");
 tp.Layout.Row = 1; tp.Layout.Column = 1;
-tg = uigridlayout(tp, [7 1]);
-tg.RowHeight   = {'fit', 'fit', 28, 28, 28, 28, 28};
+tg = uigridlayout(tp, [8 1]);
+tg.RowHeight   = {'fit', 'fit', 28, 28, 28, 28, 28, 28};
 tg.ColumnWidth = {'1x'};
 tg.RowSpacing  = 4;
 tg.Padding     = [8 8 8 8];
@@ -483,6 +484,10 @@ obj.ToolsCopyManifestsButton = uibutton(tg, "Text", "Copy manifests", "Icon", bu
     "HorizontalAlignment", "left", "Enable", "off", ...
     "Tooltip", "Put each dataset's <Name>_manifest.json on the clipboard as files, to paste into a folder, an e-mail or a chat. A message then names the files copied.", ...
     "ButtonPushedFcn", @(~,~) obj.onCopyManifests());
+obj.ToolsImpedanceButton = uibutton(tg, "Text", "Impedance", "Icon", buttonIcon("probe"), ...
+    "HorizontalAlignment", "left", "Enable", "off", ...
+    "Tooltip", "Open each dataset's Intan impedance file (<SUBJ>_<date>_<time>_impedance.csv, which the Copy tab copies into its folder): a table of the channels, the probe colored by impedance and a histogram, a window each. On only when one of these datasets has an impedance file.", ...
+    "ButtonPushedFcn", @(~,~) obj.onOpenTool("impedance"));
 obj.ToolsAnalysisButton = uibutton(tg, "Text", "Analysis app", "Icon", buttonIcon("analysisApp"), ...
     "HorizontalAlignment", "left", "Enable", "off", ...
     "Tooltip", "Open the analysis app (PSTHs, rasters, evoked potentials, rates, tuning, probe maps) on these datasets' outputs, all in one window.", ...

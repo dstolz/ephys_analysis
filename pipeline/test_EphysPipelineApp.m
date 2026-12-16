@@ -3165,7 +3165,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.selectTab(app.TabProject);
 end
 
-if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed by Save or Cancel; Detect / Preview by the Denoise order")
+if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed by Save or Cancel; Detect / Preview and Fit ticked by the Denoise order")
     % The Spikes preview works out the ICA model before its read, as Detect / Preview does: a fit under its
     % own progress dialog, never unseen inside the read, and what a run would stop on asked again after it
     % (a choice the new fit voided). closeICADialog says a window was closed only when one was open: Save
@@ -3311,6 +3311,26 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
         '... the status line says what was found, and that the ICA fit leaves the periods out');
     check(~isfile(icaFile) && isequaln(dA.ICAState, st0) && ~isempty(dA.icaProblems()), ...
         '... no ICA model fitted, and the components still not chosen');
+    % What Detect / Preview found is kept (the app's store, under the pipeline's key), and Fit ticked takes
+    % each ticked dataset through the steps in the Denoise order: that detection first, then the fit without
+    % its periods. A period put in the store in its place shows the fit took the store's, not a new detection
+    % (which would also have replaced it there).
+    keyA = EphysPipeline.detectionKey(app.Config, dA);
+    M = app.ArtDetections;
+    check(isa(M, 'containers.Map') && isKey(M, keyA), ...
+        'Detect / Preview, Detection before ICA: what it found is kept in the app''s store, under the pipeline''s key');
+    if isa(M, 'containers.Map') && isKey(M, keyA)
+        sentinel = [0.002 0.004];                            % in the first fit segment (it starts at 0)
+        M(keyA) = sentinel;
+        app.onICAFitTicked();
+        stT = dA.ICAState;
+        ex = zeros(0, 2);
+        if isstruct(stT); ex = stT.fit.excludedIntervals; end
+        check(isstruct(stT) && stT.fit.detected && any(ex(:, 1) <= 0.002 & ex(:, 2) >= 0.004) ...
+            && isequal(M(keyA), sentinel) && contains(string(app.StatusBar.Text), "1 fit(s) left out the artifact periods"), ...
+            ['Fit ticked, Detection before ICA: the fit takes the detection kept (none made again) and leaves its ' ...
+            'periods out; the status line says so']);
+    end
     app.ArtView.previewed = false;
 
     % put back

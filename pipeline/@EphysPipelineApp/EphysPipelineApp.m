@@ -1101,6 +1101,15 @@ classdef EphysPipelineApp < handle
             'layout', [], 'layoutKey', "", 'layoutProbe', "", 'mods', strings(1, 0), ...
             'edit', struct('armed', false, 'bound', "", 'x', NaN, 'pointer', 'arrow', 'interactions', []), ...
             'mark', struct('on', false, 'x0', NaN, 'interactions', [], 'kind', "mark"), 'sel', [])
+        % The automatic artifact detections of this session, by dataset
+        % folder and what decides them (EphysPipeline.detectionKey): what
+        % Detect / Preview found, a detection the tab showed from
+        % <Name>_artifacts.json, and those an ICA fit made. Every pipeline
+        % the app builds keeps its detections here (buildPipeline), so an
+        % ICA fit with Detection placed before ICA leaves out the periods
+        % found already instead of detecting again (prepareICAInDialog). A
+        % containers.Map, made on first use (artDetectionStore).
+        ArtDetections = []
         % The strip under the Artifacts tab's plot (drawArtifactOverview): an
         % EphysTraceOverview on ArtOverviewAxes, and the EphysTraceEnvelope of
         % the active dataset's recording as stored that it draws the signal

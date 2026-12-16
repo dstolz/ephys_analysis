@@ -686,6 +686,31 @@ pipe.artifactIntervalsFor(d1);
 check(any(contains(logs, "(100%)") & contains(logs, "WARNING")), ...
     'silencing over half the recording is flagged in the log');
 d1.ManualArtifacts = manual0;
+% Always: detected and kept whatever Enabled and CacheIntervals say (the precompute after a copy).
+cfgW = cfg; cfgW.Artifacts.Enabled = false; cfgW.Artifacts.CacheIntervals = false;
+delete(cacheFile);
+pipe.Config = cfgW; pipe.reset(); logs = strings(0, 1);
+[ivW, srcW] = pipe.artifactIntervalsFor(d1, [], Always=true);
+cW = readJsonFile(cacheFile, ErrorOnFail=false);
+[okW, matchW] = EphysPipeline.cachedDetection(cfgW, d1, Preview=true);
+check(srcW == "computed" && isstruct(cW) && okW && matchW && ~d1.ArtifactConfig.Enabled ...
+    && isequal(ivW, EphysDataset.mergeIntervals([d1.ManualArtifacts; reshape(cW.intervals, [], 2)])), ...
+    ['Always: detection off and not cached, it is detected and kept as with both on; the dataset''s ' ...
+    'ArtifactConfig stays the config''s (Enabled off)']);
+[~, srcN] = pipe.artifactIntervalsFor(d1);
+check(startsWith(srcN, "manual"), 'without Always, detection off gives the manual periods only');
+% Detections: pipelines built on one store share what they detect (the app's buildPipeline).
+M = containers.Map('KeyType', 'char', 'ValueType', 'any');
+pA = EphysPipeline(cfg, Project=pipe.Project, Refresh=false, Detections=M); pA.LogFcn = [];
+pA.artifactIntervalsFor(d1);
+pB = EphysPipeline(cfg, Project=pipe.Project, Refresh=false, Detections=M); pB.LogFcn = [];
+[~, srcB] = pB.artifactIntervalsFor(d1);
+pB.reset();
+[~, srcR] = pB.artifactIntervalsFor(d1);
+check(isKey(M, EphysPipeline.detectionKey(cfg, d1)) && isKey(M, EphysPipeline.detectionKey(cfgW, d1)) ...
+    && srcB == "reused" && srcR == "cache" && M.Count == 1, ...
+    ['Detections=M: a pipeline takes what another built on M detected (detectionKey, the same with detection ' ...
+    'off: every detection is made with it on); reset starts a store of its own and leaves M']);
 pipe.Config = cfg;
 
 fprintf('\n== 5. sorting dry run ==\n');

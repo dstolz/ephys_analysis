@@ -79,7 +79,7 @@ dlg = uiprogressdlg(obj.Fig, "Title", "ICA components", "Indeterminate", "on", "
     "Message", "Fitting the components on a sample of the recording...");
 before = struct('remove', d.ICARemove, 'source', d.ICARemoveSource, 'model', d.ICAModelKey);
 try
-    st = prepareICAInDialog(d, dlg);
+    st = prepareICAInDialog(d, dlg, Pipeline=@() obj.buildPipeline());   % the detection kept, before ICA
     if isvalid(dlg); close(dlg); end
 catch ME
     if isvalid(dlg); close(dlg); end
@@ -272,7 +272,7 @@ if obj.RunActive
     error('EphysPipelineApp:onICAComponents:RunActive', ...
         'A run is under way: wait for it to finish (or Cancel it), then press Fit again.');
 end
-st = prepareICAInDialog(d, pd, Refresh=true);
+st = prepareICAInDialog(d, pd, Refresh=true, Pipeline=@() obj.buildPipeline());
 obj.refreshICAPanel();
 obj.refreshDatasetFacts();   % the new model (a choice it voided): the Dataset box notes
 end

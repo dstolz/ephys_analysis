@@ -345,6 +345,7 @@ su = T(T.class == "su" & T.subject == "1255" & T.shank == 2, :);
 pipe = EphysPipeline(cfg)                         % EphysProject(cfg.Project.Root, ...) + refresh() of the selected datasets
 pipe = EphysPipeline(cfg, Project=P)              % reuse a project (the GUI's)
 pipe = EphysPipeline(cfg, Project=P, Refresh=false)
+pipe = EphysPipeline(cfg, Project=P, Detections=M) % share the automatic detections kept in M
 ```
 
 Construction always calls `EphysPipeline.applyConfigToDatasets(cfg, P)`
@@ -360,6 +361,12 @@ ICA's shanks and taper read) into every dataset; never touches
 and `selectDatasets()`. Assigning a new `Config` does both again. Only the
 selected datasets are then refreshed (`EphysProject.refresh(Datasets=)`:
 headers and manifests); `Refresh=false` skips that.
+`Detections=M` (a `containers.Map`) keeps the automatic detections
+`artifactIntervalsFor` makes or reads in `M`, keyed by
+`EphysPipeline.detectionKey(cfg, d)`, so pipelines built one after another
+share them: the app builds each of its pipelines on its own store, so an ICA
+fit placed after the detection takes what **Detect / Preview** found. `run()`
+starts a store of its own (`reset`).
 `EphysPipeline:NoRoot` when the root does not exist.
 
 ### Properties
@@ -669,7 +676,13 @@ cache ahead of curation. The bounds moved by hand on the Artifacts tab
 manual periods are applied on every call, so moving a bound or marking a
 period needs no new detection; the cache keeps the detection as found. A detection is also kept for the rest of
 the run (`reused`), so the steps that need it detect once even with
-`CacheIntervals` off. `ApplyToSorting` / `ApplyToSpikes` / `ApplyToSignals`
+`CacheIntervals` off. `[key, fp] = EphysPipeline.detectionKey(cfg, d)` is the
+key it is kept under (the dataset's folder and `fp`, the fingerprint of
+`detectionConfig(cfg)` with detection on). `artifactIntervalsFor(d, report,
+Always=true)` detects, and keeps the detection in the cache file, whatever
+`Artifacts.Enabled` and `CacheIntervals` say, as with both on; the dataset's
+`ArtifactConfig` stays the config's own, so its ICA fit after that is the one
+a run with the config makes. The precompute after a copy uses it. `ApplyToSorting` / `ApplyToSpikes` / `ApplyToSignals`
 decide whether the automatic detections reach those steps (manual periods
 always do): each step calls `[iv, source] = artifactIntervalsForStep(d,
 applyAuto, report)`, which is `artifactIntervalsFor(d, report)` when

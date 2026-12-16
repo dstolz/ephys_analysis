@@ -22,6 +22,11 @@ function onDetectArtifacts(obj)
 %   components are chosen, and the ICA fit then leaves them out
 %   (EphysDataset.prepareICA).
 %
+%   What it finds is kept in the app's store (keepArtDetection): with
+%   Detection placed before ICA, the ICA fit that follows (ICA
+%   components..., Fit ticked, the plot's) leaves these periods out
+%   without detecting again (prepareICAInDialog).
+%
 %   A detection kept in <Name>_artifacts.json with these very settings
 %   and its per-channel counts (a pipeline run's, or the precompute's after
 %   a copy, SessionPrecompute) is shown instead, and nothing is read
@@ -101,6 +106,7 @@ try
     progress = @(i, n, name) updateProgress(dlg, clock, i, n, name);
     popt = namedargs2cell(EphysPipelineConfig.parallelOptions(obj.Config.Parallel));
     summary = d.analyzeArtifacts('ProgressFcn', progress, popt{:});   % settings from d.ArtifactConfig
+    keepArtDetection(obj, d, summary.intervals);   % an ICA fit that leaves these periods out takes them, not detecting again
 
     if isvalid(dlg); close(dlg); end
     obj.refreshReferencePanel();   % a first referenced read suggests the channels left out

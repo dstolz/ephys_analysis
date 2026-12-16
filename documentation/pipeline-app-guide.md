@@ -247,8 +247,14 @@ With **Detection** before **ICA**, work in this order:
    artifacts. It does not need the ICA components, so you can do this before
    you pick them.
 2. Press **ICA components...**. ICA is fitted on the recording without the
-   periods the detection found.
+   periods the detection found. It takes the detection you just previewed,
+   so it does not look for the artifacts again.
 3. Pick the components and press **Save**.
+
+For many recordings, tick them on the **Project** tab and press **Fit
+ticked** on the ICA tab. Each recording is done in the same order: its
+artifacts are found first (or the ones already found are taken), then ICA
+is fitted without them. The precompute after a copy does the same.
 
 ## Remove shared noise with ICA
 
@@ -330,7 +336,9 @@ on the ICA tab. The app fits each one in turn (leave it running, even
 overnight) and keeps each model. Afterwards, **ICA components...** opens on
 any of them at once. The status line says how many still need a review. A
 model already kept is not fitted again, so pressing **Fit ticked** again
-costs little. If you changed an ICA setting while the ICA components window
+costs little. With **Detection** before **ICA** in **Denoise order**, each
+recording's artifacts are found first and left out of its fit; the status
+line says how many fits left them out. If you changed an ICA setting while the ICA components window
 was open, **Fit ticked** (or **Detect / Preview**, or the Spikes tab's
 **Preview**) fits that recording again and closes the window, since its
 components belong to the old fit; ticks you had not saved are dropped. Press
@@ -809,7 +817,8 @@ See [Lab database](database.md) for the details.
   *By hand*, and nobody has picked them yet. Pick them in **ICA
   components...** and press **Save**. The next precompute (the next
   scheduled copy) then finds the artifacts; or press **Detect / Preview**.
-  With **Detection** before **ICA**, the detection does not wait.
+  With **Detection** before **ICA**, the detection does not wait: the
+  precompute finds the artifacts first, then fits ICA without them.
 - **Detect / Preview says the ICA components are not chosen.** **Detection**
   comes after **ICA** in **Denoise order**, so it looks at the recording
   with the components taken out, and needs them picked first. Pick them, or,

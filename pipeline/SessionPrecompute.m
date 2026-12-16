@@ -26,7 +26,9 @@ classdef SessionPrecompute
     %   datasets are worked on in the order given, every step of one before
     %   the next.
     %
-    %   Steps (Steps, default all, in this order)
+    %   Steps (Steps, default all, in this order; with the automatic
+    %   detection on and placed before ICA in Denoise.Order, artifacts
+    %   runs before ica, as the denoising goes)
     %     pairing    the digital lines read once and kept (<Name>_events.mat,
     %                EphysDataset.digitalEvents) for a dataset with a trial
     %                source (an Epsych2 session, or a TDT block's epocs); with
@@ -37,9 +39,15 @@ classdef SessionPrecompute
     %                left for the Trials tab, unrecorded.
     %     ica        with ICA.Enabled, the bad channels settled
     %                (prepareBadChannels) and the ICA model fitted
-    %                (prepareICA, <Name>_ica.mat). With ICA.Selection "auto"
-    %                the suggested components are chosen; with "manual" they
-    %                are left for the ICA components window.
+    %                (prepareICA, <Name>_ica.mat) as the app and a run fit
+    %                it, the steps placed before ICA in Denoise.Order
+    %                applied first. With the automatic detection on and
+    %                placed before ICA the fit leaves out the periods it
+    %                found: those of the artifacts step, run just before,
+    %                or, that step not asked, detected and kept here as it
+    %                keeps them. With ICA.Selection "auto" the suggested
+    %                components are chosen; with "manual" they are left
+    %                for the ICA components window.
     %     artifacts  the automatic artifact detection of the config's
     %                Artifacts, Reference and ICA settings, as the pipeline's
     %                artifacts step runs it (EphysPipeline.artifactIntervalsFor),
@@ -157,6 +165,7 @@ classdef SessionPrecompute
                 return
             end
             cfg = precomputeConfig(opts.Config);
+            steps = stepsInOrder(steps, cfg);
             if ~opts.UseParallel
                 cfg.Parallel.Enabled = false;   % one chunk at a time: the machine stays free for curating
             end
@@ -458,10 +467,14 @@ end
 
 function cfg = precomputeConfig(c)
 %precomputeConfig  The config the datasets take, with what the precompute needs of it.
-%   Every dataset found is worked on (Project.Selection "all"), and the
-%   artifact detection always runs and is always kept (Artifacts.Enabled and
-%   CacheIntervals): its file is keyed to the other settings, with detection
-%   on, as a pipeline run with detection on writes and reads it.
+%   Every dataset found is worked on (Project.Selection "all"). The rest
+%   is the config as it is: the datasets take it whole, Artifacts.Enabled
+%   included, so the ICA model fitted is the one the app and a run use
+%   (with Detection placed before ICA, whether the fit leaves out the
+%   detected periods depends on it). The artifacts step detects and keeps
+%   the detection whatever Artifacts.Enabled and CacheIntervals say
+%   (artifactsStep), its file keyed as with detection on, as a pipeline
+%   run with detection on writes and reads it.
 if isstring(c) || ischar(c)
     if string(c) == "" || ~isfile(c)
         error('SessionPrecompute:NoConfig', 'The precompute needs a pipeline config file: %s', ...
@@ -474,8 +487,6 @@ else
     error('SessionPrecompute:NoConfig', 'Config must be an EphysPipelineConfig or the file of one.');
 end
 cfg.Project.Selection = "all";
-cfg.Artifacts.Enabled = true;
-cfg.Artifacts.CacheIntervals = true;
 end
 
 
@@ -597,7 +608,7 @@ for s = 1:nSteps
         rep(0, "starting");
         switch step
             case "pairing";   [st, note] = pairingStep(d, cfg, rep);
-            case "ica";       [st, note] = icaStep(d, rep);
+            case "ica";       [st, note] = icaStep(pipe, d, rep);
             case "artifacts"; [st, note] = artifactsStep(pipe, d, cfg, rep);
             case "envelope";  [st, note] = envelopeStep(d, rep);
         end
@@ -646,8 +657,15 @@ end
 end
 
 
-function [st, note] = icaStep(d, rep)
-%icaStep  The bad channels settled and the ICA model fitted (ICA.Enabled).
+function [st, note] = icaStep(pipe, d, rep)
+%icaStep  The bad channels settled and the ICA model fitted (ICA.Enabled), as the app and a run fit it.
+%   D takes the config as it is (Artifacts.Enabled included), so the model
+%   is the one the app and a run use, its steps before ICA in
+%   Denoise.Order taken by the fit sample (prepareICA). While the automatic
+%   detection is on and placed before ICA, the fit leaves out the periods it
+%   finds: the artifacts step ran first (stepsInOrder) and the pipeline
+%   gives its detection back (artifactIntervalsFor), or, that step not
+%   asked, it is made here and kept as that step keeps it (Always).
 note = "";
 if ~d.icaOn()
     st = "skipped";
@@ -656,7 +674,9 @@ if ~d.icaOn()
 end
 d.prepareBadChannels();
 t0 = tic;
-s = d.prepareICA(ProgressFcn=@(done, total, msg) rep(done / max(total, 1), string(msg)));
+detect = @(done, total, msg) rep(0, "artifact detection before the fit: " + string(msg));   % as prepareICA's own: the fit's progress starts after it
+s = d.prepareICA(ProgressFcn=@(done, total, msg) rep(done / max(total, 1), string(msg)), ...
+    ArtifactPeriods=@() pipe.artifactIntervalsFor(d, detect, Always=true));
 fitted = toc(t0) >= s.seconds;   % a model read from <Name>_ica.mat took that long once, when it was fitted
 st = ternary(fitted, "computed", "ready");
 if ~isempty(d.icaProblems())
@@ -667,6 +687,10 @@ end
 
 function [st, note] = artifactsStep(pipe, d, cfg, rep)
 %artifactsStep  The automatic detection kept in <Name>_artifacts.json, unless it is current.
+%   Whatever Artifacts.Enabled and CacheIntervals say (artifactIntervalsFor's
+%   Always), with D's ArtifactConfig the config's own: the cache file is
+%   written as with detection on, what the app's tab and a run with it on
+%   read (cachedDetection, Preview=true).
 note = "";
 % It waits on the ICA components only while it reads through ICA (placed
 % before "Detection"), as artifactIntervalsFor settles ICA only then.
@@ -678,12 +702,12 @@ if EphysDataset.configBefore(EphysPipeline.detectionConfig(cfg), "Detection").IC
         return
     end
 end
-[ok, match] = EphysPipeline.cachedDetection(cfg, d);
+[ok, match] = EphysPipeline.cachedDetection(cfg, d, Preview=true);   % keyed as with detection on
 if ok && match
     st = "ready";
     return
 end
-[~, source] = pipe.artifactIntervalsFor(d, @(done, total, msg) rep(done / max(total, 1), string(msg)));
+[~, source] = pipe.artifactIntervalsFor(d, @(done, total, msg) rep(done / max(total, 1), string(msg)), Always=true);
 st = ternary(source == "computed", "computed", "ready");
 end
 
@@ -830,6 +854,21 @@ end
 function R = emptyResults()
 R = table(strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), ...
     'VariableNames', ["Session" "Dataset" SessionPrecompute.columns() "Message"]);
+end
+
+
+function steps = stepsInOrder(steps, cfg)
+%stepsInOrder  STEPS in the order they run for config CFG: Steps' order, as Denoise.Order has it.
+%   With the automatic detection on and placed before ICA (EphysDataset.detectsBefore),
+%   "artifacts" runs before "ica": the ICA fit leaves out the periods the
+%   detection found, so it takes them from that step (the pipeline keeps
+%   them) instead of detecting them itself.
+if all(ismember(["ica" "artifacts"], steps)) ...
+        && EphysDataset.detectsBefore(EphysPipeline.detectionConfig(cfg), "ICA")
+    i = find(steps == "ica");
+    steps(steps == "artifacts") = [];
+    steps = [steps(1:i-1) "artifacts" steps(i:end)];
+end
 end
 
 

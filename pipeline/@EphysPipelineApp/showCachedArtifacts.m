@@ -18,7 +18,8 @@ function tf = showCachedArtifacts(obj)
 %   dataset (pollPrecompute) - each time only while the tab shows no
 %   preview yet - and by Detect / Preview first (onDetectArtifacts), which
 %   reads the recording only when this finds nothing. Only the cache file is
-%   read, and nothing is written.
+%   read, and nothing is written; the detection shown is kept for the
+%   ICA fit too (keepArtDetection).
 %
 %   See also EphysPipeline.cachedDetection, onDetectArtifacts, SessionPrecompute.
 tf = false;
@@ -28,13 +29,14 @@ if isempty(d) || obj.RunActive
 end
 try
     obj.applyArtifactConfigToProject();   % the tab's settings, as Detect / Preview takes them
-    [ok, match, ~, summary] = EphysPipeline.cachedDetection(obj.Config, d, Preview=true);
+    [ok, match, iv, summary] = EphysPipeline.cachedDetection(obj.Config, d, Preview=true);
 catch
     return
 end
 if ~(ok && match && isstruct(summary))
     return
 end
+keepArtDetection(obj, d, iv);   % for an ICA fit that leaves these periods out (Detection before ICA)
 obj.ArtView.summary = summary;
 obj.refreshArtChannelTable();
 obj.ArtSummaryLabel.Text = artifactSummaryText(summary, logical(obj.ArtEnableCheckBox.Value));

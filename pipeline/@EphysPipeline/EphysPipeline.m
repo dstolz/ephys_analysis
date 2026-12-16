@@ -189,13 +189,22 @@ classdef EphysPipeline < handle
             %   and manifests, EphysProject.refresh; with Project.AutoTag a
             %   dataset found for the first time takes Project.NewDatasetTags).
             %   Refresh=false skips that (e.g. for a Project= the app has
-            %   scanned already).
+            %   scanned already). Detections=M (a containers.Map) keeps the
+            %   automatic detections (artifactIntervalsFor) in M, shared
+            %   with the caller: the app keeps one for its session, so its
+            %   ICA fits take the detection Detect / Preview found. run()
+            %   starts its own (reset), so a run never takes them.
             arguments
                 cfg (1,1) EphysPipelineConfig
                 opts.Project = []
                 opts.Refresh (1,1) logical = true
+                opts.Detections = []
             end
-            obj.Detections = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            if isa(opts.Detections, 'containers.Map')
+                obj.Detections = opts.Detections;
+            else
+                obj.Detections = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            end
             if isempty(opts.Project)
                 if cfg.Project.Root == "" || ~isfolder(cfg.Project.Root)
                     error('EphysPipeline:NoRoot', 'Project root does not exist: "%s".', cfg.Project.Root);
@@ -929,7 +938,7 @@ classdef EphysPipeline < handle
             end
         end
 
-        function [iv, source] = artifactIntervalsFor(obj, d, report)
+        function [iv, source] = artifactIntervalsFor(obj, d, report, opts)
             %artifactIntervalsFor  Artifact intervals for D: the manual periods plus the automatic detection.
             %   The automatic detection alone is cached
             %   (<outputFolder>/<Name>_artifacts.json, when
@@ -959,17 +968,33 @@ classdef EphysPipeline < handle
             %   far a detection is, so the step that needs the intervals can
             %   report it as its own progress; by default it goes out as the
             %   artifacts step on dataset 1 of 1.
-            if nargin < 3
+            %
+            %   artifactIntervalsFor(D, REPORT, Always=true) detects, and
+            %   keeps the detection in the cache file, whatever
+            %   Artifacts.Enabled and CacheIntervals say: as with both on
+            %   (the precompute after a copy, SessionPrecompute). D's
+            %   ArtifactConfig is the config's own all the same (Enabled as
+            %   it is), so what D does with it after, its ICA fit above all,
+            %   is what a run with this config does.
+            arguments
+                obj (1,1) EphysPipeline
+                d (1,1) EphysDataset
+                report = []
+                opts.Always (1,1) logical = false
+            end
+            if isempty(report)
                 report = @(done, total, msg) obj.progress("artifacts", d.Name, 1, 1, done, total, msg);
             end
             a = obj.Config.Artifacts;
+            keep = a.CacheIntervals || opts.Always;   % the cache file read and written
             acfg = EphysPipeline.detectionConfig(obj.Config);
             d.ArtifactConfig = acfg;
-            if ~acfg.Enabled
+            if ~acfg.Enabled && ~opts.Always
                 iv = d.artifactIntervals(IncludeAuto=false);
                 source = "manual periods only (auto-detection off)";
                 return
             end
+            acfg.Enabled = true;   % detected, and recorded, as with it on
             % Detection reads the recording as the steps placed before it in
             % Denoise.Order leave it (SEEN: those after it off). With
             % ICA among them it runs on the ICA-denoised signal: the ICA
@@ -992,15 +1017,14 @@ classdef EphysPipeline < handle
                     d.Name, EphysDataset.formatChannelList(d.ReferenceExclude));
             end
             schema = EphysPipeline.ArtifactsSchema;
-            fp = EphysPipeline.artifactFingerprint(acfg, d);
-            key = char(EphysDataset.pathKey(d.Folder) + "|" + fp);
+            [key, fp] = EphysPipeline.detectionKey(obj.Config, d);
             cacheFile = obj.outputPathFor("artifacts", d);
             source = "";
             if isKey(obj.Detections, key)
                 auto = obj.Detections(key);
                 source = "reused";
                 how = "detected earlier in this run";
-            elseif a.CacheIntervals && isfile(cacheFile)
+            elseif keep && isfile(cacheFile)
                 c = readJsonFile(cacheFile, ErrorOnFail=false);
                 if isstruct(c) && all(isfield(c, {'fingerprint', 'intervals'})) && string(c.fingerprint) == fp
                     auto = double(reshape(c.intervals, [], 2));
@@ -1030,12 +1054,12 @@ classdef EphysPipeline < handle
                 cb = @(i, nChunks, name) report(lo + (1 - lo) * (i - 1) / max(nChunks, 1), 1, "detecting: " + string(name));
                 popt = namedargs2cell(EphysPipelineConfig.parallelOptions(obj.Config.Parallel));
                 detectStarted = datetime('now', 'TimeZone', 'local');
-                [auto, detected] = d.artifactIntervals('IncludeManual', false, 'ProgressFcn', cb, ...
+                [auto, detected] = d.artifactIntervals('IncludeAuto', true, 'IncludeManual', false, 'ProgressFcn', cb, ...
                     'CommonModeUnreferenced', acfg.CommonModeUnreferenced, 'CommonModeThreshold', acfg.CommonModeThreshold, popt{:});
                 source = "computed";
                 how = "computed";
                 recorded = isstruct(d.Processing.artifacts);   % by artifactIntervals, when it detected
-                if a.CacheIntervals
+                if keep
                     c = struct('schema', schema, 'dataset', d.Name, ...
                         'fingerprint', fp, 'intervals', auto, 'nIntervals', size(auto, 1), ...
                         'created', string(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')));
@@ -1052,7 +1076,7 @@ classdef EphysPipeline < handle
                     % run wrote, for the lab database).
                     r = d.Processing.artifacts;
                     r.run_id = string(obj.provenance().runId);
-                    if a.CacheIntervals; r.file = string(cacheFile); end
+                    if keep; r.file = string(cacheFile); end
                     r.event_id = "";
                     d.setProcessing("artifacts", r, StartedAt=detectStarted, Provenance=obj.provenance());
                 end
@@ -1299,6 +1323,24 @@ classdef EphysPipeline < handle
             %   what artifactIntervalsFor gives each dataset and
             %   cachedDetection compares with.
             acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA, cfg.LineNoise, cfg.Denoise);
+        end
+
+        function [key, fp] = detectionKey(cfg, d)
+            %detectionKey  The key a pipeline keeps dataset D's automatic detection under, for config CFG.
+            %   [KEY, FP] = EphysPipeline.detectionKey(CFG, D): FP is the
+            %   fingerprint of what decides the detection
+            %   (artifactFingerprint of detectionConfig(CFG), as though
+            %   automatic detection were on: every detection is made and
+            %   kept with it on), the cache file's; KEY is D's folder with
+            %   FP, the key of the detections a pipeline keeps
+            %   (artifactIntervalsFor, the constructor's Detections). D's
+            %   reference channels and ICA components count as they stand,
+            %   so settle them first, as a detection does. The app keeps
+            %   what Detect / Preview found under it, for the ICA fits.
+            acfg = EphysPipeline.detectionConfig(cfg);
+            acfg.Enabled = true;
+            fp = EphysPipeline.artifactFingerprint(acfg, d);
+            key = char(EphysDataset.pathKey(d.Folder) + "|" + fp);
         end
 
         function [fp, referenced] = artifactFingerprint(acfg, d)

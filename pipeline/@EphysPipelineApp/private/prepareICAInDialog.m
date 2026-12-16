@@ -22,6 +22,16 @@ function [st, fitted] = prepareICAInDialog(d, dlg, opts)
 %   [ST, FITTED] = prepareICAInDialog(...) also says whether the model was
 %   fitted here (true) or was held or read back from <Name>_ica.mat
 %   (false; prepareICA reports progress only while it fits).
+%   prepareICAInDialog(D, DLG, Pipeline=P), P a function giving an
+%   EphysPipeline (the app's buildPipeline): while the automatic
+%   detection is placed before ICA, a fit leaves out the periods it finds,
+%   and takes them from that pipeline (artifactIntervalsFor): the
+%   detection kept in the app's store (what Detect / Preview found, or an
+%   earlier fit), else in <Name>_artifacts.json, else detected now under
+%   the dialog (the detection's progress, then the fit's) and kept. P is
+%   called only when a fit needs the periods. Without P, or when P fails
+%   (the project not scanned under the config's root, say), the fit
+%   detects on its own, as prepareICA does, and keeps nothing.
 %
 %   A dialog made with "Cancelable", "on" stops the work at its next
 %   report once Cancel is pressed (every Picard iteration; rica only
@@ -37,6 +47,7 @@ arguments
     dlg = []
     opts.Refresh (1,1) logical = false
     opts.Heading (1,1) string = ""
+    opts.Pipeline = []
 end
 st = [];
 fitted = false;
@@ -55,7 +66,29 @@ end
 closer = [];
 clock = ProgressClock();
 phase = "";
-st = d.prepareICA(Refresh=opts.Refresh, ProgressFcn=@show);
+periods = {};
+if ~isempty(opts.Pipeline)
+    periods = {'ArtifactPeriods', @detected};   % asked by prepareICA only for a fit, and only while the detection comes before ICA
+end
+st = d.prepareICA('Refresh', opts.Refresh, 'ProgressFcn', @show, periods{:});
+
+    function iv = detected()
+        %detected  The periods the fit leaves out: the manual ones, and the
+        %   automatic detection's taken through the pipeline (kept, or
+        %   detected now and kept), its progress shown as the fit's first phase.
+        report = @(done, total, msg) show(done, total, "ICA: artifact detection before the fit, " + string(msg), ...
+            struct('phase', "detection", 'fraction', done / max(total, 1)));
+        pipe = [];
+        try
+            pipe = opts.Pipeline();
+        catch
+        end
+        if isempty(pipe)   % no pipeline: as prepareICA's own (artifactIntervals), kept nowhere
+            iv = d.artifactIntervals(ProgressFcn=@(i, n, name) report(i - 1, n, string(name)));
+            return
+        end
+        iv = pipe.artifactIntervalsFor(d, report);
+    end
 
     function show(~, ~, msg, info)
         %show  One report of prepareICA: INFO.phase and the fraction within it.

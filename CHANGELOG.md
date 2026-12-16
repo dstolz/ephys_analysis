@@ -92,6 +92,19 @@ says how to cut a release.
   left the detection `waiting`, though that detection reads the recording without ICA. They now go on, and nothing of
   ICA is fitted for them: the periods are found first, and **ICA components...** then fits the model without them.
   With ICA placed before the detection (the default), all three stop as before.
+- **The ICA fits take the detection already made, in the denoising order.** With automatic detection on and
+  **Detection** before **ICA**, an ICA fit leaves out the detected periods. In the pipeline app it detected them
+  again for each fit, though **Detect / Preview** had just found them. The app now keeps what **Detect / Preview**
+  finds, or shows from the precompute, and **ICA components...**, the Spikes tab's **Preview** and the plot's ICA take
+  it (`EphysPipeline(..., Detections=M)`, `EphysPipeline.detectionKey`). **Fit ticked** takes each ticked dataset
+  through the steps in that order: its detection first (taken if it is kept, made and kept if not), then the fit
+  without those periods; the status line says how many fits left them out.
+- **The precompute after a copy fits the ICA model the app and a run use.** It turned automatic detection on for
+  every dataset, so with **Detection** before **ICA** and the config's detection off, its model left out periods
+  that the app's and a run's do not, and they fitted their own; its ICA fit also detected apart from its artifact
+  detection. The datasets now take the config as it is, *Artifact detection* runs before *ICA fit* when
+  **Detection** comes first, and the fit takes that detection (`artifactIntervalsFor(..., Always=true)` keeps it
+  whatever `Artifacts.Enabled` and `CacheIntervals` say, as before).
 - `removeLineNoise` let a channel holding nothing but rounding vote in the shared line frequency (`PerChannel` off),
   such as a channel ICA emptied when a removed component held it alone. The frequency, and so every channel's fit,
   then depended on that rounding: about 1 µV apart between the app's view and the derived signals with ICA before

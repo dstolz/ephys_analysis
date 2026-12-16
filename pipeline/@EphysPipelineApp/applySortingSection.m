@@ -22,6 +22,13 @@ obj.CondaEnvField.Value  = char(S.CondaEnv);
 if ~isempty(obj.SortBinDirField) && isvalid(obj.SortBinDirField)
     obj.SortBinDirField.Value = char(S.BinDir);
 end
+if ~isempty(obj.SortBinFilterCheckBox) && isvalid(obj.SortBinFilterCheckBox)
+    obj.SortBinFilterCheckBox.Value = logical(S.BinFilter);
+    obj.setControlValue(obj.SortBinHighpassField, double(S.BinHighpassHz), "Sorting.BinHighpassHz");
+    obj.setControlValue(obj.SortBinLowpassField, double(S.BinLowpassHz), "Sorting.BinLowpassHz");
+    obj.SortBinHighpassField.Enable = logical(S.BinFilter);
+    obj.SortBinLowpassField.Enable = logical(S.BinFilter);
+end
 if ~isempty(obj.ExecModeDropDown) && isvalid(obj.ExecModeDropDown)
     obj.ExecModeDropDown.Value = (S.Execution == "blocking");
 end

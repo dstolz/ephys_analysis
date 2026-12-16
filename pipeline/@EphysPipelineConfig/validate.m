@@ -346,6 +346,14 @@ for f = ["isiViolationsRatioMax" "presenceRatioMin" "amplitudeCutoffMax" "snrMin
         add("sorting", "Quality", "error", "Quality." + f + " must be NaN (not applied) or at least 0.");
     end
 end
+if S.BinFilter
+    if ~(isscalar(S.BinHighpassHz) && isfinite(S.BinHighpassHz) && S.BinHighpassHz > 0)
+        add("sorting", "BinHighpassHz", "error", "BinHighpassHz (the .bin's high-pass cut-off) must be a frequency above 0 Hz.");
+    elseif ~(isscalar(S.BinLowpassHz) && isfinite(S.BinLowpassHz) && (S.BinLowpassHz == 0 || S.BinLowpassHz > S.BinHighpassHz))
+        add("sorting", "BinLowpassHz", "error", "BinLowpassHz (the .bin's low-pass cut-off) must be 0 (none) or above " + ...
+            "the high-pass cut-off, " + S.BinHighpassHz + " Hz.");
+    end
+end
 if S.Enabled
     what = EphysDataset.sorterLabel(S.Sorter);   % "Kilosort4", "<sorter> (SpikeInterface)"
     if S.Sorter ~= "kilosort4" && ~EphysDataset.isSpikeInterfaceSorter(S.Sorter)

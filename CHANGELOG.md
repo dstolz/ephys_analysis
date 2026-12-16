@@ -10,6 +10,16 @@ says how to cut a release.
 
 ### Changed
 
+- **The sorting `.bin` is written band-pass filtered, 300-6000 Hz, by default**, so phy, which reads it, shows the
+  spike band the sorter sorted instead of the broadband signal. The sorter still filters as it always does. The
+  pipeline app's Sorting tab has **Write the .bin filtered (for Kilosort4 and phy)** with **High-pass (Hz)** and
+  **Low-pass (Hz)** (0 = no low-pass): `Sorting.BinFilter`, `BinHighpassHz`, `BinLowpassHz`, and on a dataset
+  `BinFilter`, `BinHighpassHz`, `BinLowpassHz` (`writeSortBin`). The filter is zero-phase (a 4th-order
+  Butterworth) and filters each chunk with its neighbors in view, so no file boundary leaves a transient. The
+  `.bin`'s sidecar names it (`filter`). A dataset's `.bin` is written again at its next sort, and a sort made from
+  the unfiltered `.bin` reads as stale in the plan while the filter is on; untick the box to write the broadband
+  recording as before. A low-pass at or above half the sample rate is refused
+  (`EphysDataset:writeSortBin:LowpassAboveNyquist`).
 - The lab database looks as it does in the lab's other programs (the client's guide, "One shape for every
   program"). The menu entry reads **File → Lab Database...** in the pipeline app, the analysis app and the dataset
   browser (it read **Database...**). Without the client, the lamp's place holds a grey button, **Database: not

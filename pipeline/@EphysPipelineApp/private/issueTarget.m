@@ -99,6 +99,8 @@ switch step
             case "Sorter";         target = "SortSorterDropDown";
             case "KS4ExtraJSON";   target = "ExtraSettingsArea";
             case "SIParams";       target = "SIParamsArea";
+            case "BinHighpassHz";  target = "SortBinHighpassField";
+            case "BinLowpassHz";   target = "SortBinLowpassField";
             case "MaxConcurrent";  tabName = "TabRun"; target = "RunKSAtOnceSpinner";
             case "Devices";        tabName = "TabRun"; target = "RunKSDevicesField";
             otherwise

@@ -1119,6 +1119,27 @@ if S.sec("2", "edits and the unsaved marker")
     app.SortBinDirField.Value = '';
     app.SortBinDirField.ValueChangedFcn(app.SortBinDirField, []);
     check(app.Config.Sorting.BinDir == "", 'blanking the Bin folder puts the .bin back in the output folder');
+    [html, ~] = app.flowChartHTML();
+    check(app.SortBinFilterCheckBox.Value && app.SortBinHighpassField.Value == 300 && app.SortBinLowpassField.Value == 6000 ...
+        && app.Config.Sorting.BinFilter && contains(html, "band-pass 300-6000 Hz"), ...
+        'the .bin filter is on at 300-6000 Hz by default, and the Sorting diagram says so');
+    app.SortBinLowpassField.Value = 0;
+    app.SortBinLowpassField.ValueChangedFcn(app.SortBinLowpassField, []);
+    [html, ~] = app.flowChartHTML();
+    check(app.Config.Sorting.BinLowpassHz == 0 && contains(html, "high-pass 300 Hz"), 'a low-pass of 0: the .bin is high-passed only');
+    app.SortBinFilterCheckBox.Value = false;
+    app.SortBinFilterCheckBox.ValueChangedFcn(app.SortBinFilterCheckBox, []);
+    [html, ~] = app.flowChartHTML();
+    check(~app.Config.Sorting.BinFilter && strcmp(app.SortBinHighpassField.Enable, 'off') && strcmp(app.SortBinLowpassField.Enable, 'off') ...
+        && contains(html, "broadband (unfiltered)"), 'unticking the filter writes the .bin broadband and disables the cut-offs');
+    sF = app.Config.Sorting; sF.BinFilter = true; sF.BinHighpassHz = 250; sF.BinLowpassHz = 5000;
+    app.applySortingSection(sF);
+    gF = app.gatherSortingSection();
+    check(app.SortBinFilterCheckBox.Value && strcmp(app.SortBinLowpassField.Enable, 'on') && gF.BinHighpassHz == 250 && gF.BinLowpassHz == 5000, ...
+        'a config''s .bin filter is shown in the controls and read back');
+    sF.BinHighpassHz = 300; sF.BinLowpassHz = 6000;
+    app.applySortingSection(sF);
+    app.onConfigChanged();
     app.ParamControls.tmax.Value = 'abc';
     [~, msg] = app.gatherSortingSection();
     check(msg ~= "", 'an unparseable KS4 field is reported');

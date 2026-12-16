@@ -8,7 +8,9 @@ function h = configHash(c, step, d)
 %   for what only says where or whether the file is written (Enabled,
 %   Overwrite (Signals: <TYPE>_Overwrite), OverwriteStale, OutputDir, Suffix, MatVersion, how a sort is
 %   run: Execution, MaxConcurrent, Devices, DryRun, SkipExisting, PythonExe,
-%   CondaEnv, BinDir) - with what else decides the result for D: the common
+%   CondaEnv, BinDir; and the sort's BinFilter / BinHighpassHz / BinLowpassHz while the
+%   filter is off, so a sort of an unfiltered .bin keeps the hash it had
+%   before the option existed) - with what else decides the result for D: the common
 %   reference (and, while Reference.Local is on, D's local reference map),
 %   while ICA.Enabled is on the ICA denoising (icaPart: the fit options
 %   with D's chosen components and the model they were chosen on; for
@@ -119,6 +121,9 @@ switch key
     case "sorting"
         S = without(c.Sorting, ["Enabled" "Execution" "MaxConcurrent" "Devices" "DryRun" "SkipExisting" ...
             "PythonExe" "CondaEnv" "BinDir"]);
+        if ~(isfield(S, 'BinFilter') && logical(S.BinFilter))   % an unfiltered .bin hashes as before the option existed
+            S = without(S, ["BinFilter" "BinHighpassHz" "BinLowpassHz"]);
+        end
         if S.Sorter == "kilosort4"
             S = without(S, ["SIParams" "Quality"]);
         else

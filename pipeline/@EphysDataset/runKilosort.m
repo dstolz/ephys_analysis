@@ -1,7 +1,8 @@
 function result = runKilosort(obj, opts)
 %runKilosort  Run Kilosort4 on the recording via system().
 %   RESULT = ds.runKilosort() writes the recording to ds.BinFile (toBin,
-%   blanking the artifact intervals), writes a settings.json and a run_ks4.py
+%   blanking the artifact intervals, band-pass filtered at ds.BinHighpassHz
+%   to ds.BinLowpassHz while ds.BinFilter is on, as it is by default: writeSortBin), writes a settings.json and a run_ks4.py
 %   into the results dir, then launches Kilosort4 by calling a configurable
 %   python/conda executable through SYSTEM (not MATLAB's pyenv).
 %   ds.ProbeFile must point to an existing Kilosort4 probe .json that

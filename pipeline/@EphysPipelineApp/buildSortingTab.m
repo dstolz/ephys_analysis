@@ -12,6 +12,10 @@ function buildSortingTab(obj)
 %   SpikeInterface's defaults, beside their descriptions; showSorterControls).
 %   The "Bin folder" field (Sorting.BinDir, onBrowseBinDir) puts the sorting
 %   .bin in a folder of its own instead of the dataset's output folder.
+%   "Write the .bin filtered" (Sorting.BinFilter, on by default) writes it
+%   band-pass filtered between "High-pass (Hz)" and "Low-pass (Hz)"
+%   (Sorting.BinHighpassHz, BinLowpassHz; 0 = no low-pass), so phy shows
+%   the spike band.
 %   Each Kilosort4 parameter's name is a link: clicking it opens a modal
 %   window with the parameter's definition, function, impact, tuning and
 %   defaults (showKS4ParamInfo, from ks4ParamHelp).
@@ -31,7 +35,7 @@ function buildSortingTab(obj)
 spec = EphysPipelineConfig.kilosortParamSpec();
 groups = unique({spec.group}, 'stable');
 
-nRows = 8;
+nRows = 10;
 for gi = 1:numel(groups)
     np = sum(strcmp({spec.group}, groups{gi}));
     nRows = nRows + 1 + ceil(np / 2);
@@ -117,6 +121,26 @@ obj.BrowseBinDirButton = uibutton(cg, "Text", "", "Icon", buttonIcon("browse"), 
     "Tooltip", "Browse: choose the folder for the sorting .bin files.", ...
     "ButtonPushedFcn", @(~,~) obj.onBrowseBinDir());
 obj.BrowseBinDirButton.Layout.Row = r; obj.BrowseBinDirButton.Layout.Column = 5;
+
+r = r + 1;
+tip = "On by default: the .bin is written band-pass filtered (zero-phase), so phy, which reads it, shows the " + ...
+    "spike band the sorter sorted instead of the broadband signal. The sorter filters it again as it always " + ...
+    "does. Off: the .bin is the broadband recording.";
+obj.SortBinFilterCheckBox = uicheckbox(cg, "Text", "Write the .bin filtered (for Kilosort4 and phy)", ...
+    "Value", true, "Tooltip", tip, "ValueChangedFcn", @(~,~) binFilterChanged(obj));
+obj.SortBinFilterCheckBox.Layout.Row = r; obj.SortBinFilterCheckBox.Layout.Column = [1 5];
+
+r = r + 1;
+l = lab(cg, "High-pass (Hz):", r);
+l.Tooltip = "The .bin's high-pass cut-off (4th-order Butterworth). 300 Hz is Kilosort4's own highpass_cutoff.";
+obj.SortBinHighpassField = uieditfield(cg, "numeric", "Value", 300, "Limits", [0 Inf], ...
+    "LowerLimitInclusive", "off", "Tooltip", l.Tooltip, "ValueChangedFcn", changed);
+obj.SortBinHighpassField.Layout.Row = r; obj.SortBinHighpassField.Layout.Column = 2;
+l = lab(cg, "Low-pass (Hz):", r); l.Layout.Column = 3;
+l.Tooltip = "The .bin's low-pass cut-off (4th-order Butterworth), below half the sample rate. 0 = none (high-pass only).";
+obj.SortBinLowpassField = uieditfield(cg, "numeric", "Value", 6000, "Limits", [0 Inf], ...
+    "Tooltip", l.Tooltip, "ValueChangedFcn", changed);
+obj.SortBinLowpassField.Layout.Row = r; obj.SortBinLowpassField.Layout.Column = [4 5];
 
 r = r + 1;
 note = uilabel(cg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", ...
@@ -339,6 +363,15 @@ function sep(parent, txt, row)
 l = uilabel(parent, "Text", txt, "FontWeight", "bold");
 l.Layout.Row = row;
 l.Layout.Column = [1 5];
+end
+
+
+function binFilterChanged(obj)
+%binFilterChanged  The cut-offs are editable only while the .bin is filtered.
+on = obj.SortBinFilterCheckBox.Value;
+obj.SortBinHighpassField.Enable = on;
+obj.SortBinLowpassField.Enable = on;
+obj.onConfigChanged();
 end
 
 

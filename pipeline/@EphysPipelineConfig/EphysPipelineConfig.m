@@ -64,7 +64,10 @@ classdef EphysPipelineConfig
     %                among the runs; none = Kilosort4's choice), DryRun,
     %                SkipExisting, BinDir (the folder the sorting .bin is
     %                written to, apart from the other outputs; "" = the
-    %                dataset's output folder), KS4 (typed per kilosortParamSpec),
+    %                dataset's output folder), BinFilter / BinHighpassHz /
+    %                BinLowpassHz (write the .bin band-pass filtered, on at
+    %                300-6000 Hz by default, so phy shows the spike band;
+    %                BinLowpassHz 0 = high-pass only), KS4 (typed per kilosortParamSpec),
     %                KS4ExtraJSON, Quality (good-unit criteria on the quality
     %                metrics, unitQualityCriteria: the Review tab, the QC
     %                report)

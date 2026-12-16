@@ -450,7 +450,17 @@ binLines = ["the recording, int16, channel-interleaved", binFile];
 if cfg.ICA.Enabled
     binLines = ["the recording, ICA denoised first,", "int16, channel-interleaved", binFile];
 end
-writeBin = node("stage", "Write .bin", binLines, "SortBinDirField,PythonExeField,CondaEnvField");
+if isfield(S, 'BinFilter') && S.BinFilter
+    if S.BinLowpassHz > 0
+        band = sprintf("band-pass %g-%g Hz", S.BinHighpassHz, S.BinLowpassHz);
+    else
+        band = sprintf("high-pass %g Hz", S.BinHighpassHz);
+    end
+    binLines = [binLines(1:end-1), band + " (also what phy shows)", binLines(end)];
+else
+    binLines = [binLines(1:end-1), "broadband (unfiltered)", binLines(end)];
+end
+writeBin = node("stage", "Write .bin", binLines, "SortBinDirField,SortBinFilterCheckBox,PythonExeField,CondaEnvField");
 attach = node("op", "Attach probe map", [probe, "chanMap indexes .bin rows"], "ProbeDatasetDropDown,ProbeDefaultField,ExcludeChannelsField");
 if S.Sorter ~= "kilosort4"
     n = spikeInterfaceTree(cfg, S, {blank, writeBin, attach});

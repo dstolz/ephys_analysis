@@ -189,6 +189,18 @@ classdef EphysPipelineScript
             if cfg.Sorting.BinDir ~= ""
                 L(end+1, 1) = "    d.BinDir = " + lit(cfg.Sorting.BinDir) + ";   % the sorting .bin goes here, apart from the other outputs";
             end
+            if ~cfg.Sorting.BinFilter
+                L(end+1, 1) = "    d.BinFilter = false;   % the sorting .bin is written unfiltered (broadband)";
+            else
+                if cfg.Sorting.BinHighpassHz ~= 300
+                    L(end+1, 1) = "    d.BinHighpassHz = " + EphysPipelineConfig.numberText(cfg.Sorting.BinHighpassHz) + ...
+                        ";   % the sorting .bin's high-pass cut-off";
+                end
+                if cfg.Sorting.BinLowpassHz ~= 6000
+                    L(end+1, 1) = "    d.BinLowpassHz = " + EphysPipelineConfig.numberText(cfg.Sorting.BinLowpassHz) + ...
+                        ";   % the sorting .bin's low-pass cut-off (0 = none)";
+                end
+            end
             L(end+1, 1) = "    d.ArtifactConfig = artifactConfig;";
             if ica && (cfg.ICA.Groups == "shank" || cfg.ICA.TaperUm > 0)
                 L(end+1, 1) = "    d.DefaultProbeFile = EphysPipeline.fallbackProbe(stepOptions.Probe, d);   % ICA's shanks and taper " + ...

@@ -1219,7 +1219,8 @@ classdef EphysPipeline < handle
             %   "" - outputs next to the recording - without an output root or
             %   for a dataset without its recording, whose outputs are its folder),
             %   BinDir (Sorting.BinDir: where the sorting .bin goes; "" = the
-            %   output folder), and the NamePattern and DatasetKey that label
+            %   output folder), BinFilter, BinHighpassHz and BinLowpassHz (Sorting.BinFilter /
+            %   BinHighpassHz / BinLowpassHz: the sorting .bin written band-pass filtered), and the NamePattern and DatasetKey that label
             %   sorted units. Two
             %   recordings with the same name share <OutputRoot>/<Name>: plan()
             %   stops a run on either. A changed Acquisition section changes which
@@ -1252,6 +1253,9 @@ classdef EphysPipeline < handle
                 d.CondaEnv       = cfg.Sorting.CondaEnv;
                 d.Sorter         = cfg.Sorting.Sorter;
                 d.BinDir         = cfg.Sorting.BinDir;
+                d.BinFilter      = cfg.Sorting.BinFilter;
+                if cfg.Sorting.BinHighpassHz > 0; d.BinHighpassHz = cfg.Sorting.BinHighpassHz; end   % validate() reports one that is not
+                if cfg.Sorting.BinLowpassHz >= 0; d.BinLowpassHz = cfg.Sorting.BinLowpassHz; end
                 d.ArtifactConfig = acfg;
                 d.TrialConfig    = tcfg;
                 d.ReaderOptions  = cfg.Acquisition;

@@ -2645,8 +2645,9 @@ For each ticked dataset, the Sorting step:
    find no spikes in it and fail;
 2. writes the recording to `<output folder>/<Name>.bin` (with its `.json`
    sidecar), or to `<Bin folder>/<Name>.bin` when the **Bin folder** is set,
-   with those periods erased and, when the Artifacts tab sets one, the common
-   reference subtracted (Kilosort4's own `do_CAR` is then off);
+   with those periods erased, band-pass filtered while **Write the .bin
+   filtered** is ticked (the default) and, when the Artifacts tab sets one,
+   the common reference subtracted (Kilosort4's own `do_CAR` is then off);
 3. writes `settings.json` and a copy of `run_ks4.py` into
    `<output folder>/kilosort4/`, with the probe map Kilosort4 sorts with: a
    copy without the excluded channels' sites (`<probe>_excluded.json`) or with
@@ -2670,6 +2671,7 @@ executable to be sorted.
 | Python exe (+ Browse), Conda env | `Sorting.PythonExe`, `CondaEnv` (optional: when set, commands run as `conda run -n <env> "<Python exe>" ...`). A new config starts with the Python exe last set in the app (the `PythonExe` preference), else the `kilosort` conda env's `python.exe` found under `CONDA_EXE` or a `miniconda3`, `anaconda3`, `miniforge3` or `mambaforge` folder in `%LOCALAPPDATA%`, `%USERPROFILE%`, `%ProgramData%` or `C:\` |
 | Execution (background / blocking), Dry run | `Sorting.Execution`, `DryRun`. How many background runs go at once is set on the [Run](#run) tab |
 | Bin folder (+ Browse) | `Sorting.BinDir`: the folder the sorting `.bin` and its `.json` sidecar are written to, as `<Bin folder>/<Name>.bin`. The `.bin` is as large as the recording, so this keeps it out of the per-dataset output folders you copy. Blank (the default) = the dataset's output folder, `<output root>/<Name>`. Only the `.bin` moves: the `kilosort4` folder and every other output stay under the output root. Kilosort4 is given the `.bin`'s full path. Two recordings with the same name would write the same `.bin`, so the plan refuses the second (`error: .bin shared with <key>`) |
+| Write the .bin filtered (for Kilosort4 and phy), High-pass (Hz), Low-pass (Hz) | `Sorting.BinFilter` (on by default), `BinHighpassHz` (300 Hz by default, Kilosort4's own `highpass_cutoff`), `BinLowpassHz` (6000 Hz by default, below half the sample rate; 0 = none, a high-pass only): the `.bin` is written band-pass filtered (a zero-phase 4th-order Butterworth, each chunk filtered with its neighbors in view, so no chunk boundary leaves a transient). The cut-offs can be edited only while the box is ticked. phy reads the `.bin`, so its trace and waveform views show the spike band the sorter sorted rather than the broadband signal. The sorter still filters as it always does, which changes little. The `.bin`'s sidecar records the filter (`filter`). Off: the `.bin` is the broadband recording. Changing either writes the `.bin` again at the next sort, and a sort made with the filter off reads as stale while it is on |
 | note about artifact periods | read-only: the periods set on the Artifacts tab are erased in the `.bin` Kilosort4 sorts |
 | Kilosort4 parameters (five groups, from `EphysPipelineConfig.kilosortParamSpec`), Extra settings (JSON), Kilosort4 parameter docs link | `Sorting.KS4`, `KS4ExtraJSON` ([Kilosort4 parameters](#kilosort4-parameters)) |
 | **Optimize for probe** | loads the Kilosort4 parameters saved for the active dataset's probe (else the default probe) from `<probe>.ks4.json` next to the probe map; without that file, offers to generate it from the current parameters or from the probe layout ([details](#optimize-for-probe)) |

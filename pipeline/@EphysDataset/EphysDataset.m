@@ -209,6 +209,18 @@ classdef EphysDataset < handle
         % every other output stay in outputFolder(). See BinFile, binFolder.
         BinDir    (1,1) string = ""
 
+        % Whether the sorting .bin (writeSortBin, what runKilosort and
+        % runSpikeInterface sort) is written band-pass filtered, and the
+        % cut-offs in Hz: a zero-phase 4th-order Butterworth, so phy, which
+        % reads the .bin, shows the spike band the sorter sorted (on at
+        % 300-6000 Hz by default; 300 Hz is Kilosort4's own highpass_cutoff,
+        % and the sorter still filters as it always does). BinLowpassHz 0
+        % = high-pass only. Set from the pipeline config's Sorting.BinFilter
+        % / BinHighpassHz / BinLowpassHz (EphysPipeline.applyConfigToDatasets).
+        BinFilter     (1,1) logical = true
+        BinHighpassHz (1,1) double {mustBePositive} = 300
+        BinLowpassHz  (1,1) double {mustBeNonnegative} = 6000
+
         % Reader options: the pipeline config's Acquisition section (e.g.
         % OpenEphys.Recordings / RecordNode / Stream). Passed to the reader
         % chosen for Folder; changing it drops the reader, so the next access

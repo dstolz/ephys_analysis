@@ -220,6 +220,19 @@ cfg.Sorting.KS4.drift_smoothing = [1 2 3];
 cfg.Sorting.KS4ExtraJSON = "{""foo"": 1}";
 check(EphysPipelineConfig().Sorting.BinDir == "", 'the sorting .bin goes in the output folder unless Sorting.BinDir is set');
 cfg.Sorting.BinDir = "E:\scratch\bins";
+S0 = EphysPipelineConfig().Sorting;
+check(S0.BinFilter && S0.BinHighpassHz == 300 && S0.BinLowpassHz == 6000, ...
+    'the sorting .bin is written band-pass filtered, 300-6000 Hz, unless Sorting.BinFilter is off');
+cBand = EphysPipelineConfig(); cBand.Sorting.BinLowpassHz = 200;
+iBand = cBand.validate();
+cBand.Sorting.BinLowpassHz = 0;
+iBand0 = cBand.validate();
+cBand.Sorting.BinFilter = false; cBand.Sorting.BinLowpassHz = 200;
+iBandOff = cBand.validate();
+check(any(iBand.Field == "BinLowpassHz" & iBand.Severity == "error") && ~any(iBand0.Field == "BinLowpassHz") ...
+    && ~any(iBandOff.Field == "BinLowpassHz"), ...
+    'a low-pass at or below the high-pass is an error; 0 (none) is not, nor anything while the filter is off');
+cfg.Sorting.BinLowpassHz = 5000;
 cfg.Spikes.Threshold = NaN;
 cfg.Spikes.MaxAmplitudeUV = Inf;
 cfg.Spikes.WindowMs = [-1 2];
@@ -252,6 +265,7 @@ check(c3.Parallel.Enabled && isnan(c3.Parallel.MaxWorkers) && contains(txt, '"Ma
 check(isequal(c3.Artifacts.FilterCutoff, [300 3000]), 'a band-pass FilterCutoff survives the JSON round trip');
 check(c3.Sorting.BinDir == "E:\scratch\bins" && contains(txt, '"BinDir": "E:\\scratch\\bins"'), ...
     'Sorting.BinDir survives the JSON round trip');
+check(c3.Sorting.BinFilter && c3.Sorting.BinLowpassHz == 5000, 'the .bin filter survives the JSON round trip');
 js = jsondecode(txt);
 R3 = EphysPipelineConfig.defaults("Reference");   % the Local* fields at their defaults
 R3.Mode = "cmr"; R3.BadLow = 0.25; R3.BadHigh = 2.5;

@@ -421,6 +421,45 @@ eO = max(abs(BO(near, :) - refC(near, :)), [], 'all');
 eI = max(abs(BI(near, :) - refC(near, :)), [], 'all');
 check(iO.nSamples == totalSamples && size(BO, 1) == totalSamples && eO < eI / 5, ...
     sprintf('overlap look-ahead: around the chunk boundary the .bin is within %g counts of filtering the whole recording (independent chunks: %g)', eO, eI));
+
+% The sorting .bin (writeSortBin): band-passed by default, as the whole
+% recording filtered at once (no step at the chunk boundary, though the
+% filter settles over more samples than a chunk holds); a high-pass alone
+% with BinLowpassHz 0; the broadband recording with BinFilter off. A fresh
+% dataset with a bin folder of its own, so ds's .bin and records stay as they are.
+dW = EphysDataset(dsFolder);
+dW.BinDir = fullfile(root, 'sortbin');
+check(dW.BinFilter && dW.BinHighpassHz == 300 && dW.BinLowpassHz == 6000, ...
+    'a dataset writes its sorting .bin band-passed, 300-6000 Hz, by default');
+refB = ds.filterContinuous(dataW.amplifier, Type="bandpass", Cutoff=[300 6000], Order=4, Fs=Fs);
+refB = max(min(round(refB / 0.195), 32767), -32768);
+[bdW, bnW] = fileparts(dW.BinFile);
+metaWFile = fullfile(bdW, bnW + ".json");
+binAsRows = @(f) double(reshape(typecast(readBin(f), 'int16'), numAmp, [])).';
+dW.writeSortBin(ArtifactIntervals=zeros(0, 2));
+BW = binAsRows(dW.BinFile);
+metaW = readJsonFile(metaWFile);
+check(size(BW, 1) == totalSamples && max(abs(BW - refB), [], 'all') <= 2 && startsWith(string(metaW.filter), "bandpass 300-6000 Hz") ...
+    && contains(string(dW.Processing.bin.filter), "bandpass 300-6000 Hz"), ...
+    'writeSortBin: the .bin is the whole recording band-passed; the sidecar and Processing.bin name the filter');
+dW.BinLowpassHz = 0;
+dW.writeSortBin(ArtifactIntervals=zeros(0, 2));
+metaW = readJsonFile(metaWFile);
+check(max(abs(binAsRows(dW.BinFile) - refC), [], 'all') <= 2 && startsWith(string(metaW.filter), "highpass 300 Hz"), ...
+    'BinLowpassHz 0: the .bin is high-passed only (the fingerprint differs, so it is written again)');
+dW.BinFilter = false;
+dW.writeSortBin(ArtifactIntervals=zeros(0, 2));
+plainW = fullfile(root, 'plainW.bin');
+dW.toBin(BinFile=plainW, ArtifactIntervals=[], WriteMeta=false);
+metaW = readJsonFile(metaWFile);
+check(isequal(readBin(dW.BinFile), readBin(plainW)) && string(metaW.filter) == "none", ...
+    'BinFilter off: the sorting .bin is the broadband recording, as toBin writes it unfiltered');
+dW.BinFilter = true; dW.BinLowpassHz = 20000;
+check(strcmp(errorIdOf(@() dW.writeSortBin(ArtifactIntervals=zeros(0, 2))), 'EphysDataset:writeSortBin:LowpassAboveNyquist'), ...
+    'a low-pass at or above half the sample rate is refused');
+dW.BinLowpassHz = 200;
+check(strcmp(errorIdOf(@() dW.writeSortBin(ArtifactIntervals=zeros(0, 2))), 'EphysDataset:writeSortBin:BadBand'), ...
+    'a low-pass at or below the high-pass is refused');
 warning(wsClip);
 
 binR = fullfile(root, 'reuse.bin');

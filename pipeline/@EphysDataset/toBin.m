@@ -8,7 +8,9 @@ function info = toBin(obj, opts)
 %   and appended to the open binary file before the next one is read.
 %
 %   By default the broadband signal is written unfiltered (Kilosort4 filters and
-%   whitens internally). The scale 1/0.195 restores the native ADC int16
+%   whitens internally); the sorting .bin (writeSortBin) is written
+%   band-pass filtered while ds.BinFilter is on. The sidecar's "filter"
+%   says which ("none", or the filter in words). The scale 1/0.195 restores the native ADC int16
 %   resolution (0.195 uV per count, Intan and Open Ephys headstages) from the
 %   microvolt values the reader produces, mirroring
 %   MATRIX2KILOSORT so that the streamed file is byte-identical to the in-memory
@@ -552,6 +554,7 @@ if opts.WriteMeta
         'artifact_fill', char(artFill), ...
         'auto_artifacts', info.autoArtifact, ...
         'reference', info.reference, ...
+        'filter', char(filterNote(opts)), ...
         'fingerprint', char(fingerprint), ...
         'created', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')));
     % Assigned, not passed to struct(): an empty struct value there would

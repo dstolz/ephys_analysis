@@ -561,6 +561,9 @@ classdef EphysPipelineApp < handle
         PhyCmdField       matlab.ui.control.EditField
         SortBinDirField   matlab.ui.control.EditField      % Sorting.BinDir
         BrowseBinDirButton matlab.ui.control.Button
+        SortBinFilterCheckBox matlab.ui.control.CheckBox    % Sorting.BinFilter
+        SortBinHighpassField  matlab.ui.control.NumericEditField   % Sorting.BinHighpassHz
+        SortBinLowpassField   matlab.ui.control.NumericEditField   % Sorting.BinLowpassHz
         ExecModeDropDown  matlab.ui.control.DropDown
         DryRunCheckBox    matlab.ui.control.CheckBox
         KSOptimizeButton  matlab.ui.control.Button

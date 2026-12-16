@@ -3,7 +3,8 @@ function result = runSpikeInterface(obj, opts)
 %   RESULT = ds.runSpikeInterface(Sorter="spykingcircus2") is runKilosort
 %   for the sorters SpikeInterface runs (spikeinterface.run_sorter): it
 %   writes the same .bin (toBin: the artifact intervals blanked, the common
-%   reference applied once), then a settings.json, the sorter's parameters
+%   reference applied once, band-pass filtered while ds.BinFilter is on:
+%   writeSortBin), then a settings.json, the sorter's parameters
 %   (si_params.json) and a copy of run_si.py into the run folder, and
 %   launches run_si.py with a configurable python/conda executable through
 %   SYSTEM (not MATLAB's pyenv). The Python needs spikeinterface (with

@@ -730,7 +730,7 @@ which holds `H64LP_4x16.json` as a starting point.
                  "DerivedEvents": [ { "Name", "Line", "Conditions", "Combine", "InDataset" }, ... ] },
   "Artifacts": { "Enabled", "Method", "Threshold", ... , "Fill", "NoiseBandHz", "NoiseSeed", "ApplyToSorting", "ApplyToSpikes", "ApplyToSignals", "CacheIntervals" },
   "Sorting":   { "Enabled", "PythonExe", "CondaEnv", "Execution", "MaxConcurrent", "Devices", "DryRun", "SkipExisting", "BinDir",
-                 "KS4": {...}, "KS4ExtraJSON" },
+                 "BinFilter", "BinHighpassHz", "BinLowpassHz", "KS4": {...}, "KS4ExtraJSON" },
   "Signals":   { "Enabled", "OutputDir", "Suffix", ... , "BlankArtifacts", ... , "LabelField", "LineNames", "InvertedLines", ... ,
                  "ExcludeHandling" },
   "Spikes":    { "Enabled", ... , "ArtifactMode", "OutputDir", "Suffix", ... },
@@ -1206,6 +1206,7 @@ Path: `<outputFolder>/<Name>.json` (`<Name>_ks4.json` beside a
 | `noise_fill` | `bandHz`, `seed`, `sigma` (per channel, the SD of the fill's noise) and `center` (per channel, the level of a period with no clean sample on either side); `[]` for a zero fill |
 | `auto_artifacts` | `enabled`, `method`, `threshold`, `rmsWindowMs`, `mergeGapMs`, `minChannels`, `padMs`, `nBlanked`, `fraction`, `pctDuration`, `nIntervals`, `channelCounts` |
 | `reference` | `mode` (`"none"`, `"car"` or `"cmr"`) and `channels`, the 1-based channels the common reference was taken over (`[]` for none); a `.bin` written with the adaptive weighted CAR, since removed, says `"wcar"` and adds `wcar`: `Order`, `Alpha1k`, `DriftPerSec`, `HighpassHz`, `Estimate`, `Q` and `QAuto`. `runKilosort` reads `mode` and, for any but `"none"`, sets Kilosort4's `do_CAR = false` (`runSpikeInterface` passes it on as `reference`, and `run_si.py` keeps the sorter's own common reference out). While `ICA.Enabled` is on, also `ica`, the projection taken out before the references, whose samples the `.bin` holds: `enabled`, `method`, `key`, `remove` (the component numbers), `source`, `channels` (the 1-based channels fitted), `UR` and `AR` (the removed components' rows of `U` and columns of `A`, so the file alone rebuilds the projection: a fitted channel's value is `x - (x(channels) * UR') * AR(row, :)'`), `options` (the ICA options) and `varianceRemoved` (per fitted channel, the share of the fit sample's variance the removed components carry). Kilosort4's `do_CAR` depends on `mode` alone |
+| `filter` | the write filter in words, `"none"` for the broadband recording: for the sorting `.bin`, by default `"bandpass 300-6000 Hz, order 4, overlap <n> samples (look-ahead at the chunk ends)"` (`Sorting.BinFilter`) |
 | `fingerprint` | a hash of the recording's files and sizes, the chunks, channel order, dtype, scale, offset, write filter, the periods erased (listed, automatic settings, fill, noise band and seed) and the common reference, with the ICA model's key and the components removed while ICA is on: `toBin(Reuse=true)`, which `runKilosort` sets, keeps a `.bin` whose sidecar has the fingerprint of the call. Never reused when the fill's noise seed is `NaN` |
 | `created` | timestamp |
 | `provenance` | the code and config that wrote it ([Provenance](#provenance), as JSON) |

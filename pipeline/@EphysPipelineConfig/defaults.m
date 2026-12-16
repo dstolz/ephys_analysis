@@ -157,6 +157,9 @@ switch section
             'DryRun',       false, ...
             'SkipExisting', true, ...           % skip datasets that already have results (a re-sort takes hours and sets the curation aside)
             'BinDir',       "", ...             % folder the sorting .bin is written to; "" = each dataset's output folder
+            'BinFilter',    true, ...           % write the .bin band-pass filtered (the sorter and phy see the spike band)
+            'BinHighpassHz', 300, ...           % its high-pass cut-off, Hz (Kilosort4's own highpass_cutoff by default)
+            'BinLowpassHz', 6000, ...           % its low-pass cut-off, Hz (0 = none: high-pass only)
             'KS4',          ks4, ...
             'KS4ExtraJSON', "", ...
             'SIParams',     struct(), ...       % per SpikeInterface sorter: SIParams.<sorter> = its parameters as JSON text ("" = defaults)

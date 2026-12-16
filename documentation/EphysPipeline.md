@@ -338,7 +338,9 @@ Construction always calls `EphysPipeline.applyConfigToDatasets(cfg, P)`
 (pushes `PythonExe`, `CondaEnv`, `ArtifactConfig`, `TrialConfig`,
 `ReaderOptions`, `OutputDir` (`<OutputRoot>/<Name>`, or `""` without an output
 root), `BinDir` (`Sorting.BinDir`: where the sorting `.bin` goes, `""` = the
-output folder), `NamePattern`, `DatasetKey` and `DefaultProbeFile`
+output folder), `BinFilter`, `BinHighpassHz` and `BinLowpassHz`
+(`Sorting.BinFilter` / `BinHighpassHz` / `BinLowpassHz`: the sorting `.bin`
+written band-pass filtered), `NamePattern`, `DatasetKey` and `DefaultProbeFile`
 (`fallbackProbe`: the probe a dataset without its own is laid out on, which the
 ICA's shanks and taper read) into every dataset; never touches
 `ProbeFile`, `SortingDir` or `BehaviorFile`)
@@ -410,7 +412,9 @@ them `EphysPipeline.stepHash(step, d)`: `"cfg-"` and a hash of the step's
 section of the config - but for what only says where or whether the file is
 written (`Enabled`, `Overwrite`, `OverwriteStale`, `OutputDir`, `Suffix`,
 `MatVersion`; for a sort also how it runs: `Execution`, `MaxConcurrent`,
-`Devices`, `DryRun`, `SkipExisting`, `PythonExe`, `CondaEnv`, `BinDir`) - with
+`Devices`, `DryRun`, `SkipExisting`, `PythonExe`, `CondaEnv`, `BinDir`, and
+`BinFilter` / `BinHighpassHz` / `BinLowpassHz` while the `.bin` filter is off, so a sort of an
+unfiltered `.bin` keeps the hash it had before the option existed) - with
 what else decides the result for that dataset: the `Reference` section, while
 ICA is on the fit options and the dataset's chosen components ([ICA denoising](#ica-denoising)), the
 channels left out, the `Artifacts` section and the dataset's manual and moved

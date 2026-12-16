@@ -13,7 +13,8 @@ function buildMenus(obj)
 %   on (see selectDataset): it lists the
 %   datasets ticked in the Project table, with every dataset in an "All
 %   datasets" submenu, and View manifest opens the active dataset's
-%   manifest in a ManifestViewerApp (onViewManifest); Tags edits the tags
+%   manifest in a ManifestViewerApp (onViewManifest); View impedance its
+%   Intan impedance file in an ImpedanceViewer (onViewImpedance); Tags edits the tags
 %   of the selected rows' datasets, or the active one's (onEditTags);
 %   Variables... their variables (onEditVariables). Run mirrors the Run
 %   tab's buttons (Show plan, Rehearse (no files)) and has the check item Ask before
@@ -76,6 +77,9 @@ obj.DatasetAllMenu = uimenu(obj.DatasetMenu, "Text", "All datasets", "Separator"
 obj.DatasetManifestItem = uimenu(obj.DatasetMenu, "Text", "View manifest...", "Separator", "on", ...
     "Tooltip", "Open the active dataset's <Name>_manifest.json in the manifest viewer.", ...
     "MenuSelectedFcn", @(~,~) obj.onViewManifest());
+obj.DatasetImpedanceItem = uimenu(obj.DatasetMenu, "Text", "View impedance...", ...
+    "Tooltip", "Open the active dataset's Intan impedance file (*_impedance.csv): a sortable table, the probe colored by impedance and a histogram.", ...
+    "MenuSelectedFcn", @(~,~) obj.onViewImpedance());
 obj.DatasetTagsItem = uimenu(obj.DatasetMenu, "Text", "Tags...", ...
     "Tooltip", "Tag the datasets on the rows selected in the Project table, ticked or not (the active one when no row is selected).", ...
     "MenuSelectedFcn", @(~,~) obj.onEditTags());

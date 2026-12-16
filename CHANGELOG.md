@@ -8,6 +8,24 @@ says how to cut a release.
 
 ## [Unreleased]
 
+### Added
+
+- **The Copy tab copies each recording's Intan impedance file** (`<SUBJ>_<yyMMdd>_<HHmmss>_impedance.csv`, which RHX
+  saves beside the recording folders) into its session folder. A recording takes the file of its day nearest its
+  start, before or after it: RHX saves the impedances just before a recording, under its name, or just after it. The
+  table's new **Impedance** column names it; a file no recording takes is named in the log. `findCopySessions` gives
+  it in the new `ImpedanceFile` column, and `copySessions` copies and verifies it with the session's files and
+  records it in `session_manifest.json` (`impedance`). Clean up keeps it. A session copied before is completed with
+  its impedance file by the next copy (`resume`).
+- **An impedance viewer** (`ImpedanceViewer`; the pipeline app's **Dataset → View impedance...**): one impedance file
+  as a sortable table, the probe with each site colored by its impedance (switched-off channels crossed out, a color
+  bar whose top is the 95th percentile, so one open channel does not wash out the rest), and a histogram of every
+  channel or of each shank drawn over each other. **Log scale** spreads the colors and bins over the logarithm of the
+  magnitude; **Color the table rows** colors the table as the probe. Clicking a
+  row marks its site, and clicking a site or a shank selects its rows. `readImpedance` reads a file into a table
+  (with each channel's hardware number, the probe's `chanMap` value), `impedanceFiles` lists a folder's files with
+  when each was measured. See [ImpedanceViewer](documentation/ImpedanceViewer.md).
+
 ### Changed
 
 - **The sorting `.bin` is written band-pass filtered, 300-6000 Hz, by default**, so phy, which reads it, shows the

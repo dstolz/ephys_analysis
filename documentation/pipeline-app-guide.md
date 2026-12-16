@@ -125,8 +125,9 @@ Three ideas make the rest easy:
 
 1. **Copy** (only if the recordings are still on the lab's storage). Find the
    day's sessions (a long search stops when you press **Cancel** in its
-   progress window), check that each recording has its behavior file, press
-   **Preview (dry run)**, then **Copy selected**. The copy runs in the
+   progress window), check that each recording has its behavior file (and,
+   if you measured impedances, its impedance file in the **Impedance**
+   column), press **Preview (dry run)**, then **Copy selected**. The copy runs in the
    background; the copied sessions open as the project when it is done.
    To spend less time waiting later, tick what to get ready on the
    **Precompute for curation** panel first (see the task below).
@@ -538,6 +539,7 @@ any processing.
 | --- | --- |
 | process new recordings the same way as before | **File → Open recent**, pick the config, **Scan**, tick the new datasets, **Run pipeline** |
 | have new sessions ready to curate, without waiting | Copy tab, **Precompute for curation** panel: tick **Trial pairing**, **ICA fit**, **Artifact detection** and **Overview envelope**, and leave **Config** blank to use the config you curate with (save it first). After **Copy selected**, a hidden MATLAB does that work while you go on; the panel shows how far it is, and **Stop** stops it. Press **Save schedule** too, and the scheduled copy does it after each copy. Later, the Trials tab, the ICA components window and the Artifacts tab open at once: the Artifacts tab shows the artifacts found, without **Detect / Preview**. [More](EphysPipelineApp.md#precompute-for-curation) |
+| check the electrode impedances of a recording | click its row on the Project tab, then **Dataset → View impedance...**. A window shows the impedance file Intan RHX saved that day: a table of the channels (click a header to sort it), the probe with each site colored by its impedance, and a histogram. Click a row to find its site, or a site to find its row. **Histogram: Each shank** compares the shanks, and **Color the table rows** colors the table too. The Copy tab copies each recording's impedance file with it (its **Impedance** column). A recording without one opens an empty window; **Open...** picks any impedance file. [More](ImpedanceViewer.md) |
 | see what a run would do, without changing anything | Run tab: **Show plan** lists it and runs nothing |
 | go through the steps without writing output files | Run tab: **Rehearse (no files)**. The steps do run; only the files are left out, except that the Sorting step still writes its run files (its config and script) and does not sort |
 | choose which datasets a run takes | tick them in the Project table, or use the **Tick Datasets** buttons above it: **All Visible** ticks every row the filters show, **All Selected** ticks the rows you selected (Shift / Ctrl+click for several) and keeps the ticks you have, **Clear all ticks** unticks every row. The title above the buttons shows how many are ticked, such as **Tick Datasets (2 of 5)**. With no row ticked a run takes all the datasets |

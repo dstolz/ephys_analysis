@@ -180,6 +180,7 @@ classdef EphysPipelineApp < handle
         DatasetAllMenu     matlab.ui.container.Menu   % "All datasets" submenu
         DatasetMenuItems   matlab.ui.container.Menu   % its items, one per dataset (index = dataset index)
         DatasetManifestItem matlab.ui.container.Menu  % bottom of the menu: View manifest (onViewManifest)
+        DatasetImpedanceItem matlab.ui.container.Menu % under it: View impedance... (onViewImpedance)
         DatasetTagsItem    matlab.ui.container.Menu   % under it: Tags... (onEditTags)
         DatasetVariablesItem matlab.ui.container.Menu % under it: Variables... (onEditVariables)
         RunMenu            matlab.ui.container.Menu
@@ -1410,6 +1411,7 @@ classdef EphysPipelineApp < handle
         refreshDatasetFacts(obj, idx)
         onDatasetStep(obj, dd, how)
         onViewManifest(obj, idx)
+        v = onViewImpedance(obj)
         [dd, box] = datasetPicker(obj, parent, tab, opts)   % opts: Buttons
         highlightDatasetRow(obj, opts)   % opts: Scroll, ScrollRunning
 

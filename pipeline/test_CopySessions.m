@@ -288,6 +288,43 @@ classdef test_CopySessions < matlab.unittest.TestCase
             end
         end
 
+        function impedanceFilesGoWithTheirRecordings(tc)
+            % RHX saves the impedances just before a recording (named as it
+            % is) or just after it: each recording takes the impedance file
+            % of its day nearest its start; a file of a day without a
+            % recording is logged, never a skipped name.
+            i1 = tc.addIntan(tc.Subj, "260916_110000");
+            i2 = tc.addIntan(tc.Subj, "260916_140000");
+            i3 = tc.addIntan(tc.Subj, "260917_100000");
+            z1 = tc.addImpedance(tc.Subj, "260916_110000");   % saved with the recording's name
+            z2 = tc.addImpedance(tc.Subj, "260916_143000");   % half an hour after the second
+            z0 = tc.addImpedance(tc.Subj, "260915_090000");   % a day without a recording
+            logged = containers.Map('KeyType', 'double', 'ValueType', 'any');
+            [T, S] = findCopySessions(tc.Subj, ["260915" "260917"], EpsychRoot=tc.Epsych, RecordingRoots=tc.Intan, ...
+                DestRoot=tc.Dest, LogFcn=@(m) appendLog(logged, m));
+            tc.verifyEqual(T.RecordingDir, [i1; i2; i3]);
+            tc.verifyEqual(T.ImpedanceFile, [z1; z2; ""], 'each recording the file of its day nearest its start; none on a day without one');
+            tc.verifyEmpty(S, 'impedance files are not skipped names');
+            lines = string(logged.values);
+            tc.verifyTrue(any(startsWith(lines, "Impedance file not copied: " + z0)), 'a file no recording takes is logged');
+            tc.verifyFalse(any(contains(lines, "Impedance file not copied: " + z1)));
+
+            delete(z2);
+            z3 = tc.addImpedance(tc.Subj, "260916_120000");   % 2 h after the second recording's start; z1 is 3 h before it
+            T = tc.find(tc.Subj, "260916");
+            tc.verifyEqual(T.ImpedanceFile, [z1; z3], 'the nearest, before or after');
+            delete(z3);
+            T = tc.find(tc.Subj, "260916");
+            tc.verifyEqual(T.ImpedanceFile, [z1; z1], 'two recordings of a day share its one file');
+
+            tc.addEpsych(tc.Subj, "260916T105900");          % paired with the first recording
+            e2 = tc.addEpsych(tc.Subj, "260916T112000");     % 20 min after it: ePsych only
+            T = tc.find(tc.Subj, "260916");
+            tc.verifyEqual(T.ImpedanceFile(T.EpsychFile == e2), "", 'an ePsych-only row has none');
+            T = stitchCopySessions(T, [find(T.RecordingDir == i1), find(T.EpsychFile == e2)]);
+            tc.verifyEqual(T.ImpedanceFile(T.Status == "stitched"), z1, 'a stitched row keeps its recording''s impedance file');
+        end
+
         function epsychNamedByTheDayPairsByItsStartTime(tc)
             % ePsych names its files by the day only: the start time is the file's (Info.StartTime, a date vector)
             ed = fullfile(tc.Epsych, tc.Subj);
@@ -541,6 +578,48 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifyEqual(string(abc.sha256Source), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
             tc.verifyEqual(abc.sha256Destination, abc.sha256Source);
             tc.verifyEqual(numel(m.epsych.files), 1);
+        end
+
+        function copyTakesTheImpedanceFile(tc)
+            % The recording's impedance file is copied into its session
+            % folder, verified with its files and named in the manifest.
+            tc.assumeTrue(ispc, "robocopy needs Windows");
+            tc.addPair("260916T110742", "260916_110907");
+            z = tc.addImpedance(tc.Subj, "260916_112500");
+            [~, n, x] = fileparts(z);
+            T = tc.find(tc.Subj, "260916");
+            tc.verifyEqual(T.ImpedanceFile, z);
+            R = copySessions(T, DestRoot=tc.Dest, LogFcn=@(~) []);   % dry run
+            tc.verifyEqual(R.NumFiles, 6, 'the 4 Intan files, the ePsych file and the impedance file');
+
+            R = copySessions(T, DestRoot=tc.Dest, DryRun=false, Verify="hash", LogFcn=@(~) []);
+            tc.verifyEqual(R.CopyStatus, "copied", R.Message);
+            copied = string(fullfile(R.DestDir, n + x));
+            tc.verifyTrue(isfile(copied), 'beside the recording''s files, under its own name');
+            m = jsondecode(fileread(R.ManifestFile));
+            tc.verifyEqual(string(m.impedance.sourceFile), z);
+            tc.verifyEqual(string(m.impedance.destFile), copied);
+            rec = m.impedance.files;
+            tc.verifyEqual(string(rec.relativePath), n + x, 'its own file record, checksummed');
+            tc.verifyEqual(rec.sha256Destination, rec.sha256Source);
+            tc.verifyFalse(any(strcmp({m.recording.files.relativePath}, char(n + x))), ...
+                'not with the recording''s files: Clean up never takes it for a raw recording file');
+            P = planLocalCleanup(EphysDataset(R.DestDir, AutoMetadata=false), Remove="raw");
+            tc.verifyEqual(P.Action(endsWith(P.File, filesep + n + x)), "keep", 'Clean up keeps it');
+            tc.verifyEqual(P.Action(endsWith(P.File, filesep + "amplifier.dat")), "remove", '(while it removes the raw files)');
+
+            R = copySessions(T, DestRoot=tc.Dest, DryRun=false, LogFcn=@(~) []);
+            tc.verifyEqual(R.CopyStatus, "already_present", R.Message);
+            delete(copied);   % as a session copied before impedance files were
+            R = copySessions(T, DestRoot=tc.Dest, DryRun=false, LogFcn=@(~) []);
+            tc.verifyEqual(R.CopyStatus, "copied", R.Message);
+            tc.verifyTrue(isfile(copied), 'a copy made without it is completed with it');
+
+            R = copySessions(removevars(T, "ImpedanceFile"), DestRoot=fullfile(tc.Root, "EPHYS2"), DryRun=false, LogFcn=@(~) []);
+            tc.verifyEqual(R.CopyStatus, "copied", R.Message);
+            tc.verifyFalse(isfile(fullfile(R.DestDir, n + x)), 'a table without the column copies as before');
+            m = jsondecode(fileread(R.ManifestFile));
+            tc.verifyEqual(string(m.impedance.sourceFile), "");
         end
 
         function copiesAnOpenEphysSession(tc)
@@ -854,6 +933,7 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.applyFixture(AppPrefsFixture);   % preferences in a temporary file, never the user's
 
             tc.addPair("260916T110742", "260916_110907");
+            z = tc.addImpedance(tc.Subj, "260916_110907");  % saved with the recording's name
             tc.addIntan(tc.Subj, "260916_150000");        % ambiguous: two ePsych files 60 s either side
             tc.addEpsych(tc.Subj, "260916T145900");
             tc.addEpsych(tc.Subj, "260916T150100");
@@ -877,6 +957,9 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifyEqual(app.CopyTicked, T.Status == "paired", "only paired rows ticked");
             tc.verifyEqual(height(app.CopyTable.Data), 5);
             tc.verifyTrue(all(ismember(["Duration" "Trials"], string(app.CopyTable.Data.Properties.VariableNames))));
+            [~, zn, zx] = fileparts(z);
+            tc.verifyEqual(app.CopyTable.Data.Impedance, [zn + zx; ""; zn + zx; ""; ""], ...
+                "the Impedance column names each recording's impedance file (the day's one for both), none for an ePsych file alone");
             tc.verifyTrue(contains(string(app.CopyLogArea.Value{end}), "1 paired"));
 
             app.CopySubjectField.Value = '';                 % blank: every subject, one here
@@ -1951,6 +2034,16 @@ classdef test_CopySessions < matlab.unittest.TestCase
             d = string(fullfile(tc.Intan, subj, subj + "_" + stamp));
             mkdir(d);
             tc.writeBytes(fullfile(d, "info.rhd"), uint8(1:100));
+        end
+
+        function f = addImpedance(tc, subj, stamp)
+            %addImpedance  An Intan impedance file <subj>_<stamp>_impedance.csv beside the subject's recording folders.
+            f = string(fullfile(tc.Intan, subj, subj + "_" + stamp + "_impedance.csv"));
+            if ~isfolder(fileparts(f)); mkdir(fileparts(f)); end
+            writelines(["Channel Number,Channel Name,Port,Enabled,Impedance Magnitude at 1000 Hz (ohms)," + ...
+                "Impedance Phase at 1000 Hz (degrees),Series RC equivalent R (Ohms),Series RC equivalent C (Farads)"
+                "A-000,A-000,Port A,1,3.51e+05,-72,1.10e+05,4.77e-10"
+                "A-001,A-001,Port A,0,3.10e+05,-71,1.03e+05,5.44e-10"], f);
         end
 
         function [d, R] = addSyntheticOpenEphys(tc, name)

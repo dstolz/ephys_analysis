@@ -9,7 +9,8 @@ function refreshCopyTable(obj)
 %   The table sorts. A header click is remembered (tableSort "Copy") and
 %   the sessions are put in its order, so the table, CopySessions and the
 %   ticks, results and messages stay one list in any order. Subject and
-%   Date (the recording's day, else the ePsych file's) are columns of their own.
+%   Date (the recording's day, else the ePsych file's) are columns of their own;
+%   Impedance names the recording's impedance file, copied with it.
 
 tbl = obj.CopyTable;
 if isempty(tbl) || ~isvalid(tbl); return; end
@@ -30,11 +31,15 @@ end
 result = liveResults(obj, n);
 day = T.RecordingTime;
 day(isnat(day)) = T.EpsychTime(isnat(day));
+impedance = strings(n, 1);   % a table made by hand may lack the column
+if ismember("ImpedanceFile", string(T.Properties.VariableNames))
+    impedance = leafName(string(T.ImpedanceFile));
+end
 D = table(obj.CopyTicked(:), T.Status, T.Subject, dayText(day), leafName(T.RecordingDir), readerText(T.Reader), timeText(T.RecordingTime), ...
     durationText(T.RecordingDuration), epsych, timeText(T.EpsychTime), trialsText(T.EpsychTrials), deltaText(T.DeltaT), ...
-    T.DestDir, result, obj.CopyMessage(:), T.Note, ...
+    impedance, T.DestDir, result, obj.CopyMessage(:), T.Note, ...
     'VariableNames', {'Copy', 'Status', 'Subject', 'Date', 'Recording folder', 'Format', 'Recording time', 'Duration', 'ePsych file', ...
-    'ePsych time', 'Trials', 'ePsych - recording', 'Destination', 'Result', 'Message', 'Note'});
+    'ePsych time', 'Trials', 'ePsych - recording', 'Impedance', 'Destination', 'Result', 'Message', 'Note'});
 
 % A header click's sort is kept by putting the sessions themselves in that order, so the
 % rows of the table, CopySessions and its ticks, results and messages stay one list (the
@@ -52,7 +57,7 @@ end
 resultCol = find(D.Properties.VariableNames == "Result");
 tbl.Data = D;
 tbl.ColumnEditable = [true, false(1, width(D) - 1)];
-tbl.ColumnWidth = {45, 95, 90, 84, 185, 75, 120, 70, 205, 120, 50, 110, 'auto', 105, 'auto', 'auto'};
+tbl.ColumnWidth = {45, 95, 90, 84, 185, 75, 120, 70, 205, 120, 50, 110, 205, 'auto', 105, 'auto', 'auto'};
 
 for k = 1:n
     switch T.Status(k)
@@ -126,9 +131,9 @@ end
 
 function T = findCopySessionsEmpty()
 T = table(strings(0, 1), strings(0, 1), NaT(0, 1), strings(0, 1), NaT(0, 1), duration.empty(0, 1), ...
-    strings(0, 1), strings(0, 1), strings(0, 1), duration.empty(0, 1), strings(0, 1), zeros(0, 1), cell(0, 1), ...
+    strings(0, 1), strings(0, 1), strings(0, 1), duration.empty(0, 1), strings(0, 1), zeros(0, 1), cell(0, 1), strings(0, 1), ...
     'VariableNames', {'Subject', 'RecordingDir', 'RecordingTime', 'EpsychFile', 'EpsychTime', 'DeltaT', 'Status', ...
-    'DestDir', 'Note', 'RecordingDuration', 'Reader', 'EpsychTrials', 'StitchFiles'});
+    'DestDir', 'Note', 'RecordingDuration', 'Reader', 'EpsychTrials', 'StitchFiles', 'ImpedanceFile'});
 end
 
 

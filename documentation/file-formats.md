@@ -24,6 +24,7 @@ the readers take both. Probe maps are the exception
 ├─ Record Node <id>/                    an Open Ephys GUI session (see below)
 ├─ <part name>/openephys-part.json      Open Ephys "separate" mode: one part folder per recording (a dataset)
 ├─ <session>.mat, or <first>_stitched.mat   the Epsych2 session the Copy tab put here
+├─ <SUBJ>_<yyMMdd>_<HHmmss>_impedance.csv   the recording's Intan impedance file the Copy tab put here (readImpedance)
 ├─ session_manifest.json                where the Copy tab copied the session from (copySessions)
 ├─ session_copy_robocopy.log            the copy engine's robocopy log
 ├─ <Name>_manifest.json                 dataset manifest (writeManifest)
@@ -269,6 +270,8 @@ holds a clean-up record) as it is, except a recording copied on its own
                        "parts": [ { "source", "name", "sizeBytes", "sourceSizeBytes",
                                     "nTrials", "sha256Source" }, ... ] }
   },
+  "impedance": { "sourceFile": <the recording's *_impedance.csv, "" for none>,
+                 "destFile": <local file, "" for none>, "files": [ <as above; none or one> ] },
   "copy": { "status": "copied" | "already_present" | "failed" | "canceled", "message",
             "verify": "size" | "hash", "ifExists", "numFiles",
             "totalBytes", "filesAlreadyPresent", "startedAt", "finishedAt",

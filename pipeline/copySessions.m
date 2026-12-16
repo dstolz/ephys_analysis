@@ -3,7 +3,9 @@ function [R, job] = copySessions(T, varargin)
 %   R = copySessions(T) takes a findCopySessions table and, for each row
 %   it is allowed to copy, copies the recording folder's contents (all of
 %   it, whatever the format: an Intan folder, an Open Ephys session with its
-%   Record Nodes) and the ePsych .mat (original file name kept) into
+%   Record Nodes), the ePsych .mat (original file name kept) and the
+%   recording's impedance file (its ImpedanceFile, when T has that column
+%   and the row names one; original name kept) into
 %     <DestRoot>/<Subject>/<recording folder name>/
 %   then verifies every file and writes session_manifest.json there. The
 %   source is only ever read: nothing in the source tree is modified, renamed,
@@ -161,7 +163,10 @@ function [R, job] = copySessions(T, varargin)
 %
 %   session_manifest.json holds the source and destination paths, the
 %   session times, DeltaT, the pairing status, the reader of the recording
-%   (the table's Reader column), every file's size (and
+%   (the table's Reader column), the impedance file (impedance.sourceFile
+%   and destFile, "" when none, and its file record in impedance.files, not
+%   with the recording's files: Clean up never takes it for a raw recording
+%   file), every file's size (and
 %   hashes when computed), for a stitched row the stitched file and each
 %   source ePsych file (epsych.stitch), the copy start / finish times, host
 %   name, user name, this function's version and the git commit of this
@@ -295,6 +300,12 @@ R.Message = strings(n, 1);
 R.NumFiles = zeros(n, 1);
 R.TotalBytes = zeros(n, 1);
 R.ManifestFile = strings(n, 1);
+if ismember("ImpedanceFile", string(R.Properties.VariableNames))
+    R.ImpedanceFile = string(R.ImpedanceFile);
+    R.ImpedanceFile(ismissing(R.ImpedanceFile)) = "";
+else
+    R.ImpedanceFile = strings(n, 1);   % a table made before impedance files were copied
+end
 
 items = cell(n, 1);
 subdirs = cell(n, 1);
@@ -335,7 +346,8 @@ for r = 1:n
             continue
         end
 
-        [items{r}, subdirs{r}, stitches{r}, groups{r}, err] = listSources(R.RecordingDir(r), R.EpsychFile(r), parts, st);
+        [items{r}, subdirs{r}, stitches{r}, groups{r}, err] = listSources(R.RecordingDir(r), R.EpsychFile(r), parts, st, ...
+            R.ImpedanceFile(r));
         if err ~= ""
             [R.CopyStatus(r), R.Message(r)] = deal("failed", err);
             continue
@@ -994,10 +1006,12 @@ end
 % the plan of one row
 % =============================================================================
 
-function [items, subdirs, stitch, groups, err] = listSources(recDir, epsychFile, stitchFiles, status)
+function [items, subdirs, stitch, groups, err] = listSources(recDir, epsychFile, stitchFiles, status, impedanceFile)
 %listSources  Source files (src, rel, bytes, isEpsych), recording subfolders to create,
 %   the stitch to write for a stitched row ([] otherwise), and the robocopy
-%   groups (one source folder each) that copy them.
+%   groups (one source folder each) that copy them. IMPEDANCEFILE ("" for
+%   none) is copied beside the recording's files, unless the recording
+%   folder holds a file of its name already (it is copied with the folder).
 items = struct('src', {}, 'rel', {}, 'bytes', {}, 'isEpsych', {});
 subdirs = strings(1, 0);
 groups = struct('src', {}, 'recurse', {}, 'files', {});
@@ -1026,6 +1040,18 @@ if status ~= "epsych_only"
         return
     end
     groups(end+1) = struct('src', string(base), 'recurse', true, 'files', strings(1, 0));
+    if impedanceFile ~= ""
+        if ~isfile(impedanceFile)
+            err = "Impedance file not found: " + impedanceFile + " (is the source drive mounted?)";
+            return
+        end
+        D = dir(impedanceFile);
+        if ~any(strcmpi([items.rel], D.name))
+            items(end+1) = struct('src', string(fullfile(D.folder, D.name)), 'rel', string(D.name), ...
+                'bytes', D.bytes, 'isEpsych', false);
+            groups(end+1) = struct('src', string(D.folder), 'recurse', false, 'files', string(D.name));
+        end
+    end
 end
 if status == "stitched"
     bytes = zeros(numel(stitchFiles), 1);
@@ -1278,13 +1304,20 @@ if isempty(files)
     files = fileRecords(job.Items{r}, dest);
 end
 isEpsych = [files.isEpsych];
+% the impedance file has its own block, so Clean up never counts it a raw recording file
+iSource = R.ImpedanceFile(r);
+isImp = false(size(isEpsych));
+if iSource ~= "" && ~isempty(files)
+    isImp = ~isEpsych & strcmpi(string({files.source}), iSource);
+end
+if ~any(isImp); iSource = ""; end   % none, or the recording folder held a file of its name (copied with it)
 m = struct();
 m.manifestVersion = 3;
 m.subject = R.Subject(r);
 m.pairingStatus = R.Status(r);
 m.deltaT_s = durSeconds(R.DeltaT(r));
 m.recording = struct('reader', R.Reader(r), 'sourceDir', R.RecordingDir(r), 'destDir', dest, ...
-    'time', isoTime(R.RecordingTime(r)), 'files', {num2cell(rmfield(files(~isEpsych), 'isEpsych'))});
+    'time', isoTime(R.RecordingTime(r)), 'files', {num2cell(rmfield(files(~isEpsych & ~isImp), 'isEpsych'))});
 eSource = R.EpsychFile(r);
 eDest = "";
 stitchBlock = [];
@@ -1302,6 +1335,13 @@ elseif eSource ~= ""
 end
 m.epsych = struct('sourceFile', eSource, 'destFile', eDest, 'time', isoTime(R.EpsychTime(r)), ...
     'files', {num2cell(rmfield(files(isEpsych), 'isEpsych'))}, 'stitch', stitchBlock);
+iDest = "";
+if iSource ~= ""
+    [~, in, ix] = fileparts(iSource);
+    iDest = string(fullfile(dest, in + ix));
+end
+m.impedance = struct('sourceFile', iSource, 'destFile', iDest, ...
+    'files', {num2cell(rmfield(files(isImp), 'isEpsych'))});
 m.copy = struct('status', R.CopyStatus(r), 'message', R.Message(r), 'verify', job.Opts.Verify, ...
     'ifExists', job.Opts.IfExists, 'numFiles', R.NumFiles(r), 'totalBytes', int64(R.TotalBytes(r)), ...
     'filesAlreadyPresent', job.Present(r), ...
@@ -1406,7 +1446,7 @@ tf = false;
 if ~finishedCopy(m) || ~isfield(m.copy, 'verify') || ~isequal(m.copy.verify, 'hash')
     return
 end
-recs = [manifestList(m, 'recording', 'files'); manifestList(m, 'epsych', 'files')];
+recs = [manifestList(m, 'recording', 'files'); manifestList(m, 'epsych', 'files'); manifestList(m, 'impedance', 'files')];
 rel = strings(numel(recs), 1);
 for i = 1:numel(recs)
     if isstruct(recs{i}) && isscalar(recs{i}) && isfield(recs{i}, 'relativePath') && ischar(recs{i}.relativePath)

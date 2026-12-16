@@ -129,7 +129,9 @@ that are already sorting keep running.
   - **Dataset**: one checkable item per scanned dataset; the checked one is
     the [active dataset](#which-dataset-does-an-action-act-on). **View
     manifest...** at the bottom opens the active dataset's manifest in the
-    [manifest viewer](ManifestViewerApp.md).
+    [manifest viewer](ManifestViewerApp.md); **View impedance...** its Intan
+    impedance file in the [impedance viewer](ImpedanceViewer.md), on its
+    probe: a sortable table, the probe colored by impedance and a histogram.
   - **Run**: Validate config, Show plan, Run pipeline (Ctrl+R), Rehearse (no
     files), Cancel, and the check item **Ask before running** (on by default:
     a run asks first, see [Validate, plan, run](#validate-plan-run)).
@@ -522,6 +524,7 @@ different PCs and clocks):
 | Intan RHX recording folder | `<recording root>/<SUBJ>/<SUBJ>_<yyMMdd>_<HHmmss>/` |
 | Open Ephys GUI session folder | `<recording root>/<SUBJ>/<SUBJ>_<yyyy-MM-dd>_<HH-mm-ss>[<appended text>]/` (holding `Record Node <id>`) |
 | TDT Synapse block | `<recording root>/<SUBJ>/<SUBJ>-<yyMMdd>-<HHmmss>/` (a tank named by the subject, holding the block's `.tsq` / `.tev`) |
+| Intan impedance file (optional) | `<recording root>/<SUBJ>/<SUBJ>_<yyMMdd>_<HHmmss>_impedance.csv`, saved by RHX beside the recording folders |
 
 An ePsych file's start time is read from the file (`Info.StartTime`), since
 ePsych names its files by the day only; a file named
@@ -542,11 +545,25 @@ patterns `{SubjectID}_{Date:yyMMdd}_{Time:HHmmss}`,
 `{SubjectID}-{Date:yyMMdd}-{Time:HHmmss}` (TDT). A Name pattern without a
 `SubjectID`, `Date` and `Time` is left out, and the log says so. A folder
 that matches none is skipped, and the log names the patterns tried. The
-folder is read by whichever reader claims it. A session is copied to
+folder is read by whichever reader claims it.
+
+Each recording takes its impedance file, if it has one: of the files named
+`*_impedance.csv` beside the recording folders, the one measured on the
+recording's day nearest its start, before or after it (RHX saves the
+impedances just before a recording, under its name, or just after it). Two
+recordings of a day with one impedance file both take it. The time is the one
+in the name, else the file's own. A file of the days searched that no
+recording takes is named in the log. View a copied impedance file with
+**Dataset → View impedance...** ([ImpedanceViewer](ImpedanceViewer.md)).
+
+A session is copied to
 `<Destination>/<SUBJ>/<recording folder name>/`: the recording folder's
 whole contents (for Open Ephys, the Record Nodes and everything under them),
-the ePsych file under its original name,
-`session_manifest.json` and `session_copy_robocopy.log`. Scanning the
+the ePsych file and the impedance file under their original names,
+`session_manifest.json` and `session_copy_robocopy.log`. The impedance file is
+checked like the recording's files, so a session copied before impedance files
+were copied is completed with it by the next copy (**If it exists**
+`resume`). [Clean up](#clean-up) keeps it when it removes the raw files. Scanning the
 destination as a project associates that ePsych file with the recording
 (`associateFolderBehavior`), so the **Behavior** column is filled without
 any behavior search folders.
@@ -615,6 +632,7 @@ never guessed at.
 | Recording time, Duration | the start time in the folder name, and the length read from the headers |
 | ePsych file, ePsych time, Trials | the behavior file, the start time in its name, and its number of trials (for a stitched row every file, joined by `+`, and the total) |
 | ePsych - recording | the time between the two starts (negative: the behavior started first, which is normal) |
+| Impedance | the recording's impedance file, copied with it (blank: none that day) |
 | Destination | the local session folder |
 | Result, Message | what Preview or the copy did with the row: `planned` (Preview), `copying`, `copied`, `already_present`, `skipped`, `failed` or `canceled` |
 | Note | why a row is unpaired or ambiguous; for a stitched row, each file's start |
@@ -5122,6 +5140,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `onScan.m`, `refreshDatasetsTable.m`, `onDatasetCellSelection.m`, `onSelectDatasets.m`, `onRefreshMetadata.m`, `onAssociateBehavior.m`, `onClearBehavior.m`, `onBrowseBehaviorDir.m`, `saveManifests.m` | Project tab (`saveManifests`: the manifests after a per-dataset edit, with an alert for one that could not be written) |
 | `selectDataset.m`, `currentDataset.m`, `populateDatasetPickers.m`, `refreshDatasetMenu.m`, `refreshDatasetPickers.m`, `datasetPicker.m`, `onDatasetStep.m`, `refreshDatasetFacts.m`, `private/datasetPickerItems.m`, `private/datasetFacts.m`, `private/datasetFileFacts.m`, `private/datasetsAfter.m`, `highlightDatasetRow.m` | the active dataset: Dataset menu, every tab's Dataset box, the highlighted table row. [The Dataset boxes](#the-dataset-boxes): a box and its **<** **>** **Next ○** buttons (`datasetPicker`, `onDatasetStep`), its items' marks and notes per tab (`datasetPickerItems`), what each dataset's files say (`datasetFileFacts`: one listing of the output folder), kept by dataset key in `DatasetFileFacts` and shared with the Project table's Sorting cell and status filter (`datasetFacts`, read again by `refreshDatasetFacts`), the wrap-around order shared with **Approve, next** (`datasetsAfter`) |
 | `onViewManifest.m`; `pipeline/ManifestViewerApp.m` | Dataset menu → View manifest... and the viewer it opens |
+| `onViewImpedance.m`; `pipeline/ImpedanceViewer.m`, `readImpedance.m`, `impedanceFiles.m` | Dataset menu → View impedance... and the viewer it opens |
 | `syncNotesPanel.m`, `onNotesEdited.m` | the Project tab's Notes panel: the active dataset's note read with `DatasetNotes` (the dataset and the text read kept in the box's `UserData`, text not saved yet saved first), an edit written with `DatasetNotes.setNote("dataset", ...)` |
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
 | `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab; the Probe info plot is the analysis app's `ProbePicker` (`analysis/ProbePicker.m`: its `Labels`, `paintGroups` colors and `crossOut`), drawn by `onProbeSelected` |

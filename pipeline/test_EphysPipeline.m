@@ -19,7 +19,9 @@ function test_EphysPipeline()
 %   options, the components and the ticks (not with Selection, LineHz, the
 %   suggestion rules, Device, MaxIterations, KeepUnconverged or a Tolerance
 %   that is the method's own); the "error: ICA" plan rows of a dataset never
-%   reviewed under Selection "manual" (none under "auto"), checkRun and
+%   reviewed under Selection "manual" (none under "auto"; none on the
+%   artifacts row, or on signals that only erase the detected periods,
+%   while the detection is placed before ICA), checkRun and
 %   prepareICAFor refusing it, the dry run's text.
 %   The CSD: while Signals.CSD is off every hash is that of a config without
 %   any CSD field (no output turns stale); on, the signals hash changes with
@@ -340,11 +342,26 @@ cfgOnA.Artifacts.Enabled = false;
 pC.Config = cfgOnA;
 TA0 = pC.plan(Steps="artifacts");
 check(TA.Status == "error: ICA" && TA0.Status == "ready", 'the artifacts row stops on it only while automatic detection is on');
+cfgOnA.Artifacts.Enabled = true;
+cfgOnA.Denoise.Order = ["Detection" "LineNoise" "ICA" "Reference"];
+pC.Config = cfgOnA;
+TAd = pC.plan(Steps="artifacts");
+check(TAd.Status == "ready" && ~isempty(d1.icaProblems()), ...
+    'Detection placed before ICA: the artifacts row goes on (it reads without ICA), the components still not chosen');
 cfgOnS = cfgOn; cfgOnS.Signals.LFP_ICA = false; cfgOnS.Signals.BlankArtifacts = false;
 pC.Config = cfgOnS;
 TS = pC.plan(Steps=icaSteps);
 check(TS.Status(TS.Step == "signals") == "ready" && all(TS.Status(TS.Step ~= "signals") == "error: ICA"), ...
     'no derived signal takes it: the signals row goes on');
+cfgOnS.Signals.BlankArtifacts = true; cfgOnS.Artifacts.Enabled = true; cfgOnS.Artifacts.ApplyToSignals = true;
+pC.Config = cfgOnS;
+TSb = pC.plan(Steps="signals");
+cfgOnS.Denoise.Order = ["Detection" "LineNoise" "ICA" "Reference"];
+pC.Config = cfgOnS;
+TSd = pC.plan(Steps="signals");
+check(TSb.Status == "error: ICA" && TSd.Status == "ready", ...
+    ['no derived signal takes it but they erase the detected periods: the signals row stops while the detection ' ...
+     'reads through ICA, and goes on with Detection placed before ICA']);
 cfgAuto = cfgOn; cfgAuto.ICA.Selection = "auto";
 pC.Config = cfgAuto;
 TC = pC.plan(Steps=icaSteps);

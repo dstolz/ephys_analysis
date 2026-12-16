@@ -7,7 +7,8 @@ classdef test_SessionPrecompute < matlab.unittest.TestCase
     %   every step computed, then ready on a second call; the envelope of the
     %   ICA components' activity built once the model is there, waiting
     %   without one and not made with ICA off; artifact detection
-    %   waiting for ICA components chosen by hand; the time limit and a stop
+    %   waiting for ICA components chosen by hand, and not waiting with
+    %   the detection placed before ICA; the time limit and a stop
     %   leaving the rest "not reached"; a folder without a recording and bad
     %   input; the table's text. hiddenJobRunsAndStops (Slow) starts a hidden
     %   MATLAB twice (about a minute each).
@@ -111,6 +112,21 @@ classdef test_SessionPrecompute < matlab.unittest.TestCase
             tc.verifySubstring(R.Message, "waits for the ICA components to be chosen");
             tc.verifyEmpty(dir(fullfile(tc.Root, "**", "*_artifacts.json")));
             tc.verifyEqual(SessionPrecompute.countText(R), "1 dataset(s): 1 computed, 1 waiting");
+        end
+
+        function detectionBeforeICADoesNotWait(tc)
+            % With "Detection" placed before ICA in Denoise.Order the
+            % detection reads without ICA: it does not wait for the
+            % components chosen by hand, and is kept.
+            folder = tc.addSession("260916_110907");
+            cfg = tc.config();
+            cfg.ICA.Selection = "manual";
+            cfg.Denoise.Order = ["Detection" "LineNoise" "ICA" "Reference"];
+            R = SessionPrecompute.run(folder, Config=cfg, Steps=["artifacts" "ica"], LogFcn=@(~) []);
+            tc.verifyEqual([R.ICA R.Artifacts], ["computed" "computed"], R.Message);
+            tc.verifyFalse(contains(R.Message, "waits for the ICA components"), R.Message);
+            tc.verifySubstring(R.Message, "components to choose in the ICA components window");
+            tc.verifyNotEmpty(dir(fullfile(tc.Root, "**", "*_artifacts.json")));
         end
 
         function timeLimitAndStopLeaveTheRest(tc)

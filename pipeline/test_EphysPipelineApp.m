@@ -3165,7 +3165,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.selectTab(app.TabProject);
 end
 
-if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed by Save or Cancel")
+if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed by Save or Cancel; Detect / Preview by the Denoise order")
     % The Spikes preview works out the ICA model before its read, as Detect / Preview does: a fit under its
     % own progress dialog, never unseen inside the read, and what a run would stop on asked again after it
     % (a choice the new fit voided). closeICADialog says a window was closed only when one was open: Save
@@ -3269,6 +3269,49 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
     sF = string(app.StatusBar.Text);
     check(kept && ~isvalid(dlg) && contains(sF, "1 fitted") && ~contains(sF, "window was closed"), ...
         'the window closed by Cancel, then Fit ticked fits another model: no window said to be closed; the object deleted');
+
+    % Detect / Preview with the components not chosen (By hand). Detection placed after ICA (the default)
+    % reads through ICA: it stops and says so. Placed before ICA it reads without ICA: it previews, and
+    % nothing of ICA is fitted or asked (the components are chosen after, on a fit without the periods).
+    if ~isempty(app.ICADialog) && isvalid(app.ICADialog); delete(app.ICADialog); end
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
+    app.saveManifests(dA);
+    if isfile(icaFile); delete(icaFile); end
+    artFile = fullfile(dA.outputFolder(), dA.Name + "_artifacts.json");
+    if isfile(artFile); delete(artFile); end                 % no kept detection: Detect / Preview reads
+    app.ICASelectionDropDown.Value = 'manual';
+    app.ArtEnableCheckBox.Value = true;
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    app.ArtView.previewed = false;
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onDetectArtifacts();
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(any(dA.denoiseSteps(Until="Detection") == "ICA") && isscalar(A) && A.Title == "Detect artifacts" ...
+        && contains(A.Message, "not chosen") && ~app.ArtView.previewed ...
+        && contains(string(app.StatusBar.Text), "need a look first"), ...
+        'Detect / Preview, Detection after ICA and the components not chosen (By hand): an alert says so, nothing previewed');
+    od = app.ArtDenoiseOrderDropDown;
+    keys = string(od.ItemsData);
+    od.Value = char(keys(find(startsWith(keys, "Detection"), 1)));
+    od.ValueChangedFcn(od, []);
+    st0 = dA.ICAState;                                        % as the new order left it: no fit replaces it
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onDetectArtifacts();
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(~any(dA.denoiseSteps(Until="Detection") == "ICA") && EphysDataset.detectsBefore(dA.ArtifactConfig, "ICA") ...
+        && isempty(A) && app.ArtView.previewed, ...
+        'Detect / Preview, Detection before ICA: previewed though the components are not chosen, no alert');
+    check(startsWith(string(app.StatusBar.Text), "Analyzed " + dA.Name) ...
+        && contains(string(app.StatusHint.Text), "Detection comes before ICA"), ...
+        '... the status line says what was found, and that the ICA fit leaves the periods out');
+    check(~isfile(icaFile) && isequaln(dA.ICAState, st0) && ~isempty(dA.icaProblems()), ...
+        '... no ICA model fitted, and the components still not chosen');
+    app.ArtView.previewed = false;
 
     % put back
     if ~isempty(app.ICADialog) && isvalid(app.ICADialog); delete(app.ICADialog); end

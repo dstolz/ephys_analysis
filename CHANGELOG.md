@@ -86,6 +86,12 @@ says how to cut a release.
 
 ### Fixed
 
+- **Detection placed before ICA no longer waits on the ICA components.** With **Detection** before **ICA** in the
+  **Denoise order** and the components not chosen yet (*By hand*), the pipeline app's **Detect / Preview** stopped
+  with *The ICA components ... are not chosen*, the plan marked the artifacts row `error: ICA`, and the precompute
+  left the detection `waiting`, though that detection reads the recording without ICA. They now go on, and nothing of
+  ICA is fitted for them: the periods are found first, and **ICA components...** then fits the model without them.
+  With ICA placed before the detection (the default), all three stop as before.
 - `removeLineNoise` let a channel holding nothing but rounding vote in the shared line frequency (`PerChannel` off),
   such as a channel ICA emptied when a removed component held it alone. The frequency, and so every channel's fit,
   then depended on that rounding: about 1 µV apart between the app's view and the derived signals with ICA before

@@ -49,10 +49,12 @@ classdef SessionPrecompute
     %                the same (EphysPipeline.cachedDetection), and a pipeline
     %                run with detection on takes it. The reference channels
     %                and the bad channels are settled first, and the ICA model
-    %                fitted when ICA is on; with ICA on and the components not
-    %                chosen yet (Selection "manual") the detection waits, as a
-    %                run would: once they are chosen, the next precompute of
-    %                the session detects.
+    %                fitted when ICA is on and placed before the detection
+    %                (Denoise.Order); there, with the components not chosen
+    %                yet (Selection "manual"), the detection waits, as a run
+    %                would: once they are chosen, the next precompute of the
+    %                session detects. With the detection placed before ICA it
+    %                reads without ICA and never waits on its components.
     %     envelope   the envelope of the recording as stored
     %                (<Name>_envelope_recording.dat, EphysTraceEnvelope), the
     %                signal of the strip under the Artifacts tab's plot and of
@@ -666,7 +668,9 @@ end
 function [st, note] = artifactsStep(pipe, d, cfg, rep)
 %artifactsStep  The automatic detection kept in <Name>_artifacts.json, unless it is current.
 note = "";
-if d.icaOn()
+% It waits on the ICA components only while it reads through ICA (placed
+% before "Detection"), as artifactIntervalsFor settles ICA only then.
+if EphysDataset.configBefore(EphysPipeline.detectionConfig(cfg), "Detection").ICA.Enabled
     p = d.icaProblems();
     if ~isempty(p)
         st = "waiting";

@@ -7,14 +7,20 @@ function onDetectArtifacts(obj)
 %   number of samples flagged per channel and the percent of the recording
 %   that would be blanked, then shows the first detected artifact in the
 %   viewer (showArtifactView). Read-only: nothing is written to disk but,
-%   with ICA denoising on, the ICA model (<Name>_ica.mat), which is worked
-%   out first under the dialog (prepareICAInDialog); the dialog says the
-%   time left. With ICA on
-%   and the dataset's components not reviewed (ICA.Selection "manual"), or
-%   any other thing a run would stop on (EphysDataset.icaProblems), it
-%   says so and previews nothing. An ICA components window left open on a
-%   model that this fit replaced (an ICA setting changed since it opened)
-%   is closed, its unsaved ticks dropped (closeICADialog, Stale=true).
+%   with ICA denoising on and placed before "Detection" in the Denoise
+%   order (the detection then reads the ICA-denoised recording), the ICA
+%   model (<Name>_ica.mat), which is worked out first under the dialog
+%   (prepareICAInDialog); the dialog says the time left. There, with the
+%   dataset's components not reviewed (ICA.Selection "manual"), or any
+%   other thing a run would stop on (EphysDataset.icaProblems), it says so
+%   and previews nothing. An ICA components window left open on a model
+%   that this fit replaced (an ICA setting changed since it opened) is
+%   closed, its unsaved ticks dropped (closeICADialog, Stale=true). With
+%   "Detection" placed before ICA the detection reads the recording as the
+%   steps before it leave it, without ICA (analyzeArtifacts): nothing of
+%   ICA is fitted or asked, so the periods can be found before the
+%   components are chosen, and the ICA fit then leaves them out
+%   (EphysDataset.prepareICA).
 %
 %   A detection kept in <Name>_artifacts.json with these very settings
 %   and its per-channel counts (a pipeline run's, or the precompute's after
@@ -39,12 +45,21 @@ end
 % Persist the current settings onto every dataset so the batch write matches.
 obj.applyArtifactConfigToProject();
 
-% ICA on and the components never reviewed (Selection "manual"): a run would
-% stop on it, and the preview would read the recording without them; said
-% before any fit.
-p = d.icaProblems();   % cheap: nothing fitted or loaded
+% Whether the detection reads through ICA: ICA on and placed before
+% "Detection" in the Denoise order (as analyzeArtifacts asks). Placed after
+% it, the detection reads without ICA, and the ICA fit leaves the periods it
+% finds out: nothing of ICA is settled or asked here.
+icaRead = any(d.denoiseSteps(Until="Detection") == "ICA");
+
+% ICA read and the components never reviewed (Selection "manual"): a run
+% would stop on it, and the preview would read the recording without them;
+% said before any fit.
+p = strings(1, 0);
+if icaRead
+    p = d.icaProblems();   % cheap: nothing fitted or loaded
+end
 if ~isempty(p)
-    uialert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Detect artifacts");
+    AppDialog.alert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Detect artifacts");
     obj.setStatus("Detect / Preview: " + d.Name + "'s ICA components need a look first.", ...
         "Open ICA components... on the Artifacts tab.");
     return
@@ -66,19 +81,21 @@ dlg = uiprogressdlg(obj.Fig, "Title", "Detecting artifacts", ...
     "Message", "Reading data...", "Value", 0, "Cancelable", "off");
 
 try
-    prepareICAInDialog(d, dlg);    % the ICA model first (it comes before the reference), its fit shown
     closedNote = "";
-    if closeICADialog(obj, Stale=true)   % a window on the model just replaced: its ticks would be saved on the old one
-        closedNote = " The ICA model was fitted again (an ICA setting changed), so the ICA components " + ...
-            "window on the old model was closed (nothing saved).";
-    end
-    p = d.icaProblems();           % with the model at hand: what a run would stop on
-    if ~isempty(p)
-        if isvalid(dlg); close(dlg); end
-        uialert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Detect artifacts");
-        obj.setStatus("Detect / Preview: " + d.Name + "'s ICA components need a look first." + closedNote, ...
-            "Open ICA components... on the Artifacts tab.");
-        return
+    if icaRead
+        prepareICAInDialog(d, dlg);    % the ICA model first (the detection reads through it), its fit shown
+        if closeICADialog(obj, Stale=true)   % a window on the model just replaced: its ticks would be saved on the old one
+            closedNote = " The ICA model was fitted again (an ICA setting changed), so the ICA components " + ...
+                "window on the old model was closed (nothing saved).";
+        end
+        p = d.icaProblems();           % with the model at hand: what a run would stop on
+        if ~isempty(p)
+            if isvalid(dlg); close(dlg); end
+            AppDialog.alert(obj.Fig, "ICA denoising: " + strjoin(p, " "), "Detect artifacts");
+            obj.setStatus("Detect / Preview: " + d.Name + "'s ICA components need a look first." + closedNote, ...
+                "Open ICA components... on the Artifacts tab.");
+            return
+        end
     end
     clock = ProgressClock();
     progress = @(i, n, name) updateProgress(dlg, clock, i, n, name);
@@ -105,7 +122,10 @@ try
     obj.ArtViewSpinner.Value = 1;
     obj.showArtifactView("artifact");
 
-    if logical(obj.ArtEnableCheckBox.Value)
+    if logical(obj.ArtEnableCheckBox.Value) && d.icaOn() && EphysDataset.detectsBefore(d.ArtifactConfig, "ICA")
+        artHint = "Detection comes before ICA: the ICA fit leaves these periods out. " + ...
+            "ICA components... fits the model on the rest; then choose the components.";
+    elseif logical(obj.ArtEnableCheckBox.Value)
         artHint = "Automatic detection is enabled; it applies on the next run.";
     else
         artHint = "Enable automatic detection above to apply it on a run.";

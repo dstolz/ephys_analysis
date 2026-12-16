@@ -241,6 +241,15 @@ the ICA components: ICA then leaves out the periods the detection finds, as
 it leaves out the ones you mark. The components are then found again each
 time you change a detection setting, and you pick them again.
 
+With **Detection** before **ICA**, work in this order:
+
+1. Press **Detect / Preview** and adjust the detection until it finds the
+   artifacts. It does not need the ICA components, so you can do this before
+   you pick them.
+2. Press **ICA components...**. ICA is fitted on the recording without the
+   periods the detection found.
+3. Pick the components and press **Save**.
+
 ## Remove shared noise with ICA
 
 Some noise reaches many channels at once: the animal moves, or the reference
@@ -391,11 +400,13 @@ made yourself: the plan says `error: ICA` until you review it.
 
 **If you run before reviewing.** With the default, *By hand (a run stops until
 reviewed)*, the plan says `error: ICA` for a recording whose components were
-never reviewed, and the run does not start. **Detect / Preview** and the
-Spikes preview stop with the same message, and Visualize draws the traces
-without ICA, saying so. **Detect / Preview** and the Spikes preview also
-stop when an ICA setting changed since you reviewed, because the new fit
-voids your choice. Review the recording, or choose *Automatically*.
+never reviewed, and the run does not start. The Spikes preview stops with the
+same message, and so does **Detect / Preview** when **Detection** comes after
+**ICA** in **Denoise order** (the default). Visualize draws the traces
+without ICA, saying so. **Detect / Preview** (in that order) and the Spikes
+preview also stop when an ICA setting changed since you reviewed, because
+the new fit voids your choice. Review the recording, or choose
+*Automatically*.
 
 On the **Signals** tab, each signal's own tab (LFP, MUA, SPIKE, CSD) has an **ICA
 denoising** box to say whether that signal takes it. Turning ICA on (even if you remove nothing), or changing a recording's
@@ -794,9 +805,16 @@ See [Lab database](database.md) for the details.
   before it was switched off, split the recording's files into two folders
   at that file.
 - **The precompute says "waiting" for artifact detection.** ICA is on and
-  its components are picked *By hand*, and nobody has picked them yet. Pick
-  them in **ICA components...** and press **Save**. The next precompute (the
-  next scheduled copy) then finds the artifacts; or press **Detect / Preview**.
+  comes before **Detection** in **Denoise order**, its components are picked
+  *By hand*, and nobody has picked them yet. Pick them in **ICA
+  components...** and press **Save**. The next precompute (the next
+  scheduled copy) then finds the artifacts; or press **Detect / Preview**.
+  With **Detection** before **ICA**, the detection does not wait.
+- **Detect / Preview says the ICA components are not chosen.** **Detection**
+  comes after **ICA** in **Denoise order**, so it looks at the recording
+  with the components taken out, and needs them picked first. Pick them, or,
+  to find the artifacts before ICA, pick an order with **Detection** before
+  **ICA**.
 - **The Artifacts tab does not show the precomputed artifacts.** The tab's
   settings differ from the config the precompute used, or the bad channels
   or reference channels were changed since. Press **Detect / Preview**. Use

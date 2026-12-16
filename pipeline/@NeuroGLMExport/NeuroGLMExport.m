@@ -1123,7 +1123,10 @@ classdef NeuroGLMExport
             %   the variances alone, as it combines the weights). S has
             %   kernels' fields: S.<covariate>.tr and .data, data NaN at the
             %   lags of a basis function whose column was removed as
-            %   constant (removeConstantCols), where the data say nothing.
+            %   constant (removeConstantCols), where the data say nothing,
+            %   and at every lag of a kernel with no column left (the
+            %   raised cosines are all 0 at the last lag, which no removed
+            %   column reaches).
             dspec = dm.dspec;
             kept = full(~dm.constCols(:)).';
             Cfull = zeros(dspec.edim);
@@ -1143,7 +1146,7 @@ classdef NeuroGLMExport
                     for s = 1:size(v, 2)
                         ii = idx((1:m) + m * (s - 1));
                         v(:, s) = sum((B * Cfull(ii, ii)) .* B, 2);
-                        v(any(B(:, ~kept(ii)) ~= 0, 2), s) = NaN;
+                        v(any(B(:, ~kept(ii)) ~= 0, 2) | ~any(kept(ii)), s) = NaN;
                     end
                 end
                 S.(covar.label).data = sqrt(max(v, 0, 'includenan'));    % an unknown SE stays NaN, not 0

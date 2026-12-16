@@ -199,6 +199,8 @@ says how to cut a release.
   were epochs but no whole sessions (or the reverse); each part now runs when its data is there.
 - The trace viewer's scale-bar label was unreadable in the dark theme (the label now has its own black text on its
   white box), and the Spacing label of the Visualize tab for AUX now reads V, not µV.
+- `NeuroGLMExport.fit`: `F.kernelSE` is NaN at every lag of an event that never came up in the trials fitted. Its last
+  lag was 0, as if the kernel were known exactly there, because neuroGLM's raised cosines are all 0 at that lag.
 
 ### Changed
 

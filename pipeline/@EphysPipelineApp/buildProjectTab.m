@@ -125,9 +125,11 @@ tb.Padding     = [0 0 0 0];
 tb.RowSpacing  = 6;
 lbl = uilabel(tb, "Text", "Datasets", "FontWeight", "bold");
 lbl.Layout.Row = 1; lbl.Layout.Column = 1;
+% The title counts the ticked datasets once a project is scanned (refreshDatasetMenu).
 tp = uipanel(tb, "Title", "Tick Datasets", "Tooltip", ...
     "The ticks choose the datasets a run, a plan and every step take (none ticked = all of them).");
 tp.Layout.Row = [1 3]; tp.Layout.Column = [2 3];
+obj.TickPanel = tp;
 tg = uigridlayout(tp, [2 2], "RowHeight", {'1x', '1x'}, "ColumnWidth", {'1x', '1x'}, ...
     "Padding", [6 4 6 4], "RowSpacing", 4, "ColumnSpacing", 6);
 obj.SelectAllButton = uibutton(tg, "Text", "All Visible", "Icon", buttonIcon("tickVisible"), ...

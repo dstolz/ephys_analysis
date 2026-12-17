@@ -1726,7 +1726,7 @@ The left column, from the top:
 | Part | Holds |
 | --- | --- |
 | **Dataset** | the active dataset: the one the tabs below show (its bad channels, its ICA components, the channels left out of its reference, its local reference), **Detect / Preview** analyzes and whose manual periods are marked |
-| **Denoise order** | the order in which every read of the recording takes out the line noise, the ICA components and the reference, and where the automatic detection reads among them (`Denoise.Order`). It lists only the steps that are on (**Remove line noise**, **Enable ICA denoising**, a common reference other than *None* or **Local reference first**, and **Detection** while **Enable automatic detection** is ticked), in every order, the default order of them first: with all four on, *Line noise → ICA → Reference → Detection* and the 23 others. With one step on it names that step, and with none it says *No denoising step is on*; it is then grayed out. A step that is off keeps its place in the order, and takes it again when you turn it on; picking another order of the steps on leaves it there. The detection reads the recording as the steps placed before it leave it, and none after it. The ICA model is fitted on the recording as the steps placed before ICA leave it, so moving a step across ICA fits a new model, and its components are picked again. With **Detection** before **ICA**, the fit leaves out the detected periods too (as it does the manual ones), so changing the detection settings also fits a new model ([Where the automatic detection reads](EphysDataset.md#where-the-automatic-detection-reads)) |
+| **Denoise order** | the order in which every read of the recording takes out the line noise, the ICA components and the reference, and where the automatic detection reads among them (`Denoise.Order`). It lists only the steps that are on (**Remove line noise**, **Enable ICA denoising**, a common reference other than *None* or **Local reference first**, and **Detection** while **Enable automatic detection** is ticked), in every order, the default order of them first: with all four on, *Line noise → ICA → Reference → Detection* and the 23 others. With one step on it names that step, and with none it says *No denoising step is on*; it is then grayed out. A step that is off keeps its place in the order, and takes it again when you turn it on; picking another order of the steps on leaves it there. The detection reads the recording as the steps placed before it leave it, and none after it; placed before a step that is on, it fills the periods it finds (and the manual ones) at its place, so the steps after it read no artifact. The ICA model is fitted on the recording as the steps placed before ICA leave it, so moving a step across ICA fits a new model, and its components are picked again. With **Detection** before **ICA**, the fit leaves out the detected periods too (as it does the manual ones), and ICA takes its components out of the recording with those periods filled, so the components' time courses show no artifact there; changing the detection settings also fits a new model ([Where the automatic detection reads](EphysDataset.md#where-the-automatic-detection-reads)) |
 | **Bad channels**, **Line noise**, **ICA**, **Reference**, **Detection** | the settings, one tab each, in the order a read of the recording applies them: the **Line noise**, **ICA**, **Reference** and **Detection** tabs follow the **Denoise order** and move when it changes. **Detection** is shown when the app opens |
 | **Detect / Preview** and the line under it | the preview of the active dataset with the settings of all five tabs (below) |
 | **Rerun current**, **Rerun ticked** | do the denoising again with those settings, for the active dataset or every ticked one (Project tab), one after another under a progress dialog with **Cancel**. With automatic detection on, the recording is read again, whatever detection was kept, and the new one takes its place (in `<Name>_artifacts.json` while **Cache intervals** is ticked, and in the manifest). With ICA on, the model is fitted if its settings, channels, recording or the steps before it changed, else read back with the components chosen (**Fit again**, in the ICA components window, forces a new fit). Both go in the **Denoise order**; a dataset whose ICA components are not ready, with ICA before **Detection**, is not detected, and an alert names it. Line noise removal and the references keep nothing to work out: every read applies them. No signal, sorting `.bin` or spike file is written |
@@ -2006,6 +2006,19 @@ line says why. The ICA views, the heatmap and **Measure** take the filter
 drawn too, and so does the time course in the
 [ICA components window](#ica-components) while it is open.
 
+**Artifact periods as detected.** With **Detection** placed before a step
+that is on in the **Denoise order**, every read after Detection's place
+has the artifact periods filled: each period is a straight line on every
+channel, so ICA and the references never see the artifacts
+([Where the automatic detection reads](EphysDataset.md#where-the-automatic-detection-reads)).
+The plot draws the rows inside those periods as the detection reads them
+instead (the steps before Detection, then the plot's filter), so the
+artifacts stay in view to review; the rest is drawn as every step reads
+it, and the subtitle adds *artifact periods as detected (the steps after
+Detection read them filled)*. The periods are the detection kept for the
+settings in force (**Detect / Preview**, the precompute or a run) and the
+manual ones; the plot never detects to draw them.
+
 **ICA and the heatmap.** A row of controls above the plot, under the
 **Channels** / **Shanks** row, holds **ICA**, **Follow component**, **Heatmap**
 and **Traces on top**. **ICA** is on while ICA denoising is enabled and the
@@ -2157,7 +2170,10 @@ active dataset changes to one on the same probe file, the checkbox keeps its
 value and the **Shanks** buttons their selection (with the same shanks). A
 different probe (another dataset's, one assigned to the dataset, or, for a
 dataset without one, a change of the default probe: an edit, or an opened
-config) resets the checkbox to its default and shows every shank again.
+config) resets the checkbox to its default, and its **Shanks** buttons show
+every shank but those last hidden on that probe. The shanks hidden are
+remembered for each probe, by the probe file's name, across sessions (the
+`HiddenShanks` [preference](#preferences)), apart from the Visualize tab's.
 
 **Scaling and stepping.** The plot's x axis is recording time (s). Keep the
 pointer over the plot (**?** lists these too). The keys and the wheel do
@@ -2482,7 +2498,10 @@ components: <dataset name>*.
   through the list), with its standard error as a band and a dashed line at the
   onset. Its title is *Component 3: average around 12 artifact onset(s)*, or
   *... around 50 of 213 artifact onsets*. A component that jumps at the onset
-  carries the artifacts; a flat one does not. With no periods yet the panel
+  carries the artifacts; a flat one does not. With **Detection** before
+  **ICA** in the **Denoise order**, ICA reads the periods filled, so the time
+  course and the average are flat inside them: what ICA takes out there is
+  nothing, and the artifacts are left to the run's own erasure. With no periods yet the panel
   says *No artifact periods yet: press Detect / Preview on the Artifacts tab,
   or mark manual periods there.* The power spectrum keeps showing the
   stretch's.
@@ -4236,7 +4255,10 @@ preference), all but the dataset, **Start**, **Spacing**, the event
 **Lines**, the **Shanks** and **Order channels by probe layout**. Those two
 follow the probe, as on the Artifacts plot: another dataset on the same probe
 file keeps the shanks hidden and the order chosen; a dataset on another probe
-starts with every shank shown, in probe order.
+starts in probe order, with every shank shown but those last hidden on that
+probe. The shanks hidden are remembered for each probe, by the probe file's
+name, across sessions (the `HiddenShanks` [preference](#preferences)), apart
+from the Artifacts plot's.
 
 **ICA denoising.** With ICA on, the *Recording* drawn *As the pipeline* has the
 dataset's chosen components taken out of every window at ICA's place in the
@@ -5110,6 +5132,7 @@ of a config lives here:
 | `TrialsLabelParams` | the trial parameters written as trial labels in the Trials plot |
 | `VizOptions` | the Visualize tab's display settings |
 | `ArtifactViewOptions` | the Artifacts tab's viewer options: Context, Channels, Scale (and Lanes when Manual), Clip to lanes, Color by shank, Filter (and its High-pass and Low-pass), Shade artifacts, ICA, Follow component, Heatmap, Traces on top, Events. The detection settings and the reference are the config's; Order by probe and the Shanks buttons follow the dataset's probe |
+| `HiddenShanks` | the shanks hidden on the Artifacts plot's and the Visualize tab's **Shanks** buttons, for each probe: `Artifacts` and `Visualize`, each a list of `probe` (the probe file's name, lower case, without its folder) and `hidden` (the shank numbers). A probe with every shank shown has no entry. Saved at each click, and applied when the row is built for that probe |
 | `ReviewShankOptions` | the Review tab's shank plot: Spikes (`spikes`), the count of spikes read (`count`), Mean ± (`mean`) and its band (`band`: `SD`, `SEM` or `none`). The Shanks buttons follow the sort's shanks |
 | `CopyOptions` | the Copy tab's subject, roots, pairing and copy options (not the dates) |
 | `SynthOptions` | the Synthetic tab's settings and its design (as `SyntheticDesign` JSON in `design`; a design saved by an older generator is not restored) |

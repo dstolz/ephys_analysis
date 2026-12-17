@@ -25,7 +25,10 @@ function onDetectArtifacts(obj)
 %   What it finds is kept in the app's store (keepArtDetection): with
 %   Detection placed before ICA, the ICA fit that follows (ICA
 %   components..., Fit ticked, the plot's) leaves these periods out
-%   without detecting again (prepareICAInDialog).
+%   without detecting again (prepareICAInDialog). The dataset holds it too
+%   (EphysDataset.holdDetection): with Detection placed before a step that
+%   acts, its reads fill these periods there, so ICA, its fit and the
+%   references read no artifact (EphysDataset.fillPeriods).
 %
 %   A detection kept in <Name>_artifacts.json with these very settings
 %   and its per-channel counts (a pipeline run's, or the precompute's after
@@ -129,7 +132,7 @@ try
     obj.showArtifactView("artifact");
 
     if logical(obj.ArtEnableCheckBox.Value) && d.icaOn() && EphysDataset.detectsBefore(d.ArtifactConfig, "ICA")
-        artHint = "Detection comes before ICA: the ICA fit leaves these periods out. " + ...
+        artHint = "Detection comes before ICA: ICA and its fit read these periods filled. " + ...
             "ICA components... fits the model on the rest; then choose the components.";
     elseif logical(obj.ArtEnableCheckBox.Value)
         artHint = "Automatic detection is enabled; it applies on the next run.";

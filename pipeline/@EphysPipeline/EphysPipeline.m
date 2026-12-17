@@ -145,7 +145,7 @@ classdef EphysPipeline < handle
         ScriptMarker = "Saved by EphysPipeline"
         % The schema of the artifact cache <Name>_artifacts.json
         % (artifactIntervalsFor), part of its fingerprint.
-        ArtifactsSchema = "ephys-artifacts/3"
+        ArtifactsSchema = EphysDataset.DetectionSchema   % "ephys-artifacts/3"
     end
 
     properties (Access = private)
@@ -987,6 +987,11 @@ classdef EphysPipeline < handle
             %   EphysDataset.analyzeArtifacts returns it (per channel; its
             %   intervals the automatic ones, before the bounds moved by hand
             %   and the manual periods) when SOURCE is "computed"; else [].
+            %
+            %   D holds the detection it gives (EphysDataset.holdDetection),
+            %   so while the detection is placed before a step that acts,
+            %   the reads that fill its periods there take it without
+            %   detecting again (EphysDataset.fillPeriods).
             arguments
                 obj (1,1) EphysPipeline
                 d (1,1) EphysDataset
@@ -1100,6 +1105,7 @@ classdef EphysPipeline < handle
                 d.writeManifest();   % its artifacts and processing blocks now hold this detection
             end
             obj.Detections(key) = auto;
+            d.holdDetection(auto);   % for the reads that fill the periods at Detection's place (EphysDataset.fillPeriods)
             [adj, moved] = d.adjustArtifacts(auto);
             iv = EphysDataset.mergeIntervals([d.ManualArtifacts; adj]);
             movedNote = "";
@@ -1395,39 +1401,10 @@ classdef EphysPipeline < handle
             %   does not read them. A detection that reads the same steps
             %   has the same fingerprint wherever it is placed, and in the
             %   default order (Detection last) the fingerprint is the one it
-            %   always was.
-            acfg = EphysDataset.configBefore(acfg, "Detection");
-            det = rmfield(acfg, intersect(fieldnames(acfg), {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA', 'LineNoise', 'DenoiseOrder'}));
-            if ~acfg.LocalReference   % only while on, so the fingerprints without it stay as they were
-                det = rmfield(det, 'LocalReference');
-            end
-            referenced = string(acfg.Reference) ~= "none";   % a common reference: its channels must be settled
-            refCh = [];
-            if referenced
-                refCh = d.referenceChannels();
-            end
-            s = struct('schema', EphysPipeline.ArtifactsSchema, 'config', det, ...
-                'reference', refCh, 'exclude', d.excludedChannels(), 'files', cellstr(d.Files(:).'), ...
-                'nSamples', d.NumSamples);   % one element per file, as it always was
-            if acfg.LocalReference   % wrapped only then, so the fingerprints without it stay as they were
-                s = struct('fingerprint', {s}, 'local', {EphysDataset.localReferenceRecord(d.LocalReferenceMap)});
-            end
-            if acfg.ICA.Enabled && ~isempty(d.ICARemove)   % likewise: only while components are taken out
-                ica = struct('model', d.ICAModelKey, 'remove', d.ICARemove);
-                taper = d.icaTaperKey(acfg.ICA);
-                if ~isempty(taper)   % likewise: only while the removal is tapered (ICA.TaperUm)
-                    ica.taper = taper;
-                end
-                s = struct('fingerprint', {s}, 'ica', {ica});
-            end
-            if isequal(acfg.LineNoise.Enabled, true)   % likewise: only while every read removes the line noise
-                s = struct('fingerprint', {s}, 'lineNoise', {rmfield(acfg.LineNoise, 'Enabled')});
-            end
-            order = EphysDataset.denoiseOrderKey(acfg);
-            if order ~= ""   % likewise: only while the steps that act are not in their default order
-                s = struct('fingerprint', {s}, 'order', order);
-            end
-            fp = string(jsonencode(s));
+            %   always was. It is D's own (EphysDataset.detectionFingerprint),
+            %   which a dataset holds its detection under for the reads that
+            %   fill at Detection's place (EphysDataset.fillPeriods).
+            [fp, referenced] = d.detectionFingerprint(acfg);
         end
 
         function [ok, match, iv, summary] = cachedDetection(cfg, d, opts)

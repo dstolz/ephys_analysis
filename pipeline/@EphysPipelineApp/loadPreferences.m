@@ -7,7 +7,9 @@ function loadPreferences(obj)
 %   (TableSorts: Project, Trials, Review units, Clean up and the
 %   Artifacts tab's per-channel Selection table), the Artifacts tab's viewer options
 %   (context, channels, scale, lanes, clip to lanes, color by shank, shading), the Review
-%   tab's shank-plot options (Spikes, count, Mean, band), the Trials-table parameter columns and
+%   tab's shank-plot options (Spikes, count, Mean, band), the shanks hidden
+%   on the Artifacts plot's and the Visualize tab's Shanks rows, by probe
+%   (HiddenShanks; shankMemory), the Trials-table parameter columns and
 %   column order, the Trials-plot label parameters, the Visualize
 %   display options, the Copy tab settings (subject, roots and their recent
 %   lists, pairing and copy options, the Precompute panel; not the dates), the Synthetic tab's settings and
@@ -62,6 +64,9 @@ if AppPrefs.ispref(g, 'TableSorts')   % before the last config fills the tables
             if TableSort.isSorted(s); obj.TableSorts.(f) = s; end
         end
     end
+end
+if AppPrefs.ispref(g, 'HiddenShanks')   % before the last config lays out its probes
+    obj.HiddenShanks = hiddenShanksPref(obj.HiddenShanks, AppPrefs.getpref(g, 'HiddenShanks'));
 end
 if AppPrefs.ispref(g, 'TrialsParamColumns')
     obj.TrialsParamColumns = reshape(string(AppPrefs.getpref(g, 'TrialsParamColumns')), 1, []);
@@ -243,6 +248,20 @@ if ~opened
     cfg = EphysPipelineConfig();
     cfg.Sorting.PythonExe = obj.defaultPythonExe();
     obj.applyConfig(cfg, MarkSaved=true);
+end
+end
+
+
+function H = hiddenShanksPref(H, v)
+%hiddenShanksPref  The saved HiddenShanks (shankMemory) over H, each plot's entries that read.
+if ~isstruct(v) || ~isscalar(v); return; end
+for row = string(fieldnames(H)).'
+    if ~isfield(v, row) || ~isstruct(v.(row)) || ~all(isfield(v.(row), {'probe', 'hidden'})); continue; end
+    for e = reshape(v.(row), 1, [])
+        if (ischar(e.probe) || isStringScalar(e.probe)) && isnumeric(e.hidden) && ~isempty(e.hidden)
+            H.(row)(end + 1) = struct('probe', char(e.probe), 'hidden', reshape(double(e.hidden), 1, []));
+        end
+    end
 end
 end
 

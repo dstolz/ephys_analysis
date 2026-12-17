@@ -120,7 +120,12 @@ function info = toBin(obj, opts)
 %   common reference was taken over, see applyReference; while
 %   ArtifactConfig.ICA is on, ica: the ICA projection
 %   taken out of the recording first, icaRecord). The ICA components must
-%   be chosen first (EphysDataset:ICA:Problems, icaProblems).
+%   be chosen first (EphysDataset:ICA:Problems, icaProblems). While the
+%   automatic detection is placed before a step that acts in
+%   ArtifactConfig.DenoiseOrder, every chunk is read with the dataset's
+%   artifact periods filled at Detection's place (fillPeriods, found once
+%   before the first chunk; readChunkUV's FillPeriods), whatever this call
+%   erases after.
 %   runKilosort and runSpikeInterface read the mode from
 %   the sidecar, so a sorter adds no common reference of its own to a .bin
 %   that carries one. Writing ds.BinFile, ds.Processing.bin records how the
@@ -206,6 +211,10 @@ obj.prepareReference();
 requireICA(obj, "toBin");   % before a fit: what prepareICA cannot settle (never fits)
 obj.prepareICA();
 requireICA(obj, "toBin");   % after: a model fitted again may void the choice
+% The periods the reads fill at Detection's place, while the detection is
+% placed before a step that acts (fillPeriods; none otherwise): found once,
+% before any chunk is read.
+fillIv = obj.fillPeriods();
 
 % Resolve automatic artifact-blanking config (per-call -> ds.ArtifactConfig).
 % Blanking runs when the Blank option is set OR the dataset config is enabled.
@@ -309,8 +318,8 @@ if artFill == "noise" && willBlank
     if isempty(fieldnames(nl))
         fprintf('Measuring the recording''s noise level (%s) for the artifact fill...\n', ...
             bandNote(opts, noiseBand));
-        nlArgs = [{'Files', opts.Files, 'ChannelOrder', opts.ChannelOrder, 'MaxChunks', 16}, ...
-            noiseFilterArgs(opts, noiseBand)];
+        nlArgs = [{'Files', opts.Files, 'ChannelOrder', opts.ChannelOrder, 'MaxChunks', 16, ...
+            'FillPeriods', fillIv}, noiseFilterArgs(opts, noiseBand)];
         nl = obj.noiseLevels(nlArgs{:});
     elseif ~all(isfield(nl, {'sigma', 'center'}))
         error('EphysDataset:toBin:BadNoiseLevels', ...
@@ -378,7 +387,7 @@ for i = 1:numel(plan) + double(useOverlap)
         X = zeros(0, size(fstate.raw, 2));   % the filter returns the rows held back
     else
         % [nSamples x nChan], microvolts (all channels), common-referenced
-        X = obj.readChunkUV(plan(i));
+        X = obj.readChunkUV(plan(i), FillPeriods=fillIv);
 
         if isempty(X)
             warning('EphysDataset:toBin:NoData', 'No amplifier data in %s; skipping.', plan(i).name);

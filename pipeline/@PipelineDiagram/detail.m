@@ -210,8 +210,8 @@ periods.children = readers;
 readLines = ["one file / bounded window per chunk", parallelText(cfg.Parallel)];
 readTarget = "RunParallelCheckBox,RunMaxWorkersField";
 place = detectionPlace(cfg);
-if place ~= ""   % Detection placed before a step that acts: said, as before the option otherwise
-    readLines(end+1) = place;
+if ~isempty(place)   % Detection placed before a step that acts: said, as before the option otherwise
+    readLines = [readLines, place];
     readTarget = readTarget + ",ArtDenoiseOrderDropDown";
 end
 n = step("artifacts", "Artifacts", A.Enabled, ...

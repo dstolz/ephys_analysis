@@ -989,6 +989,11 @@ classdef EphysPipelineApp < handle
         HiddenSelectedKeys (1,:) string = string.empty(1,0)   % ticked dataset keys hidden by the token filters
         DatasetsColumnOrder (1,:) string = string.empty(1,0)  % datasets-table variables in display order (a preference)
         TableSorts (1,1) struct = struct()   % each sortable table's remembered sort, a TableSort state by table id (a preference; tableSort)
+        % The shanks hidden on the Artifacts plot's and the Visualize tab's
+        % Shanks rows, by probe file name: per plot, one entry (probe, hidden)
+        % for each probe with a shank hidden (a preference; shankMemory).
+        HiddenShanks (1,1) struct = struct('Artifacts', struct('probe', {}, 'hidden', {}), ...
+            'Visualize', struct('probe', {}, 'hidden', {}))
 
         % --- config model ---
         Config EphysPipelineConfig = EphysPipelineConfig()   % working copy

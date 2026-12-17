@@ -468,6 +468,10 @@ obj.prepareReference();
 requireICA(obj, "detectSpikes");   % before a fit: what prepareICA cannot settle (never fits)
 obj.prepareICA();
 requireICA(obj, "detectSpikes");   % after: a model fitted again may void the choice
+% While the detection is placed before a step that acts, the reads fill its
+% periods at its place (fillPeriods): the detection is found here, on the
+% client, and held (HeldDetection), so no chunk, nor a pool's worker, detects.
+obj.fillPeriods();
 Fs = obj.Fs;
 if isnan(Fs) || Fs <= 0
     error('EphysDataset:detectSpikes:NoFs', ...

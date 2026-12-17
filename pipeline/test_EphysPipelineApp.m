@@ -2078,6 +2078,10 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     check(isequal(shb2, shb) && ~shb2(1).Value && shb2(2).Value && app.ArtView.layoutProbe == probe2 ...
         && ~app.ArtProbeOrderCheckBox.Value && strcmp(app.ArtProbeOrderCheckBox.Enable, 'on'), ...
         'a dataset change on the same probe keeps the shanks hidden and probe order unticked');
+    vH = AppPrefs.getpref(g, 'HiddenShanks');
+    check(isscalar(vH.Artifacts) && strcmp(vH.Artifacts.probe, 'twoshank.json') && isequal(vH.Artifacts.hidden, 1) ...
+        && isempty(vH.Visualize), ...
+        'the shank hidden is saved at once as a preference, for the probe by its file name (the Artifacts row''s own)');
     % The Visualize tab: the same Shanks row and probe order, kept on the same probe.
     app.selectTab(app.TabVisualize);   % loads the active dataset
     app.Viewer.RenderDelay = 0;
@@ -2090,6 +2094,9 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     vb(1).ValueChangedFcn(vb(1), []);
     check(isequal(app.Viewer.Channels, [3 1]) && strcmp(app.VizShankAllButton.Enable, 'on') ...
         && isequal(vb(1).FontColor, [0 0.45 0.74]), 'Visualize: shank 1 hidden, its lanes go');
+    vH = AppPrefs.getpref(g, 'HiddenShanks');
+    check(isscalar(vH.Visualize) && strcmp(vH.Visualize.probe, 'twoshank.json') && isequal(vH.Visualize.hidden, 1), ...
+        'Visualize: the shank hidden is saved as a preference too, apart from the Artifacts row''s');
     app.VizSortByProbeCheckBox.Value = false;
     app.VizSortByProbeCheckBox.ValueChangedFcn(app.VizSortByProbeCheckBox, []);
     app.onPlotVisualization();   % Reload data: the same probe
@@ -2097,8 +2104,8 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
         && isequal(app.Viewer.Channels, [1 3]), ...
         'Visualize: a reload on the same probe keeps the shank hidden and probe order unticked');
     app.VizShankAllButton.ButtonPushedFcn(app.VizShankAllButton, []);
-    check(isequal(app.Viewer.Channels, [1 2 3 4]) && strcmp(app.VizShankAllButton.Enable, 'off'), ...
-        'Visualize: All shows every shank again');
+    check(isequal(app.Viewer.Channels, [1 2 3 4]) && strcmp(app.VizShankAllButton.Enable, 'off') ...
+        && isempty(app.HiddenShanks.Visualize), 'Visualize: All shows every shank again, and the probe has nothing hidden to remember');
     app.selectTab(app.TabProject);
     dA.ProbeFile = "";
     app.applyArtifactsSection(art0);
@@ -2108,9 +2115,14 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
         'without the probe again the probe controls go back off');
     app.ProbeDefaultField.Value = char(probe2);
     app.onConfigChanged();
-    check(app.ArtProbeOrderCheckBox.Value && isequal([app.ArtViewShankButtons.UserData], [1 2]) ...
-        && all([app.ArtViewShankButtons.Value]), ...
-        'a dataset without a probe of its own is laid out on the default probe (as the pipeline uses it), every shank shown');
+    shb3 = app.ArtViewShankButtons;
+    check(app.ArtProbeOrderCheckBox.Value && isequal([shb3.UserData], [1 2]) ...
+        && isequal([shb3.Value], [false true]), ...
+        sprintf(['a dataset without a probe of its own is laid out on the default probe (as the pipeline uses it); ' ...
+        'its Shanks row, built again, hides the shank last hidden on that probe (shanks %s, shown %s, remembered %s)'], ...
+        mat2str([shb3.UserData]), mat2str([shb3.Value]), mat2str([app.HiddenShanks.Artifacts.hidden])));
+    app.ArtViewShankAllButton.ButtonPushedFcn(app.ArtViewShankAllButton, []);
+    check(all([shb3.Value]) && isempty(app.HiddenShanks.Artifacts), 'All: every shank shown, nothing to remember');
     app.ProbeDefaultField.Value = '';
     app.onConfigChanged();
     check(~app.ArtProbeOrderCheckBox.Value && isempty(app.ArtViewShankButtons), ...
@@ -5908,7 +5920,14 @@ if S.sec("5", "save and reopen")
     app.ArtViewHighpassField.Value = 2;
     app.ArtViewLowpassField.Value = 400;
     app.TableSorts.Trials = struct('column', "Onset", 'direction', "descend");
+    hidden0 = app.HiddenShanks;
+    app.HiddenShanks.Artifacts = struct('probe', {'a4x16.json', 'other.json'}, 'hidden', {[2 4], 1});
+    app.HiddenShanks.Visualize = struct('probe', 'a4x16.json', 'hidden', 3);
+    hiddenSaved = app.HiddenShanks;
     app.savePreferences();
+    vH = AppPrefs.getpref(g, 'HiddenShanks');
+    vH.Visualize(2) = struct('probe', 7, 'hidden', 2);   % not a probe name: skipped
+    AppPrefs.setpref(g, 'HiddenShanks', vH);
     app.ArtViewFilterDropDown.Value = 'detected';   % this window goes on as detected
     app.ArtViewHighpassField.Value = 0;
     app.ArtViewLowpassField.Value = 0;
@@ -5940,7 +5959,11 @@ if S.sec("5", "save and reopen")
         'the detection settings come back with the config');
     check(isequal(app2.tableSort("Trials"), struct('column', "Onset", 'direction', "descend")), ...
         'a table''s sort is recalled by a new window');
+    check(isequal(app2.HiddenShanks, hiddenSaved), ...
+        'the shanks hidden on the Artifacts and Visualize Shanks rows, by probe, are recalled by a new window (an entry that does not read is skipped)');
     clear app2Cleanup
+    app.HiddenShanks = hidden0;
+    AppPrefs.setpref(g, 'HiddenShanks', hidden0);
     app.clearTableSort("Trials");
     app.ArtViewContextField.Value = 0; app.ArtViewChannelsField.Value = 8; app.ArtViewShankColorCheckBox.Value = true;
     app.ArtViewShadeButton.Value = true; app.ArtViewScaleDropDown.Value = 'artifact'; app.ArtViewLanesField.Value = 0;

@@ -234,8 +234,8 @@ if A.Enabled
     end
     lines = "automatic detection: " + m;
     place = detectionPlace(cfg);
-    if place ~= ""   % before a denoising step that acts (Denoise.Order): said, as before the option otherwise
-        lines(end+1) = place;
+    if ~isempty(place)   % before a denoising step that acts (Denoise.Order): said, as before the option otherwise
+        lines = [lines, place];
     end
     periods = "automatic + manual";
     if A.CacheIntervals; periods(end+1) = "cached in " + dsName + "_artifacts.json"; end

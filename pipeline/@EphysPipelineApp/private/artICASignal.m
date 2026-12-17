@@ -13,6 +13,12 @@ function Y = artICASignal(d, ica, state, remove)
 %   plot's filter (ICA.acfg: the one the preview detected with, unless the
 %   plot's Filter says otherwise, artViewFilter), and drops the margin
 %   (ICA.keep). REMOVE empty (or STATE []) gives the recording without ICA.
+%   While D's reads fill the artifact periods at Detection's place (placed
+%   before a step that acts, EphysDataset.fillsAtDetection), the steps
+%   after it take them filled, and their rows are then drawn as the
+%   detection reads them (ICA.seen, showArtifactView's filledAsDetected), so
+%   the plot shows the artifacts it reviews and, around them, what ICA and
+%   the steps after it make of the filled recording.
 %
 %   See also showArtifactView, refreshArtifactICA, artICAModel, icaProjection.
 
@@ -31,4 +37,7 @@ if acfg.Filter && size(Y, 1) > 6 * acfg.FilterOrder
     Y = d.filterContinuous(Y, Type=acfg.FilterType, Cutoff=acfg.FilterCutoff, Order=acfg.FilterOrder, Fs=ica.Fs);
 end
 Y = Y(ica.keep, :);
+if isfield(ica, 'seen') && isstruct(ica.seen)   % the periods the steps after Detection read filled, drawn as detected
+    Y(ica.seen.mask, :) = ica.seen.X;
+end
 end

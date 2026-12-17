@@ -11,9 +11,14 @@ function keepArtDetection(obj, d, auto)
 %   takes them from there instead of detecting again
 %   (EphysPipeline.artifactIntervalsFor). Call it once the detection's
 %   reference channels and ICA components are settled (as after the
-%   detection). Nothing is kept when the key cannot be made.
+%   detection). Nothing is kept when the key cannot be made. D holds it
+%   too (EphysDataset.holdDetection): while the detection is placed before
+%   a step that acts, D's reads fill these periods at its place (the
+%   Artifacts plot, the ICA components window, the Visualize tab), and
+%   take them from there.
 %
 %   See also artDetectionStore, onDetectArtifacts, showCachedArtifacts.
+d.holdDetection(auto);
 try
     key = EphysPipeline.detectionKey(obj.Config, d);
 catch

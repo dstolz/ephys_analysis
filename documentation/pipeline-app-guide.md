@@ -242,8 +242,11 @@ ticked. It says what the artifact detection looks at: the recording after the
 steps before it, and without the steps after it. Last, the default, it looks
 at the cleaned recording. Put it before **ICA** when large artifacts spoil
 the ICA components: ICA then leaves out the periods the detection finds, as
-it leaves out the ones you mark. The components are then found again each
-time you change a detection setting, and you pick them again.
+it leaves out the ones you mark. Every step after **Detection** sees those
+periods as a flat line, so the components' time courses show no artifact
+there. The Artifacts plot still draws the artifacts, so you can check what
+the detection found. The components are then found again each time you
+change a detection setting, and you pick them again.
 
 With **Detection** before **ICA**, work in this order:
 
@@ -330,7 +333,8 @@ turn it on, and the components are chosen for each recording.
      to see the picked component averaged around the start of each artifact
      period. A component that jumps at the onset carries the artifacts; a flat
      one does not. It needs artifact periods: press **Detect / Preview**, or
-     mark manual periods.
+     mark manual periods. With **Detection** before **ICA**, every component
+     is flat inside the periods, since ICA sees them as a flat line.
 5. Press **Save**. The choice is kept in the recording's manifest. Do the same
    for each recording.
 
@@ -630,7 +634,7 @@ any processing.
 | look at one EEG band, such as theta, or the spike band on the Visualize tab | Visualize tab: pick the band in **Band** (*Spike* is 300-6000 Hz). It fills in **High-pass** and **Low-pass** for you. *Raw (no filter)* clears them. Only the plot changes. [More](EphysPipelineApp.md#visualize) |
 | see the digital lines (TTL inputs, such as the stimulus) on the Artifacts plot, to tell an artifact that follows a stimulus | Artifacts tab: set **Events** above the plot to *Above the traces (TTL)*, *Over the traces* or *Both*, as on the Visualize tab. **Lines** picks which lines are drawn. If it says *none*, open it and press **Read events** to read them from the recording; this can take a while, and they are kept for next time. [More](EphysPipelineApp.md#artifacts) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
-| look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. Another recording on the same probe keeps the shanks you hid |
+| look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. The shanks you hid stay hidden for every recording on that probe, also the next time you open the app |
 | keep a large artifact from covering the channels next to it | Artifacts tab (next to **Lanes**) or Visualize tab (under **Traces**): tick **Clip to lanes**. Each trace is then cut at the edges of its own lane. It is off at first, so you see the whole signal. Only the plot changes. [More](EphysPipelineApp.md#artifacts) |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |

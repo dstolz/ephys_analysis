@@ -375,6 +375,14 @@ classdef EphysDataset < handle
         % process-pool worker gets it with the dataset, so no worker fits it
         % again.
         ICAState = []
+
+        % The automatic detection the reads fill at Detection's place
+        % (fillPeriods, holdDetection): struct(fingerprint, auto), AUTO the
+        % periods as the detector found them ([k x 2] s, before the bounds
+        % moved by hand and the manual periods), held while FINGERPRINT is
+        % detectionFingerprint's. [] until a read that fills needs it. Not
+        % transient: a process-pool worker gets it with the dataset.
+        HeldDetection = []
     end
 
     properties (Access = private)
@@ -447,10 +455,18 @@ classdef EphysDataset < handle
 
         % The default ArtifactConfig.DenoiseOrder: the denoising steps, then
         % "Detection", the automatic artifact detection, which reads the
-        % recording as the steps placed before it leave it and changes no
-        % read. The order in force is a permutation of these four
-        % (checkDenoiseOrder; one of the three alone puts Detection last).
+        % recording as the steps placed before it leave it. Placed before a
+        % step that acts, it also fills the periods it finds at its place,
+        % so the steps after it read them filled (fillsAtDetection,
+        % applyDenoise); last, as by default, it changes no read. The order
+        % in force is a permutation of these four (checkDenoiseOrder; one
+        % of the three alone puts Detection last).
         DefaultDenoiseOrder = ["LineNoise" "ICA" "Reference" "Detection"]
+
+        % The schema of the automatic detection's cache
+        % <outputFolder>/<Name>_artifacts.json, part of its fingerprint
+        % (detectionFingerprint; EphysPipeline.ArtifactsSchema is this).
+        DetectionSchema = "ephys-artifacts/3"
 
         % Empty file a background Kilosort4 run leaves next to its
         % ks4_status.json once its process exits (see sortRunState).
@@ -514,6 +530,7 @@ classdef EphysDataset < handle
         result = launchSorting(obj, result, opts)
         r      = setProcessing(obj, kind, r, opts)
         [iv, detected] = artifactIntervals(obj, opts)
+        [iv, source] = fillPeriods(obj, opts)
         L      = channelLayout(obj, opts)
         [C, why] = csdColumns(obj, opts)
         [P, info] = recordedProbe(obj, P)
@@ -731,28 +748,42 @@ classdef EphysDataset < handle
             %   Until="ICA") is the recording as the ICA model is fitted on
             %   and applied to, and Until="Detection" the recording as the
             %   automatic artifact detection reads it.
+            %
+            %   While the automatic detection is placed before a step that
+            %   acts (fillsAtDetection), a denoised read that reaches
+            %   Detection's place fills the artifact periods there
+            %   (denoiseSteps gives "Detection" among its steps;
+            %   applyDenoise): FillPeriods ([k x 2] s; default NaN: the
+            %   dataset's own, fillPeriods). The chunk is then read with
+            %   the rows each period that reaches it takes its fill's levels
+            %   from (readers with random access), so a period cut by the
+            %   chunk's edge is filled as in a read of the whole recording.
+            %   A caller that streams on a process pool passes FillPeriods,
+            %   found once on the client.
             arguments
                 obj (1,1) EphysDataset
                 chunk (1,1) struct
                 opts.Reference (1,1) logical = true
                 opts.Denoise (1,:) logical {mustBeScalarOrEmpty} = logical.empty(1, 0)   % empty = Reference
                 opts.Until (1,1) string {mustBeMember(opts.Until, ["" "LineNoise" "ICA" "Reference" "Detection"])} = ""
+                opts.FillPeriods double = NaN
             end
             obj.requireReader('readChunkUV');
             steps = obj.denoiseSteps(Reference=opts.Reference, Denoise=denoiseOption(opts), Until=opts.Until);
+            fill = readFill(obj, steps, opts.FillPeriods);
             m = 0;
             if any(steps == "LineNoise")
                 m = obj.lineNoiseMargin();
             end
-            if m > 0 && isfinite(chunk.sampleOffset) && isfinite(chunk.nSamples) && chunk.nSamples > 0 ...
-                    && obj.supportsRandomAccess()
-                X = readMargined(obj, chunk.sampleOffset, chunk.nSamples, m, steps);
+            if (m > 0 || ~isempty(fill)) && isfinite(chunk.sampleOffset) && isfinite(chunk.nSamples) ...
+                    && chunk.nSamples > 0 && obj.supportsRandomAccess()
+                X = readMargined(obj, chunk.sampleOffset, chunk.nSamples, m, steps, fill);
                 return
             end
             X = obj.Reader.readChunkUV(chunk);
             first = 1;
             if isfinite(chunk.sampleOffset); first = chunk.sampleOffset + 1; end
-            X = obj.applyDenoise(X, FirstRow=first, Steps=steps);
+            X = obj.applyDenoise(X, FirstRow=first, Steps=steps, FillPeriods=fill);
         end
 
         function X = readWindowUV(obj, sampleOffset, nSamp, opts)
@@ -762,8 +793,10 @@ classdef EphysDataset < handle
             %   readChunkUV is, with the line noise's margins read around
             %   the window and dropped; Reference=false skips the
             %   reference, Denoise (default: the value of Reference) sets
-            %   the line noise and ICA on their own, and Until stops before
-            %   the step it names (readChunkUV).
+            %   the line noise and ICA on their own, Until stops before
+            %   the step it names, and FillPeriods are the periods filled
+            %   at Detection's place, read with the rows their fill takes
+            %   its levels from (readChunkUV).
             arguments
                 obj (1,1) EphysDataset
                 sampleOffset (1,1) double
@@ -771,19 +804,21 @@ classdef EphysDataset < handle
                 opts.Reference (1,1) logical = true
                 opts.Denoise (1,:) logical {mustBeScalarOrEmpty} = logical.empty(1, 0)   % empty = Reference
                 opts.Until (1,1) string {mustBeMember(opts.Until, ["" "LineNoise" "ICA" "Reference" "Detection"])} = ""
+                opts.FillPeriods double = NaN
             end
             obj.requireReader('readWindowUV');
             steps = obj.denoiseSteps(Reference=opts.Reference, Denoise=denoiseOption(opts), Until=opts.Until);
+            fill = readFill(obj, steps, opts.FillPeriods);
             m = 0;
             if any(steps == "LineNoise")
                 m = obj.lineNoiseMargin();
             end
-            if m > 0
-                X = readMargined(obj, sampleOffset, nSamp, m, steps);
+            if m > 0 || ~isempty(fill)
+                X = readMargined(obj, sampleOffset, nSamp, m, steps, fill);
                 return
             end
             X = obj.Reader.readWindowUV(sampleOffset, nSamp);
-            X = obj.applyDenoise(X, FirstRow=sampleOffset + 1, Steps=steps);
+            X = obj.applyDenoise(X, FirstRow=sampleOffset + 1, Steps=steps, FillPeriods=fill);
         end
 
         function steps = denoiseSteps(obj, opts)
@@ -795,8 +830,12 @@ classdef EphysDataset < handle
             %   ArtifactConfig.ICA.Enabled is on (applyICA settles the
             %   components; it removes nothing while none are chosen),
             %   "Reference" while ArtifactConfig.Reference is not "none" or
-            %   LocalReference is on. Never "Detection", which reads and
-            %   changes nothing. Options as readChunkUV's: Reference
+            %   LocalReference is on. "Detection" at its place only while
+            %   it fills (fillsAtDetection: the automatic detection on and
+            %   placed before a step that acts) and the read reaches it
+            %   denoised, or takes a step placed after it: applyDenoise
+            %   then fills the artifact periods there (fillPeriods). In
+            %   the default order (Detection last) never. Options as readChunkUV's: Reference
             %   (true) keeps "Reference" (false drops it, except where it
             %   comes before an "ICA" that is kept: the model is fitted on
             %   referenced data), Denoise (default: Reference)
@@ -829,6 +868,103 @@ classdef EphysDataset < handle
             on(3) = on(3) && (opts.Reference || refBeforeIca);
             act = EphysDataset.DenoiseSteps(on);
             steps = order(ismember(order, act));
+            % The fill at Detection's place: a denoised read that reaches it,
+            % or one that takes a step placed after it.
+            d = find(order == "Detection", 1);
+            if ~isempty(d) && EphysDataset.fillsAtDetection(acfg) && (denoise || any(ismember(order(d+1:end), act)))
+                steps = order(ismember(order, [act "Detection"]));
+            end
+        end
+
+        function holdDetection(obj, auto)
+            %holdDetection  Keep the automatic detection AUTO for the reads that fill at Detection's place.
+            %   ds.holdDetection(AUTO): AUTO the periods ([k x 2] s) as the
+            %   detector found them over the whole recording, before the
+            %   bounds moved by hand and the manual periods (artifactIntervals
+            %   with IncludeManual false), under the dataset's ArtifactConfig
+            %   as it stands. Held while what decides the detection
+            %   (detectionFingerprint) stays as it is now, so fillPeriods
+            %   gives them without detecting again. EphysPipeline's
+            %   artifactIntervalsFor holds each detection it makes or reads.
+            %   Nothing to hold while the reads do not fill
+            %   (fillsAtDetection).
+            if ~EphysDataset.fillsAtDetection(obj.ArtifactConfig)
+                return
+            end
+            obj.HeldDetection = struct('fingerprint', obj.detectionFingerprint(), ...
+                'auto', double(reshape(auto, [], 2)));
+        end
+
+        function [fp, referenced] = detectionFingerprint(obj, acfg)
+            %detectionFingerprint  What decides the dataset's automatic artifact detection, as JSON text.
+            %   [FP, REFERENCED] = ds.detectionFingerprint(ACFG), ACFG an
+            %   ArtifactConfig (default: the dataset's, with Enabled on):
+            %   the cache schema (DetectionSchema), the detector settings
+            %   (CommonModeUnreferenced and CommonModeThreshold too; not the
+            %   fill fields: they say how the periods are erased, not which
+            %   they are), the channels the common reference is taken over
+            %   (detection runs on the referenced signal), the channels left
+            %   out (excludedChannels), the recording files and the sample
+            %   count, while ArtifactConfig.LocalReference is on the local
+            %   reference map (LocalReferenceMap), and while
+            %   ArtifactConfig.ICA.Enabled is on and components are taken
+            %   out (ICARemove) the model's key and those components, and the
+            %   taper while ICA.TaperUm is above 0 (icaTaperKey; the other
+            %   ICA options only decide the model, whose key holds them;
+            %   with ICA off, or nothing taken out, the reads and so the
+            %   fingerprint are what they were without it), while
+            %   ArtifactConfig.LineNoise.Enabled is on its options, and while
+            %   the steps that act are not in their default order that order
+            %   (denoiseOrderKey; each absent otherwise, for the same reason).
+            %   REFERENCED is true when ACFG has a common reference. Nothing
+            %   is read or written: the reference channels and the ICA
+            %   components are the dataset's as they stand, so a run
+            %   settles them first (prepareReference, prepareICA).
+            %
+            %   All of it as the detection reads the recording: ACFG with
+            %   the steps placed after "Detection" in its DenoiseOrder
+            %   turned off (configBefore), since the detection does not read
+            %   them. A detection that reads the same steps has the same
+            %   fingerprint wherever it is placed, and in the default order
+            %   (Detection last) the fingerprint is the one it always was.
+            %   EphysPipeline.artifactFingerprint is this; the cache
+            %   <Name>_artifacts.json is used while its fingerprint is FP.
+            if nargin < 2
+                acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
+                acfg.Enabled = true;   % a detection is made, and kept, with it on
+            end
+            acfg = EphysDataset.configBefore(acfg, "Detection");
+            det = rmfield(acfg, intersect(fieldnames(acfg), {'Fill', 'NoiseBandHz', 'NoiseSeed', 'ICA', 'LineNoise', 'DenoiseOrder'}));
+            if ~acfg.LocalReference   % only while on, so the fingerprints without it stay as they were
+                det = rmfield(det, 'LocalReference');
+            end
+            referenced = string(acfg.Reference) ~= "none";   % a common reference: its channels must be settled
+            refCh = [];
+            if referenced
+                refCh = obj.referenceChannels();
+            end
+            s = struct('schema', EphysDataset.DetectionSchema, 'config', det, ...
+                'reference', refCh, 'exclude', obj.excludedChannels(), 'files', cellstr(obj.Files(:).'), ...
+                'nSamples', obj.NumSamples);   % one element per file, as it always was
+            if acfg.LocalReference   % wrapped only then, so the fingerprints without it stay as they were
+                s = struct('fingerprint', {s}, 'local', {EphysDataset.localReferenceRecord(obj.LocalReferenceMap)});
+            end
+            if acfg.ICA.Enabled && ~isempty(obj.ICARemove)   % likewise: only while components are taken out
+                ica = struct('model', obj.ICAModelKey, 'remove', obj.ICARemove);
+                taper = obj.icaTaperKey(acfg.ICA);
+                if ~isempty(taper)   % likewise: only while the removal is tapered (ICA.TaperUm)
+                    ica.taper = taper;
+                end
+                s = struct('fingerprint', {s}, 'ica', {ica});
+            end
+            if isequal(acfg.LineNoise.Enabled, true)   % likewise: only while every read removes the line noise
+                s = struct('fingerprint', {s}, 'lineNoise', {rmfield(acfg.LineNoise, 'Enabled')});
+            end
+            order = EphysDataset.denoiseOrderKey(acfg);
+            if order ~= ""   % likewise: only while the steps that act are not in their default order
+                s = struct('fingerprint', {s}, 'order', order);
+            end
+            fp = string(jsonencode(s));
         end
 
         function tf = lineNoiseOn(obj)
@@ -2341,24 +2477,42 @@ classdef EphysDataset < handle
             %   is on (the automatic detection runs) and "Detection" is
             %   placed before STEP ("LineNoise", "ICA" or "Reference") in
             %   ACFG.DenoiseOrder. ICA's fit then leaves the detected
-            %   periods out, as it leaves the manual ones (prepareICA).
+            %   periods out, as it leaves the manual ones, and reads them
+            %   filled (prepareICA, fillsAtDetection).
             acfg = EphysDataset.normalizeArtifactConfig(acfg);
             order = EphysDataset.checkDenoiseOrder(acfg.DenoiseOrder);
             tf = isequal(logical(acfg.Enabled), true) && find(order == "Detection") < find(order == step);
         end
 
+        function tf = fillsAtDetection(acfg)
+            %fillsAtDetection  Whether the reads fill the artifact periods at Detection's place.
+            %   TF = EphysDataset.fillsAtDetection(ACFG): the automatic
+            %   detection is on (ACFG.Enabled) and placed before a
+            %   denoising step that acts (detectionOrderKey is not ""). A
+            %   denoised read that reaches Detection's place then fills the
+            %   periods there (denoiseSteps, applyDenoise: the detected ones,
+            %   with the bounds moved by hand, and the manual ones,
+            %   fillPeriods), so the steps placed after it (ICA, its fit, the
+            %   references, the line noise) read no artifact. False in the
+            %   default order (Detection last), where no read changes.
+            tf = EphysDataset.detectionOrderKey(acfg) ~= "";
+        end
+
         function k = detectionOrderKey(acfg)
-            %detectionOrderKey  Where the automatic detection reads, when it is not after every step that acts; "" otherwise.
+            %detectionOrderKey  Where the automatic detection reads and fills, when it is not after every step that acts; "" otherwise.
             %   K = EphysDataset.detectionOrderKey(ACFG): "" while the
             %   automatic detection is off (ACFG.Enabled) or placed after
             %   every denoising step that acts (LineNoise.Enabled,
             %   ICA.Enabled, a Reference not "none" or LocalReference), as
-            %   it always read; otherwise those steps and "Detection" in
-            %   their order joined by ">" ("LineNoise>Detection>ICA", ...).
-            %   The hashes of the outputs that erase the detected periods
-            %   hold it only when it is not "" (EphysPipeline.configHash),
-            %   so a detection that reads as it always did turns nothing
-            %   stale.
+            %   it always read; otherwise those steps and the detection in
+            %   their order joined by ">", the detection named
+            %   "Detection+fill" since it fills its periods there for the
+            %   steps after it (fillsAtDetection): "LineNoise>Detection+fill>ICA",
+            %   ... The hashes of the outputs that erase the detected periods
+            %   hold it only when it is not "" (EphysPipeline.configHash,
+            %   the .bin's fingerprint), so a detection that reads as it
+            %   always did turns nothing stale, and the outputs made while a
+            %   detection placed before a step did not fill are stale.
             acfg = EphysDataset.normalizeArtifactConfig(acfg);
             order = EphysDataset.checkDenoiseOrder(acfg.DenoiseOrder);
             k = "";
@@ -2369,6 +2523,7 @@ classdef EphysDataset < handle
                 string(acfg.Reference) ~= "none" || isequal(acfg.LocalReference, true)];
             eff = order(ismember(order, [EphysDataset.DenoiseSteps(on) "Detection"]));
             if eff(end) ~= "Detection"
+                eff(eff == "Detection") = "Detection+fill";
                 k = strjoin(eff, ">");
             end
         end
@@ -3609,19 +3764,53 @@ s = u + "|" + b;
 end
 
 
-function X = readMargined(obj, off, n, m, steps)
+function X = readMargined(obj, off, n, m, steps, fill)
 %readMargined  Rows OFF .. OFF+N-1 (0-based) of the recording taken through
 %   STEPS (applyDenoise), read with M rows of the recording on either side
 %   (as far as it goes: the reader's window read stops at its end) so the
-%   line noise settles over them, then the margins dropped.
+%   line noise settles over them, then the margins dropped. FILL ([k x 2]
+%   s, the periods filled at Detection's place, [] for none): each period
+%   that reaches those rows is read whole, with the rows its fill takes its
+%   levels from (fillEdges) and M more around them, so it is filled as in a
+%   read of the whole recording.
+if nargin < 6; fill = zeros(0, 2); end
 N = obj.NumSamples;
-a = max(0, off - m);
-b = off + n + m;
+lo = off - m;
+hi = off + n + m;   % exclusive
+if ~isempty(fill)
+    Nr = N;
+    if ~isfinite(Nr); Nr = Inf; end
+    rows = EphysDataset.artifactSamples(fill, obj.Fs, Nr) - 1;   % 0-based [first last]
+    reach = rows(:, 2) >= lo & rows(:, 1) < hi;
+    if any(reach)
+        [w, skip] = fillEdges(obj.Fs, EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).PadMs);
+        lo = min(lo, min(rows(reach, 1)) - w - skip - m);
+        hi = max(hi, max(rows(reach, 2)) + 1 + w + skip + m);
+    end
+end
+a = max(0, lo);
+b = hi;
 if isfinite(N); b = min(b, N); end
 X = obj.Reader.readWindowUV(a, max(0, b - a));
-X = obj.applyDenoise(X, FirstRow=a + 1, Steps=steps);
+X = obj.applyDenoise(X, FirstRow=a + 1, Steps=steps, FillPeriods=fill);
 k = off - a;
 X = X(k + 1 : min(size(X, 1), k + n), :);
+end
+
+
+function fill = readFill(obj, steps, given)
+%readFill  The periods a read through STEPS fills at Detection's place: none
+%   ([]) when STEPS holds no "Detection" (denoiseSteps), else GIVEN (the
+%   read's FillPeriods) or, when that is NaN, the dataset's own (fillPeriods).
+fill = zeros(0, 2);
+if ~any(steps == "Detection")
+    return
+end
+if isequaln(given, NaN)
+    fill = obj.fillPeriods();
+else
+    fill = double(reshape(given, [], 2));
+end
 end
 
 

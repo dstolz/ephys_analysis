@@ -13,6 +13,20 @@ function X = applyDenoise(obj, X, opts)
 %                  ArtifactConfig.ICA.Enabled is on (applyICA)
 %     "Reference"  the local, then the common reference subtracted
 %                  (applyReference)
+%     "Detection"  while the automatic detection is on and placed before a
+%                  step that acts (fillsAtDetection): the artifact periods
+%                  filled, so the steps after it read no artifact. Each
+%                  period (FillPeriods: the detected ones, with the bounds
+%                  moved by hand, and the manual ones, fillPeriods) is
+%                  replaced on every channel by a straight line between the
+%                  signal's levels on either side, the 1 ms means
+%                  deriveSignals erases the periods with (bridgeRuns,
+%                  fillEdges). A period cut by X's first or last row is
+%                  held at the level of its other side: readChunkUV and
+%                  readWindowUV read the rows around it, so their reads are
+%                  those of the whole recording. In the default order,
+%                  Detection last, it is never among the steps (denoiseSteps)
+%                  and changes no read.
 %   readChunkUV and readWindowUV take every read through it, so artifact
 %   detection, the noise levels of the fill, the sorting .bin, spike
 %   detection and the app's views see the same signal; deriveSignals
@@ -35,12 +49,14 @@ function X = applyDenoise(obj, X, opts)
 %               the manual artifact periods cover.
 %     Steps     the steps to take, in their order (default
 %               denoiseSteps(): every one that acts). A step named here
-%               that does not act (ICA off, no reference) leaves X as it is,
-%               and so does "Detection" (where the automatic artifact
-%               detection reads: denoiseSteps(Until="Detection")).
+%               that does not act (ICA off, no reference) leaves X as it
+%               is; "Detection" fills the periods FillPeriods holds.
 %     ICAFcn    a function Y = ICAFcn(X) taken for the "ICA" step in place
 %               of applyICA (default []): the Artifacts plot takes out the
 %               components ticked in the ICA components window this way.
+%     FillPeriods  [k x 2] s: the periods "Detection" fills (default NaN:
+%               the dataset's own, fillPeriods, found only when "Detection"
+%               is among the steps).
 %
 %   An order that is not a permutation of DenoiseSteps (or of
 %   DefaultDenoiseOrder, with "Detection") is the error
@@ -57,6 +73,7 @@ arguments
     opts.FirstRow (1,1) double {mustBeInteger, mustBePositive} = 1
     opts.Steps = []
     opts.ICAFcn = []
+    opts.FillPeriods double = NaN
 end
 steps = opts.Steps;
 if isnumeric(steps) && isempty(steps)
@@ -79,7 +96,8 @@ for s = steps
         case "Reference"
             X = obj.applyReference(X);
         case "Detection"
-            % the automatic detection's place in the order: it changes no read
+            % the automatic detection's place in the order: its periods filled
+            X = fillDetected(obj, X, opts.FirstRow, opts.FillPeriods);
         otherwise
             error('EphysDataset:DenoiseOrder', 'Unknown denoising step "%s": use %s.', s, ...
                 strjoin("""" + EphysDataset.DefaultDenoiseOrder + """", ", "));
@@ -114,4 +132,32 @@ if ~isempty(obj.ManualArtifacts)
 end
 args = EphysDataset.lineNoiseArgs(c);
 X = removeLineNoise(X, 'Fs', obj.Fs, 'FirstRow', firstRow, 'Exclude', ex, args{:});
+end
+
+
+function X = fillDetected(obj, X, firstRow, periods)
+%fillDetected  The artifact periods PERIODS ([k x 2] s; NaN: fillPeriods)
+%   within X (recording rows FIRSTROW onwards) replaced on every channel by a
+%   line between the levels on either side (bridgeRuns, fillEdges).
+if isequaln(periods, NaN)
+    periods = obj.fillPeriods();
+end
+periods = double(reshape(periods, [], 2));
+n = size(X, 1);
+if isempty(periods) || n == 0
+    return
+end
+if isnan(obj.Fs) || isempty(obj.PerFile)
+    obj.refreshMetadata();
+end
+N = obj.NumSamples;
+if ~isfinite(N); N = firstRow - 1 + n; end
+rows = EphysDataset.artifactSamples(EphysDataset.mergeIntervals(periods), obj.Fs, N) - (firstRow - 1);
+rows = [max(1, rows(:, 1)), min(n, rows(:, 2))];
+rows = rows(rows(:, 2) >= rows(:, 1), :);
+if isempty(rows)
+    return
+end
+[w, skip] = fillEdges(obj.Fs, EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).PadMs);
+X = bridgeRuns(X, rows(:, 1), rows(:, 2), [], zeros(1, size(X, 2), 'like', X), [], w, skip);
 end

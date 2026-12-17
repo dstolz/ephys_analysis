@@ -5,9 +5,12 @@ function s = detectionPlace(cfg)
 %   noise removal while LineNoise is on, ICA while it is on, the references
 %   while a common or the local reference is set): "reads after the line
 %   noise removal, before ICA and the references", or "reads the recording
-%   as stored, before ...". S is "" when the detection reads after every
-%   step that acts: the default order, where the diagrams say nothing, as
-%   before the order took Detection.
+%   as stored, before ...", then, while the automatic detection is on, a
+%   second line, "fills the periods there for the steps after it" (the
+%   reads fill them at Detection's place, EphysDataset.fillsAtDetection).
+%   S is strings(1, 0) when the detection
+%   reads after every step that acts: the default order, where the diagrams
+%   say nothing, as before the order took Detection.
 %
 %   See also PipelineDiagram.detail, PipelineDiagram.overview,
 %   EphysDataset.detectionOrderKey.
@@ -27,11 +30,15 @@ for i = [1:k-1, k+1:numel(order)]
     end
 end
 if isempty(after)
-    s = "";
+    s = strings(1, 0);
+    return
 elseif isempty(before)
     s = "reads the recording as stored, before " + join(after, " and ");
 else
     s = "reads after " + join(before, " and ") + ", before " + join(after, " and ");
+end
+if cfg.Artifacts.Enabled   % the reads fill only the automatic detection's place
+    s = [s, "fills the periods there for the steps after it"];
 end
 end
 

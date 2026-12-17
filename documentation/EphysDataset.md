@@ -772,7 +772,10 @@ Both also take the dataset's [denoising steps](#the-order-of-the-denoising-steps
 [references](#common-reference-car--cmr), in `ArtifactConfig.DenoiseOrder`'s
 order), unless asked for the recording as stored (`Reference=false`).
 `Denoise=` keeps or drops the line noise and ICA on their own, and `Until=`
-stops before the step it names. With the line noise on they read
+stops before the step it names. With the detection placed before a step
+that acts, they fill the artifact periods at its place (`FillPeriods=`
+gives the periods, by default `fillPeriods()`), reading the rows around a
+period they cut. With the line noise on they read
 `lineNoiseMargin()` more rows on either side and drop them; a reader without
 random access reads a chunk alone, so near the chunk's ends the line noise is
 fitted on that chunk only.
@@ -830,6 +833,7 @@ through up to three denoising steps, **`Y = applyDenoise(X)`**:
 | `"LineNoise"` | `ArtifactConfig.LineNoise.Enabled` | removes mains interference ([`removeLineNoise`](#line-noise-removelinenoise), with the options in `ArtifactConfig.LineNoise`); the manual artifact periods are left out of its fits |
 | `"ICA"` | `ArtifactConfig.ICA.Enabled` | takes out the chosen [ICA components](#ica-denoising) (`applyICA`) |
 | `"Reference"` | `ArtifactConfig.Reference` is not `"none"`, or `LocalReference` is on | subtracts the [local reference](#local-reference-a-channel-per-shank-or-probe), then the [common reference](#common-reference-car--cmr) (`applyReference`) |
+| `"Detection"` | the automatic detection is on and placed before a step that acts (`fillsAtDetection`) | fills the artifact periods (`fillPeriods`), so the steps after it read no artifact ([below](#where-the-automatic-detection-reads)) |
 
 `ArtifactConfig.DenoiseOrder` sets their order, and also where the automatic
 [artifact detection](#artifact-detection-and-blanking) reads (`"Detection"`, see
@@ -841,8 +845,11 @@ denoising steps alone (`EphysDataset.DenoiseSteps`, as configs saved before
 Detection could move hold) puts `"Detection"` last. Anything else is the error
 `EphysDataset:DenoiseOrder`; **`order = EphysDataset.checkDenoiseOrder(order)`**
 checks an order and returns all four. A step that is off is skipped.
-**`steps = denoiseSteps()`** lists the denoising steps that act, in their
-order; it never holds `"Detection"`, which changes no read. The
+**`steps = denoiseSteps()`** lists the steps that act, in their
+order. It holds `"Detection"` only while the detection is on and placed
+before a step that acts: a read then fills the artifact periods there
+([below](#where-the-automatic-detection-reads)). Last, the default, it
+changes no read. The
 pipeline sets the order from its config's
 [`Denoise` section](EphysPipeline.md#sections), and the app from the
 **Denoise order** list on its [Artifacts tab](EphysPipelineApp.md#artifacts).
@@ -926,42 +933,74 @@ stay current. A derived signal made in another order says so in
 (`artifactIntervals`, `analyzeArtifacts`, the pipeline's Artifacts step)
 reads the recording: it takes the denoising steps placed before it and none
 after (`readChunkUV(..., Until="Detection")`). Last, the default, it reads
-the fully denoised signal, as it always did.
+the fully denoised signal, as it always did, and changes no read.
 
-Placed before a step, it changes what that step sees:
+**Placed before a step that acts, it fills the periods there.** Every read
+that reaches Detection's place (`readChunkUV`, `readWindowUV`, `applyDenoise`,
+the ICA fit sample) replaces each artifact period, on every channel, by a
+straight line between the signal's levels on either side (the 1 ms means
+`deriveSignals` erases the periods with), so the steps after it read no
+artifact: ICA does not spread an artifact over the channels, and the
+reference does not carry one channel's artifact to the others. The periods
+are **`[iv, source] = fillPeriods()`**: the detected ones over the whole
+recording, with the bounds moved by hand (`adjustArtifacts`), and the
+manual ones. The detection is not made on every read: `fillPeriods` takes
+the one the dataset holds for the settings in force
+(**`holdDetection(auto)`**; the pipeline calls it with each detection it
+makes or reads, and the app with each it keeps), else the one in
+`<Name>_artifacts.json`, and only then detects over the whole recording
+(`source` is `"held"`, `"cache"` or `"detected"`). Which settings decide it is
+**`[fp, referenced] = detectionFingerprint()`**, the key of the pipeline's
+cache (`EphysPipeline.artifactFingerprint` returns it). A read cut inside a
+period reads the rows around it, so a window gives what a read of the whole
+recording gives. `readChunkUV`, `readWindowUV` and `applyDenoise` take the
+periods with `FillPeriods=` instead; `toBin`, `detectSpikes` and
+`noiseLevels` find them once on the client and pass them so, so no process
+of the pool detects. A read with `Until="Detection"`, `Denoise=false` or
+`Reference=false`, and `readData`, still return the artifacts as recorded.
+The run's own erasure of the periods (the noise fill of the sorting `.bin`,
+the spikes rejected, the line in the derived signals) is unchanged.
+
+What this does to each step:
 
 - **Before ICA.** The ICA fit leaves out the detected periods, as it leaves
-  out the manual ones: `prepareICA` runs the detection first (on the
-  recording as the steps before Detection leave it) and drops the rows of
-  every period from its fit sample, so a large artifact does not take a
-  component of its own. The model's key then holds the detection's settings
-  (method, threshold, filter, the rest), so changing them fits the model
-  again, and the components chosen on the old model must be chosen again.
-  The fit's record says so (`fit.detected`, and `fit.excludedIntervals`
-  lists every period left out). `prepareICA(ArtifactPeriods=...)` takes the
-  periods (or a function that returns them) instead of detecting; the
-  pipeline passes its cached detection this way.
-- **Before the reference.** The detection reads the unreferenced signal.
-  With ICA after it too, it reads the recording as stored, so "Also test the
-  unreferenced signal" (`CommonModeUnreferenced`) has nothing more to read
-  and does nothing; with ICA before it, that test still reads the recording
-  as stored, without ICA.
+  out the manual ones: `prepareICA` finds the periods first (`fillPeriods`,
+  on the recording as the steps before Detection leave it), reads its fit
+  sample with them filled and drops their rows from it, so a large artifact
+  does not take a component of its own. Every read after ICA then takes the
+  components out of the filled recording, so the components' time courses
+  show no artifact, and the artifact ratio of the ICA components window
+  says little of the detected periods. The model's key holds the
+  detection's settings (method, threshold, filter, the rest) and the fill,
+  so changing them fits the model again, and the components chosen on the
+  old model must be chosen again. The fit's record says so (`fit.detected`,
+  and `fit.excludedIntervals` lists every period left out).
+  `prepareICA(ArtifactPeriods=...)` takes the periods (or a function that
+  returns them) instead of finding them.
+- **Before the reference.** The detection reads the unreferenced signal,
+  and the reference is taken on the filled one. With ICA after it too, it
+  reads the recording as stored, so "Also test the unreferenced signal"
+  (`CommonModeUnreferenced`) has nothing more to read and does nothing; with
+  ICA before it, that test still reads the recording as stored, without
+  ICA.
 - **Before the line noise.** The detection reads the line too. The line
-  noise's fits still leave out only the manual periods: leaving out the
-  detected ones would make every read, each plot of the app included, wait
-  for a detection over the whole recording.
+  noise is fitted and removed on the filled recording, so its fits see no
+  artifact.
 
 The cache of the detected periods (`<Name>_artifacts.json`) and the outputs'
 hashes hold the steps the detection reads, so they stay current while those
 do; in the default order they are what they were before Detection could move.
-Three static helpers say it for an `ArtifactConfig`:
+Four static helpers say it for an `ArtifactConfig`:
 **`a = EphysDataset.configBefore(acfg, step)`** is the config with the
 denoising steps at or after `step` turned off (what a read with `Until=step`
 takes); **`tf = EphysDataset.detectsBefore(acfg, step)`** is true when the
-detection is on and placed before `step`; and
+detection is on and placed before `step`;
 **`k = EphysDataset.detectionOrderKey(acfg)`** is `""` while the detection is
 off or after every step that acts, and otherwise the acting steps and
-`"Detection"` in their order (`"Detection>ICA>Reference"`).
+`"Detection+fill"` in their order (`"Detection+fill>ICA>Reference"`; outputs
+made before the reads filled named `"Detection"` and are stale); and
+**`tf = EphysDataset.fillsAtDetection(acfg)`** is true when the reads fill
+the periods (the key is not `""`).
 
 ### Line noise (removeLineNoise)
 
@@ -1329,7 +1368,10 @@ the same class.
 settles the choice of components. The streaming entry points (`toBin`,
 `artifactIntervals`, `analyzeArtifacts`, `noiseLevels`, `detectSpikes`) and
 `deriveSignals` call it before they read, so a process-pool worker gets the state
-with the dataset (`ICAState`) and never fits it again.
+with the dataset (`ICAState`) and never fits it again. With the detection
+placed before ICA, the detection the fit takes is held with the dataset
+too (`HeldDetection`, [`fillPeriods`](#where-the-automatic-detection-reads)),
+so no worker detects.
 
 - **Channels.** All channels but `excludedChannels()`: `ExcludeChannels` and the
   [bad channels](#bad-channels) in force, which are settled first. At least two
@@ -1370,8 +1412,11 @@ with the dataset (`ICAState`) and never fits it again.
   automatically detected periods are left out too while the detection is on
   and placed before ICA in the order
   ([Where the automatic detection reads](#where-the-automatic-detection-reads)):
-  the fit then runs the detection first (`artifactIntervals`), and
-  `fit.detected` is `true`. In the default order the detection reads the
+  the fit then finds them first (`fillPeriods`: the detection held or
+  cached, else a new one), reads its sample with them filled, and
+  `fit.detected` is `true`. Every read after ICA takes the components out
+  of the filled recording too, so `artifactRatio` says little of them. In
+  the default order the detection reads the
   ICA-denoised recording, so it cannot come first, and only the manual
   periods are left out.
 - **Memory.** On Windows, the rows x channels in double, four times over, are
@@ -3939,6 +3984,11 @@ noise in every read and [the order of the denoising steps](#the-order-of-the-den
   on every channel is found before the common reference and not after; the ICA
   key holds the detection's settings, and a fit leaves the detected periods out,
   only while it comes before ICA; the hashes and the cache's fingerprint
+- the periods filled at Detection's place: a read placed after it (the
+  reference, `Until="ICA"`) has none of the artifact, a window cut inside a
+  period equals the whole read, `Until="Detection"` and the read as stored
+  keep it; the manual periods are filled too; `fillPeriods` takes the
+  pipeline's cache; the default order fills nothing
 
 [`test_UnitLabels.m`](../pipeline/test_UnitLabels.m) covers unit labels:
 `parseNameTokens` formats, `nameIdentity`, class and id padding, identity

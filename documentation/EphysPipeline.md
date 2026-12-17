@@ -652,8 +652,14 @@ fingerprint is recomputed, and `artifactIntervalsFor(d, report, Refresh=true)`
 recomputes it whatever is kept. The fingerprint is one function,
 `fp = EphysPipeline.artifactFingerprint(acfg, d)`, of the dataset
 `ArtifactConfig` a config detects with (`acfg = EphysPipeline.detectionConfig(cfg)`)
-and the dataset as it stands; it reads nothing, so `artifactIntervalsFor` first
+and the dataset as it stands (it returns `d.detectionFingerprint(acfg)`, the
+same key the dataset's own reads use); it reads nothing, so `artifactIntervalsFor` first
 settles the reference's left-out channels (`EphysDataset.prepareReference`).
+Each detection `artifactIntervalsFor` makes or reads is also handed to the
+dataset (`d.holdDetection(auto)`): with **Detection** placed before a step
+that acts, the dataset's reads fill those periods at its place
+([Where the automatic detection reads](EphysDataset.md#where-the-automatic-detection-reads)),
+and take them from there without detecting again.
 `[ok, match, iv] = EphysPipeline.cachedDetection(cfg, d)` asks the cache without
 detecting, writing or changing anything: `match` is true when
 `<Name>_artifacts.json` holds a detection with the fingerprint `cfg` gives for

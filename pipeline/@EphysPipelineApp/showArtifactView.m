@@ -58,6 +58,15 @@ function showArtifactView(obj, span)
 %   filter it is drawn with (artICADialogFilter), for its time course and
 %   spectrum.
 %
+%   Detection placed before a denoising step that acts (Denoise.Order,
+%   EphysDataset.fillsAtDetection): the reads fill the artifact periods at
+%   Detection's place, so the steps after it (ICA, the references) read no
+%   artifact. The window is read so, and the rows inside those periods are
+%   then drawn as the detection reads them (filledAsDetected: the steps
+%   placed before Detection, the plot's filter), so the artifacts stay in
+%   view and red still shows what a run removes; the subtitle says so. A
+%   reader without random access draws them filled.
+%
 %   Settling the model may fit it (the model missing, or kept for other
 %   ICA settings or bad channels): never unseen. The fit runs under a
 %   progress dialog with Cancel, shown only once a fit starts (a model
@@ -167,6 +176,7 @@ if acfg.Filter
 end
 
 ica = [];
+seen = []; %#ok<NASGU> the filled periods' rows as the detection reads them (filledAsDetected), set in both reads
 try
     im = artICAModel(obj, d, true);    % a model to take components out with: read as stored (a fit shown, with Cancel)
     % a canceled fit: as stored too, without ICA (a denoised read would start the fit again, unseen)
@@ -183,20 +193,29 @@ try
         error('EphysPipelineApp:ArtifactView:Empty', 'No samples around the artifact.');
     end
     if asStored   % the window as the ICA model sees it: the steps before ICA taken (Denoise.Order), once
+        raw = X;
         X = d.applyDenoise(double(X), FirstRow=s0 + 1, Steps=d.denoiseSteps(Until="ICA"));
         ica = struct('raw', single(X), 'raw0', s0, 'keep', keep, 'Fs', Fs, 'acfg', acfg, 'before', [], 'key', "", ...
-            'remove', zeros(1, 0), 'live', false, 'reviewed', im.reviewed, 'dropped', im.dropped, 'why', im.why);
+            'remove', zeros(1, 0), 'live', false, 'reviewed', im.reviewed, 'dropped', im.dropped, 'why', im.why, ...
+            'seen', []);
+        ica.seen = filledAsDetected(d, raw, s0, keep, acfg, Fs);   % artICASignal draws the filled periods so
+        clear raw
         ica.before = single(artICASignal(d, ica, [], []));
         X = artICASignal(d, ica, im.state, im.remove);
         ica.key = artICAKey(im);
         ica.remove = im.remove;
         ica.live = im.live;
+        seen = ica.seen;
     else
         if acfg.Filter && size(X, 1) > 6 * acfg.FilterOrder
             X = d.filterContinuous(X, Type=acfg.FilterType, Cutoff=acfg.FilterCutoff, ...
                 Order=acfg.FilterOrder, Fs=Fs);
         end
         X = X(keep, :);
+        seen = filledAsDetected(d, [], s0, keep, acfg, Fs);
+        if isstruct(seen)
+            X(seen.mask, :) = seen.X;
+        end
     end
     s0 = s0 + first - 1;
 catch ME
@@ -236,6 +255,9 @@ end
 w.view = viewNote(acfg, how);
 if isempty(ica) && ~isempty(icaReviewProblems(d, obj.Config.ICA.Selection))   % ICA on, not reviewed: read without it
     w.view = w.view + ", NOT ICA denoised (components not reviewed)";
+end
+if isstruct(seen)   % the steps after Detection read these periods filled (EphysDataset.fillPeriods)
+    w.view = w.view + ", artifact periods as detected (the steps after Detection read them filled)";
 end
 w.acfg = acfg;            % the settings it was read with (measureArtifactSelection)
 w.ica = ica;              % the ICA view ([] = none: X is the recording as read)
@@ -344,4 +366,42 @@ switch string(acfg.FilterType)
     case "lowpass",  s = "low-passed at " + cut + " Hz" + how;
     otherwise,       s = "band-passed " + cut + " Hz" + how;
 end
+end
+
+
+function S = filledAsDetected(d, raw, s0, keep, acfg, Fs)
+%filledAsDetected  The rows of the window that D's reads fill at Detection's
+%   place, as the automatic detection reads them, so the plot draws the
+%   artifacts it reviews. [] while D's reads fill nothing (the detection last
+%   in the Denoise order, or off: EphysDataset.fillsAtDetection), when no
+%   period reaches the window, or when it cannot be read again (a reader
+%   without random access: the plot then draws the periods filled). Else
+%   struct(mask, X): MASK [m x 1] the kept rows (KEEP of the rows read from
+%   recording sample S0) inside the periods filled (EphysDataset.fillPeriods,
+%   held by the read just made), X their rows read through the steps placed
+%   before Detection (RAW as stored when given, else read again) and
+%   filtered as the plot is (ACFG). Everything else in the window stays as
+%   the steps after Detection leave it.
+S = [];
+if ~any(d.denoiseSteps() == "Detection")
+    return
+end
+first = find(keep, 1);
+mask = d.manualArtifactMask(nnz(keep), s0 + first - 1, Fs, d.fillPeriods(Detect=false));
+if ~any(mask)
+    return
+end
+if isempty(raw)
+    if ~d.supportsRandomAccess()
+        return
+    end
+    R = d.readWindowUV(s0, numel(keep), Until="Detection");
+else
+    R = d.applyDenoise(double(raw), FirstRow=s0 + 1, Steps=d.denoiseSteps(Until="Detection"));
+end
+if acfg.Filter && size(R, 1) > 6 * acfg.FilterOrder
+    R = d.filterContinuous(R, Type=acfg.FilterType, Cutoff=acfg.FilterCutoff, Order=acfg.FilterOrder, Fs=Fs);
+end
+R = R(keep, :);
+S = struct('mask', mask, 'X', single(R(mask, :)));
 end

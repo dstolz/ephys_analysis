@@ -54,10 +54,11 @@ function [inputs, ch, fp, groups] = icaFingerprint(obj, c, ~)
 %   one fits the model again, and the components chosen on the old one are
 %   voided. The automatic detection counts as such a step while it is on
 %   and placed before ICA (EphysDataset.detectsBefore): the fit then leaves
-%   out the periods it finds (prepareICA), so before holds it at its place
-%   in order and its detector settings (detection: what decides the periods
-%   but the steps it reads, which before holds already, and the channels,
-%   INPUTS' own). Absent while no step before ICA acts (the default order with
+%   out the periods it finds and reads them filled (prepareICA), so before
+%   holds it at its place in order, its detector settings (detection: what
+%   decides the periods but the steps it reads, which before holds already,
+%   and the channels, INPUTS' own) and fill "line" (the models fitted while
+%   the sample still carried the artifacts fit again). Absent while no step before ICA acts (the default order with
 %   the line noise off), so the models fitted before the order existed
 %   keep their keys.
 %
@@ -143,6 +144,7 @@ if any(pre == "Reference")
 end
 if detects
     b.detection = detectorSettings(obj, acfg);
+    b.fill = "line";   % the sample reads the periods filled (applyDenoise): a model fitted before that fits again
 end
 end
 

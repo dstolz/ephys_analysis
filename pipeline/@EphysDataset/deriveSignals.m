@@ -747,8 +747,7 @@ if ~isempty(artifacts)
 end
 % The line fill's edge levels are the 1 ms means beyond a guard that keeps
 % them off the artifact's skirt: 1 ms less the padding the detection added.
-fillW = max(1, round(1e-3 * origFs));
-fillSkip = max(0, fillW - round(1e-3 * origFs * EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).PadMs));
+[fillW, fillSkip] = fillEdges(origFs, EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).PadMs);
 % The rates the signals are produced at (RESAMPLE's P/Q), checked against
 % the rate actually read; the options report them from here on.
 rates = signalRates(opts, has, origFs);

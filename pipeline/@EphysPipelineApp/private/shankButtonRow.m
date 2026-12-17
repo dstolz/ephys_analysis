@@ -2,7 +2,7 @@ function [btns, allBtn] = shankButtonRow(g, shanks, onChange, opts)
 %shankButtonRow  A Shanks row in grid G: a toggle per shank of SHANKS, all on, and All.
 %   [BTNS, ALLBTN] = shankButtonRow(G, SHANKS, ONCHANGE) replaces the
 %   contents of the grid layout G with a state button per shank (its shank
-%   number as its text and in UserData), all on. A click shows or hides
+%   number as its text and in UserData), all on (but Hidden). A click shows or hides
 %   that shank; the last shank shown stays on. With two shanks or more,
 %   ALLBTN, after them, shows every shank again (styleShankRow turns it on
 %   while a shank is hidden; else ALLBTN is empty). ONCHANGE() is called
@@ -13,6 +13,9 @@ function [btns, allBtn] = shankButtonRow(g, shanks, onChange, opts)
 %     What      what a toggle shows or hides, for its tooltip
 %     EmptyText the label without shanks ("no probe")
 %     EmptyTip  its tooltip
+%     Hidden    shanks to start off instead (the row's remembered ones,
+%               shankMemory); those not in SHANKS are skipped, and when it
+%               names them all every shank starts on
 %
 %   Used by the Artifacts plot (setShankButtons), the Visualize tab
 %   (syncVizShanks) and the Review tab (syncReviewShanks), so the rows
@@ -27,6 +30,7 @@ arguments
     opts.What (1,1) string = "show or hide its channels"
     opts.EmptyText (1,1) string = "no probe"
     opts.EmptyTip (1,1) string = ""
+    opts.Hidden double = zeros(1, 0)
 end
 
 delete(g.Children);
@@ -40,8 +44,10 @@ if n == 0
     width = 60;
 else
     g.ColumnWidth = repmat({30}, 1, n);
+    on = ~ismember(shanks, opts.Hidden);
+    if ~any(on); on(:) = true; end   % one shank at least stays shown
     for k = 1:n
-        btns(k) = uibutton(g, "state", "Text", string(shanks(k)), "Value", true, ...
+        btns(k) = uibutton(g, "state", "Text", string(shanks(k)), "Value", on(k), ...
             "UserData", shanks(k), "FontSize", 13, "Tooltip", ...
             "Shank " + shanks(k) + ": " + opts.What + ". " + ...
             "Filled while shown; one shank at least stays shown.");

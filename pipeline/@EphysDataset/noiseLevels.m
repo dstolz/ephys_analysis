@@ -31,6 +31,10 @@ function nl = noiseLevels(obj, opts)
 %                    fill sits in, ICA-denoised first while ArtifactConfig.ICA
 %                    is on); false measures the recording as stored
 %                    (suggestReferenceExclude)
+%     FillPeriods    [k x 2] s  the periods the denoised reads fill at
+%                    Detection's place while the detection is placed before
+%                    a step that acts (default NaN: fillPeriods(), found
+%                    once before the chunks are read; readChunkUV)
 %     MaxChunks      (1,1) double  read at most this many chunks, spread evenly
 %                    over the recording (default Inf: every chunk)
 %     MaxChunkSamples (1,1) double  cap on samples per chunk (split formats)
@@ -61,6 +65,7 @@ arguments
     opts.UseParallel (1,1) logical = false
     opts.MaxWorkers (1,1) double = NaN
     opts.ProgressFcn = []
+    opts.FillPeriods double = NaN
 end
 
 if obj.NumFiles == 0
@@ -77,6 +82,15 @@ if opts.Reference
     obj.prepareReference();
     if icaMayApply(obj)
         obj.prepareICA();   % no fit while no read would take the model (nothing chosen, Selection "manual")
+    end
+end
+% The periods the denoised reads fill at Detection's place (fillPeriods; none
+% while the detection is last), found once on the client so no worker detects.
+fill = zeros(0, 2);
+if opts.Reference
+    fill = opts.FillPeriods;
+    if isequaln(fill, NaN)
+        fill = obj.fillPeriods();
     end
 end
 
@@ -100,7 +114,7 @@ if opts.UseParallel && nChunks > 1
     [pool, nWorkers] = parallelChunkPool(plan, obj.NumChannels, opts.MaxWorkers, 5 + icaCopies(obj) * opts.Reference, "noiseLevels");
 end
 reference = opts.Reference;
-R = mapChunks(@(i) noiseChunk(obj, plan(i), chanOrder, filt, Fs, reference), ...
+R = mapChunks(@(i) noiseChunk(obj, plan(i), chanOrder, filt, Fs, reference, fill), ...
     reshape(string({plan.name}), 1, []), Pool=pool, NumWorkers=nWorkers, ...
     ProgressFcn=opts.ProgressFcn);
 

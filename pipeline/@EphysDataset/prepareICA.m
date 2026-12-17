@@ -56,10 +56,16 @@ function st = prepareICA(obj, opts)
 %   measure. While the automatic detection is on and placed before ICA in
 %   DenoiseOrder (detectsBefore(ArtifactConfig, "ICA")), the periods it
 %   finds are left out too, with their bounds moved by hand
-%   (ArtifactPeriods: by default artifactIntervals(), which detects on the
-%   recording as the steps before "Detection" leave it, so before ICA); in
-%   the default order the detection reads the denoised recording, after
-%   ICA, and only the manual periods are left out. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
+%   (ArtifactPeriods: by default fillPeriods(), the detection the dataset
+%   holds or its cache, else one made on the recording as the steps before
+%   "Detection" leave it, so before ICA); and the sample takes them filled
+%   at Detection's place among its steps, before its filter (applyDenoise:
+%   a line between the levels on either side, on every channel), as every
+%   read the model is applied to does, so no artifact, nor its filter's
+%   ringing, reaches the fit. Their rows then hold that line, and the
+%   artifactRatio measure (icaFit) says about nothing of them. In the
+%   default order the detection reads the denoised recording, after ICA,
+%   and only the manual periods are left out. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
 %   threshold (NaN = the method's own); a fit that does not reach it is
 %   the error icaFit:NotConverged. ICA.MaxIterations is icaFit's
 %   MaxIterations, the most iterations the fit may take before it is that
@@ -174,8 +180,9 @@ function st = prepareICA(obj, opts)
 %                   matrix of [tStart tEnd) seconds, the manual periods
 %                   merged with the detected ones (artifactIntervals'
 %                   output), or a function that returns one, called only
-%                   when a model is fitted ([] default: artifactIntervals(),
-%                   which detects over the whole recording).
+%                   when a model is fitted ([] default: fillPeriods(), the
+%                   detection held or cached, else one over the whole
+%                   recording). The sample is read with them filled.
 %                   EphysPipeline.prepareICAFor passes its cached detection
 %                   (artifactIntervalsFor). Not used otherwise: the fit
 %                   then leaves out the manual periods alone.
@@ -326,7 +333,7 @@ else
                 '%s returned %d x %d for rows %d-%d (expected %d x %d).', obj.Name, ...
                 size(R, 1), size(R, 2), r0 + 1, r1, r1 - r0, nCh);
         end
-        R = obj.applyDenoise(double(R), FirstRow=r0 + 1, Steps=pre);   % over all channels: the reference takes them
+        R = obj.applyDenoise(double(R), FirstRow=r0 + 1, Steps=pre, FillPeriods=periods);   % over all channels: the reference takes them; the periods filled at Detection's place
         R = R(:, ch);
         if fType ~= ""
             R = obj.filterContinuous(R, Type=fType, Cutoff=fCut, Fs=Fs);
@@ -630,8 +637,9 @@ function [iv, detected] = fitPeriods(obj, acfg, given, progress)
 %   merged with the detected ones (bounds moved by hand included) while the
 %   automatic detection is placed before ICA (EphysDataset.detectsBefore).
 %   GIVEN is prepareICA's ArtifactPeriods: those periods, a function that
-%   gives them, or [] for artifactIntervals() (PROGRESS hears its chunks).
-%   DETECTED is whether the detected periods are among them.
+%   gives them, or [] for fillPeriods() (the detection held or cached, else
+%   one made here: PROGRESS hears its chunks). DETECTED is whether the
+%   detected periods are among them.
 iv = obj.ManualArtifacts;
 if isempty(iv); iv = zeros(0, 2); end
 detected = EphysDataset.detectsBefore(acfg, "ICA");
@@ -641,7 +649,7 @@ end
 if isa(given, 'function_handle')
     given = given();
 elseif isequal(given, [])
-    given = obj.artifactIntervals(ProgressFcn=progress);   % never reads ICA: it is placed after the detection
+    given = obj.fillPeriods(ProgressFcn=progress);   % never reads ICA: it is placed after the detection
 end
 iv = EphysDataset.mergeIntervals([iv; double(reshape(given, [], 2))]);
 end

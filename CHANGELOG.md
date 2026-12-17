@@ -69,6 +69,19 @@ says how to cut a release.
 
 ### Changed
 
+- **Detection placed before a denoising step now fills the artifact periods at its place in the Denoise order.**
+  Every read that passes it (ICA and its fit sample, the references, the line noise, and through them the sorting
+  `.bin`, spike detection and the app's views) has each detected and manual period replaced on every channel by a
+  straight line between the 1 ms means on either side, so the steps after it read no artifact: ICA no longer
+  spreads an artifact over its components' time courses. A read cut inside a period reads the rows around it, so a
+  window equals the whole-recording read. The detection is taken from the one the dataset holds
+  (`EphysDataset.holdDetection`, which the pipeline and the app call), else from `<Name>_artifacts.json`, and only
+  then detected (`EphysDataset.fillPeriods`). `readChunkUV`, `readWindowUV` and `applyDenoise` take `FillPeriods`;
+  `EphysDataset.detectionFingerprint` is the key `EphysPipeline.artifactFingerprint` returns, and
+  `EphysDataset.fillsAtDetection` says whether the reads fill. The Artifacts plot draws the periods as the
+  detection reads them, and says so. ICA models fitted with Detection before ICA are fitted again (their components
+  are chosen again), and outputs made with Detection placed before a step are stale. The default order, Detection
+  last, is unchanged.
 - **The sorting `.bin` is written band-pass filtered, 300-6000 Hz, by default**, so phy, which reads it, shows the
   spike band the sorter sorted instead of the broadband signal. The sorter still filters as it always does. The
   pipeline app's Sorting tab has **Write the .bin filtered (for Kilosort4 and phy)** with **High-pass (Hz)** and

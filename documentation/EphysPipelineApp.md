@@ -129,7 +129,9 @@ that are already sorting keep running.
   - **Dataset**: one checkable item per scanned dataset; the checked one is
     the [active dataset](#which-dataset-does-an-action-act-on). **View
     manifest...** at the bottom opens the active dataset's manifest in the
-    [manifest viewer](ManifestViewerApp.md).
+    [manifest viewer](ManifestViewerApp.md); **View impedance...** its Intan
+    impedance file in the [impedance viewer](ImpedanceViewer.md), on its
+    probe: a sortable table, the probe colored by impedance and a histogram.
   - **Run**: Validate config, Show plan, Run pipeline (Ctrl+R), Rehearse (no
     files), Cancel, and the check item **Ask before running** (on by default:
     a run asks first, see [Validate, plan, run](#validate-plan-run)).
@@ -522,6 +524,7 @@ different PCs and clocks):
 | Intan RHX recording folder | `<recording root>/<SUBJ>/<SUBJ>_<yyMMdd>_<HHmmss>/` |
 | Open Ephys GUI session folder | `<recording root>/<SUBJ>/<SUBJ>_<yyyy-MM-dd>_<HH-mm-ss>[<appended text>]/` (holding `Record Node <id>`) |
 | TDT Synapse block | `<recording root>/<SUBJ>/<SUBJ>-<yyMMdd>-<HHmmss>/` (a tank named by the subject, holding the block's `.tsq` / `.tev`) |
+| Intan impedance file (optional) | `<recording root>/<SUBJ>/<SUBJ>_<yyMMdd>_<HHmmss>_impedance.csv`, saved by RHX beside the recording folders |
 
 An ePsych file's start time is read from the file (`Info.StartTime`), since
 ePsych names its files by the day only; a file named
@@ -542,11 +545,26 @@ patterns `{SubjectID}_{Date:yyMMdd}_{Time:HHmmss}`,
 `{SubjectID}-{Date:yyMMdd}-{Time:HHmmss}` (TDT). A Name pattern without a
 `SubjectID`, `Date` and `Time` is left out, and the log says so. A folder
 that matches none is skipped, and the log names the patterns tried. The
-folder is read by whichever reader claims it. A session is copied to
+folder is read by whichever reader claims it.
+
+Each recording takes its impedance file, if it has one: of the files named
+`*_impedance.csv` beside the recording folders, the one measured on the
+recording's day nearest its start, before or after it (RHX saves the
+impedances just before a recording, under its name, or just after it). Two
+recordings of a day with one impedance file both take it. The time is the one
+in the name, else the file's own. A file of the days searched that no
+recording takes is named in the log. View a copied impedance file with
+**Impedance** in the Project tab's Tools panel, or **Dataset → View impedance...**
+([ImpedanceViewer](ImpedanceViewer.md)).
+
+A session is copied to
 `<Destination>/<SUBJ>/<recording folder name>/`: the recording folder's
 whole contents (for Open Ephys, the Record Nodes and everything under them),
-the ePsych file under its original name,
-`session_manifest.json` and `session_copy_robocopy.log`. Scanning the
+the ePsych file and the impedance file under their original names,
+`session_manifest.json` and `session_copy_robocopy.log`. The impedance file is
+checked like the recording's files, so a session copied before impedance files
+were copied is completed with it by the next copy (**If it exists**
+`resume`). [Clean up](#clean-up) keeps it when it removes the raw files. Scanning the
 destination as a project associates that ePsych file with the recording
 (`associateFolderBehavior`), so the **Behavior** column is filled without
 any behavior search folders.
@@ -615,6 +633,7 @@ never guessed at.
 | Recording time, Duration | the start time in the folder name, and the length read from the headers |
 | ePsych file, ePsych time, Trials | the behavior file, the start time in its name, and its number of trials (for a stitched row every file, joined by `+`, and the total) |
 | ePsych - recording | the time between the two starts (negative: the behavior started first, which is normal) |
+| Impedance | the recording's impedance file, copied with it (blank: none that day) |
 | Destination | the local session folder |
 | Result, Message | what Preview or the copy did with the row: `planned` (Preview), `copying`, `copied`, `already_present`, `skipped`, `failed` or `canceled` |
 | Note | why a row is unpaired or ambiguous; for a stitched row, each file's start |
@@ -765,8 +784,8 @@ curation** panel has them done right after a copy, while nobody waits
 | Control | Meaning |
 | --- | --- |
 | Trial pairing | read the digital lines once and keep them (`<Name>_events.mat`), for a dataset with an Epsych2 session (or a TDT block's epocs). With `Behavior.AutoApprove` in the config, a pairing whose trial and interval counts match without cuts is approved, as the Trials tab's **Prefetch** does; one that needs a person is left for the Trials tab |
-| ICA fit | with ICA on in the config: the bad channels suggested and the ICA model fitted (`<Name>_ica.mat`). With **Selection** `auto` the suggested components are chosen; with `manual` they are left for the ICA components window |
-| Artifact detection | the automatic detection of the config's Artifacts, Reference and ICA settings, kept in `<Name>_artifacts.json` with its per-channel counts (whether or not the config's automatic detection is on). The reference channels and bad channels are settled first. With ICA on and the components not chosen yet (`manual`), the detection waits: the next precompute of the session detects once they are chosen |
+| ICA fit | with ICA on in the config: the bad channels suggested and the ICA model fitted (`<Name>_ica.mat`), as the app and a run fit it: with the config's own settings, the steps placed before ICA in the **Denoise order** taken out of the fit sample first. With **Enable automatic detection** on and **Detection** before **ICA**, the fit leaves out the periods the detection finds: *Artifact detection* runs before *ICA fit* then, and the fit takes its periods; without that step ticked, the fit detects them and keeps them in `<Name>_artifacts.json` as that step would. With **Selection** `auto` the suggested components are chosen; with `manual` they are left for the ICA components window |
+| Artifact detection | the automatic detection of the config's Artifacts, Reference and ICA settings, kept in `<Name>_artifacts.json` with its per-channel counts (whether or not the config's automatic detection is on). The reference channels and bad channels are settled first. With ICA on and placed before **Detection** in the **Denoise order**, and the components not chosen yet (`manual`), the detection waits: the next precompute of the session detects once they are chosen. With **Detection** before **ICA** it reads without ICA, never waits, and runs before *ICA fit* |
 | Overview envelope | the envelope of the recording as stored (`<Name>_envelope_recording.dat`). With ICA on and the dataset's ICA model there (**ICA fit**), also the envelope of the ICA components' activity (`<Name>_envelope_components.dat`), the lines of the strip that show where ICA is active. It never fits a model itself: without one, the message says the components' activity waits for the ICA model |
 | Config + **Browse** | the pipeline config (`.json`) the precompute uses. Use the one you curate with: each file is kept with the settings that made it, and one made with other settings is made again when you curate. Blank: this app's config file (save it first: the precompute reads the file, so unsaved edits do not count) |
 | Time limit (min) | a scheduled run starts no precompute step after this many minutes (default 120, 1 to 720), so it does not hold up the next copies; the step under way finishes, and the next run does what is left. **Copy selected** has no limit |
@@ -946,12 +965,12 @@ with its Epsych2 session.
 | Tag new datasets + Choose... | (under **Scan**) `Project.AutoTag` and `Project.NewDatasetTags`: each dataset a scan finds for the first time gets these tags ([Tags for new datasets](#tags-for-new-datasets)) |
 | Name pattern + Columns | `Project.NamePattern`: how each dataset name splits into tokens ([Name pattern and token columns](#name-pattern-and-token-columns)); one checkbox per token, ticked tokens (`Project.TokenColumns`, default `SubjectID`) become table columns after Name. The label right of the **Tags:** filter shows how many names match, or the pattern error. After a scan that found Open Ephys sessions whose names do not match, the status bar suggests `{SubjectID}_{Date:yyyy-MM-dd}_{Time:HH-mm-ss}*` |
 | Filter | (right of **Tags...**) one editable dropdown per name-pattern token, listing the values found (`-` = the name does not match). Rows whose token does not match are hidden; type `*` / `?` wildcards or comma-separated alternatives (case-insensitive). Filters are a view only: they are not saved, and ticks on hidden rows stay in the selection (the label shows `showing k of n (m ticked hidden)`) |
-| **Tick Datasets**: **All Visible**, **All Selected**, **Clear all ticks** | **All Visible** ticks every shown row (the filters hide the others); **All Selected** ticks the rows selected in the table (Shift / Ctrl+click selects several; the active dataset's row when none is) and leaves every other tick as it is; **Clear all ticks** unticks every row, shown or hidden, and with no row ticked a run, a plan and every step take all the datasets |
+| **Tick Datasets**: **All Visible**, **All Selected**, **Clear all ticks** | **All Visible** ticks every shown row (the filters hide the others); **All Selected** ticks the rows selected in the table (Shift / Ctrl+click selects several; the active dataset's row when none is) and leaves every other tick as it is; **Clear all ticks** unticks every row, shown or hidden, and with no row ticked a run, a plan and every step take all the datasets. After a scan the panel's title counts the ticked datasets out of all of them, rows the filters hide included: **Tick Datasets (2 of 5)** |
 | **Tags...** | edits the tags of the datasets on the selected rows (Shift / Ctrl+click selects several), ticked or not, or of the active dataset when no row is selected; also **Dataset → Tags...** ([Dataset tags](#dataset-tags)) |
 | Tags: filter | (under the token filters) the tags picked or typed (**any of** / **all of** them), the tags to leave out (**not**) and a search over the name, key and tags, all applied, as in the [dataset browser](EphysDatasetBrowser.md) ([Dataset tags](#dataset-tags)). A view only, like the token filters: not saved, and ticks on hidden rows stay in the selection |
 | Status: filter | (under the **Tags:** filter) a box per state a dataset can be in; ticked, only the datasets in that state show ([Status filter](#status-filter)). A view only, like the other filters |
 | **Source settings** panel (under the table) | the reader options of the **active dataset's** recording system (the [`Acquisition` section](EphysPipeline.md#acquisition)); the panel's title names the system and only its controls show. They are the config's, so they apply to every dataset of that system in the project, and a change rescans the project. **Open Ephys** ([Open Ephys sessions](#open-ephys-sessions)): what a session with several recordings is (**join recordings** = one dataset, **one dataset per recording** = part folders created in the session folder, **single recording only** = refused), **Record node**, **Stream** and **Event stream** (blank = automatic; the event stream is the stream whose TTL events to use when they are recorded on another stream than the continuous data, an NI-DAQ beside Neuropixels). **TDT (Synapse)**: **Stream** (`Acquisition.TDT.Stream`: an editable list of the active block's stream stores, or a typed name; **automatic** = the stream with the most channels, the highest rate among those) and **Gain (µV per unit)** (`Acquisition.TDT.GainToMicrovolts`: blank = 1e6 for float streams, which TDT stores in volts; needed for a stream stored as integers; a value that is not a number is refused in the status bar), and a line saying what the active block reads (its tooltip lists the block's streams). Intan and binary recordings have no source settings; without an active dataset the panel says so. The Open Ephys options therefore show only once an Open Ephys dataset is scanned and active (a config file can set them before a scan) |
-| **Tools** panel (beside the table) | opens datasets in another program. The box on top chooses which: **Active dataset** (the highlighted row) or **Ticked datasets** (the ticked rows, or every dataset when none is ticked, as a run takes them); the label under it names them, and how many of several have sorted output. **Manifest viewer**: each one's `<Name>_manifest.json` in a [manifest viewer](ManifestViewerApp.md), a window each, cascaded (the same as Dataset → View manifest...). **Copy manifests**: each one's `<Name>_manifest.json` on the Windows clipboard as files, as File Explorer's Copy puts them, to paste into a folder, an e-mail or a chat (a dataset without a manifest gets one written first); a message then lists the files the clipboard holds, read back from it, and any not copied with why (`copyFilesToClipboard`). **Analysis app**: one [analysis app](EphysFigGenApp.md) on the project with those datasets selected (a new config in project mode with `Source.Selection = "list"` and their keys: it lists every dataset but ticks only these to run, the first of them active; `"all"` when they are every dataset); needs the repository's `analysis` folder on the path. **phy**: phy's template-gui on each one's associated sorted output, a window each (on only when one of them has `params.py`; the others are skipped). **Output folder**: each one's output folder in the file browser (an alert names those not written yet). Opening more than four windows at once asks first |
+| **Tools** panel (beside the table) | opens datasets in another program. The box on top chooses which: **Active dataset** (the highlighted row) or **Ticked datasets** (the ticked rows, or every dataset when none is ticked, as a run takes them); the label under it names them, and how many of several have sorted output. **Manifest viewer**: each one's `<Name>_manifest.json` in a [manifest viewer](ManifestViewerApp.md), a window each, cascaded (the same as Dataset → View manifest...). **Copy manifests**: each one's `<Name>_manifest.json` on the Windows clipboard as files, as File Explorer's Copy puts them, to paste into a folder, an e-mail or a chat (a dataset without a manifest gets one written first); a message then lists the files the clipboard holds, read back from it, and any not copied with why (`copyFilesToClipboard`). **Impedance**: each one's Intan impedance file in an [impedance viewer](ImpedanceViewer.md), a window each, cascaded (the same as Dataset → View impedance...; on only when one of them has an impedance file, in its folder or beside it, and those without one are skipped). **Analysis app**: one [analysis app](EphysFigGenApp.md) on the project with those datasets selected (a new config in project mode with `Source.Selection = "list"` and their keys: it lists every dataset but ticks only these to run, the first of them active; `"all"` when they are every dataset); needs the repository's `analysis` folder on the path. **phy**: phy's template-gui on each one's associated sorted output, a window each (on only when one of them has `params.py`; the others are skipped). **Output folder**: each one's output folder in the file browser (an alert names those not written yet). Opening more than four windows at once asks first |
 | **Notes** panel (under Tools) | the note on the **active dataset**, the analysis app's dataset note in `<Name>_notes.json` ([Dataset notes](#dataset-notes)); its title names the dataset |
 
 ### What Scan does
@@ -1180,6 +1199,7 @@ need work. Tick a box and only the datasets in that state show:
 | Not sorted | no sorted output there: never sorted, or the folder associated is not there now |
 | Not curated in phy | sorted, but phy has not saved a label, merge or split there yet (the **Sorting** cell reads `auto`, not `phy`) |
 | No probe | no probe of its own, from a probe rule or the default, or its file is not there now |
+| No impedance | no Intan impedance file (`*_impedance.csv`) in the dataset's folder, and none beside it measured on the recording's day: the file the **Impedance** tool would open ([ImpedanceViewer](ImpedanceViewer.md)). The [Copy](#copy) tab copies it into each session folder |
 
 With several boxes ticked, a dataset in **any** of those states shows (tick
 **Not paired** and **Not approved** for every pairing still to do). The
@@ -1187,7 +1207,9 @@ status filter and the token and tag filters are combined: a row shows when it
 passes them all. Like them, it is a view only, not saved; ticks on hidden
 rows stay in the selection, and the label counts it as one filter. A box is
 looked at again on every refresh of the table, so a dataset leaves the view
-as soon as it is sorted, paired or approved.
+as soon as it is sorted, paired or approved. **No impedance** lists each
+dataset's folder (and the folder above it when its own has none), so it is
+looked at only while it is ticked.
 
 ### Dataset variables
 
@@ -1704,8 +1726,10 @@ The left column, from the top:
 | Part | Holds |
 | --- | --- |
 | **Dataset** | the active dataset: the one the tabs below show (its bad channels, its ICA components, the channels left out of its reference, its local reference), **Detect / Preview** analyzes and whose manual periods are marked |
-| **Bad channels**, **ICA**, **Reference**, **Detection** | the settings, one tab each, in the order a read of the recording applies them; **Detection** is shown when the app opens |
-| **Detect / Preview** and the line under it | the preview of the active dataset with the settings of all four tabs (below) |
+| **Denoise order** | the order in which every read of the recording takes out the line noise, the ICA components and the reference, and where the automatic detection reads among them (`Denoise.Order`). It lists only the steps that are on (**Remove line noise**, **Enable ICA denoising**, a common reference other than *None* or **Local reference first**, and **Detection** while **Enable automatic detection** is ticked), in every order, the default order of them first: with all four on, *Line noise → ICA → Reference → Detection* and the 23 others. With one step on it names that step, and with none it says *No denoising step is on*; it is then grayed out. A step that is off keeps its place in the order, and takes it again when you turn it on; picking another order of the steps on leaves it there. The detection reads the recording as the steps placed before it leave it, and none after it; placed before a step that is on, it fills the periods it finds (and the manual ones) at its place, so the steps after it read no artifact. The ICA model is fitted on the recording as the steps placed before ICA leave it, so moving a step across ICA fits a new model, and its components are picked again. With **Detection** before **ICA**, the fit leaves out the detected periods too (as it does the manual ones), and ICA takes its components out of the recording with those periods filled, so the components' time courses show no artifact there; changing the detection settings also fits a new model ([Where the automatic detection reads](EphysDataset.md#where-the-automatic-detection-reads)) |
+| **Bad channels**, **Line noise**, **ICA**, **Reference**, **Detection** | the settings, one tab each, in the order a read of the recording applies them: the **Line noise**, **ICA**, **Reference** and **Detection** tabs follow the **Denoise order** and move when it changes. **Detection** is shown when the app opens |
+| **Detect / Preview** and the line under it | the preview of the active dataset with the settings of all five tabs (below) |
+| **Rerun current**, **Rerun ticked** | do the denoising again with those settings, for the active dataset or every ticked one (Project tab), one after another under a progress dialog with **Cancel**. With automatic detection on, the recording is read again, whatever detection was kept, and the new one takes its place (in `<Name>_artifacts.json` while **Cache intervals** is ticked, and in the manifest). With ICA on, the model is fitted if its settings, channels, recording or the steps before it changed, else read back with the components chosen (**Fit again**, in the ICA components window, forces a new fit). Both go in the **Denoise order**; a dataset whose ICA components are not ready, with ICA before **Detection**, is not detected, and an alert names it. Line noise removal and the references keep nothing to work out: every read applies them. No signal, sorting `.bin` or spike file is written |
 | **Manual periods (N)...** | how many manual periods the active dataset has; opens the Manual periods window, which lists them and holds **Mark artifacts** and **Clear all** (*Marking manual periods*, below) |
 
 A settings tab that needs attention carries the sign the tab strip uses
@@ -1717,41 +1741,73 @@ the local reference's or ICA's when a run would stop. So a problem shows while
 another tab is in front. A setting opened from the [Diagram](#diagram) or
 from the Run tab's issues shows its tab.
 
-The **Bad channels** tab leaves
-the active dataset's bad channels out of every step that works on the signals:
-the common reference, artifact detection, spike detection, the sorter (dropped
-from its chanMap; they stay in the `.bin`) and the Signals step, so the exports
-([Bad channels](EphysDataset.md#bad-channels)). A bad channel is one whose
-noise floor lies outside the *Good noise* band on the **Reference** tab,
-which stays live while the box is ticked.
+The **Bad channels** tab lists the active dataset's bad channels. A bad
+channel is treated as if it had not been recorded: it is left out of every
+step that works on the signals, the common reference, the ICA fit, artifact
+detection, spike detection, the sorter (dropped from its chanMap; they stay in
+the `.bin`) and the Signals step, so the exports
+([Bad channels](EphysDataset.md#bad-channels)). **Find bad channels
+automatically** finds them for a dataset whose list was never set: the
+channels whose noise floor lies outside the *Good noise* band on the
+**Reference** tab, which stays live while the box is ticked.
 
 | Control | Maps to |
 | --- | --- |
-| **Leave out bad channels** | `Artifacts.ExcludeBadChannels` (off): leave each dataset's `BadChannels` out of every step. A run or preview suggests them for a dataset whose list was never set, whatever the reference |
+| **Find bad channels automatically** | `Artifacts.ExcludeBadChannels` (off): a run or preview marks as bad, on a dataset whose list was never set, the channels outside the *Good noise* band, whatever the reference. Ticked or not, the channels on a dataset's Bad list are left out of every step |
 | Bad, **Suggest** | the active dataset's `BadChannels` (written to its manifest). **Suggest** measures each channel's noise floor on a sample of the recording as it is and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). Channels excluded on the Probe tab are not counted |
 | **Apply to ticked datasets** | gives every dataset ticked in the Project table the Bad field's list, in place of its own, set by hand, and writes their manifests; with none ticked it asks you to tick some. A click on it commits the field first, so the active dataset takes the list too |
-| right-click a lane of the viewer's plot | **Mark ch *N* as bad** / **Unmark ch *N* as bad** adds the lane's channel to the Bad list or takes it off (set by hand, as typing it); **Leave out bad channels** ticks or unticks the box |
+| right-click a lane of the viewer's plot | **Mark ch *N* as bad** / **Unmark ch *N* as bad** adds the lane's channel to the Bad list or takes it off (set by hand, as typing it) |
 
-The viewer draws the bad channels' lanes light gray, with *(bad, left out)*
-after their names while **Leave out bad channels** is ticked and *(bad)* while
-they are only listed; the Probe tab's exclusions are gray too, *(excluded)*.
+The viewer draws the bad channels' lanes light gray, with *(bad)* after their
+names; the Probe tab's exclusions are gray too, *(excluded)*.
 The preview's per-channel table grays their rows.
 
-The **ICA** tab, ICA denoising before every step, is for noise that many
+The **Line noise** tab removes mains interference (hum at 60 Hz, or 50 Hz,
+and its multiples) from every read of the recording: artifact detection, the
+sorting `.bin`, spike detection, every signal of the Signals step, the ICA fit
+when the line noise comes before ICA, and the Visualize tab's *As the
+pipeline*. It does not filter: sinusoids at the line frequency and its
+harmonics are fitted in each window of the recording and subtracted, so the
+signal beside the line keeps its phase and a transient does not ring as it
+does through a notch. It is the config's `LineNoise` section, not part of
+`Artifacts`, and is off by default. The method is in
+[Line noise (removeLineNoise)](EphysDataset.md#line-noise-removelinenoise).
+
+| Control | Maps to |
+| --- | --- |
+| **Remove line noise** | `LineNoise.Enabled` (off). The settings below show only while it is ticked. The manual artifact periods take no part in the fit |
+| Line frequency (Hz) | `LineNoise.Hz` (60; 50 in Europe and most of the world) |
+| Harmonics | `LineNoise.Harmonics` (*1-3*: 60, 120 and 180 Hz at 60 Hz; *1,3,5* the odd ones). 1 is the line frequency itself. Each must stay below half the sample rate. Text that does not parse is put back as it was, and the status line says why |
+| Window (s) | `LineNoise.WindowSec` (2): the fit window; windows overlap by half. Longer gives finer frequency estimates and takes a narrower band from the signal (about 2 / window Hz around each harmonic), but follows changes in the line's size more slowly |
+| Frequency: *Tracked per window* / *One for the recording* / *Fixed at the line frequency* | `LineNoise.Tracking` (`"window"` / `"global"` / `"fixed"`). Tracked per window (the default): the line's frequency is found again in each window and smoothed over the windows. One for the recording: the best frequency over all the windows together (short or quiet recordings); a step that reads the recording in pieces then finds one per piece, and the tab carries a warning. Fixed: the line frequency exactly |
+| Max deviation (Hz) | `LineNoise.MaxDeviationHz` (0.25): how far the line's frequency may be from the line frequency. Off while the frequency is fixed |
+| Smoothing (windows) | `LineNoise.SmoothWindows` (5, odd; an even number is raised by one): the running median that steadies each window's frequency. Only while the frequency is tracked per window |
+| **Each channel its own frequency** | `LineNoise.PerChannel` (off: one frequency for all the channels, found from all of them at once, since the mains is the same on every channel recorded together; each channel's amplitude and phase are still its own). On: for channels not recorded together; slower, and weak on a quiet channel |
+| Removed: *As far as it stands out (soft)* / *Only above Min SNR (hard)* / *Always, whole* | `LineNoise.Gate` (`"soft"` / `"hard"` / `"none"`). As far as it stands out (the default): a strong line is removed whole, and a channel or window without one is barely touched |
+| Min SNR (dB) | `LineNoise.MinSNR` (6): with *Only above Min SNR*, the line is removed where it stands at least this far above the background beside it. Only for that choice |
+
+The line at the bottom of the tab says *Off: no line noise is removed.* while
+the box is unticked. Otherwise it names the active dataset and what is
+removed, *removes 60, 120, 180 Hz from every read, in 2 s windows.*, or, in
+red, why a run would stop (a setting out of range, or a harmonic at or above
+half the dataset's sample rate); the tab then carries *Line noise x*.
+
+The **ICA** tab, ICA denoising in every step, is for noise that many
 channels share. Movement, or the reference electrode's own signal, shows up on
 all of them at once. ICA splits the recording into components; the ones you
-mark are subtracted from every channel before anything else, and the rest is
-kept. It is the config's `ICA` section, not part of `Artifacts`: every step
+mark are subtracted from every channel, at ICA's place in the **Denoise
+order** (by default after the line noise and before the reference), and the
+rest is kept. It is the config's `ICA` section, not part of `Artifacts`: every step
 that reads the recording takes it, whether or not detection is on, and a
 problem with it signs the tab, and colors the Artifacts tab even while detection is off. It is off by
-default, and the recording is then read as stored. The method, the measures
+default, and no components are then taken out. The method, the measures
 and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
 
 <!-- wiki: ![The ICA tab with ICA enabled, on a dataset whose components are picked](images/app-ica-panel.png) -->
 
 | Control | Maps to |
 | --- | --- |
-| **Enable ICA denoising** | `ICA.Enabled` (off): fit a model once per dataset, on a sample of its recording, and remove the components chosen for the dataset from every read of the recording, as stored, before the local and the common reference: artifact detection, the sorting `.bin`, spike detection, the signals ticked for it on the Signals tab and the Visualize tab's *As the pipeline*. Which components is each dataset's own, kept in its manifest. The settings below show only while it is ticked |
+| **Enable ICA denoising** | `ICA.Enabled` (off): fit a model once per dataset, on a sample of its recording as the steps placed before ICA in the **Denoise order** leave it, and remove the components chosen for the dataset from every read of the recording at ICA's place in that order (by default after the line noise and before the local and the common reference): artifact detection, the sorting `.bin`, spike detection, the signals ticked for it on the Signals tab and the Visualize tab's *As the pipeline*. Which components is each dataset's own, kept in its manifest. The fit leaves out the manual artifact periods, and the detected ones too while **Detection** comes before ICA in the **Denoise order**. The settings below show only while it is ticked |
 | Method: *Picard (maximum likelihood)* / *RICA (MATLAB)* | `ICA.Method` (`"picard"` / `"rica"`). Picard is the default; it is a separate package (github.com/pierreablin/picard) that comes with this repository, in `toolboxes/picard_matlab`, so there is nothing to install (a copy on the MATLAB path, or one `PICARD_DIR` names, is used instead). RICA is MATLAB's `rica`, in the Statistics and Machine Learning Toolbox, with nothing to install. Another method fits another model, and its components are picked again |
 | Components: number, **Automatic** | `ICA.NumComponents`: ticked (the default) is `NaN`, as many components as the rank of the fit sample (one per channel fitted when the channels are all independent); untick it to type a number, at most the channels fitted |
 | Fit high-pass (Hz) | `ICA.FitHighpassHz` (1; 0 = none): a zero-phase high-pass of the sample the model is fitted on, so that slow drifts do not steer the fit. The recording itself is not filtered: the components are removed from the broadband read. Another value fits another model, and its components are picked again |
@@ -1764,7 +1820,7 @@ and its limits are in [ICA denoising](EphysDataset.md#ica-denoising).
 | Fit: *All channels together* / *Each shank on its own* | `ICA.Groups` (`"all"` / `"shank"`). All channels together (the default): one model over every channel fitted. Each shank on its own: a model per shank of the dataset's probe (its own, else its probe rule's or the default probe; the shanks are the probe's `kcoords`), so a component is made from, and removed from, one shank only, and an artifact on one shank cannot leak into the others. The [ICA components window](#ica-components) lists the components of every shank together, with their shank, and the line under these settings says how many shanks were fitted; **Components** is then per shank. Channels off the probe are fitted together, as one more group; without a probe, or with one shank, every channel is fitted together. Another choice fits another model, and its components are picked again |
 | Distance taper (µm): number, *0 = off* | `ICA.TaperUm` (0, the default: off). Off, each removed component is taken out of every channel as fitted. A distance in micrometers: each removed component is taken out in full at the site where it is largest, and less with distance from there (61% at this distance, 14% at twice it, 1% at three times), on the dataset's probe, so its removal stays local. It applies to every removed component, so a broad one (the common reference, line noise) is then left partly in place far from its peak: keep it off, or wider than the probe, when you remove such components. Channels off the probe lose the full share. Changing it keeps the model and the components picked; the ICA components window's *Variance removed per channel* and the Artifacts plot show its effect ([distance taper](EphysDataset.md#ica-denoising)) |
 | **ICA components...** (with **Fit ticked**, in a row of their own under **Enable ICA denoising**) | opens the [ICA components window](#ica-components) on the active dataset (on while ICA is enabled and a dataset is active) |
-| **Fit ticked** | fits the model of every ticked dataset (Project tab) now, one after another, under one progress dialog, and keeps each in `<Name>_ica.mat`, so that reviewing a batch of datasets needs no fit between them: **ICA components...** then reads each model back. A model already kept for the settings in force is only read back. What the first read does to the choice is done too: a choice made on another model is voided (an alert names those datasets), and with *Automatically* a dataset never reviewed takes the suggestion. The status line says how many models were fitted and how many were already kept, and how many datasets still need their components reviewed; failures are listed in an alert. **Cancel** stops the fit under way (nothing kept for it) and the datasets after it; the models finished stay kept. An open [ICA components window](#ica-components) whose dataset's model was fitted again is closed at the end, its unsaved ticks dropped (the status line adds *The ICA components window was closed: its dataset's model was fitted again, so its ticks no longer apply (nothing was saved).*); a window whose model is still the dataset's stays open. The Artifacts plot then takes the active dataset's new model. On while ICA is enabled and a project is scanned |
+| **Fit ticked** | fits the model of every ticked dataset (Project tab) now, one after another, under one progress dialog, and keeps each in `<Name>_ica.mat`, so that reviewing a batch of datasets needs no fit between them: **ICA components...** then reads each model back. A model already kept for the settings in force is only read back. With **Enable automatic detection** on and **Detection** before **ICA** in the **Denoise order**, each dataset is taken through the steps in that order: its artifacts are found first (the detection **Detect / Preview** found, or the one in `<Name>_artifacts.json` for these settings, is taken as it is; otherwise it is detected under the same dialog and kept), and its fit leaves those periods out; the status line adds *Detection comes before ICA: N fit(s) left out the artifact periods it found*. What the first read does to the choice is done too: a choice made on another model is voided (an alert names those datasets), and with *Automatically* a dataset never reviewed takes the suggestion. The status line says how many models were fitted and how many were already kept, and how many datasets still need their components reviewed; failures are listed in an alert. **Cancel** stops the fit under way (nothing kept for it) and the datasets after it; the models finished stay kept. An open [ICA components window](#ica-components) whose dataset's model was fitted again is closed at the end, its unsaved ticks dropped (the status line adds *The ICA components window was closed: its dataset's model was fitted again, so its ticks no longer apply (nothing was saved).*); a window whose model is still the dataset's stays open. The Artifacts plot then takes the active dataset's new model. On while ICA is enabled and a project is scanned |
 | the line under the settings | the active dataset's state, read from its properties and its files only; it never fits (see below) |
 
 `ICA.FitSegmentSec`, `FitSamples`, `LineHz` and the `Suggest_*` rules have no
@@ -1774,7 +1830,7 @@ datasets**: components are numbered per model and do not carry from one
 recording to another.
 
 The line at the bottom of the tab says, for the active dataset: with ICA off, *Off:
-every step reads the recording as stored.* With it on, the dataset's name and
+no ICA components are taken out of the reads.* With it on, the dataset's name and
 either *N components* (*N components (4 shanks, each fitted on its own)* for a
 model fitted by shank), *model fitted (kept in `<Name>_ica.mat`)* or *not fitted
 yet (fitted on the first read, by ICA components..., or for every ticked dataset
@@ -1806,8 +1862,8 @@ referenced signal. The Signals tab picks which derived signals take it.
 | **Give new datasets their probe's default** (under **Local reference first** and **Local reference...**) | `Reference.LocalAutoAssign`: a dataset without a local reference of its own takes its probe's default, on its own channels, and keeps it in its manifest, on Scan and when a run starts ([A probe's default](#a-probes-default)). **Save and use for new datasets** in the window makes a probe's default and ticks it |
 | **Local reference...** | opens the [Local reference window](#local-reference) on the active dataset's probe |
 | Reference: *None (as recorded)* / *CAR: common average* / *CMR: common median* | `Reference.Mode` (`"none"` / `"car"` / `"cmr"`), a setting for the whole pipeline: subtract, sample by sample, the mean or median of the good channels from every channel, once, as each step reads the recording - artifact detection, the noise level of the fill, the sorting `.bin` (Kilosort4's own `do_CAR`, or a SpikeInterface sorter's own common reference, is then turned off, so it is not referenced twice), spike detection, the derived signals ticked on the Signals tab (MUA and SPIKE by default, not the LFP), and the Visualize tab's *As the pipeline*. The preview and the viewer show the referenced signal. A config saved with the adaptive weighted CAR (`"wcar"`, since removed) keeps the reference shown and says so when it is opened. See [Common reference](EphysDataset.md#common-reference-car--cmr) |
-| Good noise (x median): *low* to *high* | `Reference.BadLow`, `BadHigh` (0.3 and 2, Ludwig et al. 2009): a channel whose noise floor lies outside this band, relative to the median across channels, is suggested to stay out of the reference, and is suggested as bad while *Leave out bad channels* is ticked |
-| Left out, **Suggest** | the active dataset's `ReferenceExclude` (written to its manifest): channels kept out of the average, though still referenced. **Suggest** measures each channel's noise floor on a sample of the recording and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). A dataset whose list was never set gets the suggestion on its first referenced run or preview. Channels excluded on the Probe tab, and the bad channels in force, stay out of the reference too |
+| Good noise (x median): *low* to *high* | `Reference.BadLow`, `BadHigh` (0.3 and 2, Ludwig et al. 2009): a channel whose noise floor lies outside this band, relative to the median across channels, is suggested to stay out of the reference, and is marked bad while *Find bad channels automatically* is ticked |
+| Left out, **Suggest** | the active dataset's `ReferenceExclude` (written to its manifest): channels kept out of the average, though still referenced. **Suggest** measures each channel's noise floor on a sample of the recording and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). A dataset whose list was never set gets the suggestion on its first referenced run or preview. Channels excluded on the Probe tab, and the bad channels, stay out of the reference too |
 
 The **Detection** tab is the config's `Artifacts` section, after its bad
 channels; the rows after *Order channels by probe layout* are the controls
@@ -1823,7 +1879,7 @@ outside the tabs.
 | Cache intervals | `Artifacts.CacheIntervals` (`<Name>_artifacts.json`) |
 | Order channels by probe layout | display only, not saved: the viewer's lanes and the per-channel table in probe order (below). Needs a probe (the dataset's, else the config's default probe), and is ticked by default when there is one |
 | Dataset (above the tabs) | the active dataset, the same choice as the Dataset menu and the other tabs' Dataset boxes |
-| **Detect / Preview** | `analyzeArtifacts` over the active dataset (streamed, read-only; on the process pool when the Run tab's **Parallel** box is ticked): summary + per-channel table, and the detected artifacts in the viewer. With ICA on, the model is worked out first; if that replaces the model an open **ICA components...** window shows (an ICA setting changed), the window is closed, its unsaved ticks dropped, and the status bar says so |
+| **Detect / Preview** | `analyzeArtifacts` over the active dataset (streamed, read-only; on the process pool when the Run tab's **Parallel** box is ticked): summary + per-channel table, and the detected artifacts in the viewer. With ICA on and placed before **Detection** in the **Denoise order** (the default), the model is worked out first, and with its components not chosen (*By hand*) an alert says so and nothing is previewed; if the fit replaces the model an open **ICA components...** window shows (an ICA setting changed), the window is closed, its unsaved ticks dropped, and the status bar says so. With **Detection** before **ICA**, the detection reads without ICA: nothing of ICA is fitted or asked, so the periods can be found before the components are chosen, and **ICA components...** then fits the model without them, taking the periods found here (it does not detect again while the detection settings and the dataset's channels are unchanged; nor does **Fit ticked**, the Spikes tab's **Preview** or the plot's ICA). Showing a detection the precompute kept counts the same |
 | Detected artifacts: **<** / number / **>**, Go to (s), Context (ms), Channels, **Shanks** (with **All**), Color by shank, **Filter** with High-pass (Hz) and Low-pass (Hz), Scale; then the plot's buttons in a row of their own: **Measure**, **Shade artifacts**, **Reset view**, **?**, **Hide controls** | the artifact viewer (display only, below). **Hide controls** (or H over the plot) folds every row above the plot away, so that the plot takes their height; **Show controls**, then at the right of the note above the plot, brings them back. Not saved |
 | **ICA**, **Follow component**, **Heatmap**, **Traces on top** (the row above the plot, under Channels / Shanks) | the viewer's ICA view and heatmap (display only; the *ICA* list and *Follow component* are kept between sessions, and so are *Heatmap* and *Traces on top*; *ICA and the heatmap*, below) |
 | **Events**, **Lines** (at the right of the Scale row, under it) | display only: the dataset's digital lines on the plot, as on the Visualize tab; **Events** is kept between sessions (*Digital lines*, below) |
@@ -1853,7 +1909,10 @@ once (common mode aside). With a common or a local reference on, **Also test the
 signal for common-mode artifacts** (`Artifacts.CommonModeUnreferenced`, on by
 default) runs the common-mode test on the signal as recorded too, so broad
 artifacts the reference cancels (movement, chewing) are still flagged for the
-unreferenced LFP. Runs of artifact samples separated by at most
+unreferenced LFP. The detection reads the recording as the steps placed
+before **Detection** in the **Denoise order** leave it (by default all of
+them); placed before the reference and ICA, it reads the recording as stored,
+and this test has nothing more to read. Runs of artifact samples separated by at most
 **Stitch gap** of clean signal are joined, and each run is widened by **Pad**
 on both sides. The channels excluded on the Probe tab take no part. The
 detector works chunk by chunk as it streams the recording, but the result does
@@ -1947,6 +2006,19 @@ half the sample rate, is refused: a typed value goes back, and the status
 line says why. The ICA views, the heatmap and **Measure** take the filter
 drawn too, and so does the time course in the
 [ICA components window](#ica-components) while it is open.
+
+**Artifact periods as detected.** With **Detection** placed before a step
+that is on in the **Denoise order**, every read after Detection's place
+has the artifact periods filled: each period is a straight line on every
+channel, so ICA and the references never see the artifacts
+([Where the automatic detection reads](EphysDataset.md#where-the-automatic-detection-reads)).
+The plot draws the rows inside those periods as the detection reads them
+instead (the steps before Detection, then the plot's filter), so the
+artifacts stay in view to review; the rest is drawn as every step reads
+it, and the subtitle adds *artifact periods as detected (the steps after
+Detection read them filled)*. The periods are the detection kept for the
+settings in force (**Detect / Preview**, the precompute or a run) and the
+manual ones; the plot never detects to draw them.
 
 **ICA and the heatmap.** A row of controls above the plot, under the
 **Channels** / **Shanks** row, holds **ICA**, **Follow component**, **Heatmap**
@@ -2099,7 +2171,10 @@ active dataset changes to one on the same probe file, the checkbox keeps its
 value and the **Shanks** buttons their selection (with the same shanks). A
 different probe (another dataset's, one assigned to the dataset, or, for a
 dataset without one, a change of the default probe: an edit, or an opened
-config) resets the checkbox to its default and shows every shank again.
+config) resets the checkbox to its default, and its **Shanks** buttons show
+every shank but those last hidden on that probe. The shanks hidden are
+remembered for each probe, by the probe file's name, across sessions (the
+`HiddenShanks` [preference](#preferences)), apart from the Visualize tab's.
 
 **Scaling and stepping.** The plot's x axis is recording time (s). Keep the
 pointer over the plot (**?** lists these too). The keys and the wheel do
@@ -2127,7 +2202,7 @@ here, through the recording there.
 | M, **Measure** | Measure on / off |
 | drag, click (with **Measure** on) | select a stretch and score it; clear the selection (below) |
 | Esc | turn **Mark artifacts** or **Measure** off (in the Manual periods window too) |
-| right-click a lane | mark its channel bad or not; **Leave out bad channels** (above) |
+| right-click a lane | mark its channel bad or not (above) |
 | click the strip under the plot | show the detected artifact clicked, or the recording around that time (*The whole recording*, above) |
 
 The voltage scale carries over from one artifact to the next until **Reset
@@ -2237,7 +2312,10 @@ chosen on the left is held to its **Threshold** (marked *(set)*), and the
 others to their defaults. *Min channels*, the RMS window and the channels
 excluded on the Probe tab come from the left too. Editing them re-scores the
 selection. *Common mode* is scored on the signal as recorded, as its detector
-reads it: with a common reference the window is read again unreferenced. A
+reads it: with a common reference the window is read again unreferenced. With
+**Detection** placed before a step that is on in the **Denoise order**, the
+detection reads less than the plot shows, so the window is read again as the
+detection reads it and scored instead; the summary names what it read. A
 reader that cannot read a window leaves it out and the summary says so. A
 click clears the selection, and another window (stepping, paging, a new
 dataset) drops it. **Mark artifacts** and **Measure** are one drag in two
@@ -2283,7 +2361,7 @@ a group of its own stays on its shank):
 - The line under the probe sums up the references. In red, it lists what a
   run would stop on (`EphysDataset.localReferenceProblems`): a shank of the
   probe without a reference (sites that are not connected need none), a
-  reference that is excluded on the Probe tab or a bad channel in force, a map
+  reference that is excluded on the Probe tab or a bad channel, a map
   picked on another probe.
 - **Save** keeps the map on the active dataset, in its manifest, with the
   probe it was picked on. **Save to N ticked datasets** keeps it on every
@@ -2302,7 +2380,7 @@ a group of its own stays on its shank):
 A reference on its own shank is all zeros after the subtraction, so every step
 leaves it out: the common reference, artifact detection, the sorter's chanMap,
 spike detection and the derived signals (`EphysDataset.localReferenceZeroed`,
-counted as a bad channel in force). The other channels of the shank are kept.
+counted as a bad channel). The other channels of the shank are kept.
 A map saved earlier that does not follow the shanks (from a script, say) is
 shown as it is (*mixed* in the table) and kept until a shank is set again.
 
@@ -2368,7 +2446,12 @@ components: <dataset name>*.
 - **The table**, on the left, has one row per component: **Remove** (tick it
   to take the component out), **#** (its number in this model), **Shank**
   (only for a model fitted with *Each shank on its own*: the component's shank;
-  NaN for the channels off the probe), **Variance
+  NaN for the channels off the probe), **Main shank (%)** (only for a model
+  fitted over all channels together, on a probe with two or more shanks: the
+  shank carrying most of the component and that shank's share of its summed
+  squared mixing weights, `2: 97`; `off` for the channels off the probe. A
+  click on its header sorts by shank, the largest share first within each),
+  **Variance
   (%)** (its share of the fit sample's variance), **Breadth** (how evenly it
   spreads over the channels: 1 when every channel carries it alike),
   **Kurtosis** (how spiky it is: 3 for noise), **Line ratio** (its power at the
@@ -2416,7 +2499,10 @@ components: <dataset name>*.
   through the list), with its standard error as a band and a dashed line at the
   onset. Its title is *Component 3: average around 12 artifact onset(s)*, or
   *... around 50 of 213 artifact onsets*. A component that jumps at the onset
-  carries the artifacts; a flat one does not. With no periods yet the panel
+  carries the artifacts; a flat one does not. With **Detection** before
+  **ICA** in the **Denoise order**, ICA reads the periods filled, so the time
+  course and the average are flat inside them: what ICA takes out there is
+  nothing, and the artifacts are left to the run's own erasure. With no periods yet the panel
   says *No artifact periods yet: press Detect / Preview on the Artifacts tab,
   or mark manual periods there.* The power spectrum keeps showing the
   stretch's.
@@ -2567,7 +2653,8 @@ automatic and manual periods, and the steps they reach (orange). A click on
 one of those boxes there opens its setting here.
 
 **With ICA denoising on.** Every step that reads a recording takes the
-dataset's chosen components out of it first, before the references, so the
+dataset's chosen components out of it at ICA's place in the **Denoise order**
+(by default after the line noise and before the references), so the
 artifact detection, the sorting `.bin` (Kilosort4's own `do_CAR` is decided by the common reference
 alone, as without ICA), spike detection and the
 signals ticked for it work on the denoised recording. The model is fitted by
@@ -2645,8 +2732,9 @@ For each ticked dataset, the Sorting step:
    find no spikes in it and fail;
 2. writes the recording to `<output folder>/<Name>.bin` (with its `.json`
    sidecar), or to `<Bin folder>/<Name>.bin` when the **Bin folder** is set,
-   with those periods erased and, when the Artifacts tab sets one, the common
-   reference subtracted (Kilosort4's own `do_CAR` is then off);
+   with those periods erased, band-pass filtered while **Write the .bin
+   filtered** is ticked (the default) and, when the Artifacts tab sets one,
+   the common reference subtracted (Kilosort4's own `do_CAR` is then off);
 3. writes `settings.json` and a copy of `run_ks4.py` into
    `<output folder>/kilosort4/`, with the probe map Kilosort4 sorts with: a
    copy without the excluded channels' sites (`<probe>_excluded.json`) or with
@@ -2670,6 +2758,7 @@ executable to be sorted.
 | Python exe (+ Browse), Conda env | `Sorting.PythonExe`, `CondaEnv` (optional: when set, commands run as `conda run -n <env> "<Python exe>" ...`). A new config starts with the Python exe last set in the app (the `PythonExe` preference), else the `kilosort` conda env's `python.exe` found under `CONDA_EXE` or a `miniconda3`, `anaconda3`, `miniforge3` or `mambaforge` folder in `%LOCALAPPDATA%`, `%USERPROFILE%`, `%ProgramData%` or `C:\` |
 | Execution (background / blocking), Dry run | `Sorting.Execution`, `DryRun`. How many background runs go at once is set on the [Run](#run) tab |
 | Bin folder (+ Browse) | `Sorting.BinDir`: the folder the sorting `.bin` and its `.json` sidecar are written to, as `<Bin folder>/<Name>.bin`. The `.bin` is as large as the recording, so this keeps it out of the per-dataset output folders you copy. Blank (the default) = the dataset's output folder, `<output root>/<Name>`. Only the `.bin` moves: the `kilosort4` folder and every other output stay under the output root. Kilosort4 is given the `.bin`'s full path. Two recordings with the same name would write the same `.bin`, so the plan refuses the second (`error: .bin shared with <key>`) |
+| Write the .bin filtered (for Kilosort4 and phy), High-pass (Hz), Low-pass (Hz) | `Sorting.BinFilter` (on by default), `BinHighpassHz` (300 Hz by default, Kilosort4's own `highpass_cutoff`), `BinLowpassHz` (6000 Hz by default, below half the sample rate; 0 = none, a high-pass only): the `.bin` is written band-pass filtered (a zero-phase 4th-order Butterworth, each chunk filtered with its neighbors in view, so no chunk boundary leaves a transient). The cut-offs can be edited only while the box is ticked. phy reads the `.bin`, so its trace and waveform views show the spike band the sorter sorted rather than the broadband signal. The sorter still filters as it always does, which changes little. The `.bin`'s sidecar records the filter (`filter`). Off: the `.bin` is the broadband recording. Changing either writes the `.bin` again at the next sort, and a sort made with the filter off reads as stale while it is on |
 | note about artifact periods | read-only: the periods set on the Artifacts tab are erased in the `.bin` Kilosort4 sorts |
 | Kilosort4 parameters (five groups, from `EphysPipelineConfig.kilosortParamSpec`), Extra settings (JSON), Kilosort4 parameter docs link | `Sorting.KS4`, `KS4ExtraJSON` ([Kilosort4 parameters](#kilosort4-parameters)) |
 | **Optimize for probe** | loads the Kilosort4 parameters saved for the active dataset's probe (else the default probe) from `<probe>.ks4.json` next to the probe map; without that file, offers to generate it from the current parameters or from the probe layout ([details](#optimize-for-probe)) |
@@ -3060,10 +3149,16 @@ are on only while it is ([Processing](#processing)).
     `Signals.LFP_ICA` / `MUA_ICA` / `SPIKE_ICA` / `CSD_ICA` (on by default), whether the
     ICA denoising of the Artifacts tab's ICA tab takes effect on this signal:
     the components chosen for each dataset are removed from the amplifier
-    data first, as stored, before the common reference and before the signal
+    data at ICA's place in the Artifacts tab's **Denoise order** (by default
+    after the line noise and before the common reference), before the signal
     is derived. The box is live only while **Enable ICA denoising** is ticked
     and its signal is computed; nothing is removed for a dataset whose
     components are not chosen. Every file records it (`info.<TYPE>.ica`).
+    With **Reference** before **ICA** in the **Denoise order**, a signal
+    ticked here takes the reference too, whether its reference box is ticked
+    or not: the ICA model is fitted on the referenced recording. The
+    signal's file records it (`info.<TYPE>.reference`), the pipeline diagram
+    draws it, and **Check** warns about it.
     When a signal takes the common reference but not ICA, while another
     signal takes ICA, the step reads the recording a second time for it,
     which takes longer; the progress names that read. Without such a pair
@@ -3567,11 +3662,10 @@ drawn once, and under it the steps that read the recording, each drawn
 top-down from its own colored step box to the files it writes:
 
 - **Leave out channels**: the channels no step reads, drawn once above the
-  reference since none of them takes part in it. With **Leave out bad
-  channels** ticked (`Artifacts.ExcludeBadChannels`), the active dataset's
-  bad channels and where they came from (*bad: 3 (set by hand), out of every
-  step*; *worked out at the first read* while the list was never set); with
-  it off, the bad channels that are still read. Then the Probe tab's
+  reference since none of them takes part in it. The active dataset's bad
+  channels and where they came from (*bad: 3 (set by hand), out of every
+  step*; *worked out at the first read* while the list was never set and
+  **Find bad channels automatically** is ticked). Then the Probe tab's
   exclusions, which the reference, artifact detection and sorting leave out.
   Dashed *every channel is read* when there are none. The box opens the
   Artifacts tab's bad-channel controls.
@@ -3604,6 +3698,13 @@ top-down from its own colored step box to the files it writes:
   (automatic and manual) that Sorting, Signals and Spikes read. Its boxes
   below the periods are Sorting, Signals and then Spikes when they hang
   there, else *Reject in Spikes* (or a dashed *Spikes: ignores the periods*).
+  With automatic detection on and **Detection** placed before a step that is
+  on in the **Denoise order**, the Artifacts branch leaves the run of
+  denoising boxes at Detection's place (under the line noise box, say, and
+  above ICA and the reference), since the detection reads the recording
+  there. A **Fill artifact periods** box takes its place in the run, and
+  the boxes after it lead on to Sorting, Signals and Spikes, which then hang
+  there rather than from the periods.
 - **Sorting**, **Signals** and **Spikes** hang from those artifact periods
   when they erase them from the recording before reading it: Sorting always
   (the `.bin`), Signals while `Signals.BlankArtifacts` is on (the amplifier
@@ -3682,8 +3783,7 @@ sessions (their search folders and how they are matched, or, with
 (the active dataset's own, else the default). The recording box also stands
 for the dataset's manifest (probe, channel exclusions, manual artifact
 periods), names the common reference (and, with ICA enabled, *ICA denoising:
-<method>* above it) and, with **Leave out bad channels** ticked, lists the bad
-channels every step leaves out. The Signals box adds *ICA: LFP + MUA* for the
+<method>* above it) and lists the bad channels every step leaves out. The Signals box adds *ICA: LFP + MUA* for the
 signals that take it. An arrow runs from each input or
 written file to every step that reads it, in the color of whatever wrote
 it:
@@ -4139,7 +4239,7 @@ which are in a row of their own above the plot, under the toolbar.
 | Channels, Lanes | recording channels to draw (`all`, or e.g. `1:16`, `1 3 5`; for a signal whose columns were kept or reordered, its columns are matched to recording channels through its `importOptions`); lanes shown at once |
 | Shanks | as on the [Artifacts](#artifacts) plot: a toggle per shank of the probe (the dataset's probe, else the config's default probe), filled in its shank's color with *Traces: By shank* (the plot's legend), else dark. A click hides or shows that shank's lanes, and the units and channels of the spikes' own lanes on it (by the unit's peak channel); one shank at least stays shown, and **All** shows every shank again. Channels off the probe (an AUX input) are always drawn. Without a probe the row says *no probe* |
 | Order channels by probe layout | lanes by shank, top of the shank first, with a dotted line between shanks (`channelLayout`); the units' and channels' own lanes follow the same order. Off and grayed out without a probe, on by default with one |
-| Reference | the recording only: *As the pipeline (Artifacts tab)* (the config's common reference, `Reference.Mode`, over its good channels, as every step reads the recording, and with ICA denoising on the dataset's chosen components taken out first, before it) / *None (as recorded)* (as stored: no ICA either) / *Common average (mean)* / *Common median* across the channels shown, taken on the recording as stored, so one reference at most is ever applied. The other signals carry their own |
+| Reference | the recording only: *As the pipeline (Artifacts tab)* (the config's common reference, `Reference.Mode`, over its good channels, as every step reads the recording, with the line noise and the dataset's chosen ICA components, when on, taken out in the Artifacts tab's **Denoise order**) / *None (as recorded)* (as stored: no line noise or ICA either) / *Common average (mean)* / *Common median* across the channels shown, taken on the recording as stored, so one reference at most is ever applied. The other signals carry their own |
 | Band | a common EEG band (`SignalFilter.presets`): *Delta* 1-4 Hz, *Theta* 4-8, *Alpha* 8-13, *Beta* 13-30, *Low gamma* 30-60, *High gamma* 60-150, *Ripple* 150-250; or *Spike* 300-6000 (on the recording or the Sorting .bin: an LFP is sampled too slowly). Picking one sets High-pass and Low-pass to its edges; *Raw (no filter)* clears both, for the signal unfiltered. Typing a cut-off shows the band typed, else *Custom*. A cut-off at or above half the signal's sample rate is not applied (an LFP at 1 kHz: up to 500 Hz) |
 | High-pass / Low-pass, Filter order | a display filter on any signal (`filterContinuous`, zero phase); blank = off, both = band-pass. Each window is read with a margin so the filter settles. A new filter or reference rescales the traces |
 | Remove offset | center each lane on its median in the window drawn |
@@ -4161,12 +4261,15 @@ preference), all but the dataset, **Start**, **Spacing**, the event
 **Lines**, the **Shanks** and **Order channels by probe layout**. Those two
 follow the probe, as on the Artifacts plot: another dataset on the same probe
 file keeps the shanks hidden and the order chosen; a dataset on another probe
-starts with every shank shown, in probe order.
+starts in probe order, with every shank shown but those last hidden on that
+probe. The shanks hidden are remembered for each probe, by the probe file's
+name, across sessions (the `HiddenShanks` [preference](#preferences)), apart
+from the Artifacts plot's.
 
 **ICA denoising.** With ICA on, the *Recording* drawn *As the pipeline* has the
-dataset's chosen components taken out of every window first, before the
-reference, as every step reads it; *None (as recorded)* is the recording as
-stored, with no ICA. The ICA model is worked out first, once, under a progress
+dataset's chosen components taken out of every window at ICA's place in the
+**Denoise order**, as every step reads it, the line noise too when it is on;
+*None (as recorded)* is the recording as stored, with neither. The ICA model is worked out first, once, under a progress
 dialog (it can take minutes). For a dataset whose components were never
 reviewed, with *By hand* (a run would stop on it), the traces are drawn
 without ICA denoising: an alert says so, the status bar notes it, the
@@ -5035,6 +5138,7 @@ of a config lives here:
 | `TrialsLabelParams` | the trial parameters written as trial labels in the Trials plot |
 | `VizOptions` | the Visualize tab's display settings |
 | `ArtifactViewOptions` | the Artifacts tab's viewer options: Context, Channels, Scale (and Lanes when Manual), Clip to lanes, Color by shank, Filter (and its High-pass and Low-pass), Shade artifacts, ICA, Follow component, Heatmap, Traces on top, Events. The detection settings and the reference are the config's; Order by probe and the Shanks buttons follow the dataset's probe |
+| `HiddenShanks` | the shanks hidden on the Artifacts plot's and the Visualize tab's **Shanks** buttons, for each probe: `Artifacts` and `Visualize`, each a list of `probe` (the probe file's name, lower case, without its folder) and `hidden` (the shank numbers). A probe with every shank shown has no entry. Saved at each click, and applied when the row is built for that probe |
 | `ReviewShankOptions` | the Review tab's shank plot: Spikes (`spikes`), the count of spikes read (`count`), Mean ± (`mean`) and its band (`band`: `SD`, `SEM` or `none`). The Shanks buttons follow the sort's shanks |
 | `CopyOptions` | the Copy tab's subject, roots, pairing and copy options (not the dates) |
 | `SynthOptions` | the Synthetic tab's settings and its design (as `SyntheticDesign` JSON in `design`; a design saved by an older generator is not restored) |
@@ -5120,11 +5224,13 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `onScan.m`, `refreshDatasetsTable.m`, `onDatasetCellSelection.m`, `onSelectDatasets.m`, `onRefreshMetadata.m`, `onAssociateBehavior.m`, `onClearBehavior.m`, `onBrowseBehaviorDir.m`, `saveManifests.m` | Project tab (`saveManifests`: the manifests after a per-dataset edit, with an alert for one that could not be written) |
 | `selectDataset.m`, `currentDataset.m`, `populateDatasetPickers.m`, `refreshDatasetMenu.m`, `refreshDatasetPickers.m`, `datasetPicker.m`, `onDatasetStep.m`, `refreshDatasetFacts.m`, `private/datasetPickerItems.m`, `private/datasetFacts.m`, `private/datasetFileFacts.m`, `private/datasetsAfter.m`, `highlightDatasetRow.m` | the active dataset: Dataset menu, every tab's Dataset box, the highlighted table row. [The Dataset boxes](#the-dataset-boxes): a box and its **<** **>** **Next ○** buttons (`datasetPicker`, `onDatasetStep`), its items' marks and notes per tab (`datasetPickerItems`), what each dataset's files say (`datasetFileFacts`: one listing of the output folder), kept by dataset key in `DatasetFileFacts` and shared with the Project table's Sorting cell and status filter (`datasetFacts`, read again by `refreshDatasetFacts`), the wrap-around order shared with **Approve, next** (`datasetsAfter`) |
 | `onViewManifest.m`; `pipeline/ManifestViewerApp.m` | Dataset menu → View manifest... and the viewer it opens |
+| `onViewImpedance.m`; `pipeline/ImpedanceViewer.m`, `readImpedance.m`, `impedanceFiles.m` | Dataset menu → View impedance... and the Tools panel's Impedance (`onOpenTool`), and the viewer they open |
 | `syncNotesPanel.m`, `onNotesEdited.m` | the Project tab's Notes panel: the active dataset's note read with `DatasetNotes` (the dataset and the text read kept in the box's `UserData`, text not saved yet saved first), an edit written with `DatasetNotes.setNote("dataset", ...)` |
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
 | `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab; the Probe info plot is the analysis app's `ProbePicker` (`analysis/ProbePicker.m`: its `Labels`, `paintGroups` colors and `crossOut`), drawn by `onProbeSelected` |
-| `syncArtSettingsTabs.m`, `private/stateGlyph.m` | Artifacts tab: the signs on its settings tabs (Bad channels, ICA, Reference, Detection), from the config's issues about each tab's fields and the tab's red lines; the sign after a tab's name, shared with the tab strip (`stateGlyph`) |
+| `syncArtSettingsTabs.m`, `private/stateGlyph.m` | Artifacts tab: the signs on its settings tabs (Bad channels, Line noise, ICA, Reference, Detection), from the config's issues about each tab's fields and the tab's red lines; the sign after a tab's name, shared with the tab strip (`stateGlyph`) |
 | `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `onManualArtifacts.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/closeManualArtifactsDialog.m`, `private/artifactColors.m`, `private/artViewFilter.m`, `showArtResults.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`), drawn with the plot's **Filter** (`artViewFilter`) from the Manual periods window (`onManualArtifacts`: built when first opened, its controls the app's `ArtManual*` and `ArtMarkButton`; closed by `closeManualArtifactsDialog`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`); the right column shown or hidden (`showArtResults`) |
+| `refreshLineNoisePanel.m`, `gatherLineNoiseSection.m`, `applyLineNoiseSection.m`, `gatherDenoiseSection.m`, `applyDenoiseSection.m`, `private/orderDenoiseTabs.m` | Artifacts tab: the Line noise tab (its enable states and the status line, which asks `removeLineNoise` for the active dataset's rate) and the **Denoise order** (the config's `Denoise.Order`; `orderDenoiseTabs` puts the Line noise, ICA and Reference tabs in that order) |
 | `onLocalReference.m`, `saveLocalReference.m`, `refreshReferencePanel.m`; `pipeline/LocalReferenceDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [local reference](#local-reference) (the window on the active dataset's probe, saving the map on it or on the ticked datasets, the Reference tab's line); the window draws the probe with the analysis app's `ProbePicker` (its `OnClick` hook and `paintGroups` colors) |
 | `onICAComponents.m`, `onICAFitTicked.m`, `refreshICAPanel.m`, `refreshArtifactICA.m`, `private/icaReviewProblems.m`, `private/prepareICAInDialog.m`, `private/vizWithoutICA.m`, `private/icaDialogOn.m`, `private/closeICADialog.m`, `private/artICAModel.m`, `private/artICASignal.m`, `private/artICAKey.m`, `private/artICADialogFilter.m`, `private/icaActivity.m`; `pipeline/ICAComponentsDialog.m`, `pipeline/icaSpikeLike.m`, `analysis/ProbePicker.m` | Artifacts tab: the [ICA denoising](#artifacts) tab and the [ICA components window](#ica-components) on the active dataset (the model fitted under a progress dialog, the choice saved on the dataset and its manifest, the tab's line, what a preview or a run would stop on); the window draws the weights with `ProbePicker`; the Artifacts plot's ICA view follows its ticks and the component it shows (`refreshArtifactICA`, from the window read as stored: `artICASignal`), and goes back to the saved choice when the app closes the window (`closeICADialog`); a model the plot must fit is fitted under a progress dialog with Cancel (`artICAModel`); the heatmap under the plot's lanes is `drawArtifactView`'s; the strip's lines of where ICA is active come from the components' envelope (`drawArtifactOverview`, `icaActivity`, `EphysTraceSource.components`), which **Go to peak** searches (`onICAComponents`); the window's neuron warning is `icaSpikeLike`'s; the window draws its time course filtered as the plot is (`artICADialogFilter`) |
 | `routeFigureInput.m` | shares the figure's wheel, key and button callbacks between the Artifacts tab's plot and the Visualize viewer |

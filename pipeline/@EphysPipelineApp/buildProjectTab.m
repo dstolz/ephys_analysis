@@ -125,9 +125,11 @@ tb.Padding     = [0 0 0 0];
 tb.RowSpacing  = 6;
 lbl = uilabel(tb, "Text", "Datasets", "FontWeight", "bold");
 lbl.Layout.Row = 1; lbl.Layout.Column = 1;
+% The title counts the ticked datasets once a project is scanned (refreshDatasetMenu).
 tp = uipanel(tb, "Title", "Tick Datasets", "Tooltip", ...
     "The ticks choose the datasets a run, a plan and every step take (none ticked = all of them).");
 tp.Layout.Row = [1 3]; tp.Layout.Column = [2 3];
+obj.TickPanel = tp;
 tg = uigridlayout(tp, [2 2], "RowHeight", {'1x', '1x'}, "ColumnWidth", {'1x', '1x'}, ...
     "Padding", [6 4 6 4], "RowSpacing", 4, "ColumnSpacing", 6);
 obj.SelectAllButton = uibutton(tg, "Text", "All Visible", "Icon", buttonIcon("tickVisible"), ...
@@ -190,24 +192,25 @@ obj.ScanStatusLabel = uilabel(tb, "Text", "No datasets scanned yet.", "FontColor
     "HorizontalAlignment", "right");
 obj.ScanStatusLabel.Layout.Row = 2; obj.ScanStatusLabel.Layout.Column = 7;
 % The status filter, under the tag filter: a box per state a dataset can be
-% in (behavior, pairing, sorting, phy, probe); refreshDatasetsTable keeps the
-% rows in any ticked state (datasetStatus).
-sf = uigridlayout(tb, [1 7]);
-sf.Layout.Row = 3; sf.Layout.Column = [5 7];
-sf.RowHeight   = {'fit'};
-sf.ColumnWidth = repmat({'fit'}, 1, 7);
-sf.Padding     = [12 0 0 0];
-sf.ColumnSpacing = 14;
-uilabel(sf, "Text", "Status:", "Tooltip", ...
-    ["Show only the datasets in a ticked state: with several ticked, a dataset in any of them shows." ...
-    "Combined with the token and tag filters: a row shows when it passes them all. A view only: not saved."]);
+% in (behavior, pairing, sorting, phy, probe, impedance file);
+% refreshDatasetsTable keeps the rows in any ticked state (datasetStatus).
 states = { ...
     "nobehavior", "No behavior",  "No trial source: no Epsych2 session associated (or the one associated is not there now), and no TDT trial epocs."
     "unpaired",   "Not paired",   "A trial source, but no trial pairing recorded yet (Trials tab, or the run's behavior step)."
     "unapproved", "Not approved", "A trial pairing recorded but not approved yet (Trials tab: Approve pairing)."
     "unsorted",   "Not sorted",   "No sorted output there: never sorted, or the folder associated is not there now."
     "uncurated",  "Not curated in phy", "Sorted, but phy has not saved labels, merges or splits there yet (the Sorting cell reads ""auto"")."
-    "noprobe",    "No probe",     "No probe of its own and no default probe, or the probe file is not there now."};
+    "noprobe",    "No probe",     "No probe of its own and no default probe, or the probe file is not there now."
+    "noimpedance", "No impedance", "No Intan impedance file (*_impedance.csv) in the dataset's folder, and none beside it measured on the recording's day (the Copy tab copies it into the session folder)."};
+sf = uigridlayout(tb, [1 1 + height(states)]);
+sf.Layout.Row = 3; sf.Layout.Column = [5 7];
+sf.RowHeight   = {'fit'};
+sf.ColumnWidth = repmat({'fit'}, 1, 1 + height(states));
+sf.Padding     = [12 0 0 0];
+sf.ColumnSpacing = 14;
+uilabel(sf, "Text", "Status:", "Tooltip", ...
+    ["Show only the datasets in a ticked state: with several ticked, a dataset in any of them shows." ...
+    "Combined with the token and tag filters: a row shows when it passes them all. A view only: not saved."]);
 obj.StatusFilterChecks = matlab.ui.control.CheckBox.empty;
 for k = 1:height(states)
     obj.StatusFilterChecks(k) = uicheckbox(sf, "Text", states{k, 2}, "UserData", states{k, 1}, ...
@@ -454,14 +457,15 @@ function buildToolsPanel(obj, parent)
 %   and each button opens them in one program (onOpenTool), or puts their
 %   manifest files on the clipboard (onCopyManifests). Everything
 %   is off until a scan (syncToolsPanel). The buttons are a list, one under
-%   the other: the manifest's two, the two programs, the folder. Each has
-%   its icon (manifest, clipboard, analysis app, phy, folder) and is
-%   left-aligned, so the icons line up; the rows are 28 px with 4 px between,
-%   which leaves the Notes panel under them more of the column.
+%   the other: the manifest's two, the impedance file (onViewImpedance), the
+%   two programs, the folder. Each has its icon (manifest, clipboard, probe,
+%   analysis app, phy, folder) and is left-aligned, so the icons line up;
+%   the rows are 28 px with 4 px between, which leaves the Notes panel
+%   under them more of the column.
 tp = uipanel(parent, "Title", "Tools");
 tp.Layout.Row = 1; tp.Layout.Column = 1;
-tg = uigridlayout(tp, [7 1]);
-tg.RowHeight   = {'fit', 'fit', 28, 28, 28, 28, 28};
+tg = uigridlayout(tp, [8 1]);
+tg.RowHeight   = {'fit', 'fit', 28, 28, 28, 28, 28, 28};
 tg.ColumnWidth = {'1x'};
 tg.RowSpacing  = 4;
 tg.Padding     = [8 8 8 8];
@@ -481,6 +485,10 @@ obj.ToolsCopyManifestsButton = uibutton(tg, "Text", "Copy manifests", "Icon", bu
     "HorizontalAlignment", "left", "Enable", "off", ...
     "Tooltip", "Put each dataset's <Name>_manifest.json on the clipboard as files, to paste into a folder, an e-mail or a chat. A message then names the files copied.", ...
     "ButtonPushedFcn", @(~,~) obj.onCopyManifests());
+obj.ToolsImpedanceButton = uibutton(tg, "Text", "Impedance", "Icon", buttonIcon("probe"), ...
+    "HorizontalAlignment", "left", "Enable", "off", ...
+    "Tooltip", "Open each dataset's Intan impedance file (<SUBJ>_<date>_<time>_impedance.csv, which the Copy tab copies into its folder): a table of the channels, the probe colored by impedance and a histogram, a window each. On only when one of these datasets has an impedance file.", ...
+    "ButtonPushedFcn", @(~,~) obj.onOpenTool("impedance"));
 obj.ToolsAnalysisButton = uibutton(tg, "Text", "Analysis app", "Icon", buttonIcon("analysisApp"), ...
     "HorizontalAlignment", "left", "Enable", "off", ...
     "Tooltip", "Open the analysis app (PSTHs, rasters, evoked potentials, rates, tuning, probe maps) on these datasets' outputs, all in one window.", ...

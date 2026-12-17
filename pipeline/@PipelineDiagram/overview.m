@@ -148,15 +148,32 @@ else
     rec = [d.Name, info];
 end
 switch cfg.Reference.Mode
-    case "car"; ref = "common reference: average (CAR)";
-    case "cmr"; ref = "common reference: median (CMR)";
-    otherwise;  ref = "no common reference";
+    case "car"; common = "common reference: average (CAR)";
+    case "cmr"; common = "common reference: median (CMR)";
+    otherwise;  common = "no common reference";
 end
-if cfg.ICA.Enabled   % ICA comes first: it is taken out before the references
-    ref = ["ICA denoising: " + cfg.ICA.Method, ref];
+% the line noise, ICA and the reference, in the order every read takes them (Denoise.Order)
+ref = strings(1, 0);
+for s = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order)
+    switch s
+        case "LineNoise"
+            if cfg.LineNoise.Enabled
+                ref(end+1) = sprintf("line noise removed: %g Hz", cfg.LineNoise.Hz); %#ok<AGROW>
+            end
+        case "ICA"
+            if cfg.ICA.Enabled
+                ref(end+1) = "ICA denoising: " + cfg.ICA.Method; %#ok<AGROW>
+            end
+        case "Reference"
+            ref(end+1) = common; %#ok<AGROW>
+        case "Detection"   % said only before a step that acts: the reads fill the periods there
+            if cfg.Artifacts.Enabled && ~isempty(detectionPlace(cfg))
+                ref(end+1) = "artifact detection: periods filled"; %#ok<AGROW>
+            end
+    end
 end
 L = channelsLeftOut(cfg, d);
-if L.on   % Leave out bad channels: out of every step, so said on what they all read
+if L.text ~= "" && (~isempty(L.bad) || L.on)   % the bad channels: out of every step, so said on what they all read
     ref(end+1) = "bad channels left out: " + L.text;
 end
 raw = node("rec", "rec", "src", 0, 2, "Raw recording", ...
@@ -219,6 +236,10 @@ if A.Enabled
         otherwise;         m = "common-mode mean";
     end
     lines = "automatic detection: " + m;
+    place = detectionPlace(cfg);
+    if ~isempty(place)   % before a denoising step that acts (Denoise.Order): said, as before the option otherwise
+        lines = [lines, place];
+    end
     periods = "automatic + manual";
     if A.CacheIntervals; periods(end+1) = "cached in " + dsName + "_artifacts.json"; end
 else

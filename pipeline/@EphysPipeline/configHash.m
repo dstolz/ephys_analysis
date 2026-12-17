@@ -8,7 +8,9 @@ function h = configHash(c, step, d)
 %   for what only says where or whether the file is written (Enabled,
 %   Overwrite (Signals: <TYPE>_Overwrite), OverwriteStale, OutputDir, Suffix, MatVersion, how a sort is
 %   run: Execution, MaxConcurrent, Devices, DryRun, SkipExisting, PythonExe,
-%   CondaEnv, BinDir) - with what else decides the result for D: the common
+%   CondaEnv, BinDir; and the sort's BinFilter / BinHighpassHz / BinLowpassHz while the
+%   filter is off, so a sort of an unfiltered .bin keeps the hash it had
+%   before the option existed) - with what else decides the result for D: the common
 %   reference (and, while Reference.Local is on, D's local reference map),
 %   while ICA.Enabled is on the ICA denoising (icaPart: the fit options
 %   with D's chosen components and the model they were chosen on; for
@@ -17,6 +19,18 @@ function h = configHash(c, step, d)
 %   section and D's manual periods and moved bounds) when the step erases
 %   them, the probe when the step reads its geometry and, for an export,
 %   the sorted units folder and the signals it reads (their own hash).
+%   The line noise (the LineNoise section, which every read takes) is
+%   hashed by the signals where Signals.LineNoise was before it had a
+%   section of its own (so their hashes are what they were), and by
+%   "sorting" and "spikes" only while it is on; the order of the denoising
+%   steps (Denoise.Order) only while the steps that act are not in their
+%   default order (withOrder), and where the automatic detection reads in
+%   it only while the step erases the periods and the detection is not
+%   after every step that acts (artifactPart), so the outputs made before
+%   either existed stay current. A detection placed before ICA does not
+%   read it, so the ICA part is then hashed for the Signals only when a
+%   signal takes it (the ICA model then leaves the detected periods out,
+%   and its key says which model it is).
 %
 %   The CSD's file has a hash of its own, so that ticking the CSD, or
 %   changing a setting only it uses, turns no other signal file stale:
@@ -91,12 +105,18 @@ switch key
             takesICA = ica && signalsTakeICA(G);
             if ~takesICA   % the ticks decide nothing then (and a config from before them hashes as it did)
                 G = without(G, ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]);
+            else
+                G = referencedBeforeICA(G, c, ["LFP" "MUA" "SPIKE"]);
+            end
+            if ~isfield(G, 'LineNoise')   % where Signals.LineNoise was, so the hashes made then stay as they were
+                G.LineNoise = lineNoisePart(c);
             end
             o.Signals = G;
             o.Reference = referencePart(c, d);
             if takesICA || (ica && G.BlankArtifacts && autoDetected(c, "ApplyToSignals"))
                 o.ICA = icaPart(c, d);   % the signals take it, or the periods they erase were detected on the denoised recording
             end
+            o = withOrder(o, c);
             o.Exclude = d.excludedChannels();
             if G.BlankArtifacts
                 o.Artifacts = artifactPart(c, d);
@@ -109,6 +129,8 @@ switch key
         if ica
             o.ICA = icaPart(c, d);
         end
+        o = withLineNoise(o, c);
+        o = withOrder(o, c);
         o.Exclude = d.excludedChannels();
         if K.ArtifactMode ~= "none"
             o.Artifacts = artifactPart(c, d);
@@ -119,6 +141,9 @@ switch key
     case "sorting"
         S = without(c.Sorting, ["Enabled" "Execution" "MaxConcurrent" "Devices" "DryRun" "SkipExisting" ...
             "PythonExe" "CondaEnv" "BinDir"]);
+        if ~(isfield(S, 'BinFilter') && logical(S.BinFilter))   % an unfiltered .bin hashes as before the option existed
+            S = without(S, ["BinFilter" "BinHighpassHz" "BinLowpassHz"]);
+        end
         if S.Sorter == "kilosort4"
             S = without(S, ["SIParams" "Quality"]);
         else
@@ -129,6 +154,8 @@ switch key
         if ica
             o.ICA = icaPart(c, d);
         end
+        o = withLineNoise(o, c);
+        o = withOrder(o, c);
         o.Exclude = d.excludedChannels();
         o.Artifacts = artifactPart(c, d);
         o.Probe = EphysPipeline.resolveProbe(c.Probe, d);
@@ -208,6 +235,58 @@ end
 end
 
 
+function L = lineNoisePart(c)
+%lineNoisePart  The line noise every read of the step takes: C's LineNoise
+%   section; a script's stepOptions written before it had it as
+%   Signals.LineNoise; with neither, the default (off).
+if hasSection(c, 'LineNoise')
+    L = c.LineNoise;
+elseif hasSection(c, 'Signals') && isfield(c.Signals, 'LineNoise')
+    L = c.Signals.LineNoise;
+else
+    L = EphysPipelineConfig.defaults("LineNoise");
+end
+end
+
+
+function o = withLineNoise(o, c)
+%withLineNoise  O with LineNoise, the line noise the step's reads take, only
+%   while it is on: so the hashes made before every read took it stay as
+%   they were. (The signals hash it always, where Signals.LineNoise was.)
+L = lineNoisePart(c);
+if logical(L.Enabled)
+    o.LineNoise = L;
+end
+end
+
+
+function o = withOrder(o, c)
+%withOrder  O with Order, the order the step's reads take the denoising
+%   steps that act in (EphysDataset.denoiseOrderKey), only while it is not
+%   their default order: so an order that changes no read (one step, or
+%   none) turns nothing stale, and the hashes made before the order existed
+%   stay as they were. Nothing for C without the Denoise section (a
+%   script's stepOptions written before it).
+if ~hasSection(c, 'Denoise')
+    return
+end
+k = EphysDataset.denoiseOrderKey(orderConfig(c));
+if k ~= ""
+    o.Order = k;
+end
+end
+
+
+function tf = hasSection(c, name)
+%hasSection  Whether C, a config or a script's stepOptions, has section NAME.
+if isstruct(c)
+    tf = isfield(c, name);
+else
+    tf = isprop(c, name);
+end
+end
+
+
 function tf = signalsTakeICA(G)
 %signalsTakeICA  Whether a derived signal of the LFP / MUA / SPIKE files of the Signals section G takes the ICA projection.
 %   A tick G lacks is on, as the section's defaults have it.
@@ -241,6 +320,9 @@ function o = csdHashParts(o, c, d, ica)
 %   recording), the channels left out, the artifact periods (BlankArtifacts)
 %   and the probe (EphysPipeline.resolveProbe: the CSD's columns are its).
 S = c.Signals;
+if ~isfield(S, 'LineNoise')   % where Signals.LineNoise was, so the hashes made then stay as they were
+    S.LineNoise = lineNoisePart(c);
+end
 f = string(fieldnames(S));
 perType = ismember(f, ["LFP" "MUA" "SPIKE" "AUX"]) | startsWith(f, ["LFP_" "MUA_" "SPIKE_" "AUX_"]);
 auto = isfield(S, 'BadMode') && string(S.BadMode) == "auto";
@@ -261,6 +343,8 @@ tick = @(t) ~isfield(G, t) || logical(G.(t));
 takesICA = ica && (tick('CSD_ICA') || (auto && tick('LFP_ICA')));
 if ~takesICA
     G = without(G, ["CSD_ICA" "LFP_ICA"]);
+else
+    G = referencedBeforeICA(G, c, "CSD");
 end
 o.Signals = G;
 if (isfield(G, 'CSD_Reference') && logical(G.CSD_Reference)) || auto
@@ -269,6 +353,7 @@ end
 if takesICA || (ica && G.BlankArtifacts && autoDetected(c, "ApplyToSignals"))
     o.ICA = icaPart(c, d);
 end
+o = withOrder(o, c);
 o.Exclude = d.excludedChannels();
 if G.BlankArtifacts
     o.Artifacts = artifactPart(c, d);
@@ -279,10 +364,14 @@ end
 
 function tf = autoDetected(c, apply)
 %autoDetected  Whether the step's artifact periods include the automatic
-%   detection (Artifacts.Enabled and Artifacts.<APPLY>), which reads the
-%   denoised recording.
+%   detection (Artifacts.Enabled and Artifacts.<APPLY>) and it reads the
+%   ICA-denoised recording: ICA placed before "Detection" in Denoise.Order
+%   (always, for C without the Denoise section).
 A = c.Artifacts;
 tf = logical(A.Enabled) && isfield(A, apply) && logical(A.(apply));
+if tf && hasSection(c, 'Denoise')
+    tf = ~EphysDataset.detectsBefore(orderConfig(c), "ICA");
+end
 end
 
 
@@ -318,8 +407,57 @@ end
 
 
 function a = artifactPart(c, d)
-%artifactPart  What decides the artifact periods a step erases: the Artifacts section and D's own periods.
+%artifactPart  What decides the artifact periods a step erases: the Artifacts
+%   section and D's own periods, and where the detection reads
+%   (EphysDataset.detectionOrderKey: Order) only while it is not after every
+%   denoising step that acts, so the hashes made before it could be placed
+%   stay as they were.
 a = struct('Config', c.Artifacts, 'Manual', d.ManualArtifacts, 'Adjusted', d.ArtifactAdjustments);
+if hasSection(c, 'Denoise')
+    k = EphysDataset.detectionOrderKey(orderConfig(c));
+    if k ~= ""
+        a.Order = k;
+    end
+end
+end
+
+
+function G = referencedBeforeICA(G, c, types)
+%referencedBeforeICA  G (the Signals section as hashed) with <TYPE>_Reference
+%   on for each of TYPES computed and ticked for ICA, while the reference
+%   acts and comes before ICA in C's Denoise.Order: deriveSignals then
+%   references them before ICA, ticked for it or not (the ICA model is
+%   fitted on referenced data), so their files are those a ticked reference
+%   makes. For a caller whose signals take ICA (ICA on). Nothing for C
+%   without the Denoise section (a script's stepOptions written before it).
+if ~hasSection(c, 'Denoise')
+    return
+end
+a = orderConfig(c);
+if string(a.Reference) == "none" && ~a.LocalReference
+    return
+end
+order = EphysDataset.checkDenoiseOrder(a.DenoiseOrder);
+if find(order == "ICA") < find(order == "Reference")
+    return
+end
+tick = @(t) ~isfield(G, t) || logical(G.(t));   % a tick G lacks is on, as the defaults have it
+for t = types
+    if isfield(G, t) && logical(G.(t)) && isfield(G, t + "_Reference") && tick(t + "_ICA")
+        G.(t + "_Reference") = true;
+    end
+end
+end
+
+
+function a = orderConfig(c)
+%orderConfig  What of C decides the order the steps act in, as an ArtifactConfig
+%   (EphysDataset.denoiseOrderKey, detectionOrderKey): the steps that act,
+%   the automatic detection and Denoise.Order.
+a = struct('Reference', c.Reference.Mode, ...
+    'LocalReference', isfield(c.Reference, 'Local') && logical(c.Reference.Local), ...
+    'ICA', struct('Enabled', icaEnabled(c)), 'LineNoise', lineNoisePart(c), 'DenoiseOrder', c.Denoise.Order, ...
+    'Enabled', hasSection(c, 'Artifacts') && logical(c.Artifacts.Enabled));
 end
 
 

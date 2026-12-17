@@ -24,9 +24,12 @@ function s = signalOptions(cfg, opts)
 %   come as EphysPipelineConfig:SignalsCSD_<Id>, so validate names the
 %   field). Nothing of the CSD is set while it is off.
 %
-%   LineNoise.Enabled sets deriveSignals' lineNoise option to the
-%   Signals.LineNoise struct (mains interference removed from the amplifier
-%   data before the reference; the artifact periods are left out of its fits).
+%   The line noise is not set here: it is the LineNoise section, which the
+%   datasets' ArtifactConfig carries (EphysPipelineConfig.artifactConfig)
+%   and deriveSignals takes from there, as every read does. A Signals
+%   struct that still has LineNoise (a standalone script written before
+%   the section existed) sets deriveSignals' lineNoise option from it, as
+%   it did then, while its Enabled is on.
 %
 %   KeepChannels, BadList and the manifest exclusions are recording channels
 %   (1-based, in header order); ChannelRemap indexes the kept channels.
@@ -61,6 +64,10 @@ arguments
     opts.NumChannels (1,1) double = NaN
 end
 
+oldLine = [];   % a script's Signals.LineNoise, from before the LineNoise section (normalizeSection drops it)
+if isfield(cfg, 'LineNoise') && isstruct(cfg.LineNoise) && isscalar(cfg.LineNoise)
+    oldLine = EphysDataset.normalizeLineNoise(cfg.LineNoise);
+end
 cfg = EphysPipelineConfig.normalizeSection("Signals", cfg);
 s = struct();
 s.dataTypeOut = EphysPipelineConfig.signalTypes(cfg);
@@ -82,8 +89,8 @@ end
 if ~isempty(cfg.InvertedLines)
     s.invertedLines = cfg.InvertedLines;
 end
-if cfg.LineNoise.Enabled
-    s.lineNoise = cfg.LineNoise;   % deriveSignals' lineNoise option, field for field (removeLineNoise)
+if ~isempty(oldLine) && isequal(oldLine.Enabled, true)
+    s.lineNoise = oldLine;   % deriveSignals' lineNoise option, field for field (removeLineNoise), as such a script set it
 end
 
 keep = EphysPipelineConfig.parseOrderedList(cfg.KeepChannels, "Keep amp channels");

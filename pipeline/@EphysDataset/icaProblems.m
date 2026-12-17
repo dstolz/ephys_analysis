@@ -23,6 +23,11 @@ function p = icaProblems(obj)
 %       and ICARemove empty, or a choice that is void as above): review
 %       them first;
 %     - ICARemove names a component the model does not have.
+%   Components chosen by hand (icaChosenByHand) lock their model
+%   (prepareICA): it is checked by its key alone, whatever the options or
+%   the steps before ICA would fit now, and the one problem is that model
+%   missing (neither <Name>_ica.mat nor <Name>_ica_<key>.mat holds it), which
+%   prepareICA refuses (EphysDataset:prepareICA:CuratedModelMissing).
 %   Nothing is fitted, nothing is loaded into ICAState and the choice is
 %   not changed: when no model is held, only the small variables
 %   fingerprint, key, nComponents, converged and maxIterations of
@@ -55,6 +60,24 @@ end
 if ~(isfinite(obj.NumSamples) && isfinite(obj.NumChannels))
     return   % nothing can be read; the steps say so themselves
 end
+if icaChosenByHand(obj)   % the model is locked (prepareICA, icaCuratedState): used whatever changed since
+    st = icaCuratedState(obj, c, false);
+    if ~isempty(st)
+        nComp = size(st.U, 1);
+    else
+        nComp = curatedSummary(obj);
+    end
+    if isnan(nComp)
+        p(end + 1) = sprintf(['The ICA components of %s (%s) were chosen by hand on model %s, which is not ' ...
+            'in %s_ica.mat nor kept as %s_ica_%s.mat: put that file back, or fit again in the ICA components ' ...
+            'window and choose the components of the new model.'], obj.Name, ...
+            EphysDataset.formatChannelList(obj.ICARemove), obj.ICAModelKey, obj.Name, obj.Name, obj.ICAModelKey);
+    elseif any(obj.ICARemove > nComp)
+        p(end + 1) = sprintf('ICARemove of %s names component(s) %s; its ICA model has %d.', obj.Name, ...
+            EphysDataset.formatChannelList(obj.ICARemove(obj.ICARemove > nComp)), nComp);
+    end
+    return
+end
 st = icaStateAtHand(obj, c, false);
 if isempty(st)
     [~, ~, fp] = icaFingerprint(obj, c, true);
@@ -86,6 +109,36 @@ end
 if ~void && isfinite(nComp) && any(R > nComp)
     p(end + 1) = sprintf('ICARemove of %s names component(s) %s; its ICA model has %d.', obj.Name, ...
         EphysDataset.formatChannelList(R(R > nComp)), nComp);
+end
+end
+
+
+function nComp = curatedSummary(obj)
+%curatedSummary  The component count of the model DS's components were
+%   chosen on by hand (ICAModelKey), from the small variables of
+%   <Name>_ica.mat or <Name>_ica_<key>.mat, whichever holds that key, without
+%   the model and whatever its fingerprint; NaN when neither does.
+nComp = NaN;
+base = fullfile(obj.outputFolder(), obj.Name + "_ica");
+for f = [base + ".mat", base + "_" + obj.ICAModelKey + ".mat"]
+    if ~isfile(f); continue; end
+    try
+        vars = who('-file', f);
+        if all(ismember({'key', 'nComponents'}, vars))
+            S = load(f, 'key', 'nComponents');
+            k = string(S.key);
+            n = double(S.nComponents);
+        else
+            C = load(f, 'icaState');
+            k = string(C.icaState.key);
+            n = size(C.icaState.U, 1);
+        end
+        if k == obj.ICAModelKey
+            nComp = n;
+            return
+        end
+    catch
+    end
 end
 end
 

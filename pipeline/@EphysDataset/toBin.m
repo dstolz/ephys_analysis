@@ -8,7 +8,9 @@ function info = toBin(obj, opts)
 %   and appended to the open binary file before the next one is read.
 %
 %   By default the broadband signal is written unfiltered (Kilosort4 filters and
-%   whitens internally). The scale 1/0.195 restores the native ADC int16
+%   whitens internally); the sorting .bin (writeSortBin) is written
+%   band-pass filtered while ds.BinFilter is on. The sidecar's "filter"
+%   says which ("none", or the filter in words). The scale 1/0.195 restores the native ADC int16
 %   resolution (0.195 uV per count, Intan and Open Ephys headstages) from the
 %   microvolt values the reader produces, mirroring
 %   MATRIX2KILOSORT so that the streamed file is byte-identical to the in-memory
@@ -118,7 +120,12 @@ function info = toBin(obj, opts)
 %   common reference was taken over, see applyReference; while
 %   ArtifactConfig.ICA is on, ica: the ICA projection
 %   taken out of the recording first, icaRecord). The ICA components must
-%   be chosen first (EphysDataset:ICA:Problems, icaProblems).
+%   be chosen first (EphysDataset:ICA:Problems, icaProblems). While the
+%   automatic detection is placed before a step that acts in
+%   ArtifactConfig.DenoiseOrder, every chunk is read with the dataset's
+%   artifact periods filled at Detection's place (fillPeriods, found once
+%   before the first chunk; readChunkUV's FillPeriods), whatever this call
+%   erases after.
 %   runKilosort and runSpikeInterface read the mode from
 %   the sidecar, so a sorter adds no common reference of its own to a .bin
 %   that carries one. Writing ds.BinFile, ds.Processing.bin records how the
@@ -204,6 +211,10 @@ obj.prepareReference();
 requireICA(obj, "toBin");   % before a fit: what prepareICA cannot settle (never fits)
 obj.prepareICA();
 requireICA(obj, "toBin");   % after: a model fitted again may void the choice
+% The periods the reads fill at Detection's place, while the detection is
+% placed before a step that acts (fillPeriods; none otherwise): found once,
+% before any chunk is read.
+fillIv = obj.fillPeriods();
 
 % Resolve automatic artifact-blanking config (per-call -> ds.ArtifactConfig).
 % Blanking runs when the Blank option is set OR the dataset config is enabled.
@@ -255,12 +266,21 @@ useOverlap = opts.Filter && opts.FilterEdgeMode == "overlap" && opts.OverlapSamp
 
 % What decides the .bin's content, as a hash: the sidecar records it, and a
 % Reuse call keeps a .bin whose sidecar has the same one.
-fingerprint = binFingerprint(obj, plan, opts, struct('dtype', dtype, 'scale', scale, 'offset', opts.Offset, ...
+binSettings = struct('dtype', dtype, 'scale', scale, 'offset', opts.Offset, ...
     'blank', doBlank, 'method', artMethod, 'threshold', artThr, 'rmsWindowMs', artWinMs, ...
     'mergeGapMs', artGapMs, 'minChannels', artMinCh, 'padMs', artPadMs, 'listed', listIv, ...
     'detection', EphysDataset.detectionSettings(acfg), 'adjustments', obj.ArtifactAdjustments, ...
     'fill', artFill, 'noiseBandHz', noiseBand, 'noiseSeed', noiseSeed, ...
-    'reference', EphysDataset.referenceRecord(obj.referenceInfo())));
+    'reference', EphysDataset.referenceRecord(obj.referenceInfo()));
+if doBlank   % where the detection reads (DenoiseOrder), only while it is not after every step that acts: the .bin files written before keep their fingerprint
+    detAcfg = acfg;
+    detAcfg.Enabled = true;   % Blank detects with the detection off too
+    detKey = EphysDataset.detectionOrderKey(detAcfg);
+    if detKey ~= ""
+        binSettings.detectionOrder = detKey;
+    end
+end
+fingerprint = binFingerprint(obj, plan, opts, binSettings);
 if opts.Reuse && ~(artFill == "noise" && (doBlank || ~isempty(listIv)) && isnan(noiseSeed))
     info = reusedBin(binFile, metaFile, fingerprint, dtype);
     if ~isempty(info)
@@ -298,8 +318,8 @@ if artFill == "noise" && willBlank
     if isempty(fieldnames(nl))
         fprintf('Measuring the recording''s noise level (%s) for the artifact fill...\n', ...
             bandNote(opts, noiseBand));
-        nlArgs = [{'Files', opts.Files, 'ChannelOrder', opts.ChannelOrder, 'MaxChunks', 16}, ...
-            noiseFilterArgs(opts, noiseBand)];
+        nlArgs = [{'Files', opts.Files, 'ChannelOrder', opts.ChannelOrder, 'MaxChunks', 16, ...
+            'FillPeriods', fillIv}, noiseFilterArgs(opts, noiseBand)];
         nl = obj.noiseLevels(nlArgs{:});
     elseif ~all(isfield(nl, {'sigma', 'center'}))
         error('EphysDataset:toBin:BadNoiseLevels', ...
@@ -367,7 +387,7 @@ for i = 1:numel(plan) + double(useOverlap)
         X = zeros(0, size(fstate.raw, 2));   % the filter returns the rows held back
     else
         % [nSamples x nChan], microvolts (all channels), common-referenced
-        X = obj.readChunkUV(plan(i));
+        X = obj.readChunkUV(plan(i), FillPeriods=fillIv);
 
         if isempty(X)
             warning('EphysDataset:toBin:NoData', 'No amplifier data in %s; skipping.', plan(i).name);
@@ -552,6 +572,7 @@ if opts.WriteMeta
         'artifact_fill', char(artFill), ...
         'auto_artifacts', info.autoArtifact, ...
         'reference', info.reference, ...
+        'filter', char(filterNote(opts)), ...
         'fingerprint', char(fingerprint), ...
         'created', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')));
     % Assigned, not passed to struct(): an empty struct value there would

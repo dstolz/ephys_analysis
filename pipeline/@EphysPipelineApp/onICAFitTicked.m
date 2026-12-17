@@ -11,6 +11,18 @@ function onICAFitTicked(obj)
 %   the datasets first (applyArtifactConfigToProject); with ICA denoising
 %   off an alert says to tick Enable.
 %
+%   Each dataset goes through the steps in the Denoise order. While the
+%   automatic detection is placed before ICA, its fit leaves out the
+%   periods the detection finds, so the detection comes first: the one
+%   kept for the dataset's settings (Detect / Preview's, an earlier
+%   fit's, or <Name>_artifacts.json), else detected now under the same
+%   dialog and kept (in the app's store, and in the cache file while
+%   Cache intervals is ticked), through one pipeline for all of them
+%   (buildPipeline; prepareICAInDialog's Pipeline). The steps before ICA
+%   (the line noise, the reference) are taken by the fit sample itself
+%   (prepareICA). The status line says how many fits left those periods
+%   out.
+%
 %   What prepareICA does to the components' choice is done here too: a
 %   choice made on another model is voided (said in the alert at the end),
 %   and under Selection "auto" a dataset never reviewed takes the
@@ -50,9 +62,19 @@ if isempty(idx)
     return
 end
 selection = string(obj.Config.ICA.Selection);
+% Detection placed before ICA: one pipeline for every fit's detection, its
+% detections the app's (none built otherwise: no fit asks for them)
+pipe = [];
+if EphysDataset.detectsBefore(EphysPipeline.detectionConfig(obj.Config), "ICA")
+    try
+        pipe = obj.buildPipeline();
+    catch
+        pipe = [];   % each fit then detects on its own (prepareICAInDialog)
+    end
+end
 
 n = numel(idx);
-nFitted = 0; nKept = 0;
+nFitted = 0; nKept = 0; nLeftOut = 0;   % nLeftOut: fits that left the detected periods out
 voided = strings(1, 0); review = strings(1, 0); failed = strings(1, 0);
 unconverged = strings(1, 0);   % models kept though their fit did not converge (ICA.KeepUnconverged)
 nNotDone = 0;   % datasets left when Cancel was pressed
@@ -70,7 +92,7 @@ for k = 1:n
         if isnan(d.Fs) || isempty(d.PerFile) || ~isfield(d.PerFile, 'numAmplifierSamples')
             d.refreshMetadata();   % the sampling rate and the length of the recording
         end
-        [st, fitted] = prepareICAInDialog(d, dlg, Heading=head);
+        [st, fitted] = prepareICAInDialog(d, dlg, Heading=head, Pipeline=@() pipe);
     catch ME
         if strcmp(ME.identifier, 'prepareICAInDialog:Canceled')
             nNotDone = n - k + 1;
@@ -82,6 +104,9 @@ for k = 1:n
     if isempty(st); continue; end   % ICA off for D: not with the section applied above
     if fitted
         nFitted = nFitted + 1;
+        if isfield(st, 'fit') && isfield(st.fit, 'detected') && logical(st.fit.detected)
+            nLeftOut = nLeftOut + 1;
+        end
     else
         nKept = nKept + 1;
     end
@@ -112,6 +137,9 @@ msg = sprintf("Fit ticked: ICA models of %d dataset(s) ready (%d fitted, %d alre
     nFitted + nKept, nFitted, nKept, string(duration(0, 0, round(toc(t0)), "Format", "hh:mm:ss")));
 if ~isempty(failed); msg = msg + sprintf("; %d failed", numel(failed)); end
 if nNotDone > 0; msg = msg + sprintf("; canceled with %d not done", nNotDone); end
+if nLeftOut > 0
+    msg = msg + sprintf(". Detection comes before ICA: %d fit(s) left out the artifact periods it found", nLeftOut);
+end
 msg = msg + sprintf(". %d need their components reviewed.", numel(review));
 if closedWindow
     msg = msg + " The ICA components window was closed: its dataset's model was fitted again, so its ticks " + ...

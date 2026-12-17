@@ -18,7 +18,8 @@ function tf = showCachedArtifacts(obj)
 %   dataset (pollPrecompute) - each time only while the tab shows no
 %   preview yet - and by Detect / Preview first (onDetectArtifacts), which
 %   reads the recording only when this finds nothing. Only the cache file is
-%   read, and nothing is written.
+%   read, and nothing is written; the detection shown is kept for the
+%   ICA fit too (keepArtDetection).
 %
 %   See also EphysPipeline.cachedDetection, onDetectArtifacts, SessionPrecompute.
 tf = false;
@@ -28,26 +29,16 @@ if isempty(d) || obj.RunActive
 end
 try
     obj.applyArtifactConfigToProject();   % the tab's settings, as Detect / Preview takes them
-    [ok, match, ~, summary] = EphysPipeline.cachedDetection(obj.Config, d, Preview=true);
+    [ok, match, iv, summary] = EphysPipeline.cachedDetection(obj.Config, d, Preview=true);
 catch
     return
 end
 if ~(ok && match && isstruct(summary))
     return
 end
-obj.ArtView.summary = summary;
-obj.refreshArtChannelTable();
-obj.ArtSummaryLabel.Text = artifactSummaryText(summary, logical(obj.ArtEnableCheckBox.Value));
+keepArtDetection(obj, d, iv);   % for an ICA fit that leaves these periods out (Detection before ICA)
 [~, f, e] = fileparts(EphysPipeline.artifactsFile(d));
-obj.ArtStatusLabel.Text = sprintf("Kept detection of %s (%s%s, %d file(s)): the recording was not read again.", ...
-    d.Name, f, e, numel(summary.files));
-obj.ArtView.intervals = summary.intervals;
-obj.ArtView.previewed = true;
-obj.ArtView.settings = EphysDataset.normalizeArtifactConfig(d.ArtifactConfig);
-if obj.ArtView.settings.LocalReference   % the map it read through: another one makes the preview stale
-    obj.ArtView.settings.LocalReferenceMap = d.LocalReferenceMap;
-end
-obj.ArtViewSpinner.Value = 1;
-obj.showArtifactView("artifact");
+showDetection(obj, d, summary, sprintf("Kept detection of %s (%s%s, %d file(s)): the recording was not read again.", ...
+    d.Name, f, e, numel(summary.files)));
 tf = true;
 end

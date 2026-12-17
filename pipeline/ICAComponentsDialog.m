@@ -13,7 +13,8 @@ classdef ICAComponentsDialog < handle
     %   it each channel carries) on the probe at the true site positions,
     %   colored blue (negative) through white to red (positive), or by
     %   channel without a probe; its time course over a stretch of the
-    %   recording as stored, WindowSec long around TimeSec (setStretch: the
+    %   recording as the model sees it (as stored, through the denoising
+    %   steps placed before ICA), WindowSec long around TimeSec (setStretch: the
     %   app gives the stretch its Artifacts plot shows); its power spectrum
     %   over that stretch (its title gives the share of the component's
     %   power between 300 Hz and 6 kHz, the spike band: a component with
@@ -48,7 +49,7 @@ classdef ICAComponentsDialog < handle
     %
     %     dlg = ICAComponentsDialog(st, Remove=ds.ICARemove, Source=ds.ICARemoveSource, ...
     %         Dataset=ds.Name, Probe=probe, NumChannels=ds.NumChannels, NumSamples=ds.NumSamples, ...
-    %         ReadFcn=@(off, n) ds.readWindowUV(off, n, Reference=false), Rules=rules, ...
+    %         ReadFcn=@(off, n) ds.readWindowUV(off, n, Until="ICA"), Rules=rules, ...
     %         FitFcn=@() ds.prepareICA(Refresh=true), OnSave=@(remove) keep(remove), ...
     %         OnChange=@() redraw(), Position=lastPos, OnClose=@(pos) keepPos(pos), Parent=fig, ...
     %         OnGoTo=@(k) showPeak(k), ArtifactsFcn=@() periods());
@@ -69,7 +70,9 @@ classdef ICAComponentsDialog < handle
     %     NumSamples   the recording's sample count (a stretch past it is
     %                  not read; default NaN: unknown)
     %     ReadFcn      X = ReadFcn(SAMPLEOFFSET, NSAMP): the recording as
-    %                  stored, [NSAMP x NumChannels] microvolts, from the
+    %                  the model is fitted on (as stored, through the
+    %                  denoising steps placed before ICA: readWindowUV,
+    %                  Until="ICA"), [NSAMP x NumChannels] microvolts, from the
     %                  0-based SAMPLEOFFSET. Not called until a component
     %                  is picked. An error is shown in the plots, never thrown.
     %     Rules        the struct icaSuggest takes ([] = Suggest is off)
@@ -135,6 +138,13 @@ classdef ICAComponentsDialog < handle
     %   "shank", icaFit's Groups) has a Shank column after #, the
     %   component's shank (NaN: the channels off the probe), and the weights
     %   panel's title names it; its weights are 0 off that shank.
+    %
+    %   A model fitted over all channels together, on a probe with two or
+    %   more shanks among them, has a Main shank (%) column after #: the
+    %   shank carrying most of the component, and that shank's share of its
+    %   summed squared mixing weights ("2: 97"; "off": the channels off the
+    %   probe). A click on its header sorts by shank, the largest share
+    %   first within each.
     %
     %   The window stays above the other windows (WindowStyle
     %   "alwaysontop") but is not modal: the app stays usable beside it, so
@@ -237,6 +247,7 @@ classdef ICAComponentsDialog < handle
     properties (Access = private)
         ArtCache = []                              % the average around the onsets of every component: key, size, intervals, result
         Ticked (:,1) logical = false(0, 1)         % one per component: Remove ticked
+        Sites = []                                 % the probe's connected sites (ProbePicker.sitesOf), for each channel's shank
         Stretch = []                               % the stretch read last: offset, n, first (the read's first sample), X (with the filter's margin)
         Sort = struct('column', "", 'direction', "")   % the table's sort (TableSort)
         SuggestError (1,1) string = ""             % why the rules could not be applied
@@ -303,6 +314,7 @@ classdef ICAComponentsDialog < handle
             obj.OnGoTo = opts.OnGoTo;
             obj.ArtifactsFcn = opts.ArtifactsFcn;
             obj.State = st;
+            obj.Sites = ProbePicker.sitesOf(opts.Probe);
             [obj.Filter, why] = ICAComponentsDialog.usableFilter(opts.Filter, obj.fs());
             if why ~= ""
                 error('ICAComponentsDialog:BadFilter', '%s', why);
@@ -637,9 +649,10 @@ classdef ICAComponentsDialog < handle
             g = uigridlayout(fig, [3 1], "RowHeight", {'fit', '1x', 34}, "RowSpacing", 6);
             c = struct();
             c.Intro = uilabel(g, "WordWrap", "on", "Text", ...
-                "Each row is one component that ICA found in a sample of the recording, as stored. Tick Remove on " + ...
+                "Each row is one component that ICA found in a sample of the recording, as the steps placed before " + ...
+                "ICA in the Denoise order leave it. Tick Remove on " + ...
                 "the components that are noise (shared by every channel alike, line noise, artifacts); every step " + ...
-                "then takes them out of the recording before anything else, and keeps the rest. Click a row to see " + ...
+                "then takes them out of the recording at ICA's place in that order, and keeps the rest. Click a row to see " + ...
                 "the component: how much of it each channel carries, and its time course and spectrum over the " + ...
                 "stretch the Artifacts plot shows. The Artifacts plot follows the ticks as you change them " + ...
                 "(ICA view: original, ICA removed, or both), and you can zoom, pan and page it while this window " + ...
@@ -662,7 +675,9 @@ classdef ICAComponentsDialog < handle
                 "beside it. CAR corr.: its correlation with the average of the channels. Artifact ratio: its " + ...
                 "energy in the marked artifact periods over their share of the recording. Spike band: its share of " + ...
                 "power at 300 Hz to 6 kHz on the fit sample (NaN for a model fitted before this measure: Fit again " + ...
-                "fills it). Suggested: the rules it meets. Click a header to sort.", ...
+                "fills it). Suggested: the rules it meets. Main shank (with two or more shanks fitted together): " + ...
+                "the shank carrying most of the component, and its share of the squared weights. Click a header " + ...
+                "to sort.", ...
                 "CellEditCallback", @(~, e) obj.onTableEdit(e), ...
                 "CellSelectionCallback", @(~, e) obj.onTableSelect(e), ...
                 "DisplayDataChangedFcn", @(src, e) obj.onTableSorted(src, e));
@@ -690,7 +705,7 @@ classdef ICAComponentsDialog < handle
             c.WeightsMode.Layout.Row = 1;
             c.WeightsTitle = uilabel(wg, "Text", "", "WordWrap", "on", "FontWeight", "bold");
             c.WeightsTitle.Layout.Row = 2;
-            S = ProbePicker.sitesOf(opts.Probe);
+            S = obj.Sites;
             if height(S) > 0 && any(ismember(S.channel, obj.State.channels))
                 P = ProbePicker(wg);
                 P.Axes.Layout.Row = 3;
@@ -859,14 +874,46 @@ classdef ICAComponentsDialog < handle
             s = reshape(g(double(st.group)), [], 1);
         end
 
-        function layoutColumns(obj, withShank)
-            %layoutColumns  The table's column names, widths and editable flags, with the Shank column or without.
+        function v = mainShankOf(obj)
+            %mainShankOf  Each component's main shank and that shank's share of its squared mixing weights, "SHANK: PERCENT".
+            %   A categorical column whose order is shank by shank (the
+            %   channels off the probe, "off", last), the largest share first
+            %   within each, so a sort of the table follows it. [] without
+            %   two or more shanks among the channels fitted.
+            v = [];
+            n = obj.numComponents();
+            if n == 0; return; end
+            ch = reshape(double(obj.State.channels), [], 1);
+            shank = Inf(numel(ch), 1);   % Inf: off the probe
+            [on, j] = ismember(ch, obj.Sites.channel);
+            shank(on) = obj.Sites.shank(j(on));
+            ids = unique(shank);
+            if nnz(isfinite(ids)) < 2; return; end
+            [~, g] = ismember(shank, ids);
+            P = double(obj.State.A) .^ 2;
+            total = sum(P, 1);
+            share = zeros(numel(ids), n);
+            for i = 1:numel(ids)
+                share(i, :) = sum(P(g == i, :), 1) ./ total;
+            end
+            [top, main] = max(share, [], 1);
+            names = compose("%g", ids);
+            names(isinf(ids)) = "off";
+            label = names(main(:)) + ": " + compose("%.0f", 100 * top(:));
+            [~, order] = sortrows([main(:), -top(:)]);
+            v = categorical(label, unique(label(order), 'stable'), 'Ordinal', true);
+        end
+
+        function layoutColumns(obj, extra)
+            %layoutColumns  The table's column names, widths and editable flags, with the shank column EXTRA after # ("" = none).
             names = {'Remove', '#', 'Variance (%)', 'Breadth', 'Kurtosis', 'Line ratio', 'CAR corr.', ...
                 'Artifact ratio', 'Spike band (%)', 'Suggested'};
             widths = {60, 36, 84, 66, 66, 70, 70, 86, 94, 'auto'};
-            if withShank
-                names = [names(1:2), {'Shank'}, names(3:end)];
-                widths = [widths(1:2), {50}, widths(3:end)];
+            if extra ~= ""
+                width = 50;
+                if extra ~= "Shank"; width = 104; end
+                names = [names(1:2), {char(extra)}, names(3:end)];
+                widths = [widths(1:2), {width}, widths(3:end)];
             end
             t = obj.Ctl.Table;
             if isequal(t.ColumnName(:).', names); return; end
@@ -927,10 +974,18 @@ classdef ICAComponentsDialog < handle
                 m.artifactRatio, 100 * m.spikeBand, sug, 'VariableNames', {'Remove', 'Component', 'Variance', ...
                 'Breadth', 'Kurtosis', 'LineRatio', 'CARCorr', 'ArtifactRatio', 'SpikeBand', 'Suggested'});
             shank = obj.shankOf();
+            extra = "";
             if ~isempty(shank)   % fitted shank by shank: each component's shank, after its number
                 T = addvars(T, shank, 'After', 'Component', 'NewVariableNames', 'Shank');
+                extra = "Shank";
+            else                 % fitted together: the shank each component sits mostly on
+                main = obj.mainShankOf();
+                if ~isempty(main)
+                    T = addvars(T, main, 'After', 'Component', 'NewVariableNames', 'MainShank');
+                    extra = "Main shank (%)";
+                end
             end
-            obj.layoutColumns(~isempty(shank));
+            obj.layoutColumns(extra);
             obj.Ctl.Table.Data = TableSort.apply(T, obj.Sort);
             obj.styleTable();
 

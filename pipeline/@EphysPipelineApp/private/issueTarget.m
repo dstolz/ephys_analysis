@@ -10,9 +10,10 @@ function [target, tabName] = issueTarget(step, field)
 %
 %   Behavior issues belong to the Project tab (the search) or the Trials
 %   tab (the pairing and the derived events); the Acquisition section
-%   (the reader options), the Project tab; the reference and ICA (Field
+%   (the reader options), the Project tab; the reference, ICA (Field
 %   "ICA.<name>", Step "reference"; a field without a control goes to
-%   Enable ICA denoising), the Artifacts tab; Sorting's runs at once and
+%   Enable ICA denoising), the line noise ("LineNoise.<name>") and the
+%   denoise order ("Denoise.Order"), the Artifacts tab; Sorting's runs at once and
 %   GPUs, the Run tab, as syncTabStrip attributes them.
 %
 %   See also openSetting, onIssueActivated, syncTabStrip.
@@ -77,9 +78,23 @@ switch step
             case "ICA.KeepUnconverged"; target = "ICAKeepUnconvergedCheckBox";
             case "ICA.Device";        target = "ICADeviceDropDown";
             case "ICA.Selection";     target = "ICASelectionDropDown";
+            % the LineNoise and Denoise sections' too (the same tab)
+            case "LineNoise.Enabled"; target = "LineNoiseEnableCheckBox";
+            case "LineNoise.Hz";      target = "LineNoiseHzField";
+            case "LineNoise.Harmonics"; target = "LineNoiseHarmonicsField";
+            case "LineNoise.WindowSec"; target = "LineNoiseWindowField";
+            case "LineNoise.MaxDeviationHz"; target = "LineNoiseMaxDevField";
+            case "LineNoise.Tracking"; target = "LineNoiseTrackingDropDown";
+            case "LineNoise.SmoothWindows"; target = "LineNoiseSmoothField";
+            case "LineNoise.PerChannel"; target = "LineNoisePerChannelCheckBox";
+            case "LineNoise.Gate";    target = "LineNoiseGateDropDown";
+            case "LineNoise.MinSNR";  target = "LineNoiseMinSNRField";
+            case "Denoise.Order";     target = "ArtDenoiseOrderDropDown";
             otherwise
                 if startsWith(field, "ICA.")   % a field without a control (FitSegmentSec, LineHz, Suggest_*): the panel's Enable
                     target = "ICAEnableCheckBox";
+                elseif startsWith(field, "LineNoise.")   % (the line noise of a step, e.g. one removeLineNoise refuses)
+                    target = "LineNoiseEnableCheckBox";
                 end
         end
     case "artifacts"
@@ -99,6 +114,8 @@ switch step
             case "Sorter";         target = "SortSorterDropDown";
             case "KS4ExtraJSON";   target = "ExtraSettingsArea";
             case "SIParams";       target = "SIParamsArea";
+            case "BinHighpassHz";  target = "SortBinHighpassField";
+            case "BinLowpassHz";   target = "SortBinLowpassField";
             case "MaxConcurrent";  tabName = "TabRun"; target = "RunKSAtOnceSpinner";
             case "Devices";        tabName = "TabRun"; target = "RunKSDevicesField";
             otherwise

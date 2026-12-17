@@ -141,6 +141,10 @@ function [Y, ev, info, csdError] = deriveSignals(obj, opts)
 %           varianceRemoved) plus signals, the signals that took it. Then
 %           INFO.<type>.ica (true | false) says, per amplifier signal,
 %           whether it did.
+%           INFO.denoiseOrder (only when the steps taken did not follow
+%           their default order; absent otherwise): their order, as
+%           "ICA>LineNoise>Reference" (see Order). importOptions.denoiseOrder
+%           holds it too.
 %
 %   Options
 %   -------
@@ -291,18 +295,24 @@ function [Y, ev, info, csdError] = deriveSignals(obj, opts)
 %                        less the padding the detection added
 %                        (ArtifactConfig.PadMs), none when that is 1 ms or
 %                        more.
-%     lineNoise          struct  struct()  mains interference removed, before
-%                        ICA and the reference and so from every signal and
-%                        from the reference itself: removeLineNoise on the
-%                        amplifier data as read (on both reads when the
-%                        recording is read twice), the artifact periods
-%                        left out of its fits. The ICA model was fitted on
-%                        the recording with its line noise.
-%                        Fields (all optional): Enabled (false by default),
-%                        Hz (the nominal line frequency, 60), Harmonics
-%                        (1:3), and removeLineNoise's WindowSec,
-%                        MaxDeviationHz, Tracking, SmoothWindows, PerChannel,
-%                        Gate, MinSNR. Reported in INFO.lineNoise.
+%     lineNoise          struct  struct()  mains interference removed from
+%                        every signal and from the reference itself:
+%                        removeLineNoise over all of the amplifier data
+%                        (on every read when the recording is read more
+%                        than once), the artifact periods left out of its
+%                        fits, at its place in ArtifactConfig.DenoiseOrder
+%                        (by default before ICA and the reference; see
+%                        Order). struct() (the default): the dataset's
+%                        own, ArtifactConfig.LineNoise, which every read
+%                        takes too (applyDenoise); a struct given takes its
+%                        place. Fields (all optional): Enabled (false by
+%                        default), Hz (the nominal line frequency, 60),
+%                        Harmonics (1:3), and removeLineNoise's WindowSec,
+%                        MaxDeviationHz, Tracking, SmoothWindows,
+%                        PerChannel, Gate, MinSNR (EphysDataset.
+%                        lineNoiseProblem: a value out of range is the
+%                        error EphysDataset:deriveSignals:lineNoise).
+%                        Reported in INFO.lineNoise.
 %     memoryLimit        bytes  NaN  the memory the read may need. The need is
 %                        estimated before the recording is read (samples x
 %                        channels x 4 bytes, times the copies the code
@@ -366,6 +376,24 @@ function [Y, ev, info, csdError] = deriveSignals(obj, opts)
 %   state like any other signal; the CSD itself is estimated from them once
 %   the bad channels are interpolated, before the channel remap.
 %
+%   That is the default order of the denoising steps. ArtifactConfig.
+%   DenoiseOrder may set another (the order every read of the dataset
+%   takes, applyDenoise: ICA before the line noise, the reference before
+%   ICA, ...); the signals then take their steps in it, each only the
+%   steps it takes (the line noise all of them, ICA those of icaSignals,
+%   the reference those of referenceSignals). With the reference before
+%   ICA the ICA model is fitted on referenced data, so the signals of
+%   icaSignals take the reference too, before ICA, whether
+%   referenceSignals names them or not. When the steps this run
+%   takes are not in their default order, the signals that take the same
+%   steps are derived together from a read of their own, the steps taken
+%   one after another over all of its channels before the kept channels
+%   are picked: one read per such group (LFP as recorded and MUA, SPIKE
+%   referenced: two reads). An order that changes nothing for the steps
+%   taken (one step, or the default order) reads as above. Bad channels
+%   found automatically before a reference are found on the read with the
+%   line noise removed when it comes first, as recorded otherwise.
+%
 %   Requires the Signal Processing Toolbox (BUTTER, FILTFILT, RESAMPLE);
 %   automatic bad-channel detection also needs MAD (Statistics and Machine
 %   Learning Toolbox). The CSD needs the iCSD toolbox (toolboxes/iCSD) or,
@@ -418,6 +446,13 @@ memoryLimit = opts.memoryLimit;
 opts = rmfield(opts, 'memoryLimit');   % a machine's limit, not part of how the signals were made
 if ~isnan(memoryLimit) && ~(memoryLimit > 0)
     error('EphysDataset:deriveSignals:memoryLimit', 'memoryLimit must be NaN or a positive number of bytes.');
+end
+if isempty(fieldnames(opts.lineNoise))   % none given: the dataset's own, which every read takes too
+    dsLine = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).LineNoise;
+    if isequal(dsLine.Enabled, true)
+        opts.lineNoise = dsLine;            % else off, with the defaults (as before the dataset had one)
+    end
+    clear dsLine
 end
 [lineArgs, opts.lineNoise] = lineNoiseArguments(opts.lineNoise);
 
@@ -587,6 +622,21 @@ if ~icaActive
     opts = rmfield(opts, 'icaSignals');
     icaState = [];
 end
+% With the reference placed before ICA (ArtifactConfig.DenoiseOrder) the
+% model is fitted on the referenced recording (prepareICA), so its
+% components are removed only from referenced data: every signal that takes
+% ICA takes the reference before it, whether referenceSignals names it or
+% not (info.<type>.reference says so).
+if icaActive && any(obj.denoiseSteps(Until="ICA") == "Reference")
+    refTypes = ampTypes(ismember(ampTypes, [refTypes icaTypes]));
+    if ~referenced   % no signal of referenceSignals took it: set up as above
+        refMode = obj.referenceMode();
+        localOn = obj.localReferenceOn();
+        referenced = true;   % denoiseSteps: a common reference or the local one acts
+        checkKeepChannels(obj, opts.keepAmpChannels);
+        obj.prepareReference();
+    end
+end
 % The projection's unmixing rows span every fitted channel, so with ICA, as
 % with a reference, the whole recording is read and the kept channels are
 % picked after it.
@@ -613,17 +663,35 @@ end
 %   exactly in single precision): next to a signal that takes ICA it is read
 %   again (read 2) and derived from that read exactly as without ICA.
 % Without ICA, B and C are empty and D is read 1's second pass, as before.
+%
+% That is the default order of the denoising steps. In another
+% (ArtifactConfig.DenoiseOrder), among the steps this run takes, the passes
+% are the groups of signals that take the same steps, each from a read of
+% its own, its steps taken over every channel in that order (steps; the
+% passes of the default order have none, their steps being as above).
+lnOn = opts.lineNoise.Enabled;
+active = EphysDataset.DenoiseSteps([lnOn, icaActive, referenced]);
+effOrder = EphysDataset.checkDenoiseOrder(EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).DenoiseOrder);
+effOrder = effOrder(ismember(effOrder, active));
+generic = ~isequal(effOrder, active);   % not the default order: a read per group of signals
+lnFirst = lnOn && effOrder(1) == "LineNoise";   % taken over the whole read, before anything else
 isIca = ismember(ampTypes, icaTypes);
 isRef = ismember(ampTypes, refTypes);
-secondRead = icaActive && any(isRef & ~isIca);
-passes = struct('types', {ampTypes(~isIca & ~isRef), ampTypes(isIca & ~isRef), ampTypes(isIca & isRef), ...
-    ampTypes(~isIca & isRef)}, 'ica', {false, true, true, false}, 'referenced', {false, false, true, true}, ...
-    'read', {1, 1, 1, 1 + secondRead});
-passes = passes(arrayfun(@(p) ~isempty(p.types), passes));
-if isempty(passes)
-    passes = struct('types', strings(1, 0), 'ica', false, 'referenced', false, 'read', 1);   % AUX only: the periods are still erased
+if generic
+    passes = orderPasses(ampTypes, effOrder, lnOn, isIca, isRef);
+    opts.denoiseOrder = strjoin(effOrder, ">");   % only then: the options of a run in the default order are as they were
+else
+    secondRead = icaActive && any(isRef & ~isIca);
+    passes = struct('types', {ampTypes(~isIca & ~isRef), ampTypes(isIca & ~isRef), ampTypes(isIca & isRef), ...
+        ampTypes(~isIca & isRef)}, 'ica', {false, true, true, false}, 'referenced', {false, false, true, true}, ...
+        'read', {1, 1, 1, 1 + secondRead}, 'steps', {strings(1, 0)});
+    passes = passes(arrayfun(@(p) ~isempty(p.types), passes));
 end
-nReads = 1 + secondRead;
+if isempty(passes)
+    passes = struct('types', strings(1, 0), 'ica', false, 'referenced', false, 'read', 1, ...
+        'steps', {strings(1, 0)});   % AUX only: the periods are still erased
+end
+nReads = max([passes.read]);
 refReads = unique([passes([passes.referenced]).read]);   % the reads with a referenced pass (one each at most)
 nLocal = 0;
 if localOn; nLocal = numel(obj.LocalReferenceMap); end
@@ -636,12 +704,18 @@ checkMemory(obj, opts, has, refMode, passes, readKeep, nKept, memoryLimit, nLoca
 
 % Progress steps: one per file read (per read), then one per processing stage.
 nRead  = obj.NumFiles;
-nProc  = numel(refReads) * ((refMode ~= "none") + localOn) ...   % the references, per read that takes them
-    + numel(passes) * ~isempty(artifacts) + has.LFP + lfpFilter + has.MUA + has.SPIKE + ~isempty(opts.badChannels) ...
+nProc  = numel(passes) * ~isempty(artifacts) + has.LFP + lfpFilter + has.MUA + has.SPIKE + ~isempty(opts.badChannels) ...
     + ~isempty(opts.channelRemap) + 1 ...   % +1 = digital events
-    + nReads * opts.lineNoise.Enabled + (autoBad && referenced) ...   % mains removal (each read); bad channels found before the reference
-    + 2 * icaActive ...   % ICA: the removed components' time courses, then the kept columns cleaned
-    + has.CSD * (1 + csdFilter + 2);   % the CSD: its potentials resampled, filtered; the estimator, then its application
+    + (autoBad && referenced) ...           % bad channels found before the reference
+    + has.CSD * (1 + csdFilter + 2);        % the CSD: its potentials resampled, filtered; the estimator, then its application
+if generic   % each pass's steps on its own read
+    nProc = nProc + sum(arrayfun(@(p) lnOn + any(p.steps == "ICA") ...
+        + any(p.steps == "Reference") * ((refMode ~= "none") + localOn), passes));
+else
+    nProc = nProc + numel(refReads) * ((refMode ~= "none") + localOn) ...   % the references, per read that takes them
+        + nReads * lnOn ...    % mains removal (each read)
+        + 2 * icaActive;       % ICA: the removed components' time courses, then the kept columns cleaned
+end
 nSteps = nReads * nRead + nProc;
 
 readCb = [];
@@ -673,8 +747,7 @@ if ~isempty(artifacts)
 end
 % The line fill's edge levels are the 1 ms means beyond a guard that keeps
 % them off the artifact's skirt: 1 ms less the padding the detection added.
-fillW = max(1, round(1e-3 * origFs));
-fillSkip = max(0, fillW - round(1e-3 * origFs * EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).PadMs));
+[fillW, fillSkip] = fillEdges(origFs, EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).PadMs);
 % The rates the signals are produced at (RESAMPLE's P/Q), checked against
 % the rate actually read; the options report them from here on.
 rates = signalRates(opts, has, origFs);
@@ -691,19 +764,15 @@ if ~autoBad && ~isempty(opts.badChannels)
     checkBadChannels(opts.badChannels, nCol);
 end
 
-% --- mains interference, before ICA, the reference and every signal ---
-if opts.lineNoise.Enabled
+% --- mains interference, before ICA, the reference and every signal (when
+% it comes first of the steps taken; else at its place, orderPasses) ---
+lineInfo = struct('Enabled', false);
+if lnFirst
     nDone = reportProgress(progressFcn, nDone, nSteps, ...
         sprintf('Removing %g Hz line noise (harmonics %s)', opts.lineNoise.Hz, mat2str(opts.lineNoise.Harmonics)));
     [AMPSIG, lnInfo] = removeLineNoise(AMPSIG, 'Fs', origFs, 'Exclude', runs, lineArgs{:});   % in place
-    lineInfo = struct('Enabled', true, 'LineHz', lnInfo.LineHz, 'Harmonics', lnInfo.Harmonics, ...
-        'WindowSec', lnInfo.WindowSec, 'MaxDeviationHz', lnInfo.MaxDeviationHz, 'Tracking', lnInfo.Tracking, ...
-        'Gate', lnInfo.Gate, 'MinSNR', lnInfo.MinSNR, ...
-        'medianFrequencyHz', median(lnInfo.frequency, 'all', 'omitnan'), ...
-        'medianSNRdB', median(lnInfo.snr, 'all', 'omitnan'));
+    lineInfo = lineNoiseInfo(lnInfo);
     clear lnInfo
-else
-    lineInfo = struct('Enabled', false);
 end
 
 k = blockColumns(nCol);
@@ -711,9 +780,9 @@ k = blockColumns(nCol);
 % --- the bad channels the Signals step lists are out of the reference ---
 % Interpolated, so replaced in the output, they must not feed the reference
 % either. The automatic detection is made on the LFP, so with a reference it
-% runs first, on the LFP as recorded (the periods erased; before ICA too),
-% before the reference is taken; the LFP is kept when it is a signal taken
-% as recorded.
+% runs first, on the LFP as recorded (the periods erased; before ICA too,
+% and after the line noise only when that comes first), before the
+% reference is taken; the LFP is kept when it is a signal taken so.
 lfpDone = single([]);
 badRequested = ~isempty(opts.badChannels);   % a list, or the threshold of the automatic detection
 if autoBad && referenced
@@ -721,7 +790,9 @@ if autoBad && referenced
     lfpDone = lfpColumns(AMPSIG, keep, runs, fillW, fillSkip, rates.LFP, opts, lfpFilter, k);
     opts.badChannels = autoBadColumns(lfpDone, abs(opts.badChannels), nCol);
     autoBad = false;   % found
-    if any(refTypes == "LFP") || any(icaTypes == "LFP"); lfpDone = single([]); end   % that LFP is not as recorded: derived below
+    if any(refTypes == "LFP") || any(icaTypes == "LFP") || (lnOn && ~lnFirst)
+        lfpDone = single([]);   % that LFP is not the one taken: derived below
+    end
 end
 sigBad = zeros(1, 0);   % recording channels of the columns listed bad
 if ~isempty(opts.badChannels) && ~autoBad
@@ -763,12 +834,22 @@ ica = [];
 if icaActive
     ica = icaParts(icaState, obj.ICARemove, nAll, obj.Name, obj.icaTaper(icaState));
     clear icaState
-    nDone = reportProgress(progressFcn, nDone, nSteps, sprintf( ...
-        'ICA: the time courses of %d removed component(s) over %d fitted channel(s), for %s', ...
-        nIca, numel(ica.channels), strjoin(icaTypes, ", ")));
-    ica.SR = icaSources(AMPSIG, ica.channels, ica.UR);
+    if ~generic   % in another order each pass takes ICA itself (applySteps)
+        nDone = reportProgress(progressFcn, nDone, nSteps, sprintf( ...
+            'ICA: the time courses of %d removed component(s) over %d fitted channel(s), for %s', ...
+            nIca, numel(ica.channels), strjoin(icaTypes, ", ")));
+        ica.SR = icaSources(AMPSIG, ica.channels, ica.UR);
+    end
 end
-[AMPSIG, loc, R, nDone] = referenceSetup(obj, AMPSIG, setupFor(setup, passes, 1, ica), nDone);
+if generic   % each pass takes its steps over its read's every channel, then picks the kept ones (applySteps)
+    loc = struct('LR', [], 'refOf', zeros(1, 0));   % the default order's, unused here
+    R = [];
+    stepArgs = struct('Fs', origFs, 'runs', runs, 'lineArgs', {lineArgs}, 'lineNoise', opts.lineNoise, ...
+        'ica', {ica}, 'M', {M}, 'refMode', refMode, 'refChannels', ref.channels, 'sigBad', sigBad, ...
+        'progressFcn', {progressFcn}, 'nSteps', nSteps);
+else
+    [AMPSIG, loc, R, nDone] = referenceSetup(obj, AMPSIG, setupFor(setup, passes, 1, ica), nDone);
+end
 if setup.keepSubset
     data.channelNames = data.channelNames(keep);
     data.nativeNames = data.nativeNames(keep);
@@ -817,36 +898,41 @@ for p = 1:numel(passes)
     if passes(p).read ~= curRead
         % The second read (D next to a signal that takes ICA): the recording
         % as stored again, the line noise removed again, and the references
-        % taken over it as without ICA.
+        % taken over it as without ICA. In another order than the default,
+        % each pass's own read, its steps taken below.
         curRead = passes(p).read;
-        AMPSIG = [];   % the first read's (the spike band may still hold it)
-        nDone0 = nDone;
-        readCb = [];
-        if ~isempty(progressFcn)
-            readCb = @(i, n, name) progressFcn(nDone0 + i - 1, nSteps, sprintf( ...
-                'Reading file %d/%d again, for %s (the reference without ICA): %s', i, n, strjoin(types, ", "), name));
+        AMPSIG = []; %#ok<NASGU> the first read's freed before the next (the spike band may still hold it)
+        why = strjoin(types, ", ") + " (the reference without ICA)";
+        if generic
+            why = strjoin(types, ", ") + " (" + stateText(passes(p)) + ")";
         end
-        data = obj.readData(KeepChannels=[], Precision="single", ...
-            LabelField=opts.labelField, LineNames=opts.lineNames, IncludeAux=false, ProgressFcn=readCb);
-        nDone = nDone + nRead;
-        AMPSIG = data.amplifier;
-        checkFinite(obj, AMPSIG, data.channelNames);
-        clear data
-        if ~isequal(size(AMPSIG), [nSamp nAll])
-            error('EphysDataset:deriveSignals:SecondRead', ...
-                ['%s: the second read of the recording gave %d samples x %d channel(s), the first %d x %d; ' ...
-                 'did the files change during the run?'], obj.Name, size(AMPSIG, 1), size(AMPSIG, 2), nSamp, nAll);
-        end
-        if opts.lineNoise.Enabled
+        [AMPSIG, nDone] = readAgain(obj, opts, progressFcn, nDone, nSteps, nRead, [nSamp nAll], why, curRead);
+        if lnFirst
             nDone = reportProgress(progressFcn, nDone, nSteps, sprintf( ...
-                'Removing %g Hz line noise (harmonics %s) from the second read', ...
-                opts.lineNoise.Hz, mat2str(opts.lineNoise.Harmonics)));
+                'Removing %g Hz line noise (harmonics %s) from %s', ...
+                opts.lineNoise.Hz, mat2str(opts.lineNoise.Harmonics), readName(curRead)));
             AMPSIG = removeLineNoise(AMPSIG, 'Fs', origFs, 'Exclude', runs, lineArgs{:});   % in place
         end
-        [AMPSIG, loc, R, nDone] = referenceSetup(obj, AMPSIG, setupFor(setup, passes, curRead, []), nDone);
+        if ~generic
+            [AMPSIG, loc, R, nDone] = referenceSetup(obj, AMPSIG, setupFor(setup, passes, curRead, []), nDone);
+        end
         cleaned = false;
     end
-    if passes(p).ica && ~cleaned
+    if generic
+        % The pass's steps after the line noise taken first (lnFirst), in
+        % their order, over every channel of its read; then the kept columns.
+        steps = passes(p).steps;
+        if lnFirst; steps = steps(2:end); end
+        [AMPSIG, nDone, lnInfo] = applySteps(obj, AMPSIG, steps, stepArgs, types, nDone);
+        if ~isempty(lnInfo) && ~lineInfo.Enabled
+            lineInfo = lineNoiseInfo(lnInfo);
+        end
+        clear lnInfo
+        if setup.keepSubset
+            AMPSIG = AMPSIG(:, keep);
+        end
+    end
+    if passes(p).ica && ~cleaned && ~generic
         % ICA in place: each kept column on a fitted channel minus the removed
         % components' share, x - S_R * AR(row, :)' (icaClean), the others as
         % they are. S_R is not needed after it: the reference trace and the
@@ -859,7 +945,7 @@ for p = 1:numel(passes)
         ica.SR = [];
         cleaned = true;
     end
-    if passes(p).referenced
+    if passes(p).referenced && ~generic
         AMPSIG = subtractLocal(AMPSIG, loc);   % in place: the local reference first
         loc.LR = [];
         if ~isempty(R)
@@ -1051,6 +1137,9 @@ if icaActive   % only then: the files of a run without ICA are as they were
 end
 info.artifacts       = art;               % what was erased before deriving
 info.lineNoise       = lineInfo;          % the mains removal, when it ran
+if generic   % only then: the files of a run in the default order are as they were
+    info.denoiseOrder = opts.denoiseOrder;   % the order the steps were taken in
+end
 if has.LFP
     info.LFP.Fs       = opts.LFP_Fs;
     info.LFP.bpLoHi   = opts.LFP_bpLoHi;
@@ -1249,7 +1338,15 @@ end
 
 function t = stateText(p)
 %stateText  A pass's state in words, for the progress: "as recorded", "ICA",
-%   "ICA, referenced" or "referenced".
+%   "ICA, referenced" or "referenced"; in another order than the default,
+%   its steps in their order ("ICA, then line noise removed, then
+%   referenced").
+if ~isempty(p.steps)
+    words = ["line noise removed" "ICA" "referenced"];   % as EphysDataset.DenoiseSteps
+    [~, at] = ismember(p.steps, EphysDataset.DenoiseSteps);
+    t = strjoin(words(at), ", then ");
+    return
+end
 if p.ica && p.referenced
     t = "ICA, referenced";
 elseif p.ica
@@ -1259,6 +1356,130 @@ elseif p.referenced
 else
     t = "as recorded";
 end
+end
+
+
+function passes = orderPasses(ampTypes, order, lnOn, isIca, isRef)
+%orderPasses  The passes in another order than the default: the signals
+%   AMPTYPES grouped by the steps each takes (the line noise all of them
+%   while LNON, ICA those of ISICA, the reference those of ISREF), those
+%   steps in ORDER (the order of the steps this run takes), each group a
+%   read of its own (read 1 the first group, in AMPTYPES' order: the LFP's
+%   when it is derived). ica and referenced say whether the group takes
+%   them; steps is the group's chain ("as recorded": none).
+passes = struct('types', {}, 'ica', {}, 'referenced', {}, 'read', {}, 'steps', {});
+keys = strings(1, 0);
+for j = 1:numel(ampTypes)
+    takes = EphysDataset.DenoiseSteps([lnOn, isIca(j), isRef(j)]);
+    steps = order(ismember(order, takes));
+    key = strjoin(steps, ">");
+    g = find(keys == key, 1);
+    if isempty(g)
+        keys(end + 1) = key; %#ok<AGROW> at most four signals
+        g = numel(keys);
+        passes(g) = struct('types', strings(1, 0), 'ica', isIca(j), 'referenced', isRef(j), ...
+            'read', g, 'steps', steps);
+    end
+    passes(g).types(end + 1) = ampTypes(j);
+end
+end
+
+
+function [X, nDone, lnInfo] = applySteps(obj, X, steps, a, types, nDone)
+%applySteps  The denoising steps STEPS taken in place over every channel of
+%   the read X, one after another in their order (another order than the
+%   default: see Order), for the signals TYPES. A (deriveSignals'): Fs,
+%   runs (the artifact periods' rows, left out of the line noise's fits),
+%   lineArgs, lineNoise, ica (icaParts; its SR made here, for this read),
+%   M (the local reference map, [] while it is off), refMode, refChannels,
+%   sigBad (left out of the common reference), progressFcn, nSteps. Each
+%   step as the reads take it (applyDenoise): the line noise over the
+%   whole read (removeLineNoise); ICA, the removed components' share taken
+%   from every fitted channel (icaSources, icaClean); the reference, each
+%   group's local reference channel subtracted (localColumns,
+%   subtractLocal), then the common reference over the channels it is
+%   taken over (referenceRows, subtractRows). LNINFO: removeLineNoise's
+%   INFO when it ran, else [].
+lnInfo = [];
+for s = steps
+    switch s
+        case "LineNoise"
+            nDone = reportProgress(a.progressFcn, nDone, a.nSteps, sprintf( ...
+                'Removing %g Hz line noise (harmonics %s), for %s', ...
+                a.lineNoise.Hz, mat2str(a.lineNoise.Harmonics), strjoin(types, ", ")));
+            [X, lnInfo] = removeLineNoise(X, 'Fs', a.Fs, 'Exclude', a.runs, a.lineArgs{:});   % in place
+        case "ICA"
+            nDone = reportProgress(a.progressFcn, nDone, a.nSteps, sprintf( ...
+                'ICA: %d component(s) removed from %d fitted channel(s), for %s', ...
+                size(a.ica.UR, 1), numel(a.ica.channels), strjoin(types, ", ")));
+            a.ica.SR = icaSources(X, a.ica.channels, a.ica.UR);
+            X = icaClean(X, 1:size(X, 2), a.ica, ':');   % in place
+            a.ica.SR = [];
+        case "Reference"
+            if ~isempty(a.M)
+                nDone = reportProgress(a.progressFcn, nDone, a.nSteps, sprintf( ...
+                    'Local reference: %d reference channel(s) subtracted from their groups, for %s', ...
+                    numel(a.M), strjoin(types, ", ")));
+                loc = localColumns(obj, X, a.M);
+                X = subtractLocal(X, loc);   % in place
+                clear loc
+            end
+            if a.refMode ~= "none"
+                nDone = reportProgress(a.progressFcn, nDone, a.nSteps, sprintf( ...
+                    'Common %s reference over %d channel(s), for %s', ...
+                    upper(a.refMode), numel(a.refChannels), strjoin(types, ", ")));
+                R = referenceRows(obj, X, a.sigBad, struct('LR', [], 'refOf', zeros(1, 0)), []);
+                X = subtractRows(X, R);      % in place
+            end
+    end
+end
+end
+
+
+function [X, nDone] = readAgain(obj, opts, progressFcn, nDone, nSteps, nRead, sz, why, rd)
+%readAgain  Read RD of the recording (2 or more): every amplifier channel,
+%   single, as stored, the progress naming WHY (the signals it is for); an
+%   error (EphysDataset:deriveSignals:SecondRead) when it is not SZ, the
+%   size of the first.
+nDone0 = nDone;
+readCb = [];
+if ~isempty(progressFcn)
+    readCb = @(i, n, name) progressFcn(nDone0 + i - 1, nSteps, sprintf( ...
+        'Reading file %d/%d again, for %s: %s', i, n, why, name));
+end
+data = obj.readData(KeepChannels=[], Precision="single", ...
+    LabelField=opts.labelField, LineNames=opts.lineNames, IncludeAux=false, ProgressFcn=readCb);
+nDone = nDone + nRead;
+X = data.amplifier;
+checkFinite(obj, X, data.channelNames);
+clear data
+if ~isequal(size(X), sz)
+    error('EphysDataset:deriveSignals:SecondRead', ...
+        ['%s: %s of the recording gave %d samples x %d channel(s), the first %d x %d; ' ...
+         'did the files change during the run?'], obj.Name, readName(rd), size(X, 1), size(X, 2), sz(1), sz(2));
+end
+end
+
+
+function t = readName(rd)
+%readName  "the second read", "the third read" or "read 5", for the messages.
+names = ["the second read" "the third read" "the fourth read"];
+if rd >= 2 && rd <= 4
+    t = char(names(rd - 1));
+else
+    t = sprintf('read %d', rd);
+end
+end
+
+
+function s = lineNoiseInfo(lnInfo)
+%lineNoiseInfo  INFO.lineNoise from removeLineNoise's INFO: its settings as
+%   run, with the median frequency and SNR it found.
+s = struct('Enabled', true, 'LineHz', lnInfo.LineHz, 'Harmonics', lnInfo.Harmonics, ...
+    'WindowSec', lnInfo.WindowSec, 'MaxDeviationHz', lnInfo.MaxDeviationHz, 'Tracking', lnInfo.Tracking, ...
+    'Gate', lnInfo.Gate, 'MinSNR', lnInfo.MinSNR, ...
+    'medianFrequencyHz', median(lnInfo.frequency, 'all', 'omitnan'), ...
+    'medianSNRdB', median(lnInfo.snr, 'all', 'omitnan'));
 end
 
 
@@ -1436,6 +1657,10 @@ if ~(isnumeric(out.Hz) && isscalar(out.Hz) && isfinite(out.Hz) && out.Hz > 0)
 end
 args = {};
 if out.Enabled
+    [msg, field] = EphysDataset.lineNoiseProblem(out);   % the values in range, before the long read
+    if msg ~= ""
+        error('EphysDataset:deriveSignals:lineNoise', 'lineNoise.%s: %s', field, msg);
+    end
     args = {'LineHz', out.Hz, 'Harmonics', out.Harmonics};
     for f = ["WindowSec" "MaxDeviationHz" "Tracking" "SmoothWindows" "PerChannel" "Gate" "MinSNR"]
         if isfield(out, f)

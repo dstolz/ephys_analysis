@@ -78,12 +78,12 @@ classdef ProbePicker < handle
         Sites table                                % the sites drawn: channel, x, y, shank (kcoords)
         BodyChannels = {}                          % {1 x nBody} the recording channels of each physical shank, left to right
         BodyNames (1,:) string = string.empty(1, 0) % the name under each body ("Shank k": its kcoords group)
+        BodyShank (1,:) double = []                % the kcoords group each body picks (the one holding most of its sites): the k of its name
         Crossed (1,:) double = []                  % the recording channels crossed out (crossOut), those on the probe
     end
 
     properties (Access = private)
         Bodies = gobjects(0)                       % one patch per physical shank
-        BodyShank (1,:) double = []                % the kcoords group each body picks
         Kept = []                                  % the kept sites (line)
         Ringed = []                                % picked sites on a shank left out (line)
         Off = []                                   % the other sites (line)

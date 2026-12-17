@@ -1,7 +1,8 @@
-function r = noiseChunk(obj, chunk, chanOrder, filt, Fs, reference)
+function r = noiseChunk(obj, chunk, chanOrder, filt, Fs, reference, fill)
 %noiseChunk  Per-channel noise level of one streaming chunk (worker body).
-%   R = noiseChunk(DS, CHUNK, CHANORDER, FILT, FS, REFERENCE) reads one
-%   streamPlan chunk (common-referenced when REFERENCE), optionally subsets /
+%   R = noiseChunk(DS, CHUNK, CHANORDER, FILT, FS, REFERENCE, FILL) reads one
+%   streamPlan chunk (common-referenced when REFERENCE; the periods FILL
+%   filled at Detection's place, readChunkUV's FillPeriods), optionally subsets /
 %   reorders its channels, optionally filters it, and returns what
 %   noiseLevels accumulates:
 %     nSamples  rows read
@@ -16,7 +17,7 @@ function r = noiseChunk(obj, chunk, chanOrder, filt, Fs, reference)
 %   See also mapChunks, EphysDataset.noiseLevels, EphysDataset.readChunkUV.
 
 r = [];
-X = obj.readChunkUV(chunk, Reference=reference);   % [nSamples x nChan], microvolts, all channels
+X = obj.readChunkUV(chunk, Reference=reference, FillPeriods=fill);   % [nSamples x nChan], microvolts, all channels
 if isempty(X)
     return
 end

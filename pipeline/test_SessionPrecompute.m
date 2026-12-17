@@ -7,7 +7,11 @@ classdef test_SessionPrecompute < matlab.unittest.TestCase
     %   every step computed, then ready on a second call; the envelope of the
     %   ICA components' activity built once the model is there, waiting
     %   without one and not made with ICA off; artifact detection
-    %   waiting for ICA components chosen by hand; the time limit and a stop
+    %   waiting for ICA components chosen by hand, and not waiting with
+    %   the detection placed before ICA; with the detection on and placed
+    %   before ICA, the detection run before the fit and taken by it (one
+    %   detection), or, asked alone, the fit detecting and keeping it, and
+    %   with it off the fit leaving nothing detected out; the time limit and a stop
     %   leaving the rest "not reached"; a folder without a recording and bad
     %   input; the table's text. hiddenJobRunsAndStops (Slow) starts a hidden
     %   MATLAB twice (about a minute each).
@@ -111,6 +115,55 @@ classdef test_SessionPrecompute < matlab.unittest.TestCase
             tc.verifySubstring(R.Message, "waits for the ICA components to be chosen");
             tc.verifyEmpty(dir(fullfile(tc.Root, "**", "*_artifacts.json")));
             tc.verifyEqual(SessionPrecompute.countText(R), "1 dataset(s): 1 computed, 1 waiting");
+        end
+
+        function detectionBeforeICADoesNotWait(tc)
+            % With "Detection" placed before ICA in Denoise.Order the
+            % detection reads without ICA: it does not wait for the
+            % components chosen by hand, and is kept. The automatic
+            % detection off (the config's default), the fit leaves no
+            % detected period out, as the app's and a run's: the datasets
+            % take the config as it is.
+            [folder, T] = tc.addSession("260916_110907");
+            cfg = tc.config();
+            cfg.ICA.Selection = "manual";
+            cfg.Denoise.Order = ["Detection" "LineNoise" "ICA" "Reference"];
+            R = SessionPrecompute.run(folder, Config=cfg, Steps=["artifacts" "ica"], LogFcn=@(~) []);
+            tc.verifyEqual([R.ICA R.Artifacts], ["computed" "computed"], R.Message);
+            tc.verifyFalse(contains(R.Message, "waits for the ICA components"), R.Message);
+            tc.verifySubstring(R.Message, "components to choose in the ICA components window");
+            tc.verifyNotEmpty(dir(fullfile(tc.Root, "**", "*_artifacts.json")));
+            tc.verifyFalse(tc.icaState(T).fit.detected, "detection off: the fit leaves nothing detected out");
+        end
+
+        function detectionBeforeICAComesFirst(tc)
+            % With the automatic detection on and placed before ICA, the
+            % artifacts step runs before the ICA fit, which leaves out the
+            % periods it found without detecting again. Asked alone, the
+            % fit detects them and keeps them as the artifacts step would.
+            [folder, T] = tc.addSession("260916_110907");
+            cfg = tc.config();
+            cfg.Artifacts.Enabled = true;
+            cfg.Denoise.Order = ["Detection" "LineNoise" "ICA" "Reference"];
+            calls = containers.Map();
+            R = SessionPrecompute.run(folder, Config=cfg, Steps=["ica" "artifacts"], ...
+                LogFcn=@(m) note(calls, 'log', string(m)));
+            tc.verifyEqual([R.ICA R.Artifacts], ["computed" "computed"], R.Message);
+            L = calls('log');
+            iDet = find(contains(L, "artifact detection computed"), 1);
+            iICA = find(contains(L, "ICA fit computed"), 1);
+            tc.verifyTrue(~isempty(iDet) && ~isempty(iICA) && iDet < iICA, "the detection runs before the fit");
+            tc.verifyEqual(nnz(contains(L, "interval(s) computed")), 1, "detected once");
+            tc.verifyEqual(nnz(contains(L, "interval(s) detected earlier in this run")), 1, ...
+                "the fit takes the detection of the artifacts step");
+            tc.verifyTrue(tc.icaState(T).fit.detected, "the fit left the detected periods out");
+
+            [f2, T2] = tc.addSession("260916_140000");
+            R = SessionPrecompute.run(f2, Config=cfg, Steps="ica", LogFcn=@(~) []);
+            tc.verifyEqual(R.ICA, "computed", R.Message);
+            tc.verifyTrue(tc.icaState(T2).fit.detected, "the fit detected the periods itself and left them out");
+            R = SessionPrecompute.run(f2, Config=cfg, Steps="artifacts", LogFcn=@(~) []);
+            tc.verifyEqual(R.Artifacts, "ready", "the fit kept its detection as the artifacts step keeps it");
         end
 
         function timeLimitAndStopLeaveTheRest(tc)
@@ -226,6 +279,14 @@ classdef test_SessionPrecompute < matlab.unittest.TestCase
             cfg.ICA.FitSamples = 4000;
             cfg.ICA.FitSegmentSec = 0.5;
             cfg.Behavior.AutoApprove = true;
+        end
+
+        function st = icaState(tc, T)
+            %icaState  The ICA state kept in <Name>_ica.mat of recording T.
+            f = dir(fullfile(tc.Root, "**", T.name + "_ica.mat"));
+            tc.assertNotEmpty(f, "no ICA model kept for " + T.name);
+            s = load(fullfile(f(1).folder, f(1).name), 'icaState');
+            st = s.icaState;
         end
 
         function job = waitFor(tc, job)

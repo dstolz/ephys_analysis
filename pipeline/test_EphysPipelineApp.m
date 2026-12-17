@@ -262,12 +262,13 @@ if S.sec("1", "build + open")
         'built hidden, the tab group fits the window as it shows, not a new panel''s 260 x 221 px (fitTabGroup)');
     % The settings are on tabs in the left column, in the order a read applies them.
     artTab = @(tag) findobj(app.ArtSettingsTabs.Children, 'flat', 'Tag', tag);
-    check(isequal(string(get(app.ArtSettingsTabs.Children, 'Tag'))', ["badchannels" "ica" "reference" "detection"]) ...
+    check(isequal(string(get(app.ArtSettingsTabs.Children, 'Tag'))', ["badchannels" "linenoise" "ica" "reference" "detection"]) ...
         && app.ArtSettingsTabs.SelectedTab == artTab("detection") ...
         && app.ArtBadCheckBox.Parent.Parent == artTab("badchannels") && app.ArtEnableCheckBox.Parent.Parent == artTab("detection") ...
-        && app.ICAEnableCheckBox.Parent.Parent == artTab("ica") ...
+        && app.ICAEnableCheckBox.Parent.Parent == artTab("ica") && app.LineNoiseEnableCheckBox.Parent.Parent == artTab("linenoise") ...
         && app.ArtDatasetDropDown.Parent.Parent.Parent == app.ArtDetectButton.Parent, ...
-        'the Artifacts tab''s settings: Bad channels, ICA, Reference, Detection (shown first); the Dataset box and Detect / Preview outside the tabs');
+        ['the Artifacts tab''s settings: Bad channels, Line noise, ICA, Reference (the default Denoise order), ' ...
+         'Detection (shown first); the Dataset box and Detect / Preview outside the tabs']);
     dsNav = app.ArtDatasetDropDown.UserData;
     check(dsNav.Tab == "artifacts" && dsNav.Previous.Parent == app.ArtDatasetDropDown.Parent ...
         && dsNav.Previous.Layout.Row == 2 && app.ArtDatasetDropDown.Layout.Row == 1 ...
@@ -1119,6 +1120,27 @@ if S.sec("2", "edits and the unsaved marker")
     app.SortBinDirField.Value = '';
     app.SortBinDirField.ValueChangedFcn(app.SortBinDirField, []);
     check(app.Config.Sorting.BinDir == "", 'blanking the Bin folder puts the .bin back in the output folder');
+    [html, ~] = app.flowChartHTML();
+    check(app.SortBinFilterCheckBox.Value && app.SortBinHighpassField.Value == 300 && app.SortBinLowpassField.Value == 6000 ...
+        && app.Config.Sorting.BinFilter && contains(html, "band-pass 300-6000 Hz"), ...
+        'the .bin filter is on at 300-6000 Hz by default, and the Sorting diagram says so');
+    app.SortBinLowpassField.Value = 0;
+    app.SortBinLowpassField.ValueChangedFcn(app.SortBinLowpassField, []);
+    [html, ~] = app.flowChartHTML();
+    check(app.Config.Sorting.BinLowpassHz == 0 && contains(html, "high-pass 300 Hz"), 'a low-pass of 0: the .bin is high-passed only');
+    app.SortBinFilterCheckBox.Value = false;
+    app.SortBinFilterCheckBox.ValueChangedFcn(app.SortBinFilterCheckBox, []);
+    [html, ~] = app.flowChartHTML();
+    check(~app.Config.Sorting.BinFilter && strcmp(app.SortBinHighpassField.Enable, 'off') && strcmp(app.SortBinLowpassField.Enable, 'off') ...
+        && contains(html, "broadband (unfiltered)"), 'unticking the filter writes the .bin broadband and disables the cut-offs');
+    sF = app.Config.Sorting; sF.BinFilter = true; sF.BinHighpassHz = 250; sF.BinLowpassHz = 5000;
+    app.applySortingSection(sF);
+    gF = app.gatherSortingSection();
+    check(app.SortBinFilterCheckBox.Value && strcmp(app.SortBinLowpassField.Enable, 'on') && gF.BinHighpassHz == 250 && gF.BinLowpassHz == 5000, ...
+        'a config''s .bin filter is shown in the controls and read back');
+    sF.BinHighpassHz = 300; sF.BinLowpassHz = 6000;
+    app.applySortingSection(sF);
+    app.onConfigChanged();
     app.ParamControls.tmax.Value = 'abc';
     [~, msg] = app.gatherSortingSection();
     check(msg ~= "", 'an unparseable KS4 field is reported');
@@ -1228,12 +1250,12 @@ if S.sec("3", "scan, selection, plan")
         && contains(T.Sorting(1), "manual"), 'scan fills the table with keys and the sorting association');
     check(~T.Select(1) && app.Config.Project.Selection == "all", 'no ticks = every dataset');
     check(numel(app.DatasetTickedItems) == 1 && string(app.DatasetTickedItems.Text) == "(no datasets ticked)" ...
-        && numel(app.DatasetMenuItems) == 1 && isequal(app.DatasetMenu.Children(1:4), [app.DatasetVariablesItem; app.DatasetTagsItem; app.DatasetManifestItem; app.DatasetAllMenu]), ...
+        && numel(app.DatasetMenuItems) == 1 && isequal(app.DatasetMenu.Children(1:5), [app.DatasetVariablesItem; app.DatasetTagsItem; app.DatasetImpedanceItem; app.DatasetManifestItem; app.DatasetAllMenu]), ...
         'the Dataset menu lists no datasets while none is ticked; All datasets lists every one; View manifest and Tags at the bottom');
     app.onSelectDatasets("all");
     check(app.Config.Project.Selection == "list" && isequal(app.Config.Project.Datasets, "recA_260101_120000"), 'ticking rows selects by key');
     check(numel(app.DatasetTickedItems) == 1 && isequal(app.DatasetTickedItems.UserData, 1) && app.DatasetTickedItems.Checked ...
-        && isequal(app.DatasetMenu.Children(1:4), [app.DatasetVariablesItem; app.DatasetTagsItem; app.DatasetManifestItem; app.DatasetAllMenu]), ...
+        && isequal(app.DatasetMenu.Children(1:5), [app.DatasetVariablesItem; app.DatasetTagsItem; app.DatasetImpedanceItem; app.DatasetManifestItem; app.DatasetAllMenu]), ...
         'a ticked dataset is listed above All datasets, checked when active');
     check(all(arrayfun(@(dd) isequal(dd.ItemsData, {1}) && isequal(dd.Value, 1), app.DatasetPickers)), ...
         'every tab''s Dataset box lists the ticked datasets');
@@ -1269,6 +1291,37 @@ if S.sec("3", "scan, selection, plan")
     mv = findall(groot, 'Type', 'figure', 'Name', "Manifest - recA_260101_120000_manifest.json");
     check(isscalar(mv), 'the toolbar''s View manifest opens the same viewer');
     close(mv);
+    iv = app.onViewImpedance();
+    check(app.DatasetImpedanceItem.Text == "View impedance..." && isa(iv, 'ImpedanceViewer') && iv.File == "" ...
+        && isempty(iv.Data) && contains(iv.Ctl.File.Text, "No impedance file") ...
+        && contains(app.StatusBar.Text, "No impedance file for recA_260101_120000"), ...
+        'Dataset > View impedance on a dataset without an impedance file opens the viewer empty, saying so');
+    check(app.ToolsImpedanceButton.Enable == "off", 'Tools > Impedance is off while the dataset has no impedance file');
+    delete(iv);
+    d1 = app.currentDataset();
+    impFile = string(fullfile(d1.Folder, "recA_260101_120500_impedance.csv"));
+    nImp = max(d1.NumChannels, 2);
+    impLines = "Channel Number,Channel Name,Port,Enabled,Impedance Magnitude at 1000 Hz (ohms)," + ...
+        "Impedance Phase at 1000 Hz (degrees),Series RC equivalent R (Ohms),Series RC equivalent C (Farads)";
+    for kImp = 0:nImp - 1
+        impLines(end + 1) = sprintf("A-%03d,A-%03d,Port A,1,%g,-70,1e5,5e-10", kImp, kImp, 2e5 + 1e4 * kImp); %#ok<AGROW>
+    end
+    writelines(impLines, impFile);
+    app.syncToolsPanel();
+    iv = app.onViewImpedance();
+    check(iv.File == impFile && height(iv.Data) == nImp && isequal(iv.Data.HardwareNumber, (0:nImp - 1).') ...
+        && height(iv.Ctl.Table.Data) == nImp && contains(app.StatusBar.Text, "Opened the impedance file of recA_260101_120000"), ...
+        'Dataset > View impedance opens the impedance file in the dataset''s folder, one table row per channel');
+    delete(iv);
+    app.onOpenTool("impedance");
+    ivf = findall(groot, 'Type', 'figure', 'Tag', 'ImpedanceViewer');
+    check(app.ToolsImpedanceButton.Enable == "on" && isscalar(ivf) && app.ToolsImpedanceButton.Text == "Impedance" ...
+        && contains(app.StatusBar.Text, "Opened the impedance file of recA_260101_120000"), ...
+        'Tools > Impedance opens the active dataset''s impedance file');
+    close(ivf);
+    delete(impFile);
+    app.syncToolsPanel();
+    check(app.ToolsImpedanceButton.Enable == "off", 'and off again once the file is gone');
     check(app.ToolsTargetLabel.Text == "recA_260101_120000" && app.ToolsManifestButton.Enable == "on" ...
         && app.ToolsAnalysisButton.Enable == "on" && app.ToolsFolderButton.Enable == "on" ...
         && app.ToolsPhyButton.Enable == matlab.lang.OnOffSwitchState(app.currentDataset().hasPhyOutput()), ...
@@ -1447,7 +1500,7 @@ if S.sec("2b", "Analysis tab")
     check(isequal(app.currentDataset().BadChannels, [2 4]) && app.currentDataset().BadChannelsSource == "manual" ...
         && A.ExcludeBadChannels && contains(app.ArtBadStatusLabel.Text, "set by hand") ...
         && app.ArtRefLowField.Enable == "on", ...
-        'the Bad field sets the dataset''s bad channels by hand; Leave out bad channels is Artifacts.ExcludeBadChannels');
+        'the Bad field sets the dataset''s bad channels by hand; Find bad channels automatically is Artifacts.ExcludeBadChannels');
     cfgB = app.Config;
     cfgB.Reference.Mode = "cmr";
     cfgB.Artifacts.ExcludeBadChannels = true;
@@ -1461,10 +1514,10 @@ if S.sec("2b", "Analysis tab")
         && contains(htmlB, ">Leave out channels</div><div class=""d"">bad: 2,4 (set by hand), out of every step</div>") ...
         && contains(htmlB, "data-nav=""ArtBadCheckBox,") && contains(htmlB, "not the channels left out above") ...
         && contains(htmlB, "excluding 2, 4") && contains(htmlOB, "bad channels left out:") ...
-        && contains(htmlB0, "bad: 2,4 still read (Leave out bad channels is off)<br>every channel is read") ...
-        && ~contains(htmlB0, "excluding 2, 4") && ~contains(PipelineDiagram.overview(cfgB, app.currentDataset()), "bad channels left out:"), ...
+        && contains(htmlB0, ">Leave out channels</div><div class=""d"">bad: 2,4 (set by hand), out of every step</div>") ...
+        && contains(htmlB0, "excluding 2, 4") && contains(PipelineDiagram.overview(cfgB, app.currentDataset()), "bad channels left out:"), ...
         ['the Diagram draws the bad channels left out between the recording and the common reference ' ...
-         '(and in the Sorting chanMap and the overview''s recording box); with the box off, as still read']);
+         '(and in the Sorting chanMap and the overview''s recording box); with the box off, left out all the same']);
     app.ArtBadCheckBox.Value = false;
     app.currentDataset().BadChannels = [];
     app.currentDataset().BadChannelsSource = "";
@@ -1696,7 +1749,7 @@ if S.sec("3a0", "Artifacts tab: the artifact viewer")
     rightClick();
     check(startsWith(cm.Children(end).Text, "Mark ch " + lanes(1)), 'a right-click on a lane offers to mark its channel bad');
     pick();
-    gray = findobj(ax, 'Type', 'line', 'DisplayName', "Bad channel (kept: Leave out unticked)");
+    gray = findobj(ax, 'Type', 'line', 'DisplayName', "Bad channel (left out)");
     check(isequal(app.currentDataset().BadChannels, lanes(1)) && app.ArtBadField.Value == string(lanes(1)) ...
         && ~isempty(gray) && isequal(gray(1).Color, [0.68 0.68 0.68]) && endsWith(ax.YTickLabel{end}, "(bad)") ...
         && isequal(gray(1).ContextMenu, cm) && ~isempty(app.ArtChannelTable.StyleConfigurations), ...
@@ -2025,6 +2078,10 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     check(isequal(shb2, shb) && ~shb2(1).Value && shb2(2).Value && app.ArtView.layoutProbe == probe2 ...
         && ~app.ArtProbeOrderCheckBox.Value && strcmp(app.ArtProbeOrderCheckBox.Enable, 'on'), ...
         'a dataset change on the same probe keeps the shanks hidden and probe order unticked');
+    vH = AppPrefs.getpref(g, 'HiddenShanks');
+    check(isscalar(vH.Artifacts) && strcmp(vH.Artifacts.probe, 'twoshank.json') && isequal(vH.Artifacts.hidden, 1) ...
+        && isempty(vH.Visualize), ...
+        'the shank hidden is saved at once as a preference, for the probe by its file name (the Artifacts row''s own)');
     % The Visualize tab: the same Shanks row and probe order, kept on the same probe.
     app.selectTab(app.TabVisualize);   % loads the active dataset
     app.Viewer.RenderDelay = 0;
@@ -2037,6 +2094,9 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
     vb(1).ValueChangedFcn(vb(1), []);
     check(isequal(app.Viewer.Channels, [3 1]) && strcmp(app.VizShankAllButton.Enable, 'on') ...
         && isequal(vb(1).FontColor, [0 0.45 0.74]), 'Visualize: shank 1 hidden, its lanes go');
+    vH = AppPrefs.getpref(g, 'HiddenShanks');
+    check(isscalar(vH.Visualize) && strcmp(vH.Visualize.probe, 'twoshank.json') && isequal(vH.Visualize.hidden, 1), ...
+        'Visualize: the shank hidden is saved as a preference too, apart from the Artifacts row''s');
     app.VizSortByProbeCheckBox.Value = false;
     app.VizSortByProbeCheckBox.ValueChangedFcn(app.VizSortByProbeCheckBox, []);
     app.onPlotVisualization();   % Reload data: the same probe
@@ -2044,8 +2104,8 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
         && isequal(app.Viewer.Channels, [1 3]), ...
         'Visualize: a reload on the same probe keeps the shank hidden and probe order unticked');
     app.VizShankAllButton.ButtonPushedFcn(app.VizShankAllButton, []);
-    check(isequal(app.Viewer.Channels, [1 2 3 4]) && strcmp(app.VizShankAllButton.Enable, 'off'), ...
-        'Visualize: All shows every shank again');
+    check(isequal(app.Viewer.Channels, [1 2 3 4]) && strcmp(app.VizShankAllButton.Enable, 'off') ...
+        && isempty(app.HiddenShanks.Visualize), 'Visualize: All shows every shank again, and the probe has nothing hidden to remember');
     app.selectTab(app.TabProject);
     dA.ProbeFile = "";
     app.applyArtifactsSection(art0);
@@ -2055,9 +2115,14 @@ if S.sec("3a0b", "Artifacts tab: probe layout, shanks, voltage and time scale")
         'without the probe again the probe controls go back off');
     app.ProbeDefaultField.Value = char(probe2);
     app.onConfigChanged();
-    check(app.ArtProbeOrderCheckBox.Value && isequal([app.ArtViewShankButtons.UserData], [1 2]) ...
-        && all([app.ArtViewShankButtons.Value]), ...
-        'a dataset without a probe of its own is laid out on the default probe (as the pipeline uses it), every shank shown');
+    shb3 = app.ArtViewShankButtons;
+    check(app.ArtProbeOrderCheckBox.Value && isequal([shb3.UserData], [1 2]) ...
+        && isequal([shb3.Value], [false true]), ...
+        sprintf(['a dataset without a probe of its own is laid out on the default probe (as the pipeline uses it); ' ...
+        'its Shanks row, built again, hides the shank last hidden on that probe (shanks %s, shown %s, remembered %s)'], ...
+        mat2str([shb3.UserData]), mat2str([shb3.Value]), mat2str([app.HiddenShanks.Artifacts.hidden])));
+    app.ArtViewShankAllButton.ButtonPushedFcn(app.ArtViewShankAllButton, []);
+    check(all([shb3.Value]) && isempty(app.HiddenShanks.Artifacts), 'All: every shank shown, nothing to remember');
     app.ProbeDefaultField.Value = '';
     app.onConfigChanged();
     check(~app.ArtProbeOrderCheckBox.Value && isempty(app.ArtViewShankButtons), ...
@@ -2451,7 +2516,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
         && strcmp(app.ICAKeepUnconvergedCheckBox.Enable, 'off') && ~app.ICAKeepUnconvergedCheckBox.Value && ~I0.KeepUnconverged ...
         && strcmp(app.ICADeviceDropDown.Enable, 'off') && string(app.ICADeviceDropDown.Value) == "cpu" && I0.Device == "cpu" ...
         && strcmp(app.ICAComponentsButton.Enable, 'off') && ~logical(app.ICAMethodDropDown.Parent.Visible) ...
-        && contains(app.ICAStatusLabel.Text, "as stored") && strcmp(app.SigICALFPCheckBox.Enable, 'off'), ...
+        && contains(app.ICAStatusLabel.Text, "no ICA components") && strcmp(app.SigICALFPCheckBox.Enable, 'off'), ...
         ['off by default: every control but Enable off, the settings out of view, the line neutral, the Signals ICA ' ...
          'ticks off; Method''s default ticked, the tolerance field showing Picard''s 1e-7 and the iteration ' ...
          'limit Picard''s 500; Keep a fit that did not converge unticked; Fit on: CPU']);
@@ -2962,7 +3027,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
         'Save on a model the dataset no longer has: refused, said in the window, nothing saved');
     dlg.cancel();
 
-    % the plot settles a stale model itself: fitted under a progress dialog shown only for a fit, never unseen
+    % components chosen by hand lock their model: an ICA setting changed, the plot reads it as it is
     dA.ICARemove = 1; dA.ICARemoveSource = "manual"; dA.ICAModelKey = string(dA.ICAState.key);
     app.saveManifests(dA);
     kAuto = string(dA.ICAState.key);
@@ -2970,6 +3035,18 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.ICAComponentsField.Value = 2;
     app.onArtifactControlsChanged();
     app.applyArtifactConfigToProject();
+    app.showArtifactView([0 0.012]);
+    w7 = app.ArtView.win;
+    check(string(dA.ICAState.key) == kAuto && isequal(dA.ICARemove, 1) && dA.ICAModelKey == kAuto ...
+        && isfield(w7, 'ica') && ~isempty(w7.ica) && w7.ica.reviewed && ~contains(subOf(), "NOT ICA denoised"), ...
+        'an ICA setting changed under components chosen by hand: the plot reads the locked model and the choice, no fit');
+
+    % a choice the rules made (not by hand) does not lock its model: the plot settles a stale model itself,
+    % fitted under a progress dialog shown only for a fit; the suggestion is voided (Selection by hand: not
+    % suggested again)
+    dA.ICARemoveSource = "suggested";
+    app.saveManifests(dA);
+    app.ArtView.win = [];
     lastwarn('');
     app.showArtifactView([0 0.012]);
     [~, wid] = lastwarn();
@@ -2978,7 +3055,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     w8 = app.ArtView.win;
     check(string(dA.ICAState.key) ~= kAuto && isfield(w8, 'ica') && ~isempty(w8.ica) && ~w8.ica.reviewed ...
         && contains(subOf(), "NOT ICA denoised (components not reviewed)"), ...
-        'a read of the plot on a stale model: fitted there (its progress shown), the old model''s choice voided and said');
+        'a read of the plot on a stale model, a suggested choice: fitted there (its progress shown), the choice voided, not reviewed, said');
     w8.ica.why = "the ICA fit was canceled"; w8.ica.reviewed = true; w8.ica.remove = zeros(1, 0);
     app.ArtView.win = w8;
     app.drawArtifactView();
@@ -3112,7 +3189,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.selectTab(app.TabProject);
 end
 
-if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed by Save or Cancel")
+if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed by Save or Cancel; Detect / Preview and Fit ticked by the Denoise order")
     % The Spikes preview works out the ICA model before its read, as Detect / Preview does: a fit under its
     % own progress dialog, never unseen inside the read, and what a run would stop on asked again after it
     % (a choice the new fit voided). closeICADialog says a window was closed only when one was open: Save
@@ -3150,8 +3227,8 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
          'cleanup warning) and kept, the rules'' choice settled, then the block previewed']);
 
     % Selection by hand, components chosen on that model, the ICA components window open on it with a tick not
-    % saved; then a fit setting changed. The preview's fit voids the choice: the preview stops and says so,
-    % rather than previewing without ICA unsaid, and the window on the old model is closed (said).
+    % saved; then a fit setting changed. The choice made by hand locks its model: the preview reads it with
+    % the choice (no fit), and the window on it stays open.
     app.ICASelectionDropDown.Value = 'manual';
     app.onArtifactControlsChanged();
     app.applyArtifactConfigToProject();
@@ -3163,45 +3240,68 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
     dlg.Fig.Visible = 'off';
     dlg.tick(2);
     app.ICAComponentsAutoCheckBox.Value = false;
-    app.ICAComponentsField.Value = 2;                         % another model
+    app.ICAComponentsField.Value = 2;                         % settings that would fit another model
     app.onArtifactControlsChanged();
     app.applyArtifactConfigToProject();
-    pre = dA.icaProblems();                                   % the new model's key is not known before its fit: nothing to say yet
+    pre = dA.icaProblems();
     app.SpkPreviewTable.Data = cell(0, 6);
-    capWas = AppDialog.capture(true);                         % the alert read here, not shown
+    capWas = AppDialog.capture(true);                         % any alert read here, not shown
     AppDialog.captured(Clear=true);
     app.onSpikesPreview();
     A = AppDialog.captured(Clear=true);
     AppDialog.capture(capWas);
     sV = string(app.StatusBar.Text);
-    check(isempty(pre) && string(dA.ICAState.key) ~= kOld && isempty(dA.ICARemove) && dA.ICARemoveSource == "" ...
-        && isscalar(A) && A.Title == "Spikes preview" && contains(A.Message, "not chosen") ...
-        && startsWith(string(app.SpkPreviewLabel.Text), "Not previewed") && isempty(app.SpkPreviewTable.Data) ...
-        && contains(sV, "need a look first"), ...
-        ['Spikes preview after an ICA setting changed under a choice made by hand: the new fit voids the choice, ' ...
-         'so an alert says the components are not chosen and nothing is previewed (not a preview without ICA)']);
-    check(~isvalid(dlg) && contains(sV, "window on the old model was closed"), ...
-        'the ICA components window open on the old model: closed by the preview''s fit, said on the status line');
+    check(isempty(pre) && string(dA.ICAState.key) == kOld && isequal(dA.ICARemove, 1) && dA.ICARemoveSource == "manual" ...
+        && isempty(A) && startsWith(string(app.SpkPreviewLabel.Text), dA.Name + ":") ...
+        && isvalid(dlg) && dlg.isOpen() && ~contains(sV, "was closed"), ...
+        ['Spikes preview after an ICA setting changed under a choice made by hand: the model is locked, so the ' ...
+         'preview reads it with the choice (no fit, no alert) and the window on it stays open']);
 
-    % the window closed by Save: its object stays in app.ICADialog. A fit of another model after that says
+    % a choice the rules made (Selection "auto") does not lock its model: the preview's fit replaces it, and
+    % the window open on the old model is closed (said)
+    app.ICASelectionDropDown.Value = 'auto';
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    dA.ICARemove = 1; dA.ICARemoveSource = "suggested"; dA.ICAModelKey = kOld;
+    app.saveManifests(dA);
+    capWas = AppDialog.capture(true);
+    app.onSpikesPreview();
+    AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    sV = string(app.StatusBar.Text);
+    check(string(dA.ICAState.key) ~= kOld && dA.ICARemoveSource == "suggested" && ~isvalid(dlg) ...
+        && contains(sV, "window on the old model was closed"), ...
+        'a suggested choice: the preview fits another model, and the ICA components window open on the old one is closed, said');
+
+    % the window closed by Save: its object stays in app.ICADialog. The choice saved by hand locks the model
+    % (a setting changed fits nothing, the object kept); a fit of another model after a suggested choice says
     % nothing of a window closed (none was open), and the old model's object is deleted all the same
-    app.onICAComponents();                                    % on the new model, nothing chosen on it
+    app.onICAComponents();                                    % on the new model
     dlg = app.ICADialog;
     dlg.Fig.Visible = 'off';
     dlg.tick(1);
     dlg.save();
-    kept = isvalid(dlg) && ~dlg.isOpen() && ~isempty(app.ICADialog) && app.ICADialog == dlg && isequal(dA.ICARemove, 1);
-    app.ICAComponentsAutoCheckBox.Value = true;               % another model again
+    kSaved = string(dA.ICAState.key);
+    kept = isvalid(dlg) && ~dlg.isOpen() && ~isempty(app.ICADialog) && app.ICADialog == dlg && isequal(dA.ICARemove, 1) ...
+        && dA.ICARemoveSource == "manual";
+    app.ICAComponentsAutoCheckBox.Value = true;               % settings that would fit another model again
     app.onArtifactControlsChanged();
     app.applyArtifactConfigToProject();
     capWas = AppDialog.capture(true);
     app.onSpikesPreview();
     AppDialog.captured(Clear=true);
     AppDialog.capture(capWas);
+    check(kept && string(dA.ICAState.key) == kSaved && isequal(dA.ICARemove, 1) && isvalid(dlg), ...
+        'the window closed by Save: the choice saved by hand locks its model; the preview fits nothing, the object kept');
+    dA.ICARemoveSource = "suggested";                         % as the rules would have chosen it
+    capWas = AppDialog.capture(true);
+    app.onSpikesPreview();
+    AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
     sV = string(app.StatusBar.Text);
-    check(kept && ~isvalid(dlg) && contains(sV, "need a look first") && ~contains(sV, "was closed"), ...
-        ['the window closed by Save, then the preview fits another model: the status line says the choice needs ' ...
-         'a look, not that a window was closed; the window''s object deleted (closeICADialog)']);
+    check(string(dA.ICAState.key) ~= kSaved && ~isvalid(dlg) && ~contains(sV, "was closed"), ...
+        ['a suggested choice after the window was closed by Save: the preview fits another model, the status ' ...
+         'line says no window was closed; the window''s object deleted (closeICADialog)']);
 
     % the window closed by Cancel, then Fit ticked fits another model: not said to close a window either
     app.onICAComponents();
@@ -3217,6 +3317,83 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
     check(kept && ~isvalid(dlg) && contains(sF, "1 fitted") && ~contains(sF, "window was closed"), ...
         'the window closed by Cancel, then Fit ticked fits another model: no window said to be closed; the object deleted');
 
+    % Detect / Preview with the components not chosen (By hand). Detection placed after ICA (the default)
+    % reads through ICA: it stops and says so. Placed before ICA it reads without ICA: it previews, and
+    % nothing of ICA is fitted or asked (the components are chosen after, on a fit without the periods).
+    if ~isempty(app.ICADialog) && isvalid(app.ICADialog); delete(app.ICADialog); end
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
+    app.saveManifests(dA);
+    if isfile(icaFile); delete(icaFile); end
+    artFile = fullfile(dA.outputFolder(), dA.Name + "_artifacts.json");
+    if isfile(artFile); delete(artFile); end                 % no kept detection: Detect / Preview reads
+    app.ICASelectionDropDown.Value = 'manual';
+    app.ArtEnableCheckBox.Value = true;
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    app.ArtView.previewed = false;
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onDetectArtifacts();
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(any(dA.denoiseSteps(Until="Detection") == "ICA") && isscalar(A) && A.Title == "Detect artifacts" ...
+        && contains(A.Message, "not chosen") && ~app.ArtView.previewed ...
+        && contains(string(app.StatusBar.Text), "need a look first"), ...
+        'Detect / Preview, Detection after ICA and the components not chosen (By hand): an alert says so, nothing previewed');
+    od = app.ArtDenoiseOrderDropDown;
+    keys = string(od.ItemsData);
+    od.Value = char(keys(find(startsWith(keys, "Detection"), 1)));
+    od.ValueChangedFcn(od, []);
+    st0 = dA.ICAState;                                        % as the new order left it: no fit replaces it
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onDetectArtifacts();
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(~any(dA.denoiseSteps(Until="Detection") == "ICA") && EphysDataset.detectsBefore(dA.ArtifactConfig, "ICA") ...
+        && isempty(A) && app.ArtView.previewed, ...
+        'Detect / Preview, Detection before ICA: previewed though the components are not chosen, no alert');
+    check(startsWith(string(app.StatusBar.Text), "Analyzed " + dA.Name) ...
+        && contains(string(app.StatusHint.Text), "Detection comes before ICA"), ...
+        '... the status line says what was found, and that the ICA fit leaves the periods out');
+    check(~isfile(icaFile) && isequaln(dA.ICAState, st0) && ~isempty(dA.icaProblems()), ...
+        '... no ICA model fitted, and the components still not chosen');
+    % What Detect / Preview found is kept (the app's store, under the pipeline's key), and Fit ticked takes
+    % each ticked dataset through the steps in the Denoise order: that detection first, then the fit without
+    % its periods. A period put in the store in its place shows the fit took the store's, not a new detection
+    % (which would also have replaced it there).
+    keyA = EphysPipeline.detectionKey(app.Config, dA);
+    M = app.ArtDetections;
+    check(isa(M, 'containers.Map') && isKey(M, keyA), ...
+        'Detect / Preview, Detection before ICA: what it found is kept in the app''s store, under the pipeline''s key');
+    if isa(M, 'containers.Map') && isKey(M, keyA)
+        sentinel = [0.002 0.004];                            % in the first fit segment (it starts at 0)
+        M(keyA) = sentinel;
+        app.onICAFitTicked();
+        stT = dA.ICAState;
+        ex = zeros(0, 2);
+        if isstruct(stT); ex = stT.fit.excludedIntervals; end
+        check(isstruct(stT) && stT.fit.detected && any(ex(:, 1) <= 0.002 & ex(:, 2) >= 0.004) ...
+            && isequal(M(keyA), sentinel) && contains(string(app.StatusBar.Text), "1 fit(s) left out the artifact periods"), ...
+            ['Fit ticked, Detection before ICA: the fit takes the detection kept (none made again) and leaves its ' ...
+            'periods out; the status line says so']);
+    end
+    app.ArtView.previewed = false;
+
+    % Rerun current reads the recording again: what the store held is replaced, the new detection shown
+    M = app.ArtDetections;
+    M(keyA) = [0.002 0.004];
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onRerunDenoising("current");
+    AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(~isequal(M(keyA), [0.002 0.004]) && app.ArtView.previewed ...
+        && isequal(app.ArtView.intervals, M(keyA)) ...
+        && startsWith(string(app.StatusBar.Text), "Rerun denoising: 1 of 1"), ...
+        'Rerun current: detected again though a detection was kept, and shown on the tab');
+    app.ArtView.previewed = false;
+
     % put back
     if ~isempty(app.ICADialog) && isvalid(app.ICADialog); delete(app.ICADialog); end
     dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";
@@ -3230,6 +3407,160 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
     app.applyConfig(c0);
     app.applyArtifactConfigToProject();
     check(~app.Config.ICA.Enabled && ~dA.icaOn(), 'off again: the config and the datasets');
+end
+
+if S.sec("3a0e3", "Artifacts tab: the Line noise tab and the Denoise order")
+    scanned();
+    app.selectDataset(1, Reset=true);
+    app.selectTab(app.TabArtifacts);
+    c0 = app.Config;
+    tabTags = @() string(arrayfun(@(t) string(t.Tag), reshape(app.ArtSettingsTabs.Children, 1, [])));
+    lnTab = app.LineNoiseEnableCheckBox.Parent.Parent;
+    od = app.ArtDenoiseOrderDropDown;
+    check(od.Parent.Parent == app.ArtSettingsTabs.Parent && od.Parent.Layout.Row == 2 && app.ArtSettingsTabs.Layout.Row == 3 ...
+        && isequal(string(od.UserData), ["LineNoise" "ICA" "Reference" "Detection"]) ...
+        && isequal(c0.Denoise.Order, ["LineNoise" "ICA" "Reference" "Detection"]), ...
+        'the Denoise order: under the Dataset box, above the settings tabs; the default order (line noise, ICA, reference, detection) kept whole');
+    check(isequal(tabTags(), ["badchannels" "linenoise" "ica" "reference" "detection"]) && lnTab.Parent == app.ArtSettingsTabs ...
+        && string(lnTab.Title) == "Line noise", ...
+        'the Line noise tab: between Bad channels and ICA, the tabs in the order a read applies them');
+    check(~c0.LineNoise.Enabled && ~app.LineNoiseEnableCheckBox.Value && strcmp(app.LineNoiseHzField.Enable, 'off') ...
+        && ~logical(app.LineNoiseHzField.Parent.Visible) && contains(app.LineNoiseStatusLabel.Text, "Off") ...
+        && app.LineNoiseHzField.Value == 60 && string(app.LineNoiseHarmonicsField.Value) == "1-3" ...
+        && ~dA.ArtifactConfig.LineNoise.Enabled, ...
+        'line noise off by default: the settings out of view and off, the line says so; 60 Hz, harmonics 1-3');
+
+    % the list offers the orders of the steps that are on, and only those
+    arrow = " " + char(8594) + " ";
+    app.LineNoiseEnableCheckBox.Value = false;
+    app.ICAEnableCheckBox.Value = false;
+    app.ArtRefDropDown.Value = 'none';
+    app.ArtRefLocalCheckBox.Value = false;
+    app.ArtEnableCheckBox.Value = false;
+    app.onArtifactControlsChanged();
+    check(isscalar(od.Items) && string(od.Items{1}) == "No denoising step is on" && strcmp(od.Enable, 'off') ...
+        && isequal(app.Config.Denoise.Order, ["LineNoise" "ICA" "Reference" "Detection"]), ...
+        'no step on: the list says so and is off; Denoise.Order is kept whole');
+    app.ArtRefDropDown.Value = 'car';
+    app.onArtifactControlsChanged();
+    check(isscalar(od.Items) && string(od.Items{1}) == "Reference (the only step on)" && strcmp(od.Enable, 'off'), ...
+        'one step on (the common reference): the list names it and is off, nothing to order');
+    app.LineNoiseEnableCheckBox.Value = true;
+    app.LineNoiseHzField.Value = 50;
+    app.onArtifactControlsChanged();
+    check(isequal(string(od.Items), ["Line noise" + arrow + "Reference", "Reference" + arrow + "Line noise"]) ...
+        && string(od.Value) == "LineNoise>Reference" && strcmp(od.Enable, 'on') && ~any(contains(string(od.Items), "ICA")), ...
+        'the line noise on with the reference: their two orders, without ICA (off); the default first');
+
+    % another order of those on: they swap their places, ICA (off) keeps its own; the tabs, config and datasets follow
+    od.Value = 'Reference>LineNoise';
+    od.ValueChangedFcn(od, []);
+    check(isequal(tabTags(), ["badchannels" "reference" "ica" "linenoise" "detection"]) ...
+        && isequal(app.Config.Denoise.Order, ["Reference" "ICA" "LineNoise" "Detection"]) ...
+        && isequal(string(dA.ArtifactConfig.DenoiseOrder), ["Reference" "ICA" "LineNoise" "Detection"]), ...
+        'Reference before the line noise: Denoise.Order Reference>ICA>LineNoise>Detection (ICA and Detection keep their places); the tabs and the datasets follow');
+    app.ICAEnableCheckBox.Value = true;   % the list alone (no read with ICA): ICA takes its place again
+    app.refreshReferencePanel();
+    check(numel(od.Items) == 6 && string(od.Value) == "Reference>ICA>LineNoise" ...
+        && string(od.Items{1}) == "Line noise" + arrow + "ICA" + arrow + "Reference", ...
+        'ICA on too: the six orders, the default first, and ICA where it was (Reference, ICA, line noise)');
+    app.ICAEnableCheckBox.Value = false;
+    app.refreshReferencePanel();
+    check(numel(od.Items) == 2 && string(od.Value) == "Reference>LineNoise", 'ICA off again: the two orders');
+
+    % the automatic detection on: it is a step of the list too, and moves with its tab
+    app.ArtEnableCheckBox.Value = true;
+    app.onArtifactControlsChanged();
+    check(numel(od.Items) == 6 && string(od.Value) == "Reference>LineNoise>Detection" ...
+        && string(od.Items{1}) == "Line noise" + arrow + "Reference" + arrow + "Detection", ...
+        'Enable automatic detection ticked: Detection joins the list, last (where it reads by default), the default first');
+    od.Value = 'Detection>Reference>LineNoise';
+    od.ValueChangedFcn(od, []);
+    check(isequal(tabTags(), ["badchannels" "detection" "ica" "reference" "linenoise"]) ...
+        && isequal(app.Config.Denoise.Order, ["Detection" "ICA" "Reference" "LineNoise"]) ...
+        && isequal(string(dA.ArtifactConfig.DenoiseOrder), ["Detection" "ICA" "Reference" "LineNoise"]) ...
+        && isempty(dA.denoiseSteps(Until="Detection")), ...
+        'Detection first: its tab moves first, the config and the datasets take it, and the detection reads the recording as stored');
+    app.ArtEnableCheckBox.Value = false;
+    app.onArtifactControlsChanged();
+    check(numel(od.Items) == 2 && string(od.Value) == "Reference>LineNoise" ...
+        && isequal(app.Config.Denoise.Order, ["Detection" "ICA" "Reference" "LineNoise"]), ...
+        'detection off again: the two orders; Detection keeps its place in Denoise.Order');
+
+    % on: the settings live; Max deviation off when fixed, Smoothing only per window, Min SNR only with the hard gate
+    check(app.Config.LineNoise.Enabled && app.Config.LineNoise.Hz == 50 && dA.ArtifactConfig.LineNoise.Enabled ...
+        && dA.ArtifactConfig.LineNoise.Hz == 50 && logical(app.LineNoiseHzField.Parent.Visible) ...
+        && strcmp(app.LineNoiseHzField.Enable, 'on') && strcmp(app.LineNoiseSmoothField.Enable, 'on') ...
+        && strcmp(app.LineNoiseMaxDevField.Enable, 'on') && strcmp(app.LineNoiseMinSNRField.Enable, 'off') ...
+        && contains(app.LineNoiseStatusLabel.Text, "50, 100, 150 Hz") && isequal(app.LineNoiseStatusLabel.FontColor, [0.4 0.4 0.4]), ...
+        'Remove line noise ticked: LineNoise.Enabled and Hz on the config and the datasets; the settings live; the line says what is removed');
+    app.LineNoiseTrackingDropDown.Value = 'fixed';
+    app.LineNoiseGateDropDown.Value = 'hard';
+    app.onArtifactControlsChanged();
+    check(app.Config.LineNoise.Tracking == "fixed" && app.Config.LineNoise.Gate == "hard" ...
+        && strcmp(app.LineNoiseSmoothField.Enable, 'off') && strcmp(app.LineNoiseMaxDevField.Enable, 'off') ...
+        && strcmp(app.LineNoiseMinSNRField.Enable, 'on'), ...
+        'Frequency fixed: Max deviation and Smoothing off; Removed only above Min SNR: Min SNR live');
+    app.LineNoiseTrackingDropDown.Value = 'window';
+    app.LineNoiseGateDropDown.Value = 'soft';
+    sw = app.LineNoiseSmoothField;
+    sw.Value = 4;
+    sw.ValueChangedFcn(sw, []);
+    check(sw.Value == 5 && app.Config.LineNoise.SmoothWindows == 5, 'Smoothing: an even number is raised to the next odd one');
+
+    % Harmonics: a list, shown in its short form; what does not parse goes back
+    h = app.LineNoiseHarmonicsField;
+    h.Value = '5, 1-2';
+    h.ValueChangedFcn(h, struct('PreviousValue', '1-3', 'Value', '5, 1-2'));
+    check(string(h.Value) == "1-2,5" && isequal(app.Config.LineNoise.Harmonics, [1 2 5]), ...
+        'Harmonics "5, 1-2": LineNoise.Harmonics [1 2 5], shown as 1-2,5');
+    h.Value = 'x';
+    h.ValueChangedFcn(h, struct('PreviousValue', '1-2,5', 'Value', 'x'));
+    check(string(h.Value) == "1-2,5" && isequal(app.Config.LineNoise.Harmonics, [1 2 5]) ...
+        && contains(app.StatusBar.Text, "Harmonics"), ...
+        'Harmonics that do not parse: the field goes back, the config keeps its list, the status line says why');
+    h.Value = '1-300';   % 15 kHz: not below half the fixture's 30 kHz
+    h.ValueChangedFcn(h, struct('PreviousValue', '1-2,5', 'Value', '1-300'));
+    check(isfinite(dA.Fs) && isequal(app.LineNoiseStatusLabel.FontColor, [0.75 0.1 0.1]) ...
+        && contains(app.LineNoiseStatusLabel.Text, "a run would stop") && string(lnTab.Title) == "Line noise x", ...
+        'a harmonic the dataset''s rate cannot take: the line says a run would stop, in red, and signs the tab');
+    h.Value = '1-3';
+    h.ValueChangedFcn(h, struct('PreviousValue', '1-300', 'Value', '1-3'));
+    check(string(lnTab.Title) == "Line noise" && ~isequal(app.LineNoiseStatusLabel.FontColor, [0.75 0.1 0.1]), ...
+        'harmonics it can take: the sign goes');
+
+    % a config's sections round-trip the controls
+    c2 = c0;
+    c2.LineNoise.Enabled = true; c2.LineNoise.Hz = 50; c2.LineNoise.Harmonics = [1 3]; c2.LineNoise.WindowSec = 4;
+    c2.LineNoise.MaxDeviationHz = 0.1; c2.LineNoise.Tracking = "global"; c2.LineNoise.SmoothWindows = 7;
+    c2.LineNoise.PerChannel = true; c2.LineNoise.Gate = "none"; c2.LineNoise.MinSNR = 9;
+    c2.Denoise.Order = ["ICA" "Reference" "Detection" "LineNoise"];
+    app.applyConfig(c2);
+    g2 = app.gatherConfig();
+    on2 = c2.Denoise.Order(ismember(c2.Denoise.Order, EphysDataset.DefaultDenoiseOrder( ...
+        [true, c2.ICA.Enabled, c2.Reference.Mode ~= "none" || c2.Reference.Local, logical(c2.Artifacts.Enabled)])));   % the steps on, in its order
+    check(isequaln(g2.LineNoise, c2.LineNoise) && isequal(g2.Denoise.Order, c2.Denoise.Order) && isempty(app.ApplyRejected) ...
+        && string(h.Value) == "1,3" && isequal(tabTags(), ["badchannels" "ica" "reference" "detection" "linenoise"]) ...
+        && numel(od.Items) == max(1, factorial(numel(on2)) * (numel(on2) > 1)) ...
+        && (numel(on2) < 2 || string(od.Value) == strjoin(on2, ">")), ...
+        'a config''s LineNoise and Denoise sections round-trip the controls (applyConfig / gatherConfig); the list offers the steps it has on; the tabs follow the order');
+    c3 = c0; c3.Denoise.Order = ["ICA" "ICA" "Reference"];
+    app.applyConfig(c3);
+    check(any(contains(app.ApplyRejected, "Denoise.Order")) && isequal(string(od.UserData), ["ICA" "Reference" "Detection" "LineNoise"]), ...
+        'an Order that is not an order of the steps: the list keeps its order and says so');
+    c4 = c0; c4.Denoise.Order = ["Reference" "LineNoise" "ICA"];   % as saved before Detection could move
+    app.applyConfig(c4);
+    check(isempty(app.ApplyRejected) && isequal(string(od.UserData), ["Reference" "LineNoise" "ICA" "Detection"]), ...
+        'an Order of the three denoising steps alone: Detection last');
+
+    app.applyConfig(c0);
+    app.applyArtifactConfigToProject();
+    check(~app.Config.LineNoise.Enabled && ~dA.ArtifactConfig.LineNoise.Enabled ...
+        && isequal(string(od.UserData), ["LineNoise" "ICA" "Reference" "Detection"]) ...
+        && ~any(contains(string(od.Items), "Line noise")) ...
+        && isequal(tabTags(), ["badchannels" "linenoise" "ica" "reference" "detection"]), ...
+        'off again, the default order: the config, the datasets and the tabs');
+    app.selectTab(app.TabProject);
 end
 
 if S.sec("3a0f", "Artifacts tab: the strip of the whole recording under the plot")
@@ -3642,10 +3973,16 @@ if S.sec("3e", "Project tab: Tags column, dialog, filter")
 
     % Tick Datasets: All Selected ticks the selected rows and unticks none.
     check(app.SelectAllButton.Text == "All Visible" && app.SelectSelectedButton.Text == "All Selected" ...
-        && app.SelectAllButton.Parent.Parent.Title == "Tick Datasets" && app.SelectSelectedButton.Parent == app.SelectNoneButton.Parent ...
+        && app.SelectAllButton.Parent.Parent == app.TickPanel && startsWith(app.TickPanel.Title, "Tick Datasets") && app.SelectSelectedButton.Parent == app.SelectNoneButton.Parent ...
         && all(arrayfun(@(b) b.Icon ~= "", [app.SelectAllButton app.SelectSelectedButton app.SelectNoneButton])), ...
         'All Visible, All Selected and Clear all ticks sit together, with icons, under Tick Datasets');
+    app.onSelectDatasets("all");
+    nAll = app.Project.NumDatasets;
+    check(string(app.TickPanel.Title) == sprintf("Tick Datasets (%d of %d)", nAll, nAll), ...
+        'the Tick Datasets title counts every dataset ticked');
     app.onSelectDatasets("none");
+    check(string(app.TickPanel.Title) == sprintf("Tick Datasets (0 of %d)", nAll), ...
+        'the Tick Datasets title counts no dataset ticked');
     tickedOf = @(name) app.DatasetsTable.Data.Select(app.DatasetsTable.Data.Name == name);
     selectedNames = @() unique(app.DatasetsTable.Data.Name(app.DatasetsTable.Selection(:, 1)));
     selectRows(nameB);
@@ -3841,7 +4178,7 @@ if S.sec("3e4", "Project tab: status filter")
     status = @(varargin) setStatusFilter(app, varargin{:});
     shownNames = @() sort(app.DatasetsTable.Data.Name).';
     boxes = app.StatusFilterChecks;
-    check(isequal(string({boxes.UserData}), ["nobehavior" "unpaired" "unapproved" "unsorted" "uncurated" "noprobe"]) ...
+    check(isequal(string({boxes.UserData}), ["nobehavior" "unpaired" "unapproved" "unsorted" "uncurated" "noprobe" "noimpedance"]) ...
         && ~any([boxes.Value]) && height(app.DatasetsTable.Data) == 2 && dA.ProbeFile == "" ...
         && app.Config.Probe.DefaultProbeFile == "", ...
         'a box per state under the tag filter, none ticked: every dataset shows (neither has a probe)');
@@ -3891,6 +4228,21 @@ if S.sec("3e4", "Project tab: status filter")
     app.refreshDatasetsTable(Datasets=iA);
     check(isequal(shownNames(), [nameA nameB]), ...
         'a refresh of one dataset while the status filter is on rebuilds the table: its row may come back');
+
+    % Impedance file: none; one in the dataset's folder; one beside it of its day.
+    status("noimpedance");
+    check(isequal(shownNames(), [nameA nameB]), 'No impedance: neither has an impedance file');
+    writelines("Channel Number", fullfile(fB, 'recB_260102_115900_impedance.csv'));   % gone with fB
+    app.refreshDatasetsTable();
+    check(isequal(shownNames(), nameA), 'one in the dataset''s folder (a copied session) is its impedance file');
+    % Beside it, as RHX saves it, named for its start (recA.rhd's name has no
+    % time, so the start is worked back from the file's modified time).
+    impA = fullfile(proj, "recA_" + string(dA.AcqDate, 'yyMMdd_HHmmss') + "_impedance.csv");
+    writelines("Channel Number", impA);
+    app.refreshDatasetsTable();
+    check(~isnat(dA.AcqDate) && height(app.DatasetsTable.Data) == 0, ...
+        'so is one beside its folder measured on its day');
+    delete(impA);
 
     status();
     check(height(app.DatasetsTable.Data) == 2 && ~contains(app.NameTokenStatusLabel.Text, "showing"), ...
@@ -5603,7 +5955,14 @@ if S.sec("5", "save and reopen")
     app.ArtViewHighpassField.Value = 2;
     app.ArtViewLowpassField.Value = 400;
     app.TableSorts.Trials = struct('column', "Onset", 'direction', "descend");
+    hidden0 = app.HiddenShanks;
+    app.HiddenShanks.Artifacts = struct('probe', {'a4x16.json', 'other.json'}, 'hidden', {[2 4], 1});
+    app.HiddenShanks.Visualize = struct('probe', 'a4x16.json', 'hidden', 3);
+    hiddenSaved = app.HiddenShanks;
     app.savePreferences();
+    vH = AppPrefs.getpref(g, 'HiddenShanks');
+    vH.Visualize(2) = struct('probe', 7, 'hidden', 2);   % not a probe name: skipped
+    AppPrefs.setpref(g, 'HiddenShanks', vH);
     app.ArtViewFilterDropDown.Value = 'detected';   % this window goes on as detected
     app.ArtViewHighpassField.Value = 0;
     app.ArtViewLowpassField.Value = 0;
@@ -5635,7 +5994,11 @@ if S.sec("5", "save and reopen")
         'the detection settings come back with the config');
     check(isequal(app2.tableSort("Trials"), struct('column', "Onset", 'direction', "descend")), ...
         'a table''s sort is recalled by a new window');
+    check(isequal(app2.HiddenShanks, hiddenSaved), ...
+        'the shanks hidden on the Artifacts and Visualize Shanks rows, by probe, are recalled by a new window (an entry that does not read is skipped)');
     clear app2Cleanup
+    app.HiddenShanks = hidden0;
+    AppPrefs.setpref(g, 'HiddenShanks', hidden0);
     app.clearTableSort("Trials");
     app.ArtViewContextField.Value = 0; app.ArtViewChannelsField.Value = 8; app.ArtViewShankColorCheckBox.Value = true;
     app.ArtViewShadeButton.Value = true; app.ArtViewScaleDropDown.Value = 'artifact'; app.ArtViewLanesField.Value = 0;

@@ -125,8 +125,9 @@ Three ideas make the rest easy:
 
 1. **Copy** (only if the recordings are still on the lab's storage). Find the
    day's sessions (a long search stops when you press **Cancel** in its
-   progress window), check that each recording has its behavior file, press
-   **Preview (dry run)**, then **Copy selected**. The copy runs in the
+   progress window), check that each recording has its behavior file (and,
+   if you measured impedances, its impedance file in the **Impedance**
+   column), press **Preview (dry run)**, then **Copy selected**. The copy runs in the
    background; the copied sessions open as the project when it is done.
    To spend less time waiting later, tick what to get ready on the
    **Precompute for curation** panel first (see the task below).
@@ -150,10 +151,14 @@ Three ideas make the rest easy:
    **Exclude channels**. To leave the same channels out of several
    recordings, tick them on the Project tab, type the channels and press
    **Apply to ticked datasets**.
-5. **Artifacts** (optional). The settings are on three small tabs on the
-   left: **Bad channels**, **Reference** and **Detection**. Choose a common
-   reference on **Reference** if you want one, and press **Detect / Preview** to
-   see what the detector finds. Its summary and a table per channel are in a
+5. **Artifacts** (optional). The settings are on small tabs on the left:
+   **Bad channels**, **Line noise**, **ICA**, **Reference** and **Detection**.
+   Choose a common reference on **Reference** if you want one, turn on
+   [line noise](#remove-line-noise) removal if your recordings hum at 60 Hz,
+   and press **Detect / Preview** to
+   see what the detector finds. **Rerun current** and **Rerun ticked**, under
+   it, do the denoising again for this recording or for every ticked one, for
+   example after you change a setting. Its summary and a table per channel are in a
    column on the right, hidden at first to give the plot room: press
    **Preview / Selection** above the plot to show or hide it. To mark extra noisy periods by hand, press
    **Manual periods...**, turn on **Mark artifacts** in the window that
@@ -165,7 +170,9 @@ Three ideas make the rest easy:
    which keys move it. With a probe, the colored **Shanks** buttons show or
    hide each shank's channels, in the shank's color; **All** shows them all again.
    The shanks you hid, and **Order channels by probe layout**, stay as you
-   set them when you switch to a dataset on the same probe. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
+   set them when you switch to a dataset on the same probe. A channel in
+   **Bad** (on **Bad channels**) is treated as if it had not been recorded:
+   no step uses it. **Find bad channels automatically** finds dead or noisy
    channels for you. To mark the same bad channels on several recordings,
    tick them on the Project tab, type the channels in **Bad** and press
    **Apply to ticked datasets**. To reference each shank to one of its own
@@ -200,6 +207,64 @@ Three ideas make the rest easy:
     the raw recordings and the sorter's copies take, keeping what has a
     checked copy elsewhere.
 
+## Remove line noise
+
+Mains power adds a hum to a recording: 60 Hz (50 Hz in Europe) and its
+multiples. The app can take it out of every step: artifact detection,
+sorting, spike detection and the signals. It finds the hum in each stretch of
+a few seconds and subtracts it, so the rest of the signal is not filtered.
+It is off until you turn it on.
+
+1. On the **Artifacts** tab, open the **Line noise** tab and tick **Remove
+   line noise**.
+2. Check **Line frequency (Hz)**: 60 in the Americas, 50 in Europe and most
+   of the world. **Harmonics** *1-3* removes 60, 120 and 180 Hz. The other
+   settings are a good start.
+3. The line under the settings says what is removed from the active
+   recording, such as *removes 60, 120, 180 Hz from every read, in 2 s
+   windows.* If it is red, a run would stop there, and it says why.
+4. Look at the Artifacts plot, or at the Visualize tab with **Reference** set
+   to *As the pipeline (Artifacts tab)*: the hum is gone.
+5. Save the config. The next run takes the line noise out in every step.
+
+**Choose the order.** The line noise, ICA and the reference are taken out of
+the recording one after another. **Denoise order**, under **Dataset** on the
+Artifacts tab, sets that order. It lists only the steps you have turned on,
+so turn them on first; with fewer than two on, there is nothing to choose and
+it is grayed out. The default, *Line noise → ICA → Reference*, suits most
+recordings. The tabs below it follow the order you pick. ICA's
+components are found on the recording as the steps before ICA leave it, so
+when you move a step to before or after ICA, the components are found again
+and you pick them again. If you put **Reference** before **ICA**, every signal
+ticked for ICA on the Signals tab is referenced too, even if its
+reference box is not ticked. The check warns you when this happens.
+
+**Detection** is in the list too, while **Enable automatic detection** is
+ticked. It says what the artifact detection looks at: the recording after the
+steps before it, and without the steps after it. Last, the default, it looks
+at the cleaned recording. Put it before **ICA** when large artifacts spoil
+the ICA components: ICA then leaves out the periods the detection finds, as
+it leaves out the ones you mark. Every step after **Detection** sees those
+periods as a flat line, so the components' time courses show no artifact
+there. The Artifacts plot still draws the artifacts, so you can check what
+the detection found. The components are then found again each time you
+change a detection setting, and you pick them again.
+
+With **Detection** before **ICA**, work in this order:
+
+1. Press **Detect / Preview** and adjust the detection until it finds the
+   artifacts. It does not need the ICA components, so you can do this before
+   you pick them.
+2. Press **ICA components...**. ICA is fitted on the recording without the
+   periods the detection found. It takes the detection you just previewed,
+   so it does not look for the artifacts again.
+3. Pick the components and press **Save**.
+
+For many recordings, tick them on the **Project** tab and press **Fit
+ticked** on the ICA tab. Each recording is done in the same order: its
+artifacts are found first (or the ones already found are taken), then ICA
+is fitted without them. The precompute after a copy does the same.
+
 ## Remove shared noise with ICA
 
 Some noise reaches many channels at once: the animal moves, or the reference
@@ -209,8 +274,8 @@ into *components*. You mark the ones that are noise, and the app subtracts
 them from every channel before any step uses the data. It is off until you
 turn it on, and the components are chosen for each recording.
 
-1. On the **Artifacts** tab, in the panel *ICA denoising, before every step*,
-   tick **Enable ICA denoising**. The defaults are a good start. *Picard
+1. On the **Artifacts** tab, open the **ICA** tab and tick **Enable ICA
+   denoising**. The defaults are a good start. *Picard
    (maximum likelihood)* comes with this repository, so there is nothing to
    install; *RICA (MATLAB)* is the other method.
 2. Make the recording you want the active one, and press **ICA components...**.
@@ -270,7 +335,8 @@ turn it on, and the components are chosen for each recording.
      to see the picked component averaged around the start of each artifact
      period. A component that jumps at the onset carries the artifacts; a flat
      one does not. It needs artifact periods: press **Detect / Preview**, or
-     mark manual periods.
+     mark manual periods. With **Detection** before **ICA**, every component
+     is flat inside the periods, since ICA sees them as a flat line.
 5. Press **Save**. The choice is kept in the recording's manifest. Do the same
    for each recording.
 
@@ -280,7 +346,9 @@ on the ICA tab. The app fits each one in turn (leave it running, even
 overnight) and keeps each model. Afterwards, **ICA components...** opens on
 any of them at once. The status line says how many still need a review. A
 model already kept is not fitted again, so pressing **Fit ticked** again
-costs little. If you changed an ICA setting while the ICA components window
+costs little. With **Detection** before **ICA** in **Denoise order**, each
+recording's artifacts are found first and left out of its fit; the status
+line says how many fits left them out. If you changed an ICA setting while the ICA components window
 was open, **Fit ticked** (or **Detect / Preview**, or the Spikes tab's
 **Preview**) fits that recording again and closes the window, since its
 components belong to the old fit; ticks you had not saved are dropped. Press
@@ -300,6 +368,11 @@ fit, and a component is removed only from the shank it came from. The ICA
 components window lists them all, with a **Shank** column. The recording needs
 a probe (its own or the default one); the components are fitted again, so you
 pick them again.
+
+With one fit over several shanks, the ICA components window has a **Main shank
+(%)** column: the shank each component sits mostly on, and how much of it is
+there (`2: 97` is 97% on shank 2). Click the header to group the components by
+shank, the most concentrated first.
 
 **Want a removal to stay local?** Set **Distance taper (µm)** above 0 (try the
 spacing of a few sites, say 100). Each removed component is then taken out in
@@ -350,11 +423,13 @@ made yourself: the plan says `error: ICA` until you review it.
 
 **If you run before reviewing.** With the default, *By hand (a run stops until
 reviewed)*, the plan says `error: ICA` for a recording whose components were
-never reviewed, and the run does not start. **Detect / Preview** and the
-Spikes preview stop with the same message, and Visualize draws the traces
-without ICA, saying so. **Detect / Preview** and the Spikes preview also
-stop when an ICA setting changed since you reviewed, because the new fit
-voids your choice. Review the recording, or choose *Automatically*.
+never reviewed, and the run does not start. The Spikes preview stops with the
+same message, and so does **Detect / Preview** when **Detection** comes after
+**ICA** in **Denoise order** (the default). Visualize draws the traces
+without ICA, saying so. **Detect / Preview** (in that order) and the Spikes
+preview also stop when an ICA setting changed since you reviewed, because
+the new fit voids your choice. Review the recording, or choose
+*Automatically*.
 
 On the **Signals** tab, each signal's own tab (LFP, MUA, SPIKE, CSD) has an **ICA
 denoising** box to say whether that signal takes it. Turning ICA on (even if you remove nothing), or changing a recording's
@@ -538,10 +613,11 @@ any processing.
 | --- | --- |
 | process new recordings the same way as before | **File → Open recent**, pick the config, **Scan**, tick the new datasets, **Run pipeline** |
 | have new sessions ready to curate, without waiting | Copy tab, **Precompute for curation** panel: tick **Trial pairing**, **ICA fit**, **Artifact detection** and **Overview envelope**, and leave **Config** blank to use the config you curate with (save it first). After **Copy selected**, a hidden MATLAB does that work while you go on; the panel shows how far it is, and **Stop** stops it. Press **Save schedule** too, and the scheduled copy does it after each copy. Later, the Trials tab, the ICA components window and the Artifacts tab open at once: the Artifacts tab shows the artifacts found, without **Detect / Preview**. [More](EphysPipelineApp.md#precompute-for-curation) |
+| check the electrode impedances of a recording | click its row on the Project tab, then **Impedance** in the Tools panel on the right (or **Dataset → View impedance...**). The button is gray when the recording has no impedance file. A window shows the impedance file Intan RHX saved that day: a table of the channels (click a header to sort it), the probe with each site colored by its impedance, and a histogram. Click a row to find its site, or a site to find its row. **Histogram: Each shank** compares the shanks, and **Color the table rows** colors the table too. The Copy tab copies each recording's impedance file with it (its **Impedance** column). To list the recordings without one, tick **No impedance** in the **Status:** boxes above the Project table. A recording without one opens an empty window; **Open...** picks any impedance file. [More](ImpedanceViewer.md) |
 | see what a run would do, without changing anything | Run tab: **Show plan** lists it and runs nothing |
 | go through the steps without writing output files | Run tab: **Rehearse (no files)**. The steps do run; only the files are left out, except that the Sorting step still writes its run files (its config and script) and does not sort |
-| choose which datasets a run takes | tick them in the Project table, or use the **Tick Datasets** buttons above it: **All Visible** ticks every row the filters show, **All Selected** ticks the rows you selected (Shift / Ctrl+click for several) and keeps the ticks you have, **Clear all ticks** unticks every row. With no row ticked a run takes all the datasets |
-| find the recordings that still need work | Project tab, the **Status:** boxes under the table's filters: **No behavior**, **Not paired**, **Not approved**, **Not sorted**, **Not curated in phy**, **No probe**. Tick one and only those recordings show; tick several and a recording in any of them shows. [More](EphysPipelineApp.md#status-filter) |
+| choose which datasets a run takes | tick them in the Project table, or use the **Tick Datasets** buttons above it: **All Visible** ticks every row the filters show, **All Selected** ticks the rows you selected (Shift / Ctrl+click for several) and keeps the ticks you have, **Clear all ticks** unticks every row. The title above the buttons shows how many are ticked, such as **Tick Datasets (2 of 5)**. With no row ticked a run takes all the datasets |
+| find the recordings that still need work | Project tab, the **Status:** boxes under the table's filters: **No behavior**, **Not paired**, **Not approved**, **Not sorted**, **Not curated in phy**, **No probe**, **No impedance**. Tick one and only those recordings show; tick several and a recording in any of them shows. [More](EphysPipelineApp.md#status-filter) |
 | run one step again, on the ticked datasets | that step's tab: **Run this step** |
 | make one derived signal again (say the LFP with a new filter) and keep the others | Signals tab, at the top: tick the signal under **Overwrite existing** and leave the others unticked, then **Run this step**. Only that signal's file is written again; the plan on the right says which files are replaced and which are kept. Set the signal's options on its own tab (LFP, MUA, SPIKE, AUX, CSD) below. [More](EphysPipelineApp.md#signals) |
 | make a probe map from your probe, its package and its headstage (NeuroNexus, Intan) | Probe tab: press **Map channels...**. Pick the probe design, the package and the headstage. The window shows which recording channel each site lands on. Press **Save to probe folder** and give the map a name. It appears in the Probe tab's list, selected; then assign it to your datasets. [More](ChannelMapperApp.md#workflow) |
@@ -550,6 +626,9 @@ any processing.
 | reference each shank, or the whole probe, to one channel | Artifacts tab, **Reference**: tick **Local reference first**, then press **Local reference...**. The window draws the probe. Click a site and it becomes the reference of its own shank. To use it for other shanks, click those shanks first, then the site. Pick **One reference for the whole probe** to use one site for every shank. Each reference gets its own color, and its site is drawn as a diamond. Press **Save**, or **Save to ticked datasets** for recordings on the same probe. A recording with channels switched off during recording gets the channels it has; the ones it lacks are left out. A reference on its own shank becomes zeros and is left out of every step. A common reference, if you chose one, comes after it. [More](EphysPipelineApp.md#local-reference) |
 | use the same reference channels for every new recording on a probe | In the **Local reference...** window, pick the references and press **Save and use for new datasets**. This saves them on the recording and makes them the default for its probe. It also ticks **Give new datasets their probe's default** on the Artifacts tab (**Reference**). Save the config. From then on, each recording on that probe that has no references of its own gets the default when you press **Scan** and when a run starts. A recording that already has its own keeps them. [More](EphysPipelineApp.md#a-probes-default) |
 | mark a noisy stretch by hand, so no step uses it | Artifacts tab: press **Manual periods...**. In the window that opens, turn on **Mark artifacts**, then drag over the plot. Click a purple period to remove it. The window stays in front of the app while you work; untick **Keep on top of the app** if it is in your way. [More](EphysPipelineApp.md#artifacts) |
+| remove the 60 Hz (or 50 Hz) hum from every step | Artifacts tab, **Line noise**: tick **Remove line noise** and check **Line frequency (Hz)**. [The task](#remove-line-noise) |
+| change the order of the line noise, ICA and the reference | Artifacts tab: pick it in **Denoise order**, under **Dataset**. Moving a step to before or after ICA means picking ICA's components again. [The task](#remove-line-noise) |
+| keep large artifacts out of the ICA components | Artifacts tab: tick **Enable automatic detection**, then pick an order with **Detection** before **ICA** in **Denoise order**. Pick the components again. [The task](#remove-line-noise) |
 | remove noise that many channels share (movement, the reference electrode) | Artifacts tab, **ICA**: tick **Enable ICA denoising**, press **ICA components...**, tick the noise components and **Save**. [The task](#remove-shared-noise-with-ica) |
 | see what ICA is taking out of the signal | Artifacts tab, with **ICA components...** open: set **Heatmap** to *What ICA removes*, or **ICA** to *What ICA removes*. [The task](#remove-shared-noise-with-ica) |
 | find where a component is active | Artifacts tab, with **ICA components...** open: pick the component. A teal line on the strip under the plot shows where it is active; press **Go to peak** in the window to see where it is largest. [The task](#remove-shared-noise-with-ica) |
@@ -557,10 +636,11 @@ any processing.
 | look at one EEG band, such as theta, or the spike band on the Visualize tab | Visualize tab: pick the band in **Band** (*Spike* is 300-6000 Hz). It fills in **High-pass** and **Low-pass** for you. *Raw (no filter)* clears them. Only the plot changes. [More](EphysPipelineApp.md#visualize) |
 | see the digital lines (TTL inputs, such as the stimulus) on the Artifacts plot, to tell an artifact that follows a stimulus | Artifacts tab: set **Events** above the plot to *Above the traces (TTL)*, *Over the traces* or *Both*, as on the Visualize tab. **Lines** picks which lines are drawn. If it says *none*, open it and press **Read events** to read them from the recording; this can take a while, and they are kept for next time. [More](EphysPipelineApp.md#artifacts) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
-| look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. Another recording on the same probe keeps the shanks you hid |
+| look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. The shanks you hid stay hidden for every recording on that probe, also the next time you open the app |
 | keep a large artifact from covering the channels next to it | Artifacts tab (next to **Lanes**) or Visualize tab (under **Traces**): tick **Clip to lanes**. Each trace is then cut at the edges of its own lane. It is off at first, so you see the whole signal. Only the plot changes. [More](EphysPipelineApp.md#artifacts) |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |
+| see the broadband signal in phy instead of the spike band | Sorting tab: untick **Write the .bin filtered (for Kilosort4 and phy)**. It is on at first: the file the sorter and phy read keeps only the band between **High-pass (Hz)** and **Low-pass (Hz)**, 300 to 6000 Hz. Set **Low-pass (Hz)** to 0 to keep everything above the high-pass. The change takes effect at the next sort. [More](EphysPipelineApp.md#sorting) |
 | see units side by side on their shanks, in a figure of their own | Review tab: select the units in the table (Ctrl+click for more), set Spikes, Mean and the band above the shank plot, then **Plot in new figure** |
 | label datasets (a brain area, a condition) to find them later | [tag them](#tag-your-datasets): Project tab, select rows, **Tags...** |
 | make figures of every processed recording | make them in the [analysis app](analysis-app-guide.md), then choose that config on the Analysis tab |
@@ -591,7 +671,7 @@ the recording's own folder when no output folder is set. The main ones:
 If your lab uses its database, the app can record there what it does. It is
 optional, and the app works the same without it.
 
-- **Set it up once:** **File → Database...**. Tick the box, type the server
+- **Set it up once:** **File → Lab Database...**. Tick the box, type the server
   and your login, click **Set password...**, then **Test connection**.
 - **The lamp** at the bottom of the window says **connected**, **offline**
   (the server did not answer; keep working) or **attention** (something on
@@ -627,6 +707,9 @@ See [Lab database](database.md) for the details.
   same. Press **Validate config** on the Run tab for the full list, and
   double-click a row there to go to the setting (a problem with a CSD setting
   opens the Signals tab on its **CSD** tab, at the control concerned).
+- **The Line noise tab is red** (*Line noise x*). Its bottom line says why.
+  Most often a harmonic is at or above half the recording's sample rate:
+  ask for fewer **Harmonics**.
 - **A run stopped on a dataset.** A message names the datasets that failed
   and why; its **Show results** and **Show log** buttons take you to the Run
   tab's results table and its **Log**.
@@ -708,12 +791,21 @@ See [Lab database](database.md) for the details.
   untick **Local reference first**.
 - **The plan says "error: ICA".** **Enable ICA denoising** is ticked, the
   components are picked *By hand*, and a dataset's components were not
-  reviewed, or your choice no longer applies because the components were fitted
-  again. With *Automatically (suggestion rules)* it appears only for a choice
-  you made yourself that was voided that way. The Note column says which. Open
+  reviewed, or your choice no longer applies because you pressed **Fit again**.
+  With *Automatically (suggestion rules)* it appears only for a choice
+  you made yourself that was cleared that way. It also appears when the model
+  your components were chosen on is missing from the dataset's output folder
+  (`<Name>_ica.mat`): put the file back, or press **Fit again** and choose
+  again. The Note column says which. Open
   **ICA components...** for that dataset, tick what to remove and press
   **Save**; or, for a recording never reviewed, choose *Automatically
   (suggestion rules)*; or untick **Enable ICA denoising**.
+- **Will a run undo my ICA choices?** No. Once you have saved a dataset's
+  components in **ICA components...**, runs, **Rerun**, **Fit ticked** and the
+  previews keep that model and your choice, even after you change an ICA
+  setting, the Denoise order or the bad channels. Only **Fit again** in that
+  window makes a new model; the old one is then kept beside it as
+  `<Name>_ica_<key>.mat`, with your choice.
 - **Validate config says ICA needs Picard's MATLAB code** (or the Statistics
   and Machine Learning Toolbox). *Picard (maximum likelihood)* comes with this
   repository, in the folder `toolboxes/picard_matlab`. The message means that
@@ -745,9 +837,17 @@ See [Lab database](database.md) for the details.
   before it was switched off, split the recording's files into two folders
   at that file.
 - **The precompute says "waiting" for artifact detection.** ICA is on and
-  its components are picked *By hand*, and nobody has picked them yet. Pick
-  them in **ICA components...** and press **Save**. The next precompute (the
-  next scheduled copy) then finds the artifacts; or press **Detect / Preview**.
+  comes before **Detection** in **Denoise order**, its components are picked
+  *By hand*, and nobody has picked them yet. Pick them in **ICA
+  components...** and press **Save**. The next precompute (the next
+  scheduled copy) then finds the artifacts; or press **Detect / Preview**.
+  With **Detection** before **ICA**, the detection does not wait: the
+  precompute finds the artifacts first, then fits ICA without them.
+- **Detect / Preview says the ICA components are not chosen.** **Detection**
+  comes after **ICA** in **Denoise order**, so it looks at the recording
+  with the components taken out, and needs them picked first. Pick them, or,
+  to find the artifacts before ICA, pick an order with **Detection** before
+  **ICA**.
 - **The Artifacts tab does not show the precomputed artifacts.** The tab's
   settings differ from the config the precompute used, or the bad channels
   or reference channels were changed since. Press **Detect / Preview**. Use

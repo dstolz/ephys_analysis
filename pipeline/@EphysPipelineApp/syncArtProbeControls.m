@@ -6,7 +6,9 @@ function syncArtProbeControls(obj)
 %   into ArtView.layout, ticks "Order channels by probe layout" when there
 %   is a probe (unticked and disabled without one: that is its default, so
 %   a change of probe resets it) and gives the viewer's Shanks row a
-%   toggle per shank of the probe, all on (setShankButtons). When the
+%   toggle per shank of the probe, on but for the shanks last hidden on
+%   that probe, in this session or an earlier one (setShankButtons,
+%   shankMemory). When the
 %   probe is the one already laid out (ArtView.layoutProbe: another
 %   dataset on the same probe file), the checkbox keeps its value and,
 %   with the same shanks, the Shanks row is kept as it is, so the shanks
@@ -40,7 +42,7 @@ shanks = zeros(1, 0);
 if has; shanks = reshape(L.shanks, 1, []); end
 b = obj.ArtViewShankButtons(isvalid(obj.ArtViewShankButtons));
 if ~(sameProbe && ~isempty(b) && isequal([b.UserData], shanks))
-    setShankButtons(obj, shanks);
+    setShankButtons(obj, shanks, pf);
 end
 obj.ArtView.layoutProbe = pf;
 

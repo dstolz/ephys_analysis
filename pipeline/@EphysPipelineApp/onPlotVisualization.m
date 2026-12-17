@@ -153,7 +153,7 @@ if ~isempty(src) && src.Kind == "recording" && src.Reference == "pipeline"
     end
     try
         if isempty(p)
-            prepareICAInDialog(d, dlg);   % the ICA model, its fit shown, before the first window is read
+            prepareICAInDialog(d, dlg, Pipeline=@() obj.buildPipeline());   % the ICA model, its fit shown, before the first window is read
             if closeICADialog(obj, Stale=true)   % a window on the model just replaced: its ticks would be saved on the old one
                 notes(end+1) = "ICA: the model was fitted again (an ICA setting changed), so the ICA components " + ...
                     "window on the old model was closed (nothing saved).";

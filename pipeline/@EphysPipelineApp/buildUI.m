@@ -155,7 +155,7 @@ function buildStatusBar(obj, parent)
 panel = uipanel(parent, "BorderType", "line", "BackgroundColor", [0.96 0.96 0.98]);
 panel.Layout.Row = 3; panel.Layout.Column = 1;
 sg = uigridlayout(panel, [1 3]);
-sg.ColumnWidth  = {'1x', 'fit', 'fit'};
+sg.ColumnWidth  = {'1x', 'fit', 190};   % the status, its hint, the lab database's lamp
 sg.RowHeight    = {'1x'};
 sg.Padding      = [8 0 8 0];
 sg.ColumnSpacing = 16;

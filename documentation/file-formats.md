@@ -24,6 +24,7 @@ the readers take both. Probe maps are the exception
 ├─ Record Node <id>/                    an Open Ephys GUI session (see below)
 ├─ <part name>/openephys-part.json      Open Ephys "separate" mode: one part folder per recording (a dataset)
 ├─ <session>.mat, or <first>_stitched.mat   the Epsych2 session the Copy tab put here
+├─ <SUBJ>_<yyMMdd>_<HHmmss>_impedance.csv   the recording's Intan impedance file the Copy tab put here (readImpedance)
 ├─ session_manifest.json                where the Copy tab copied the session from (copySessions)
 ├─ session_copy_robocopy.log            the copy engine's robocopy log
 ├─ <Name>_manifest.json                 dataset manifest (writeManifest)
@@ -41,6 +42,7 @@ the readers take both. Probe maps are the exception
 ├─ <Name>_events.mat                    digital-input events cache (digitalEvents; trial pairing)
 ├─ <Name>_ica.mat                       ICA model, a record of the components the manifest's ica block numbers
 │                                       (prepareICA; ICA.Enabled)
+├─ <Name>_ica_<key>.mat                 an older ICA model, kept with the components chosen on it by hand when a refit replaced it
 ├─ <Name>_envelope_<what>.dat           min / max envelope of one signal for the Visualize tab (EphysTraceEnvelope):
 │                                       <what> recording[_ica][_local][_car / _cmr], bin, LFP, MUA, SPIKE, AUX or CSD;
 │                                       components: the ICA components' activity, for the Artifacts tab's strip
@@ -269,6 +271,8 @@ holds a clean-up record) as it is, except a recording copied on its own
                        "parts": [ { "source", "name", "sizeBytes", "sourceSizeBytes",
                                     "nTrials", "sha256Source" }, ... ] }
   },
+  "impedance": { "sourceFile": <the recording's *_impedance.csv, "" for none>,
+                 "destFile": <local file, "" for none>, "files": [ <as above; none or one> ] },
   "copy": { "status": "copied" | "already_present" | "failed" | "canceled", "message",
             "verify": "size" | "hash", "ifExists", "numFiles",
             "totalBytes", "filesAlreadyPresent", "startedAt", "finishedAt",
@@ -434,7 +438,7 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
                        "probe": <probe file it was picked on, or "">,
                        "groups": [ { "reference": <channel>,              subtracted, as recorded,
                                      "channels": <compact list> }, ... ] },   from these channels; [] when none
-  "bad_channels": { "enabled": <bool>,                  Artifacts.ExcludeBadChannels
+  "bad_channels": { "enabled": <bool>,                  Artifacts.ExcludeBadChannels (found when never set)
                     "channels": <compact list or "">,   the dataset's bad channels
                     "source": "" | "suggested" | "manual",
                     "low": <x median>, "high": <x median>,   the noise band that suggests them
@@ -582,12 +586,13 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
   [`<Name>_ica.mat`](#ica-model-name_icamat)). The block is written only once
   one of the three is set, so the manifest of a dataset that never used ICA is
   as it was. A block that is not complete is not applied.
-- `bad_channels` lists the dataset's bad channels (1-based) and whether they
-  are left out (`enabled`, the config's `Artifacts.ExcludeBadChannels`).
+- `bad_channels` lists the dataset's bad channels (1-based), always left out,
+  and whether a run finds them for a dataset whose list was never set
+  (`enabled`, the config's `Artifacts.ExcludeBadChannels`).
   `source` is `"suggested"` (by the noise-floor rule with the `low` / `high`
   band, `prepareBadChannels`), `"manual"` (typed on the Artifacts tab) or `""`
   (never set). `excluded` is what every step leaves out: `exclude_channels`
-  plus, while `enabled`, the bad channels.
+  plus the bad channels.
 - `artifact_adjustments` lists the detected artifacts whose onset or offset
   was moved by hand (the GUI's Artifacts tab): the artifact as the detector
   found it, `[det0 det1)`, then the bounds used instead, `[t0 t1)`
@@ -730,7 +735,7 @@ which holds `H64LP_4x16.json` as a starting point.
                  "DerivedEvents": [ { "Name", "Line", "Conditions", "Combine", "InDataset" }, ... ] },
   "Artifacts": { "Enabled", "Method", "Threshold", ... , "Fill", "NoiseBandHz", "NoiseSeed", "ApplyToSorting", "ApplyToSpikes", "ApplyToSignals", "CacheIntervals" },
   "Sorting":   { "Enabled", "PythonExe", "CondaEnv", "Execution", "MaxConcurrent", "Devices", "DryRun", "SkipExisting", "BinDir",
-                 "KS4": {...}, "KS4ExtraJSON" },
+                 "BinFilter", "BinHighpassHz", "BinLowpassHz", "KS4": {...}, "KS4ExtraJSON" },
   "Signals":   { "Enabled", "OutputDir", "Suffix", ... , "BlankArtifacts", ... , "LabelField", "LineNames", "InvertedLines", ... ,
                  "ExcludeHandling" },
   "Spikes":    { "Enabled", ... , "ArtifactMode", "OutputDir", "Suffix", ... },
@@ -925,7 +930,11 @@ what `prepareICA` adds:
 | `fit` | the fit sample: `segments`, `segmentSamples`, `samplesWanted` (rows asked for), `starts` (each segment's first sample, 0-based), `excludedIntervals` (`[k x 2]` seconds: the manual periods in the sample, left out of the fit), `highpassHz` and `lowpassHz` (the sample's filter, Hz; 0 = none; a model fitted before the low-pass existed has no `lowpassHz`) |
 | `seconds`, `created` | how long the fit took, and when |
 
-The fingerprint alone decides whether the file is reused without a fit. Another
+For a dataset whose components were chosen by hand, the model is locked: its
+`key` (the manifest's `ica.model`) alone decides, and the file is reused
+whatever its fingerprint, until **Fit again** in the ICA components window
+([EphysDataset](EphysDataset.md#the-model-file)). For every other dataset, the
+fingerprint alone decides whether the file is reused without a fit. Another
 method or fit option, other channels fitted, or a recording written again fit
 again. The manual artifact periods, `TaperUm`, `Selection`, `LineHz` and the suggestion
 rules are not in the fingerprint: changing them keeps the model. Nor are
@@ -936,6 +945,29 @@ again (the file deleted, `prepareICA(Refresh=true)`, another machine or MATLAB
 release) keeps its `key`, and the choice made on it, only if it reproduces `U`;
 any other has another `key` and the choice made on the old one is voided. A model given to `prepareICA`
 (`Model=`) is saved the same way, with `method` `"given"` and a `fit` of zero segments.
+
+### A model kept with a choice by hand (`<Name>_ica_<key>.mat`)
+
+Path: `<outputFolder>/<Name>_ica_<key>.mat`, `<key>` the old model's `key`.
+Before `<Name>_ica.mat` is written over by another model (only **Fit again**, or
+a model given, can do that to a model chosen on by hand) while components were
+chosen by hand on the model it holds (the manifest's `ica.source` `"manual"` and
+`ica.model` its `key`), `prepareICA` copies it here, so the model those
+component numbers name survives the refit. It holds the variables of
+`<Name>_ica.mat` and one more, `choice`:
+
+| Field | Contents |
+| --- | --- |
+| `remove` | the components chosen (`ICARemove`) |
+| `source` | `"manual"` |
+| `model` | the key the choice was made on, this file's model |
+| `replacedBy` | the key of the model written to `<Name>_ica.mat` in its place |
+| `kept` | when the copy was made |
+
+`prepareICA` reads it back while the manifest's `ica.model` names its key and
+`<Name>_ica.mat` holds another model, so putting the `choice` back in the
+manifest (`ica.remove`, `ica.source`, `ica.model`) restores both. A suggested
+choice is not kept this way.
 
 ---
 
@@ -1205,8 +1237,9 @@ Path: `<outputFolder>/<Name>.json` (`<Name>_ks4.json` beside a
 | `artifact_fill` | `"noise"` or `"zero"`: what replaced the artifact samples |
 | `noise_fill` | `bandHz`, `seed`, `sigma` (per channel, the SD of the fill's noise) and `center` (per channel, the level of a period with no clean sample on either side); `[]` for a zero fill |
 | `auto_artifacts` | `enabled`, `method`, `threshold`, `rmsWindowMs`, `mergeGapMs`, `minChannels`, `padMs`, `nBlanked`, `fraction`, `pctDuration`, `nIntervals`, `channelCounts` |
-| `reference` | `mode` (`"none"`, `"car"` or `"cmr"`) and `channels`, the 1-based channels the common reference was taken over (`[]` for none); a `.bin` written with the adaptive weighted CAR, since removed, says `"wcar"` and adds `wcar`: `Order`, `Alpha1k`, `DriftPerSec`, `HighpassHz`, `Estimate`, `Q` and `QAuto`. `runKilosort` reads `mode` and, for any but `"none"`, sets Kilosort4's `do_CAR = false` (`runSpikeInterface` passes it on as `reference`, and `run_si.py` keeps the sorter's own common reference out). While `ICA.Enabled` is on, also `ica`, the projection taken out before the references, whose samples the `.bin` holds: `enabled`, `method`, `key`, `remove` (the component numbers), `source`, `channels` (the 1-based channels fitted), `UR` and `AR` (the removed components' rows of `U` and columns of `A`, so the file alone rebuilds the projection: a fitted channel's value is `x - (x(channels) * UR') * AR(row, :)'`), `options` (the ICA options) and `varianceRemoved` (per fitted channel, the share of the fit sample's variance the removed components carry). Kilosort4's `do_CAR` depends on `mode` alone |
-| `fingerprint` | a hash of the recording's files and sizes, the chunks, channel order, dtype, scale, offset, write filter, the periods erased (listed, automatic settings, fill, noise band and seed) and the common reference, with the ICA model's key and the components removed while ICA is on: `toBin(Reuse=true)`, which `runKilosort` sets, keeps a `.bin` whose sidecar has the fingerprint of the call. Never reused when the fill's noise seed is `NaN` |
+| `reference` | `mode` (`"none"`, `"car"` or `"cmr"`) and `channels`, the 1-based channels the common reference was taken over (`[]` for none); a `.bin` written with the adaptive weighted CAR, since removed, says `"wcar"` and adds `wcar`: `Order`, `Alpha1k`, `DriftPerSec`, `HighpassHz`, `Estimate`, `Q` and `QAuto`. `runKilosort` reads `mode` and, for any but `"none"`, sets Kilosort4's `do_CAR = false` (`runSpikeInterface` passes it on as `reference`, and `run_si.py` keeps the sorter's own common reference out). While `ICA.Enabled` is on, also `ica`, the projection taken out at its place in the order of the denoising steps (before the references, by default), whose samples the `.bin` holds: `enabled`, `method`, `key`, `remove` (the component numbers), `source`, `channels` (the 1-based channels fitted), `UR` and `AR` (the removed components' rows of `U` and columns of `A`, so the file alone rebuilds the projection: a fitted channel's value is `x - (x(channels) * UR') * AR(row, :)'`), `options` (the ICA options) and `varianceRemoved` (per fitted channel, the share of the fit sample's variance the removed components carry). While `LineNoise.Enabled` is on, also `lineNoise`, its options (the `.bin` holds the recording with the line noise removed); while the denoising steps that act are not in their default order, also `order`, such as `"Reference>ICA>LineNoise"` ([The order of the denoising steps](EphysDataset.md#the-order-of-the-denoising-steps)). Kilosort4's `do_CAR` depends on `mode` alone |
+| `filter` | the write filter in words, `"none"` for the broadband recording: for the sorting `.bin`, by default `"bandpass 300-6000 Hz, order 4, overlap <n> samples (look-ahead at the chunk ends)"` (`Sorting.BinFilter`) |
+| `fingerprint` | a hash of the recording's files and sizes, the chunks, channel order, dtype, scale, offset, write filter, the periods erased (listed, automatic settings, fill, noise band and seed) and the common reference, with the ICA model's key and the components removed while ICA is on, the line noise's options while it is on and the order of the denoising steps when it is not the default: `toBin(Reuse=true)`, which `runKilosort` sets, keeps a `.bin` whose sidecar has the fingerprint of the call. Never reused when the fill's noise seed is `NaN` |
 | `created` | timestamp |
 | `provenance` | the code and config that wrote it ([Provenance](#provenance), as JSON) |
 

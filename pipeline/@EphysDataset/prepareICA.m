@@ -3,8 +3,10 @@ function st = prepareICA(obj, opts)
 %   ST = ds.prepareICA() readies the ICA denoising for the reads when
 %   ArtifactConfig.ICA.Enabled is on, and returns its state; ST is [] while
 %   it is off. readChunkUV and readWindowUV take the projection it gives
-%   (applyICA) out of the recording as stored, before the local and the
-%   common reference, so every streaming consumer - artifact detection,
+%   (applyICA) out of the recording at ICA's place in
+%   ArtifactConfig.DenoiseOrder (applyDenoise; by default after the line
+%   noise and before the local and the common reference), so every
+%   streaming consumer - artifact detection,
 %   the noise levels of the fill, the sorting .bin, spike detection and
 %   the app's views - reads the denoised signal. The streaming entry points
 %   (toBin, artifactIntervals, analyzeArtifacts, noiseLevels, detectSpikes)
@@ -16,8 +18,8 @@ function st = prepareICA(obj, opts)
 %   (icaProblems).
 %
 %   The model (icaFit) is fitted on the channels every step keeps: all but
-%   ExcludeChannels and the bad channels in force (excludedChannels; the
-%   bad channels are settled first, prepareBadChannels). The others pass
+%   ExcludeChannels and the bad channels (excludedChannels; the bad
+%   channels are settled first, prepareBadChannels). The others pass
 %   through every read unchanged. With ICA.Groups "shank" each shank of
 %   the probe the dataset is laid out on (ProbeFile, else
 %   DefaultProbeFile: probeLayout; its kcoords) is fitted on its own
@@ -31,7 +33,14 @@ function st = prepareICA(obj, opts)
 %   recording, but a last part shorter than a segment, when it is
 %   shorter), each read as stored (the reader's readWindowUV) with
 %   padding on both sides for the zero-phase filter of the sample and
-%   trimmed back to the segment. The filter (filterContinuous, 4th-order
+%   trimmed back to the segment. The denoising steps placed before ICA in
+%   ArtifactConfig.DenoiseOrder that act (denoiseSteps(Until="ICA"): in
+%   the default order, line noise, ICA, reference, the line noise while
+%   it is on; none while it is off, and the sample is then as stored)
+%   are taken first, over all channels (applyDenoise; the padding is at
+%   least lineNoiseMargin() with the line noise), so the model is fitted
+%   on the signal it is applied to; a reference placed before ICA has its
+%   channels settled first (prepareReference). The filter (filterContinuous, 4th-order
 %   Butterworth; the padding is where its memory of an edge has fallen to
 %   1e-6): a high-pass at ICA.FitHighpassHz, a low-pass at
 %   ICA.FitLowpassHz, a band-pass between them when both are above 0, none
@@ -44,7 +53,19 @@ function st = prepareICA(obj, opts)
 %   count in lineRatio.
 %   The rows inside the manual artifact periods (ManualArtifacts) are left
 %   out of the fit (icaFit's Exclude) and used for its artifactRatio
-%   measure. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
+%   measure. While the automatic detection is on and placed before ICA in
+%   DenoiseOrder (detectsBefore(ArtifactConfig, "ICA")), the periods it
+%   finds are left out too, with their bounds moved by hand
+%   (ArtifactPeriods: by default fillPeriods(), the detection the dataset
+%   holds or its cache, else one made on the recording as the steps before
+%   "Detection" leave it, so before ICA); and the sample takes them filled
+%   at Detection's place among its steps, before its filter (applyDenoise:
+%   a line between the levels on either side, on every channel), as every
+%   read the model is applied to does, so no artifact, nor its filter's
+%   ringing, reaches the fit. Their rows then hold that line, and the
+%   artifactRatio measure (icaFit) says about nothing of them. In the
+%   default order the detection reads the denoised recording, after ICA,
+%   and only the manual periods are left out. ICA.Tolerance is icaFit's Tolerance, the fit's convergence
 %   threshold (NaN = the method's own); a fit that does not reach it is
 %   the error icaFit:NotConverged. ICA.MaxIterations is icaFit's
 %   MaxIterations, the most iterations the fit may take before it is that
@@ -76,8 +97,13 @@ function st = prepareICA(obj, opts)
 %   same model as NaN, so both keep the models fitted before the option
 %   existed, and their keys; Groups only when "shank", with the probe's
 %   path and each channel's shank, icaFingerprint; FitLowpassHz only when
-%   not 0, so the models fitted before it existed keep theirs). Not the manual
-%   periods, MaxIterations, KeepUnconverged, Device, TaperUm (it shapes
+%   not 0, so the models fitted before it existed keep theirs), and the
+%   steps placed before ICA with what decides each (only when there is
+%   one, icaFingerprint: so changing the order or such a step's settings
+%   fits the model again and voids the components chosen on it; the
+%   detection placed before ICA counts as such a step, with its detector
+%   settings). Not the manual periods (nor the bounds moved by hand),
+%   MaxIterations, KeepUnconverged, Device, TaperUm (it shapes
 %   what is taken out, not the model: icaProjection), Selection, LineHz or
 %   the Suggest_* rules: changing those keeps the model (the measures
 %   icaSuggest reads were taken at the LineHz of the fit; a fit stops where
@@ -90,7 +116,30 @@ function st = prepareICA(obj, opts)
 %   rows, so to jsonencode's digits). A model fitted again (a deleted
 %   <Name>_ica.mat, Refresh, another machine or release) keeps its key, and
 %   the choice made on it, only when it reproduces U; any other model has
-%   another key and voids the choice (below).
+%   another key and voids the choice (below). Before <Name>_ica.mat is
+%   written over by another model, the model in it is kept as
+%   <Name>_ica_<key>.mat beside it while a choice made by hand (ICARemove or
+%   ICARemoveSource set, the source not "suggested") names its components
+%   (ICAModelKey is its key), with that choice added as the variable choice
+%   (remove, source, model, replacedBy: the new model's key, kept: when);
+%   the voided choice's warning names the file. When that copy cannot be
+%   made, <Name>_ica.mat is not written over (the warning
+%   EphysDataset:prepareICA:Keep; the new model is held, not cached).
+%
+%   Components chosen by hand lock their model (icaChosenByHand: ICARemove
+%   or ICARemoveSource set, the source not "suggested", ICAModelKey not
+%   ""): without Refresh or Model, prepareICA returns the model whose key is
+%   ICAModelKey (held, else read from <Name>_ica.mat or
+%   <Name>_ica_<key>.mat: icaCuratedState) whatever its fingerprint, so a
+%   change of the ICA options, the steps before ICA, the bad channels, the
+%   recording's metadata or the code fits nothing and the choice, the
+%   manifest and the files stay as they are. Nothing else is done first:
+%   no channel is settled and no manifest written. When that model is not
+%   at hand, or no longer fits the recording's channels, it is the error
+%   EphysDataset:prepareICA:CuratedModelMissing and nothing is fitted or
+%   voided. Only Refresh (the ICA components window's Fit again) or a model
+%   given replaces it; the rules below then apply. What follows describes
+%   every other dataset.
 %
 %   The choice (ICARemove, ICARemoveSource, ICAModelKey: the key of the
 %   model the choice was made on, "" while there is no choice) is settled
@@ -149,6 +198,17 @@ function st = prepareICA(obj, opts)
 %                   own (so a later call without Model reuses it from the
 %                   cache, as a fit, until Refresh). Without icaFit's
 %                   measures, Selection "auto" cannot suggest from it.
+%     ArtifactPeriods  the artifact periods the fit leaves out while the
+%                   automatic detection is placed before ICA: a [k x 2]
+%                   matrix of [tStart tEnd) seconds, the manual periods
+%                   merged with the detected ones (artifactIntervals'
+%                   output), or a function that returns one, called only
+%                   when a model is fitted ([] default: fillPeriods(), the
+%                   detection held or cached, else one over the whole
+%                   recording). The sample is read with them filled.
+%                   EphysPipeline.prepareICAFor passes its cached detection
+%                   (artifactIntervalsFor). Not used otherwise: the fit
+%                   then leaves out the manual periods alone.
 %
 %   ST fields: icaFit's model (schema, method, options, Fs, nSamples,
 %   nChannels, nComponents, rank, mean, U, A, converged, iterations,
@@ -156,7 +216,9 @@ function st = prepareICA(obj, opts)
 %   without the files' times, which a held state is compared with),
 %   channels (the recording channels fitted, U's columns), fit (segments,
 %   segmentSamples, samplesWanted, starts: each segment's first sample,
-%   0-based, excludedIntervals: the manual periods left out, highpassHz,
+%   0-based, excludedIntervals: the artifact periods left out (the manual
+%   ones, and the detected ones while the detection comes before ICA),
+%   detected: true when the detected ones were among them, highpassHz,
 %   lowpassHz: the filter's cut-offs, 0 = none; NaN for a model given; a
 %   model fitted before the low-pass existed has no lowpassHz), seconds
 %   and created.
@@ -174,6 +236,7 @@ arguments
     opts.Cache (1,1) logical = true
     opts.ProgressFcn = []
     opts.Model = []
+    opts.ArtifactPeriods = []
 end
 
 st = [];
@@ -196,6 +259,25 @@ if ~(isfinite(Fs) && Fs > 0 && isfinite(N) && N > 0 && isfinite(nCh) && nCh > 0)
         'The rate, sample count or channel count of %s is unknown.', obj.Name);
 end
 
+% Components chosen by hand lock their model: it is used as it is, whatever
+% changed since, and nothing is fitted, settled or written (icaCuratedState).
+% Only Refresh (Fit again) or a model given replaces it.
+if ~opts.Refresh && ~given && icaChosenByHand(obj)
+    [held, loaded] = icaCuratedState(obj, c, true);
+    if isempty(held)
+        error('EphysDataset:prepareICA:CuratedModelMissing', ...
+            ['The ICA components of %s (%s) were chosen by hand on model %s, which is not in %s ' ...
+             '(nor kept as %s), or no longer fits the recording''s channels. Nothing is fitted, so the ' ...
+             'choice is not lost: put that file back, or press Fit again in the ICA components window ' ...
+             '(prepareICA(Refresh=true)) to fit a new model and choose its components.'], ...
+            obj.Name, EphysDataset.formatChannelList(obj.ICARemove), obj.ICAModelKey, ...
+            obj.Name + "_ica.mat", obj.Name + "_ica_" + obj.ICAModelKey + ".mat");
+    end
+    if loaded; obj.ICAState = held; end
+    st = held;   % its key is ICAModelKey: settleChoice would change nothing
+    return
+end
+
 % The state at hand (every read asks): its channels were settled before it
 % was fitted, so they are not settled again.
 if ~opts.Refresh && ~given
@@ -205,7 +287,12 @@ if ~opts.Refresh && ~given
         return
     end
 end
-obj.prepareBadChannels();   % the channels fitted leave out the bad channels in force
+pre = obj.denoiseSteps(Until="ICA");   % the steps the fit sample takes before ICA (DenoiseOrder: by default the line noise, while it is on)
+if any(pre == "Reference")
+    obj.prepareReference();    % the reference's channels settled before the sample is referenced (and the bad channels)
+else
+    obj.prepareBadChannels();  % the channels fitted leave out the bad channels (icaFingerprint)
+end
 if ~opts.Refresh && ~given
     [held, loaded] = icaStateAtHand(obj, c, opts.Cache);
     if ~isempty(held)
@@ -230,7 +317,7 @@ if given
     [~, ~, fp] = icaFingerprint(obj, c, true);
     tag = "given";
     fit = struct('segments', 0, 'segmentSamples', NaN, 'samplesWanted', NaN, 'starts', zeros(1, 0), ...
-        'excludedIntervals', zeros(0, 2), 'highpassHz', NaN, 'lowpassHz', NaN);
+        'excludedIntervals', zeros(0, 2), 'detected', false, 'highpassHz', NaN, 'lowpassHz', NaN);
     fprintf('ICA of %s: a model given over %d channel(s), %d component(s).\n', obj.Name, nGood, size(model.U, 1));
 else
     if ~obj.supportsRandomAccess()
@@ -258,13 +345,23 @@ else
     checkFitMemory(obj, nRows, nGood, c, want, nWide);
     [fType, fCut, fText] = fitFilter(c, Fs, obj.Name);
     pad = filterPad(fType, fCut, Fs, 1e-6);
+    if any(pre == "LineNoise")
+        pad = max(pad, obj.lineNoiseMargin());   % the line noise settles over its margins too
+    end
     total = 4 * nSeg;   % the sample's nSeg segments, then the fit as 3 * nSeg (see ProgressFcn)
     fprintf('ICA of %s: fitting (%s%s) on %d channel(s)%s, %d segment(s) of %.4g s (%d rows), %s.\n', ...
         obj.Name, c.Method, onGPU(c.Method == "picard" && c.Device == "gpu"), ...
         nGood, shankText(groups, byShank), nSeg, segLen / Fs, nRows, fText);
 
-    % The fit sample, as stored (no ICA, no reference), filtered (fitFilter).
-    manualRows = EphysDataset.artifactSamples(obj.ManualArtifacts, Fs, N);   % [first last], 1-based
+    % The artifact periods left out of the fit: the manual ones, and the
+    % detected ones while the detection is placed before ICA (fitPeriods).
+    [periods, detected] = fitPeriods(obj, acfg, opts.ArtifactPeriods, ...
+        @(i, n, name) report(0, total, sprintf('ICA: artifact detection before the fit, %s (%d/%d)', name, i, n), ...
+        "sample", 0));
+
+    % The fit sample, as stored but for the steps placed before ICA (by
+    % default the line noise, while it is on), filtered (fitFilter).
+    manualRows = EphysDataset.artifactSamples(periods, Fs, N);   % [first last], 1-based
     X = zeros(nRows, nGood);
     exclude = false(nRows, 1);
     for i = 1:nSeg
@@ -278,13 +375,14 @@ else
                 '%s returned %d x %d for rows %d-%d (expected %d x %d).', obj.Name, ...
                 size(R, 1), size(R, 2), r0 + 1, r1, r1 - r0, nCh);
         end
-        R = double(R(:, ch));
+        R = obj.applyDenoise(double(R), FirstRow=r0 + 1, Steps=pre, FillPeriods=periods);   % over all channels: the reference takes them; the periods filled at Detection's place
+        R = R(:, ch);
         if fType ~= ""
             R = obj.filterContinuous(R, Type=fType, Cutoff=fCut, Fs=Fs);
         end
         rows = (i - 1) * segLen + (1:segLen);
         X(rows, :) = R(a - r0 + (1:segLen), :);
-        for k = 1:size(manualRows, 1)   % the manual periods inside this segment
+        for k = 1:size(manualRows, 1)   % the artifact periods inside this segment
             lo = max(manualRows(k, 1), a + 1);
             hi = min(manualRows(k, 2), a + segLen);
             if hi >= lo
@@ -295,12 +393,13 @@ else
     R = []; %#ok<NASGU> frees the last segment
     if nnz(~exclude) < 2 * nGood
         error('EphysDataset:prepareICA:TooFewRows', ...
-            ['ICA of %s: %d of the %d rows of the fit sample are outside the manual artifact periods, ' ...
-             'fewer than twice the %d channel(s).'], obj.Name, nnz(~exclude), nRows, nGood);
+            ['ICA of %s: %d of the %d rows of the fit sample are outside the %s, ' ...
+             'fewer than twice the %d channel(s).'], obj.Name, nnz(~exclude), nRows, ...
+            ternaryText(detected, 'artifact periods (manual and detected)', 'manual artifact periods'), nGood);
     end
     fit = struct('segments', nSeg, 'segmentSamples', segLen, 'samplesWanted', want, 'starts', starts, ...
-        'excludedIntervals', periodsIn(obj.ManualArtifacts, starts, segLen, Fs), 'highpassHz', c.FitHighpassHz, ...
-        'lowpassHz', c.FitLowpassHz);
+        'excludedIntervals', periodsIn(periods, starts, segLen, Fs), 'detected', detected, ...
+        'highpassHz', c.FitHighpassHz, 'lowpassHz', c.FitLowpassHz);
     report(nSeg, total, sprintf('ICA: fitting (%s)', c.Method), "fit", 0);
     fitProgress = [];
     if ~isempty(opts.ProgressFcn)
@@ -331,6 +430,7 @@ end
 fprintf('ICA of %s: %d component(s) over %d channel(s), in %.1f s%s%s (model %s).\n', obj.Name, ...
     size(st.U, 1), nGood, st.seconds, onGPU(isfield(st, 'options') && isfield(st.options, 'Device') ...
     && st.options.Device == "gpu"), unconverged, key);
+kept = "";
 if opts.Cache
     icaState = st; %#ok<NASGU> saved by name
     fingerprint = st.fingerprint; %#ok<NASGU> and, small, what icaProblems reads without the model
@@ -340,16 +440,19 @@ if opts.Cache
     if isfield(st, 'options') && isstruct(st.options) && isfield(st.options, 'MaxIterations')
         maxIterations = st.options.MaxIterations;
     end
-    try
-        outDir = fileparts(cacheFile);
-        if ~isfolder(outDir); mkdir(outDir); end
-        save(cacheFile, 'icaState', 'fingerprint', 'key', 'nComponents', 'converged', 'maxIterations');
-    catch ME
-        warning('EphysDataset:prepareICA:Cache', ...
-            'Could not save the ICA model of %s: %s', obj.Name, ME.message);
+    [kept, mayWrite] = keepChosenModel(obj, cacheFile, key);   % the model a choice by hand was made on, before it is written over
+    if mayWrite
+        try
+            outDir = fileparts(cacheFile);
+            if ~isfolder(outDir); mkdir(outDir); end
+            save(cacheFile, 'icaState', 'fingerprint', 'key', 'nComponents', 'converged', 'maxIterations');
+        catch ME
+            warning('EphysDataset:prepareICA:Cache', ...
+                'Could not save the ICA model of %s: %s', obj.Name, ME.message);
+        end
     end
 end
-st = settleChoice(obj, st, c);
+st = settleChoice(obj, st, c, kept);
 
     function report(done, total, msg, phase, fraction)
         if isempty(opts.ProgressFcn); return; end
@@ -449,8 +552,11 @@ end
 end
 
 
-function st = settleChoice(obj, st, c)
-%settleChoice  The components' choice made valid for the model ST (see the help).
+function st = settleChoice(obj, st, c, kept)
+%settleChoice  The components' choice made valid for the model ST (see the
+%   help). KEPT is the file keepChosenModel kept the old model in ("" for none),
+%   named in the warning of a voided choice.
+if nargin < 4; kept = ""; end
 changed = false;
 key = string(st.key);
 chosen = ~isempty(obj.ICARemove) || obj.ICARemoveSource ~= "";
@@ -458,8 +564,11 @@ if chosen && obj.ICAModelKey ~= "" && obj.ICAModelKey ~= key
     byHand = obj.ICARemoveSource ~= "suggested";   % "manual", or set by a script without a source
     wait = byHand && c.Selection == "auto";
     more = '';
+    if kept ~= ""
+        more = sprintf(' The model they were chosen on is kept in %s, with the choice (variable choice).', kept);
+    end
     if wait
-        more = [' It is not replaced by a suggestion (Selection "auto" suggests only for a dataset ' ...
+        more = [more ' It is not replaced by a suggestion (Selection "auto" suggests only for a dataset ' ...
             'whose components were never chosen by hand); until they are chosen again the reads take ' ...
             'no component out and the steps that write stop on it (icaProblems).'];
     end
@@ -503,6 +612,64 @@ if c.Selection == "auto" && obj.ICARemoveSource == "" && obj.ICAModelKey == ""
 end
 if changed && ~onWorker()
     obj.writeManifest();   % never from a pool worker: the client settled the choice before the chunks
+end
+end
+
+
+function [kept, mayWrite] = keepChosenModel(obj, cacheFile, newKey)
+%keepChosenModel  Keep the model a choice by hand was made on before CACHEFILE is written over.
+%   [KEPT, MAYWRITE] = keepChosenModel(DS, CACHEFILE, NEWKEY), before the
+%   model NEWKEY is saved as CACHEFILE (<Name>_ica.mat): while DS holds a
+%   choice made by hand (ICARemove or ICARemoveSource set, the source not
+%   "suggested") on the model CACHEFILE holds (its key is ICAModelKey, and not
+%   NEWKEY), that file is copied to <Name>_ica_<key>.mat beside it, with the
+%   variable choice added (remove, source, model: the key it was made on,
+%   replacedBy: NEWKEY, kept: when), so a refit (other settings, channels or
+%   code) never destroys the model whose component numbers the choice names.
+%   KEPT is that file ("" when nothing needed keeping). MAYWRITE is false
+%   when the old model could not be kept (or its key not read): CACHEFILE is
+%   then left as it is, with the warning EphysDataset:prepareICA:Keep.
+kept = "";
+mayWrite = true;
+if ~isfile(cacheFile) || ~icaChosenByHand(obj)
+    return
+end
+try
+    if ismember('key', who('-file', cacheFile))
+        S = load(cacheFile, 'key');
+        oldKey = string(S.key);
+    else   % a file written before the key was saved beside the state
+        S = load(cacheFile, 'icaState');
+        oldKey = string(S.icaState.key);
+    end
+catch ME
+    mayWrite = false;
+    warning('EphysDataset:prepareICA:Keep', ...
+        ['Could not read the key of the ICA model of %s in %s, on which components were chosen by hand ' ...
+         '(%s), so the file is not written over: %s'], obj.Name, cacheFile, ...
+        EphysDataset.formatChannelList(obj.ICARemove), ME.message);
+    return
+end
+if oldKey ~= obj.ICAModelKey || oldKey == string(newKey)
+    return   % not the model the choice was made on, or that very model again
+end
+[folder, base] = fileparts(cacheFile);
+target = string(fullfile(folder, base + "_" + oldKey + ".mat"));
+try
+    copyfile(cacheFile, target, 'f');
+    choice = struct('remove', reshape(double(obj.ICARemove), 1, []), 'source', obj.ICARemoveSource, ...
+        'model', oldKey, 'replacedBy', string(newKey), ...
+        'kept', string(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'))); %#ok<NASGU> saved by name
+    save(target, 'choice', '-append');
+    kept = target;
+    fprintf('ICA of %s: the model %s, on which component(s) %s were chosen by hand, is kept in %s.\n', ...
+        obj.Name, oldKey, EphysDataset.formatChannelList(obj.ICARemove), target);
+catch ME
+    mayWrite = false;
+    warning('EphysDataset:prepareICA:Keep', ...
+        ['Could not keep the ICA model of %s on which components were chosen by hand (%s) in %s, ' ...
+         'so %s is not written over: %s'], obj.Name, EphysDataset.formatChannelList(obj.ICARemove), ...
+        target, cacheFile, ME.message);
 end
 end
 
@@ -572,6 +739,34 @@ for k = 1:size(iv, 1)
     keep(k) = iv(k, 2) > iv(k, 1) && any(iv(k, 1) < b & iv(k, 2) > a);
 end
 iv = iv(keep, :);
+end
+
+
+function [iv, detected] = fitPeriods(obj, acfg, given, progress)
+%fitPeriods  The artifact periods (s) the fit leaves out: DS's manual periods,
+%   merged with the detected ones (bounds moved by hand included) while the
+%   automatic detection is placed before ICA (EphysDataset.detectsBefore).
+%   GIVEN is prepareICA's ArtifactPeriods: those periods, a function that
+%   gives them, or [] for fillPeriods() (the detection held or cached, else
+%   one made here: PROGRESS hears its chunks). DETECTED is whether the
+%   detected periods are among them.
+iv = obj.ManualArtifacts;
+if isempty(iv); iv = zeros(0, 2); end
+detected = EphysDataset.detectsBefore(acfg, "ICA");
+if ~detected
+    return
+end
+if isa(given, 'function_handle')
+    given = given();
+elseif isequal(given, [])
+    given = obj.fillPeriods(ProgressFcn=progress);   % never reads ICA: it is placed after the detection
+end
+iv = EphysDataset.mergeIntervals([iv; double(reshape(given, [], 2))]);
+end
+
+
+function t = ternaryText(tf, a, b)
+if tf; t = a; else; t = b; end
 end
 
 

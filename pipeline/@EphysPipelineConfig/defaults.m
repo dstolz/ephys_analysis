@@ -92,6 +92,32 @@ switch section
             'Suggest_Kurtosis',      i.Suggest_Kurtosis, ...      % kurtosis at least this (spiky sources); NaN = off
             'Suggest_ArtifactRatio', i.Suggest_ArtifactRatio);    % energy share in the artifact periods over their share of rows, at least this; NaN = off
 
+    case "LineNoise"
+        % Mains interference removed from every read of the recording
+        % (removeLineNoise), at its place in Denoise.Order; carried onto the
+        % datasets' ArtifactConfig.LineNoise. EphysDataset.defaultLineNoise is
+        % the one source.
+        l = EphysDataset.defaultLineNoise();
+        s = struct( ...
+            'Enabled',        l.Enabled, ...         % remove it in every step
+            'Hz',             l.Hz, ...              % the nominal line frequency (50 in Europe)
+            'Harmonics',      l.Harmonics, ...       % 1 = Hz itself
+            'WindowSec',      l.WindowSec, ...       % the fit window
+            'MaxDeviationHz', l.MaxDeviationHz, ...  % how far the line may be from Hz
+            'Tracking',       l.Tracking, ...        % "window" | "global" | "fixed"
+            'SmoothWindows',  l.SmoothWindows, ...   % odd: running median of the window frequencies
+            'PerChannel',     l.PerChannel, ...      % one frequency for all channels
+            'Gate',           l.Gate, ...            % "soft" | "hard" | "none"
+            'MinSNR',         l.MinSNR);             % dB: the "hard" gate's threshold
+
+    case "Denoise"
+        % The order every read takes the line noise, ICA and the reference in
+        % (EphysDataset.applyDenoise), with the place the automatic artifact
+        % detection reads the recording at ("Detection": the steps before it
+        % only); carried onto the datasets' ArtifactConfig.DenoiseOrder.
+        s = struct( ...
+            'Order', EphysDataset.DefaultDenoiseOrder);   % a permutation of "LineNoise" "ICA" "Reference" "Detection"
+
     case "Behavior"
         s = struct( ...
             'Enabled',           false, ...
@@ -157,6 +183,9 @@ switch section
             'DryRun',       false, ...
             'SkipExisting', true, ...           % skip datasets that already have results (a re-sort takes hours and sets the curation aside)
             'BinDir',       "", ...             % folder the sorting .bin is written to; "" = each dataset's output folder
+            'BinFilter',    true, ...           % write the .bin band-pass filtered (the sorter and phy see the spike band)
+            'BinHighpassHz', 300, ...           % its high-pass cut-off, Hz (Kilosort4's own highpass_cutoff by default)
+            'BinLowpassHz', 6000, ...           % its low-pass cut-off, Hz (0 = none: high-pass only)
             'KS4',          ks4, ...
             'KS4ExtraJSON', "", ...
             'SIParams',     struct(), ...       % per SpikeInterface sorter: SIParams.<sorter> = its parameters as JSON text ("" = defaults)
@@ -241,18 +270,7 @@ switch section
             'BadThreshold',       3, ...
             'BadList',            "", ...
             'ChannelRemap',       "", ...
-            'ExcludeHandling',    "none", ...  % "none" | "drop" | "interpolate" (manifest exclusions)
-            'LineNoise',          struct( ...  % mains interference removed from the amplifier data before the reference (removeLineNoise)
-                'Enabled',        false, ...
-                'Hz',             60, ...      % the nominal line frequency (50 in Europe)
-                'Harmonics',      1:3, ...     % 1 = Hz itself
-                'WindowSec',      2, ...       % the fit window
-                'MaxDeviationHz', 0.25, ...    % how far the line may be from Hz
-                'Tracking',       "window", ...  % "window" | "global" | "fixed"
-                'SmoothWindows',  5, ...       % odd: running median of the window frequencies
-                'PerChannel',     false, ...   % one frequency for all channels
-                'Gate',           "soft", ...  % "soft" | "hard" | "none"
-                'MinSNR',         6));         % dB: the "hard" gate's threshold
+            'ExcludeHandling',    "none");     % "none" | "drop" | "interpolate" (manifest exclusions)
 
     case "Spikes"
         s = struct( ...

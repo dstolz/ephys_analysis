@@ -28,10 +28,12 @@ function test_CommonReference()
 %        artifact periods after it, and derives a referenced and an
 %        unreferenced signal from one read exactly as each alone; toMat and
 %        spikesToMat record the reference they applied
-%    11. bad channels (ArtifactConfig.ExcludeBadChannels): suggested by the
-%        noise-floor rule on the first read, whatever the reference, saved
-%        in and restored from the manifest, and left out of the reference,
-%        spike detection, the signals and the artifact cache's fingerprint
+%    11. bad channels: found by the noise-floor rule on the first read
+%        while ArtifactConfig.ExcludeBadChannels is on, whatever the
+%        reference, saved in and restored from the manifest, and left out
+%        of the reference, spike detection, the signals and the artifact
+%        cache's fingerprint whatever ExcludeBadChannels says (the switch
+%        is in that fingerprint too, as it always was)
 %    12. artifact detection does not depend on the chunking (recording-wide
 %        baselines, context beside each chunk, one stitch and pad over the
 %        whole list); under a reference the unreferenced common-mode test also
@@ -520,8 +522,10 @@ check(isequal(so.keepAmpChannels, [1 2 4 5 7 8]) && isequal(so.badChannels, 1), 
 fpOn = EphysPipeline.artifactFingerprint(aB, dsB);
 aOff = aB; aOff.ExcludeBadChannels = false;
 dsB.ArtifactConfig = aOff;
-check(isequal(dsB.excludedChannels(), 1) && fpOn ~= EphysPipeline.artifactFingerprint(aOff, dsB), ...
-    'off again: only the Probe tab exclusions, and the artifact cache is detected again');
+[ex, bd] = dsB.excludedChannels();
+check(isequal(ex, [1 3 6]) && isequal(bd, [3 6]) && fpOn ~= EphysPipeline.artifactFingerprint(aOff, dsB), ...
+    ['off again: the bad channels found are still left out (as if not recorded); the box is a detector ' ...
+     'setting the artifact cache''s fingerprint keeps, as it always did, so the cache is detected again']);
 dsB.ArtifactConfig = aB;
 dsB.BadChannels = 2;
 dsB.BadChannelsSource = "manual";

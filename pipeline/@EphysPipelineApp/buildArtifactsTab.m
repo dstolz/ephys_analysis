@@ -21,10 +21,21 @@ function buildArtifactsTab(obj)
 %   one removes it (onArtViewInput).
 %
 %   The left column holds the settings on tabs (ArtSettingsTabs), in the
-%   order a read of the recording applies them: Bad channels, ICA, Reference,
-%   Detection (shown first). Above the tabs, the active dataset (the Dataset
-%   box), which every tab and the manual periods act on; below them, Detect
-%   / Preview with its status line, then Manual periods.... A tab that
+%   order a read of the recording applies them: Bad channels, then Line
+%   noise, ICA, Reference and Detection in the Denoise order
+%   (orderDenoiseTabs; Detection shown first). Above the tabs, the active
+%   dataset (the Dataset box), which every tab and the manual periods act
+%   on, and under it the Denoise order (ArtDenoiseOrderDropDown, the
+%   config's Denoise.Order: gatherDenoiseSection / applyDenoiseSection):
+%   the order in which every read takes out the line noise, the ICA
+%   components and the reference, and where among them the automatic
+%   detection reads the recording (the steps before it only; ICA after it
+%   is fitted without the periods it finds). It offers the orders of the
+%   steps that are on (syncDenoiseOrder) and keeps the whole order of the
+%   four in its UserData: a step that is
+%   off keeps its place, which it takes again when it is turned on;
+%   below the tabs, Detect / Preview with its status line, then Manual
+%   periods.... A tab that
 %   needs attention carries the main tab strip's sign after its name
 %   (syncArtSettingsTabs), and a setting opened from the Diagram or the
 %   Run tab's issues shows its tab (openSetting).
@@ -45,25 +56,34 @@ function buildArtifactsTab(obj)
 %   under it, Give new datasets their probe's default
 %   (Reference.LocalAutoAssign: saveLocalReferenceDefault makes a probe's).
 %
-%   Before it, on a tab of its own, ICA denoising (the config's ICA section:
+%   On a tab of its own, ICA denoising (the config's ICA section:
 %   gatherICASection / applyICASection; refreshICAPanel): a model fitted
-%   once per recording on a sample of it (EphysDataset.prepareICA, kept in
+%   once per recording on a sample of it, as the steps before ICA in the
+%   Denoise order leave it (EphysDataset.prepareICA, kept in
 %   <Name>_ica.mat), whose chosen components are removed from every read
-%   of the recording, as stored, before the local and the common
-%   reference. Which components is each dataset's own, kept in its
+%   of the recording at ICA's place in that order (by default after the
+%   line noise, before the local and the common reference). Which
+%   components is each dataset's own, kept in its
 %   manifest (EphysDataset.ICARemove), picked in ICA components...
 %   (onICAComponents, ICAComponentsDialog); Fit ticked, beside it, fits the
 %   ticked datasets' models beforehand (onICAFitTicked), so that review
 %   needs no fit between datasets. The two sit under Enable, above the
 %   settings, which take no room while ICA is off.
 %
-%   Before that, the bad channels (Artifacts.ExcludeBadChannels): with the box
-%   ticked, the active dataset's channels whose noise floor lies outside
-%   the reference's Good noise band are left out of every step - the
-%   reference, artifact detection, spike detection, the sorter's chanMap
-%   (they stay in the .bin) and the signals, so the exports
-%   (EphysDataset.excludedChannels). A run suggests them when the list was
-%   never set (EphysDataset.prepareBadChannels); Suggest
+%   On another, the line noise (the config's LineNoise section:
+%   gatherLineNoiseSection / applyLineNoiseSection; refreshLineNoisePanel):
+%   the line frequency and its harmonics, fitted window by window and
+%   subtracted from every read (removeLineNoise, through
+%   EphysDataset.applyDenoise), first in the default order.
+%
+%   Before them all, the bad channels: the active dataset's Bad list,
+%   treated as channels that were never recorded, left out of every step -
+%   the reference, the ICA fit, artifact detection, spike detection, the
+%   sorter's chanMap (they stay in the .bin) and the signals, so the
+%   exports (EphysDataset.excludedChannels). With Find bad channels
+%   automatically (Artifacts.ExcludeBadChannels) ticked, a run finds them,
+%   the channels whose noise floor lies outside the reference's Good noise
+%   band, when the list was never set (EphysDataset.prepareBadChannels); Suggest
 %   (onSuggestBadChannels) or the field (onBadChannelsEdited) set them here,
 %   and so does a right-click on a channel's lane in the viewer (laneMenu),
 %   which draws them gray (drawArtifactView), as the table grays their rows.
@@ -123,12 +143,12 @@ g.ColumnWidth = {400, '1x', 350};   % the third hidden below (showArtResults)
 g.Padding     = [10 10 10 10];
 changed = @(~,~) obj.onArtifactControlsChanged();
 
-% =========== left: the dataset, the settings' tabs, Detect / Preview, then Manual periods... ===========
-left = uigridlayout(g, [5 1]);
+% =========== left: the dataset, the denoising order, the settings' tabs, Detect / Preview, then Manual periods... ===========
+left = uigridlayout(g, [7 1]);
 left.Layout.Column = 1;
 left.Padding = [0 0 0 0];
 left.RowSpacing = 6;
-left.RowHeight = {'fit', '1x', 30, 'fit', 30};
+left.RowHeight = {'fit', 'fit', '1x', 30, 30, 'fit', 30};
 
 % the active dataset: every tab below and the manual periods act on it
 dg = uigridlayout(left, [1 2]);
@@ -138,27 +158,68 @@ dg.ColumnWidth = {'fit', '1x'};
 uilabel(dg, "Text", "Dataset:", "VerticalAlignment", "top");   % beside the box, its step buttons under it
 obj.ArtDatasetDropDown = obj.datasetPicker(dg, "artifacts", Buttons="below");
 
-% the settings, a tab each, in the order a read applies them
+% the order of the three denoising steps and of the detection's read (Denoise.Order); the tabs below follow it
+og = uigridlayout(left, [1 2]);
+og.Layout.Row = 2;
+og.Padding = [0 0 0 0]; og.ColumnSpacing = 6;
+og.ColumnWidth = {'fit', '1x'};
+uilabel(og, "Text", "Denoise order:");
+obj.ArtDenoiseOrderDropDown = uidropdown(og, "Items", {''}, "ItemsData", {''}, ...
+    "UserData", EphysDataset.DefaultDenoiseOrder, ...   % the order of all four (Denoise.Order); the list shows those on
+    "Tooltip", "The order in which every read of the recording takes out the line noise, the ICA components " + ...
+    "and the reference (local, then common): artifact detection, the sorting .bin, spike detection, the " + ...
+    "signals and Visualize's ""As the pipeline"". Detection is where the automatic artifact detection reads " + ...
+    "the recording: it sees the steps before it and not those after it, and ICA placed after it is fitted " + ...
+    "without the artifact periods it finds. Only the steps that are on are listed: turn a step on in " + ...
+    "its tab below, and it takes its place in the order (where it was last, else the default). The ICA " + ...
+    "model is fitted on the recording as the steps before ICA leave it, so a change to those steps (or to " + ...
+    "the order) fits a new model, and its components are picked again. The default, Line noise, then ICA, " + ...
+    "then Reference, then Detection, is how the pipeline has always read the recording. The tabs below " + ...
+    "follow the order." + newline + "Script name: Denoise.Order", ...
+    "ValueChangedFcn", @(~,~) denoiseOrderChanged(obj));
+
+% the settings, a tab each, in the order a read applies them (orderDenoiseTabs)
 obj.ArtSettingsTabs = uitabgroup(left);
-obj.ArtSettingsTabs.Layout.Row = 2;
+obj.ArtSettingsTabs.Layout.Row = 3;
 buildBadChannelsPanel(obj, settingsTab(obj, "Bad channels", "badchannels", ...
-    "Bad channels, left out before every step (Artifacts.ExcludeBadChannels)."), changed);
+    "Bad channels, left out of every step as if they were not recorded."), changed);
+buildLineNoisePanel(obj, settingsTab(obj, "Line noise", "linenoise", ...
+    "Line noise removal, at its place in the denoise order, for every step that reads the recording (the config's LineNoise section)."), changed);
 buildICAPanel(obj, settingsTab(obj, "ICA", "ica", ...
-    "ICA denoising, before the references and every step that reads the recording (the config's ICA section)."), changed);
+    "ICA denoising, at its place in the denoise order, for every step that reads the recording (the config's ICA section)."), changed);
 buildReferencePanel(obj, settingsTab(obj, "Reference", "reference", ...
-    "The local and the common reference, for every step that reads the recording (the config's Reference section)."), changed);
+    "The local and the common reference, at their place in the denoise order, for every step that reads the recording (the config's Reference section)."), changed);
 det = settingsTab(obj, "Detection", "detection", ...
-    "Automatic artifact detection (the config's Artifacts section), and the steps its periods reach.");
+    "Automatic artifact detection (the config's Artifacts section), at its place in the denoise order " + ...
+    "(it reads the recording as the steps before it leave it), and the steps its periods reach.");
 buildDetectionPanel(obj, det, changed);
 obj.ArtSettingsTabs.SelectedTab = det;
+syncDenoiseOrder(obj);   % the orders of the steps on, now that their controls are built
+orderDenoiseTabs(obj);   % the tabs in the order
 
 obj.ArtDetectButton = uibutton(left, "Text", "Detect / Preview", "Icon", buttonIcon("detect"), ...
     "Tooltip", "Analyze the active dataset with these settings (read-only): the summary and per-channel " + ...
     "table on the right, the detected artifacts in the viewer.", ...
     "ButtonPushedFcn", @(~,~) obj.onDetectArtifacts());
-obj.ArtDetectButton.Layout.Row = 3;
+obj.ArtDetectButton.Layout.Row = 4;
+
+% the denoising's kept results, worked out again (onRerunDenoising)
+rr = uigridlayout(left, [1 2]);
+rr.Layout.Row = 5;
+rr.Padding = [0 0 0 0]; rr.ColumnSpacing = 6;
+rr.ColumnWidth = {'1x', '1x'};
+rerunTip = "with the denoise order and settings shown: artifact detection (while it is on) reads the " + ...
+    "recording again and replaces what was kept, and the ICA model (while ICA is on) is fitted if its " + ...
+    "settings or the recording changed, else read back with your components. Line noise and the reference " + ...
+    "are applied on every read. No signal, sorting .bin or spike file is written.";
+obj.ArtRerunCurrentButton = uibutton(rr, "Text", "Rerun current", "Icon", buttonIcon("run"), ...
+    "Tooltip", "Rerun the denoising of the active dataset " + rerunTip, ...
+    "ButtonPushedFcn", @(~,~) obj.onRerunDenoising("current"));
+obj.ArtRerunTickedButton = uibutton(rr, "Text", "Rerun ticked", "Icon", buttonIcon("run"), ...
+    "Tooltip", "Rerun the denoising of every ticked dataset (Project tab), one after another, " + rerunTip, ...
+    "ButtonPushedFcn", @(~,~) obj.onRerunDenoising("ticked"));
 obj.ArtStatusLabel = uilabel(left, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
-obj.ArtStatusLabel.Layout.Row = 4;
+obj.ArtStatusLabel.Layout.Row = 6;
 
 % the manual periods are listed and marked from a window of their own
 % (onManualArtifacts); the button counts them (refreshManualArtifactsTable)
@@ -167,7 +228,7 @@ obj.ArtManualButton = uibutton(left, "Text", "Manual periods...", "Icon", button
     "active dataset's periods, with Mark artifacts (drag over the plot to mark one, click a purple one to " + ...
     "remove it) and Clear all. The app stays usable beside it.", ...
     "ButtonPushedFcn", @(~,~) obj.onManualArtifacts());
-obj.ArtManualButton.Layout.Row = 5;
+obj.ArtManualButton.Layout.Row = 7;
 
 % =========== middle: the artifact viewer, full height ===========
 % One detected artifact at a time with the signal around it, or a stretch of
@@ -466,7 +527,7 @@ s = join([
     "- Black, or the shank's color (the Shanks buttons): the signal a run keeps. Red: the samples a run removes (replaced)."
     "- Shading: orange, the detected (automatic) artifacts; purple, the manual periods; blue, the stretch measured."
     "- Dashed lines: the shown artifact's bounds. Dotted gray: where the detector put bounds moved by hand."
-    "- Gray lanes: bad or excluded channels; their names end in (bad), (bad, left out) or (excluded)."
+    "- Gray lanes: bad or excluded channels; their names end in (bad) or (excluded)."
     "- Light blue: the recording before ICA (ICA: ICA removed + original)."
     "- The heatmap (Heatmap, beside ICA): blue negative, white zero, red positive; the y label gives the microvolts at full color."
     "- Digital lines (Events, at the right of that row; Lines picks them), each in a color of its own: over the traces, a solid line at each onset and a dotted one at each offset; above the traces, a TTL row per line, named at the left, high while the line is on."
@@ -567,8 +628,7 @@ end
 
 function laneMenu(obj, menu)
 % The plot's right-click menu, built as it opens: mark the channel of the
-% lane under the pointer bad, or not (its Bad field, onBadChannelsEdited),
-% and Leave out bad channels.
+% lane under the pointer bad, or not (its Bad field, onBadChannelsEdited).
 delete(menu.Children);
 d = obj.currentDataset();
 k = laneChannel(obj);
@@ -583,9 +643,6 @@ else
     end
     uimenu(menu, "Text", txt, "MenuSelectedFcn", @(~,~) toggleBad(obj, k));
 end
-uimenu(menu, "Text", "Leave out bad channels", "Separator", "on", ...
-    "Checked", matlab.lang.OnOffSwitchState(obj.ArtBadCheckBox.Value), ...
-    "MenuSelectedFcn", @(~,~) toggleLeaveOut(obj));
 end
 
 
@@ -621,13 +678,6 @@ else
 end
 obj.ArtBadField.Value = EphysDataset.formatChannelList(bad);
 obj.onBadChannelsEdited();
-end
-
-
-function toggleLeaveOut(obj)
-% Leave out bad channels, flipped as its box would be.
-obj.ArtBadCheckBox.Value = ~obj.ArtBadCheckBox.Value;
-obj.onArtifactControlsChanged();
 end
 
 
@@ -844,7 +894,7 @@ obj.ArtMinChannelsField.Layout.Row = row; obj.ArtMinChannelsField.Layout.Column 
 
 row = row + 1;
 obj.ArtCommonModeUnrefCheckBox = uicheckbox(cg, "Text", "Also test the unreferenced signal for common-mode artifacts", "Value", true, ...
-    "Tooltip", ["Under a common or a local reference, broad artifacts the reference cancels (movement, chewing) would never be flagged for the unreferenced LFP; this runs the common-mode test on the signal as recorded too." ...
+    "Tooltip", ["Under a common or a local reference, broad artifacts the reference cancels (movement, chewing) would never be flagged for the unreferenced LFP; this runs the common-mode test on the signal as recorded too. Only while the reference (or ICA) comes before Detection in the Denoise order: after it, the detection reads the unreferenced signal already." ...
         "Script name: Artifacts.CommonModeUnreferenced"], ...
     "ValueChangedFcn", changed);
 obj.ArtCommonModeUnrefCheckBox.Layout.Row = row; obj.ArtCommonModeUnrefCheckBox.Layout.Column = [1 2];
@@ -914,9 +964,10 @@ end
 
 
 function buildBadChannelsPanel(obj, parent, changed)
-% The bad channels, on the tab PARENT: whether they are left out (the
-% config's Artifacts.ExcludeBadChannels) and the active dataset's list
-% (manifest). refreshReferencePanel fills the dataset part.
+% The bad channels, on the tab PARENT: the active dataset's list
+% (manifest), always left out of every step, and whether a run finds them
+% for a dataset whose list was never set (the config's
+% Artifacts.ExcludeBadChannels). refreshReferencePanel fills the dataset part.
 bg = uigridlayout(parent, [5 2]);
 bg.RowHeight   = {'fit', 'fit', 30, 30, 'fit'};
 bg.ColumnWidth = {'fit', '1x'};
@@ -924,16 +975,18 @@ bg.RowSpacing  = 6;
 bg.Scrollable  = "on";
 
 note = uilabel(bg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", ...
-    "Left out before every step: the reference, artifact detection, spike detection, the sorter and " + ...
-    "the signals. Bad means a noise floor outside the Good noise band on the Reference tab.");
+    "Bad channels are treated as if they were not recorded: left out of every step (the reference, ICA, " + ...
+    "artifact detection, spike detection, the sorter and the signals).");
 note.Layout.Row = 1; note.Layout.Column = [1 2];
 
-obj.ArtBadCheckBox = uicheckbox(bg, "Text", "Leave out bad channels", "FontWeight", "bold", "Value", false, ...
-    "Tooltip", "Leave out bad channels: the channels whose noise floor lies outside the Good noise band " + ...
-    "on the Reference tab (Reference.BadLow / BadHigh, x the median across channels; Ludwig et al. 2009) take no part in any " + ...
-    "step: the common reference, artifact detection, spike detection and the sorter (dropped from its chanMap; " + ...
-    "they stay in the .bin), and the Signals step drops them, so no export holds them. A run suggests them for a " + ...
-    "dataset whose list was never set, whatever the reference. The recording is never changed." + newline + "Script name: Artifacts.ExcludeBadChannels", ...
+obj.ArtBadCheckBox = uicheckbox(bg, "Text", "Find bad channels automatically", "FontWeight", "bold", "Value", false, ...
+    "Tooltip", "Find bad channels automatically: a run or preview marks as bad, on a dataset whose list was " + ...
+    "never set, the channels whose noise floor lies outside the Good noise band on the Reference tab " + ...
+    "(Reference.BadLow / BadHigh, x the median across channels; Ludwig et al. 2009), whatever the reference. " + ...
+    "Ticked or not, the channels on a dataset's Bad list take no part in any step: the common reference, the " + ...
+    "ICA fit, artifact detection, spike detection and the sorter (dropped from its chanMap; they stay in the " + ...
+    ".bin), and the Signals step drops them, so no export holds them. The recording is never changed." + ...
+    newline + "Script name: Artifacts.ExcludeBadChannels", ...
     "ValueChangedFcn", changed);
 obj.ArtBadCheckBox.Layout.Row = 2; obj.ArtBadCheckBox.Layout.Column = [1 2];
 
@@ -943,8 +996,8 @@ xg.Layout.Row = 3; xg.Layout.Column = 2;
 xg.Padding = [0 0 0 0]; xg.ColumnSpacing = 6;
 xg.ColumnWidth = {'1x', 'fit'};
 obj.ArtBadField = uieditfield(xg, "text", "Value", "", "Placeholder", "none", ...
-    "Tooltip", "The active dataset's bad channels (1-based, e.g. ""3,7,12-14""), left out of every step while " + ...
-    "the box above is ticked. Saved in its manifest.", ...
+    "Tooltip", "The active dataset's bad channels (1-based, e.g. ""3,7,12-14""), left out of every step as " + ...
+    "if they were not recorded. Saved in its manifest.", ...
     "ValueChangedFcn", @(~,~) obj.onBadChannelsEdited());
 obj.ArtBadSuggestButton = uibutton(xg, "Text", "Suggest", "Icon", buttonIcon("suggest"), ...   % as the Reference tab's
     "Tooltip", "Measure each channel's noise floor on a sample of the recording, as is (no reference), and " + ...
@@ -962,6 +1015,175 @@ obj.ArtBadTickedButton = uibutton(tg, "Text", "Apply to ticked datasets", "Icon"
 
 obj.ArtBadStatusLabel = uilabel(bg, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
 obj.ArtBadStatusLabel.Layout.Row = 5; obj.ArtBadStatusLabel.Layout.Column = [1 2];
+end
+
+
+function buildLineNoisePanel(obj, parent, changed)
+% Line noise removal (the config's LineNoise section), on the tab PARENT: a
+% note, Enable, the settings (live, and shown, only while Enable is ticked:
+% refreshLineNoisePanel), then what the active dataset's reads remove, or
+% in red what a run would stop on. Harmonics is a list ("1-3", "1,3,5":
+% harmonicsEdited); Smoothing is odd (oddWindows), live only while the
+% frequency is tracked per window; Min SNR only for the hard gate.
+lg = uigridlayout(parent, [4 1]);
+lg.RowHeight   = {'fit', 'fit', 0, 'fit'};   % the settings' row (3): no room while it is off (refreshLineNoisePanel)
+lg.ColumnWidth = {'1x'};
+lg.RowSpacing  = 6;
+lg.Scrollable  = "on";
+
+note = uilabel(lg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", ...
+    "Subtracts the mains interference (the line frequency and its harmonics), fitted window by window, " + ...
+    "from every read of the recording, at its place in the Denoise order: artifact detection, the sorting " + ...
+    ".bin, spike detection, the signals, the ICA fit when it comes before ICA, and Visualize's ""As the pipeline"".");
+place(note, 1, 1);
+
+obj.LineNoiseEnableCheckBox = uicheckbox(lg, "Text", "Remove line noise", "FontWeight", "bold", "Value", false, ...
+    "Tooltip", "Remove line noise: sinusoids at the line frequency and its harmonics, their frequency, amplitude " + ...
+    "and phase fitted in each window of the recording, are subtracted from every read, so nothing is filtered " + ...
+    "(the signal beside the line keeps its phase, and transients do not ring as they do through a notch). The " + ...
+    "manual artifact periods take no part in the fit. Off by default." + newline + "Script name: LineNoise.Enabled", ...
+    "ValueChangedFcn", changed);
+place(obj.LineNoiseEnableCheckBox, 2, 1);
+
+sg = uigridlayout(lg, [9 3]);
+sg.Layout.Row = 3; sg.Layout.Column = 1;
+sg.Visible = "off";
+sg.Padding = [0 0 0 0]; sg.RowSpacing = 4; sg.ColumnSpacing = 6;
+sg.RowHeight = repmat({22}, 1, 9);
+sg.ColumnWidth = {'fit', 70, '1x'};
+hint = @(txt, row) place(uilabel(sg, "Text", txt, "FontColor", [0.4 0.4 0.4]), row, 3);
+
+place(uilabel(sg, "Text", "Line frequency (Hz):"), 1, 1);
+obj.LineNoiseHzField = uieditfield(sg, "numeric", "Value", 60, "Limits", [0 Inf], ...
+    "LowerLimitInclusive", "off", "ValueDisplayFormat", "%.10g", "Enable", "off", ...
+    "Tooltip", "The nominal line frequency: 60 Hz in the Americas, 50 Hz in Europe and most of the world." + ...
+        newline + "Script name: LineNoise.Hz", ...
+    "ValueChangedFcn", changed);
+place(obj.LineNoiseHzField, 1, 2);
+hint("60 or 50", 1);
+
+place(uilabel(sg, "Text", "Harmonics:"), 2, 1);
+obj.LineNoiseHarmonicsField = uieditfield(sg, "text", "Value", "1-3", "Enable", "off", ...
+    "Tooltip", "The harmonics removed, 1 being the line frequency itself: ""1-3"" removes 60, 120 and 180 Hz " + ...
+        "at 60 Hz; ""1,3,5"" the odd ones. Each must stay below half the sample rate." + ...
+        newline + "Script name: LineNoise.Harmonics", ...
+    "ValueChangedFcn", @(src, evt) harmonicsEdited(obj, src, evt));
+place(obj.LineNoiseHarmonicsField, 2, 2);
+hint("1 = the line itself", 2);
+
+place(uilabel(sg, "Text", "Window (s):"), 3, 1);
+obj.LineNoiseWindowField = uieditfield(sg, "numeric", "Value", 2, "Limits", [0 Inf], ...
+    "LowerLimitInclusive", "off", "ValueDisplayFormat", "%.10g", "Enable", "off", ...
+    "Tooltip", "The fit window (default 2 s); windows overlap by half. Longer: finer frequency estimates and a " + ...
+        "narrower band taken from the signal (about 2 / window Hz around each harmonic), but slower to follow " + ...
+        "changes in the line's amplitude." + newline + "Script name: LineNoise.WindowSec", ...
+    "ValueChangedFcn", changed);
+place(obj.LineNoiseWindowField, 3, 2);
+
+place(uilabel(sg, "Text", "Frequency:"), 4, 1);
+obj.LineNoiseTrackingDropDown = uidropdown(sg, ...
+    "Items", {'Tracked per window', 'One for the recording', 'Fixed at the line frequency'}, ...
+    "ItemsData", {'window', 'global', 'fixed'}, "Value", 'window', "Enable", "off", ...
+    "Tooltip", "Tracked per window (default): the line's frequency is found again in each window, within Max " + ...
+        "deviation of the line frequency, and smoothed over the windows. One for the recording: the best " + ...
+        "frequency over all the windows together (short or quiet recordings); a read of part of the recording " + ...
+        "then finds it over that part. Fixed: the line frequency exactly." + newline + "Script name: LineNoise.Tracking", ...
+    "ValueChangedFcn", changed);
+place(obj.LineNoiseTrackingDropDown, 4, [2 3]);
+
+place(uilabel(sg, "Text", "Max deviation (Hz):"), 5, 1);
+obj.LineNoiseMaxDevField = uieditfield(sg, "numeric", "Value", 0.25, "Limits", [0 Inf], ...
+    "ValueDisplayFormat", "%.10g", "Enable", "off", ...
+    "Tooltip", "How far the line's frequency may be from the line frequency (default 0.25 Hz). Power grids hold " + ...
+        "well within 0.1 Hz; a wider range costs time and, on a weak line, lets the search wander. Not used " + ...
+        "when the frequency is fixed." + newline + "Script name: LineNoise.MaxDeviationHz", ...
+    "ValueChangedFcn", changed);
+place(obj.LineNoiseMaxDevField, 5, 2);
+
+place(uilabel(sg, "Text", "Smoothing (windows):"), 6, 1);
+obj.LineNoiseSmoothField = uieditfield(sg, "numeric", "Value", 5, "Limits", [1 Inf], ...
+    "RoundFractionalValues", "on", "ValueDisplayFormat", "%d", "Enable", "off", ...
+    "Tooltip", "An odd number of windows (default 5): the running median that steadies the frequency found in " + ...
+        "each window; 1 = each window's own. An even number is raised by one. Only while the frequency is " + ...
+        "tracked per window." + newline + "Script name: LineNoise.SmoothWindows", ...
+    "ValueChangedFcn", @(src, ~) oddWindows(obj, src));
+place(obj.LineNoiseSmoothField, 6, 2);
+hint("odd", 6);
+
+obj.LineNoisePerChannelCheckBox = uicheckbox(sg, "Text", "Each channel its own frequency", "Value", false, ...
+    "Enable", "off", ...
+    "Tooltip", "Off (default): one frequency for all the channels, found from all of them at once, since the " + ...
+        "mains is the same on every channel recorded together; each channel's amplitude and phase are still " + ...
+        "its own. On: each channel's own frequency, for channels not recorded together; slower, and weak on a " + ...
+        "quiet channel." + newline + "Script name: LineNoise.PerChannel", ...
+    "ValueChangedFcn", changed);
+place(obj.LineNoisePerChannelCheckBox, 7, [1 3]);
+
+place(uilabel(sg, "Text", "Removed:"), 8, 1);
+obj.LineNoiseGateDropDown = uidropdown(sg, ...
+    "Items", {'As far as it stands out (soft)', 'Only above Min SNR (hard)', 'Always, whole'}, ...
+    "ItemsData", {'soft', 'hard', 'none'}, "Value", 'soft', "Enable", "off", ...
+    "Tooltip", "As far as it stands out (default): each fit is scaled by how far the line stands out of the " + ...
+        "background beside it, so a strong line is removed whole and a channel or window without one is " + ...
+        "barely touched. Only above Min SNR: removed whole where it stands at least Min SNR above the " + ...
+        "background, else left. Always: removed whole everywhere." + newline + "Script name: LineNoise.Gate", ...
+    "ValueChangedFcn", changed);
+place(obj.LineNoiseGateDropDown, 8, [2 3]);
+
+place(uilabel(sg, "Text", "Min SNR (dB):"), 9, 1);
+obj.LineNoiseMinSNRField = uieditfield(sg, "numeric", "Value", 6, "ValueDisplayFormat", "%.10g", "Enable", "off", ...
+    "Tooltip", "The hard gate's threshold (default 6 dB): the line is removed where it stands at least this far " + ...
+        "above the background beside it. Only for Removed: Only above Min SNR." + newline + "Script name: LineNoise.MinSNR", ...
+    "ValueChangedFcn", changed);
+place(obj.LineNoiseMinSNRField, 9, 2);
+
+obj.LineNoiseStatusLabel = uilabel(lg, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
+place(obj.LineNoiseStatusLabel, 4, 1);
+end
+
+
+function harmonicsEdited(obj, src, evt)
+% Harmonics typed: a list of whole numbers of 1 or more ("1-3", "1,3,5"),
+% shown again in its short form; anything else goes back, and the status
+% line says why.
+try
+    k = EphysPipelineConfig.parseOrderedList(src.Value, "Harmonics");
+    if isempty(k)
+        error('EphysPipelineApp:Harmonics', 'Harmonics: give at least one, e.g. 1-3.');
+    end
+catch ME
+    src.Value = evt.PreviousValue;
+    obj.setStatus("Line noise: " + string(ME.message));
+    return
+end
+src.Value = EphysDataset.formatChannelList(unique(k));
+obj.onArtifactControlsChanged();
+end
+
+
+function oddWindows(obj, src)
+% Smoothing must be odd: an even number is raised by one.
+if mod(src.Value, 2) == 0
+    src.Value = src.Value + 1;
+end
+obj.onArtifactControlsChanged();
+end
+
+
+function denoiseOrderChanged(obj)
+% Another Denoise order of the steps on (the detection among them): they take
+% it in the places they hold in the whole order (the list's UserData), a step
+% that is off keeping its own; the tabs follow, then the config and the viewer.
+dd = obj.ArtDenoiseOrderDropDown;
+picked = reshape(split(string(dd.Value), ">"), 1, []);
+full = reshape(string(dd.UserData), 1, []);
+slots = ismember(full, picked);
+if nnz(slots) == numel(picked)
+    full(slots) = picked;
+    dd.UserData = full;
+end
+orderDenoiseTabs(obj);
+obj.onArtifactControlsChanged();
 end
 
 
@@ -989,7 +1211,10 @@ ig.Scrollable  = "on";
 obj.ICAEnableCheckBox = uicheckbox(ig, "Text", "Enable ICA denoising", "FontWeight", "bold", "Value", false, ...
     "Tooltip", "ICA denoising: an independent component analysis (ICA) model is fitted once per recording, on a " + ...
     "sample of it, and kept in <Name>_ica.mat; the components chosen are then removed from every read of the " + ...
-    "recording, as stored, before the local and the common reference: artifact detection, the sorting .bin, spike " + ...
+    "recording, at ICA's place in the Denoise order (by default after the line noise and before the local and " + ...
+    "the common reference; the model is fitted on the recording as the steps before it leave it, without the " + ...
+    "artifact periods: the manual ones, and the detected ones when Detection comes before ICA): artifact detection " + ...
+    "when it comes after ICA, the sorting .bin, spike " + ...
     "detection, the signals ticked for it on the Signals tab and Visualize's ""As the pipeline"". Which components are " + ...
     "removed is each dataset's own, kept in its manifest (ICA components...). Off by default: the recording is read " + ...
     "as stored." + newline + "Script name: ICA.Enabled", ...

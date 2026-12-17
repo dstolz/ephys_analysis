@@ -2,7 +2,7 @@ function [S, errMsg] = gatherSortingSection(obj)
 %gatherSortingSection  The Sorting tab as a config Sorting section.
 %   [S, ERRMSG] = obj.gatherSortingSection() returns EphysPipelineConfig's
 %   Sorting struct filled from the controls: paths (the .bin folder, BinDir,
-%   included), execution mode, runs at
+%   included), the .bin's filter (BinFilter, BinHighpassHz, BinLowpassHz), execution mode, runs at
 %   once and GPUs (on the Run tab), dry run, the typed KS4 parameters (text
 %   fields are parsed with EphysPipelineConfig.ks4ParamFromText) and the
 %   extra JSON, the sorter (Sorting.Sorter) and the parameters of the
@@ -45,6 +45,11 @@ S.PythonExe = string(strtrim(obj.PythonExeField.Value));
 S.CondaEnv  = string(strtrim(obj.CondaEnvField.Value));
 if ~isempty(obj.SortBinDirField) && isvalid(obj.SortBinDirField)
     S.BinDir = string(strtrim(obj.SortBinDirField.Value));
+end
+if ~isempty(obj.SortBinFilterCheckBox) && isvalid(obj.SortBinFilterCheckBox)
+    S.BinFilter     = logical(obj.SortBinFilterCheckBox.Value);
+    S.BinHighpassHz = double(obj.SortBinHighpassField.Value);
+    S.BinLowpassHz  = double(obj.SortBinLowpassField.Value);
 end
 if ~isempty(obj.ExecModeDropDown) && isvalid(obj.ExecModeDropDown)
     if logical(obj.ExecModeDropDown.Value); S.Execution = "blocking"; else; S.Execution = "background"; end

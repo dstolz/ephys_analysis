@@ -11,7 +11,8 @@ classdef test_LabCapture < matlab.unittest.TestCase
     %   Covered: EphysDataset.setProcessing through LabCapture (off:
     %   stamped, nothing in the outbox; on: the bundle, its inputs, outputs,
     %   roots, the session file; a file rewritten replaces the earlier one,
-    %   rewritten with the same bytes it is the same file); a sort stamped
+    %   rewritten with the same bytes it is the same file, also when it is
+    %   too large to hash at once); a sort stamped
     %   at launch keeps its id; a copied session's recording and behavior;
     %   the pipeline run record's event list.
     %
@@ -143,6 +144,46 @@ classdef test_LabCapture < matlab.unittest.TestCase
             L = EphysPipeline.labEvents(ds, "run3");
             tc.verifyEqual(numel(L), 1);
             tc.verifyEqual([L{1}.kind, L{1}.event_id], ["spikes", ds.Processing.spikes.event_id]);
+        end
+
+        function aLargeFileWrittenAgainIsComparedByItsBytes(tc)
+            % every file is "large" here: over the in-process limit, hashed by the hasher after its record
+            tc.enable(HashInProcessMB=1e-5);
+            ds = tc.dataset();
+            f = string(fullfile(ds.outputFolder(), ds.Name + "_spikes.mat"));
+            tc.writeBytes(f, uint8(1:64));
+            ds.setProcessing("spikes", EphysDataset.processingRecord("file", f, struct("runId", "run1"), struct("A", 1)));
+            p = ds.Processing.spikes;
+            tc.verifyEqual(p.outputs{1}.sha256, "", "too large to hash at once: the record has no hash");
+            sealed = false;
+            for k = 1:120   % the hasher's own process (labclient.Hasher), collected here
+                labclient.Hasher.work();
+                sealed = labclient.Bundles.isSealed(labclient.Outbox.read(p.event_id));
+                if sealed; break; end
+                pause(0.5);
+            end
+            tc.assumeTrue(sealed, "The out-of-process hash did not finish here.");
+
+            % Written again with the same bytes: that file, under its id, nothing replaced.
+            pause(1.1);
+            tc.writeBytes(f, uint8(1:64));
+            ds.setProcessing("spikes", EphysDataset.processingRecord("file", f, struct("runId", "run2"), struct("A", 1)));
+            q = ds.Processing.spikes;
+            b2 = labclient.Outbox.read(q.event_id);
+            tc.verifyEqual(b2.record.outputs.artifact_id, string(p.outputs{1}.artifact_id), ...
+                "the same bytes are the file the database has: no id of its own");
+            tc.verifyEqual(b2.record.outputs.replaces, "");
+            tc.verifyEqual(q.outputs{1}.sha256, labclient.fileSha256(f), "hashed at once, and kept in the record");
+            tc.verifyTrue(labclient.Bundles.isSealed(b2));
+
+            % Written again with other bytes of the same size: a new file that replaces it.
+            pause(1.1);
+            tc.writeBytes(f, uint8(64:-1:1));
+            ds.setProcessing("spikes", EphysDataset.processingRecord("file", f, struct("runId", "run3"), struct("A", 2)));
+            b3 = labclient.Outbox.read(ds.Processing.spikes.event_id);
+            tc.verifyEqual(b3.record.outputs.replaces, string(p.outputs{1}.artifact_id));
+            tc.verifyNotEqual(b3.record.outputs.artifact_id, string(p.outputs{1}.artifact_id));
+            tc.verifyEqual(b3.record.outputs.sha256, labclient.fileSha256(f));
         end
 
         function sortStampedAtLaunchKeepsItsId(tc)

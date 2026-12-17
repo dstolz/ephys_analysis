@@ -5,7 +5,7 @@ function refreshReferencePanel(obj)
 %   the Left out field are live only while a reference is chosen. The
 %   bad-channels tab too: the active dataset's bad channels and where they
 %   came from; the bounds stay live
-%   while Leave out bad channels is ticked, since they suggest those. The
+%   while Find bad channels automatically is ticked, since they find those. The
 %   local reference line: the active dataset's map in words and, while
 %   Local reference first is ticked, what a run would stop on
 %   (EphysDataset.localReferenceProblems, on the probe the steps resolve).
@@ -13,7 +13,9 @@ function refreshReferencePanel(obj)
 %   a map is shown and checked with the one its probe's default gives it
 %   (EphysPipeline.localReferenceDefault). A line in red signs its
 %   settings tab too (syncArtSettingsTabs), as the tab may not be shown.
-%   The ICA tab is refreshed here too (refreshICAPanel).
+%   The ICA and Line noise tabs are refreshed here too (refreshICAPanel,
+%   refreshLineNoisePanel), and the Denoise order lists the steps now on
+%   (syncDenoiseOrder).
 %
 %   See also buildArtifactsTab, onSuggestReferenceExclude, onReferenceExcludeEdited,
 %   onSuggestBadChannels, onBadChannelsEdited, onLocalReference, refreshICAPanel,
@@ -22,6 +24,8 @@ function refreshReferencePanel(obj)
 if isempty(obj.ArtRefExcludeField) || ~isvalid(obj.ArtRefExcludeField); return; end
 refreshBadChannels(obj);
 obj.refreshICAPanel();   % the ICA tab too
+obj.refreshLineNoisePanel();   % and the Line noise tab
+syncDenoiseOrder(obj);         % the Denoise order lists the steps now on
 on = string(obj.ArtRefDropDown.Value) ~= "none";
 bounds = on || logical(obj.ArtBadCheckBox.Value);
 obj.ArtRefLowField.Enable  = matlab.lang.OnOffSwitchState(bounds);
@@ -141,10 +145,9 @@ switch d.BadChannelsSource
     case "manual",    src = "set by hand";
     otherwise,        src = "not set yet: suggested on the first run or preview";
 end
-if on
-    txt = sprintf("%s: %s; left out of every step.", d.Name, src);
-else
-    txt = sprintf("%s: %s; not used (tick the box to leave them out).", d.Name, src);
+if d.BadChannelsSource == "" && ~on
+    src = "not set yet";   % nothing finds them while the box is off
 end
+txt = sprintf("%s: %s; left out of every step.", d.Name, src);
 obj.ArtBadStatusLabel.Text = txt;
 end

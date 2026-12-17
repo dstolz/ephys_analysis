@@ -50,7 +50,8 @@ if settle
     try
         m.state = prepareICAInDialog(d, @() uiprogressdlg(obj.Fig, "Title", "Artifacts: ICA model", ...
             "Indeterminate", "on", "Cancelable", "on", "Message", "Fitting the ICA components of " + d.Name + ...
-            " for the Artifacts plot: no model is kept for the settings and channels in force."));
+            " for the Artifacts plot: no model is kept for the settings and channels in force."), ...
+            Pipeline=@() obj.buildPipeline());
     catch ME
         if ~strcmp(ME.identifier, 'prepareICAInDialog:Canceled')
             rethrow(ME);

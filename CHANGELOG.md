@@ -15,8 +15,171 @@ says how to cut a release.
 - Dataset browser: typing `B` in the command window lists only what a script reads (the results, settings,
   filter and datasets). `EphysDatasetBrowser(..., Advanced=true)` or `B.Advanced = true` lists the window, files and
   background work too.
+- **ICA components chosen by hand are never undone by a run.** Once you have chosen a dataset's components in the
+  ICA components window, its model is locked: a run, **Rerun current/ticked**, **Fit ticked**, the precompute and
+  the previews use that model and your choice as they are, even after an ICA setting, the Denoise order, a step
+  before ICA, the bad channels or the code changed what a new fit would be. Nothing is fitted and the manifest and
+  `<Name>_ica.mat` are left alone. Before, any such change fitted the model again and cleared the choice. If the
+  model the choice was made on is missing, the run stops on that dataset
+  (`EphysDataset:prepareICA:CuratedModelMissing`) instead of fitting a new one. Only **Fit again** in the ICA
+  components window (`prepareICA(Refresh=true)`) replaces a curated model.
+- **The ICA model a hand-made choice names is kept when Fit again replaces it**: it is copied to
+  `<Name>_ica_<key>.mat` beside `<Name>_ica.mat`, with the choice (variable `choice`: `remove`, `source`, `model`,
+  `replacedBy`, `kept`), and the warning `EphysDataset:prepareICA:ChoiceVoided` names the file. Putting the choice
+  back in the manifest uses that model again. If the copy cannot be made, `<Name>_ica.mat` is not replaced
+  (`EphysDataset:prepareICA:Keep`). See
+  [file-formats](documentation/file-formats.md#a-model-kept-with-a-choice-by-hand-name_ica_keymat).
+- **A Main shank (%) column in the ICA components window**, for a model fitted over all channels together on a
+  probe with two or more shanks: the shank carrying most of each component and its share of the summed squared
+  mixing weights. Sorting by it groups the components by shank, the largest share first.
+- **Rerun current** and **Rerun ticked** on the pipeline app's Artifacts tab work out again what the denoising
+  steps keep, for the active dataset or every ticked one: artifact detection reads the recording again, and the ICA
+  model is fitted when its settings or the recording changed. `EphysPipeline.artifactIntervalsFor` takes `Refresh`
+  and gives the detection's per-channel summary as a third output.
+- **The Copy tab copies each recording's Intan impedance file** (`<SUBJ>_<yyMMdd>_<HHmmss>_impedance.csv`, which RHX
+  saves beside the recording folders) into its session folder. A recording takes the file of its day nearest its
+  start, before or after it: RHX saves the impedances just before a recording, under its name, or just after it. The
+  table's new **Impedance** column names it; a file no recording takes is named in the log. `findCopySessions` gives
+  it in the new `ImpedanceFile` column, and `copySessions` copies and verifies it with the session's files and
+  records it in `session_manifest.json` (`impedance`). Clean up keeps it. A session copied before is completed with
+  its impedance file by the next copy (`resume`).
+- **An impedance viewer** (`ImpedanceViewer`; the pipeline app's **Impedance** in the Project tab's Tools panel, on
+  when the dataset has an impedance file, and **Dataset → View impedance...**): one impedance file as a sortable table, the probe with each site colored by its impedance (switched-off channels crossed out, a color
+  bar whose top is the 95th percentile, so one open channel does not wash out the rest), and a histogram of every
+  channel or of each shank drawn over each other. **Log scale** spreads the colors and bins over the logarithm of the
+  magnitude; **Color the table rows** colors the table as the probe. Clicking a
+  row marks its site, and clicking a site or a shank selects its rows. `readImpedance` reads a file into a table
+  (with each channel's hardware number, the probe's `chanMap` value), `impedanceFiles` lists a folder's files with
+  when each was measured. See [ImpedanceViewer](documentation/ImpedanceViewer.md).
+- **No impedance** in the pipeline app's Project tab **Status:** boxes: ticked, the table shows only the datasets
+  without an impedance file (none in the dataset's folder, and none beside it measured on the recording's day: the
+  file the **Impedance** tool opens). It lists folders, so it is looked at only while ticked.
+- **Line noise removal in every step, with its own tab** (the pipeline app's Artifacts tab, **Line noise**; the
+  config's new `LineNoise` section; a dataset's `ArtifactConfig.LineNoise`). With **Remove line noise** ticked, the
+  mains hum (60 Hz or 50 Hz and the harmonics chosen) is fitted window by window and subtracted from every read of the
+  recording: artifact detection, the noise level of the artifact fill, the sorting `.bin`, spike detection, every
+  derived signal, the ICA fit when it comes before ICA, and Visualize's *As the pipeline*. Until now only the Signals
+  step removed it (`Signals.LineNoise`, with no control in the app). A read takes the fit's settling time beyond each
+  end and drops it (`EphysDataset.lineNoiseMargin`), so a window reads what one run over the whole recording gives.
+  The tab's status line says what is removed from the active dataset, or why a run would stop. Off by default.
+- **The order of the denoising steps** (the Artifacts tab's **Denoise order**, under **Dataset**; the config's new
+  `Denoise.Order`; a dataset's `ArtifactConfig.DenoiseOrder`): any order of the line noise, ICA and the reference.
+  The default, *Line noise → ICA → Reference*, is the order the pipeline used before. Every read takes the steps in
+  that order (`EphysDataset.applyDenoise`, `denoiseSteps`; `readChunkUV` and `readWindowUV` take `Until=`). The ICA
+  model is fitted on the recording as the steps placed before ICA leave it, so moving a step across ICA, or changing
+  the line noise placed before it, fits a new model. `deriveSignals` takes the same order, records another order than
+  the default in `info.denoiseOrder`, and reads the recording once more for each further group of signals that take
+  different steps. The settings tabs follow the order. The pipeline diagram draws the line noise and the order. In
+  the default order with the line noise off, nothing changes: the models, outputs and hashes made before stay
+  current. See [The order of the denoising steps](documentation/EphysDataset.md#the-order-of-the-denoising-steps).
+- **The automatic artifact detection takes a place in the denoise order.** **Denoise order** lists **Detection** too
+  while **Enable automatic detection** is ticked, and the Detection tab moves with it; `Denoise.Order` and
+  `ArtifactConfig.DenoiseOrder` hold `"Detection"` (`EphysDataset.DefaultDenoiseOrder`; an order of the three
+  denoising steps alone, as configs saved before hold, puts it last). The detection reads the recording as the steps
+  before it leave it (`readChunkUV(..., Until="Detection")`). Placed before ICA, the ICA fit leaves out the detected
+  periods as it leaves out the manual ones, so large artifacts take no components of their own: `prepareICA` detects
+  first (`ArtifactPeriods=` takes the periods instead; the pipeline passes its cached detection), records it in
+  `fit.detected`, and holds the detection settings in the model's key, so changing them fits the model again. The
+  line noise still leaves out only the manual periods. The Selection tab scores a stretch on the signal as the
+  detection reads it, and the pipeline diagram says where it reads. New `EphysDataset.configBefore`, `detectsBefore`
+  and `detectionOrderKey`. Last, the default, nothing changes: the artifact cache, the ICA models and the outputs'
+  hashes made before stay current. See
+  [Where the automatic detection reads](documentation/EphysDataset.md#where-the-automatic-detection-reads).
+
+### Changed
+
+- **A bad channel is now left out of every step, as if it had not been recorded**, whether or not the box on the
+  Artifacts tab's Bad channels tab is ticked: the common reference, the ICA fit, artifact detection, spike detection,
+  the sorter's chanMap and the Signals step, so the exports. Before, a channel on the Bad list was still read
+  everywhere while **Leave out bad channels** was off. The box is now **Find bad channels automatically**
+  (`Artifacts.ExcludeBadChannels`, the same name in configs and scripts): it only finds the bad channels of a
+  dataset whose list was never set. `EphysDataset.excludedChannels` always holds `BadChannels`. A dataset with bad
+  channels marked while the box was off fits its ICA model again (a manual choice of components is voided) and its
+  outputs read as stale, since the channels they used changed.
+- **Detection placed before a denoising step now fills the artifact periods at its place in the Denoise order.**
+  Every read that passes it (ICA and its fit sample, the references, the line noise, and through them the sorting
+  `.bin`, spike detection and the app's views) has each detected and manual period replaced on every channel by a
+  straight line between the 1 ms means on either side, so the steps after it read no artifact: ICA no longer
+  spreads an artifact over its components' time courses. A read cut inside a period reads the rows around it, so a
+  window equals the whole-recording read. The detection is taken from the one the dataset holds
+  (`EphysDataset.holdDetection`, which the pipeline and the app call), else from `<Name>_artifacts.json`, and only
+  then detected (`EphysDataset.fillPeriods`). `readChunkUV`, `readWindowUV` and `applyDenoise` take `FillPeriods`;
+  `EphysDataset.detectionFingerprint` is the key `EphysPipeline.artifactFingerprint` returns, and
+  `EphysDataset.fillsAtDetection` says whether the reads fill. The Artifacts plot draws the periods as the
+  detection reads them, and says so. ICA models fitted with Detection before ICA are fitted again (their components
+  are chosen again), and outputs made with Detection placed before a step are stale. The default order, Detection
+  last, is unchanged. The Diagram tab's *Every parameter* view draws the Artifacts branch at Detection's place in
+  the run of denoising boxes, with a *Fill artifact periods* box there that leads on to the steps after it, and the
+  overview's recording box lists *artifact detection: periods filled* at that place.
+- **The sorting `.bin` is written band-pass filtered, 300-6000 Hz, by default**, so phy, which reads it, shows the
+  spike band the sorter sorted instead of the broadband signal. The sorter still filters as it always does. The
+  pipeline app's Sorting tab has **Write the .bin filtered (for Kilosort4 and phy)** with **High-pass (Hz)** and
+  **Low-pass (Hz)** (0 = no low-pass): `Sorting.BinFilter`, `BinHighpassHz`, `BinLowpassHz`, and on a dataset
+  `BinFilter`, `BinHighpassHz`, `BinLowpassHz` (`writeSortBin`). The filter is zero-phase (a 4th-order
+  Butterworth) and filters each chunk with its neighbors in view, so no file boundary leaves a transient. The
+  `.bin`'s sidecar names it (`filter`). A dataset's `.bin` is written again at its next sort, and a sort made from
+  the unfiltered `.bin` reads as stale in the plan while the filter is on; untick the box to write the broadband
+  recording as before. A low-pass at or above half the sample rate is refused
+  (`EphysDataset:writeSortBin:LowpassAboveNyquist`).
+- The lab database looks as it does in the lab's other programs (the client's guide, "One shape for every
+  program"). The menu entry reads **File → Lab Database...** in the pipeline app, the analysis app and the dataset
+  browser (it read **Database...**). Without the client, the lamp's place holds a grey button, **Database: not
+  available**, that says why (it read "Database: attention", in red). The lamp has a column of 190 pixels at the
+  right end of the status bar of the pipeline app and the analysis app. `run_all_tests` holds the new
+  `LabBridge.isolate()` for the whole run, so no suite reads this computer's database settings, puts a record in
+  your outbox or starts your sender. The client submodule is at its current main.
+- **`Signals.LineNoise` moved to the `LineNoise` section.** A config or script that sets `Signals.LineNoise` has it
+  moved there when it is loaded or assigned (a `LineNoise` section of its own wins), so it now applies to every step,
+  not only the Signals step. A derived signal's hash counts it as before, so its files stay current.
+  `EphysPipelineConfig.artifactConfig(A, R, I, L, D)` takes the `LineNoise` and `Denoise` sections.
 
 ### Fixed
+
+- **With the reference before ICA, the signals that take ICA are referenced first.** In a **Denoise order** with
+  **Reference** before **ICA**, the ICA model is fitted on the referenced recording, but a signal ticked for ICA and
+  not for the reference (the LFP and the CSD, by default) had the components removed from its unreferenced data, so
+  the common signal leaked into what was removed. `deriveSignals` now takes the reference before ICA for every signal
+  of `icaSignals` (its `info.<TYPE>.reference` says so), and `readChunkUV` / `readWindowUV` with `Reference=false,
+  Denoise=true` keep the reference in that order. The pipeline diagram draws those signals referenced, and `validate`
+  warns about them (`Signals.<TYPE>_Reference`). The signals hash counts those signals as referenced, so the files
+  made in that order before this fix are stale, and are made again by a run with **Overwrite stale** on.
+- **Detection placed before ICA no longer waits on the ICA components.** With **Detection** before **ICA** in the
+  **Denoise order** and the components not chosen yet (*By hand*), the pipeline app's **Detect / Preview** stopped
+  with *The ICA components ... are not chosen*, the plan marked the artifacts row `error: ICA`, and the precompute
+  left the detection `waiting`, though that detection reads the recording without ICA. They now go on, and nothing of
+  ICA is fitted for them: the periods are found first, and **ICA components...** then fits the model without them.
+  With ICA placed before the detection (the default), all three stop as before.
+- **The ICA fits take the detection already made, in the denoising order.** With automatic detection on and
+  **Detection** before **ICA**, an ICA fit leaves out the detected periods. In the pipeline app it detected them
+  again for each fit, though **Detect / Preview** had just found them. The app now keeps what **Detect / Preview**
+  finds, or shows from the precompute, and **ICA components...**, the Spikes tab's **Preview** and the plot's ICA take
+  it (`EphysPipeline(..., Detections=M)`, `EphysPipeline.detectionKey`). **Fit ticked** takes each ticked dataset
+  through the steps in that order: its detection first (taken if it is kept, made and kept if not), then the fit
+  without those periods; the status line says how many fits left them out.
+- **The precompute after a copy fits the ICA model the app and a run use.** It turned automatic detection on for
+  every dataset, so with **Detection** before **ICA** and the config's detection off, its model left out periods
+  that the app's and a run's do not, and they fitted their own; its ICA fit also detected apart from its artifact
+  detection. The datasets now take the config as it is, *Artifact detection* runs before *ICA fit* when
+  **Detection** comes first, and the fit takes that detection (`artifactIntervalsFor(..., Always=true)` keeps it
+  whatever `Artifacts.Enabled` and `CacheIntervals` say, as before).
+- `removeLineNoise` let a channel holding nothing but rounding vote in the shared line frequency (`PerChannel` off),
+  such as a channel ICA emptied when a removed component held it alone. The frequency, and so every channel's fit,
+  then depended on that rounding: about 1 µV apart between the app's view and the derived signals with ICA before
+  the line noise. A channel whose background is a million times smaller, in amplitude, than the largest in its window
+  now takes no part. No recorded channel is that quiet, so other recordings are unchanged.
+- Analysis configs saved before 2026-10-13 lost their raster marks' lines on load and kept a scope the figures
+  refuse: their `rasterEvents` was then one struct (`lines`, `sequences`, `edge`, `scope` "window" or "trial", one
+  look), and the migration read it as one new mark, so `lines` was dropped (the mark took the default line) and
+  `scope` "window" failed validation, which stops every run. Such a struct now becomes a mark per line and per
+  sequence, with its edge, `which` "all", scope "recording" for "window" ("trial" kept) and the look on each
+  (`legacyNormalizePlot`). A figure's `style.LegendLocation` "north", "south", "east" or "west" (outside the grid,
+  before panels had rects) failed validation the same way; it is now "auto" (`normalizeFigure`).
+- A file over the in-process hash limit (256 MB) that a step wrote again with the same bytes was recorded for the
+  lab database as a new file under a new id, which the database never has: it registers a file's bytes once and
+  keeps the first id. A later step that read the file then named an input the database does not have, and a later
+  rewrite named a file to replace that is not there. Such a file is now hashed at once, in MATLAB, when it has the
+  size of the version before and that version's hash is known (`LabCapture.hashRewritten`); the same bytes are the
+  same file. `LabBridge.flush` no longer sends while a run in the same MATLAB has sending suspended.
 
 - The Copy tab's **Find sessions** (and the scheduled copy) found no ePsych files on the rigs. It took an ePsych
   file only when it was named `<subject>_<yyMMdd>T<HHmmss>.mat` and read its start time from that name, but

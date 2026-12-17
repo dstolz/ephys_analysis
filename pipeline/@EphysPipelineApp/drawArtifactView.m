@@ -80,8 +80,8 @@ function drawArtifactView(obj)
 %   while it is on, over a gray line at the top lanes' edge; or both.
 %
 %   The dataset's bad channels and the Probe tab's exclusions are drawn
-%   light gray, "(bad)" / "(excluded)" after their names, "(bad, left out)"
-%   while Leave out bad channels is ticked. A right-click on a lane marks
+%   light gray, "(bad)" / "(excluded)" after their names (the bad channels
+%   are left out of every step). A right-click on a lane marks
 %   its channel bad or not (buildArtifactsTab).
 %
 %   A redraw of the same window keeps the time zoom (the axes' XLim); a new
@@ -248,7 +248,7 @@ if byShank
     on = si > 0;
     laneColor(on, :) = pal(mod(si(on) - 1, size(pal, 1)) + 1, :);
 end
-[outName, outLabel] = leftOutLanes(obj, d, ch);
+[outName, outLabel] = leftOutLanes(d, ch);
 isOut = outName ~= "";
 laneColor(isOut, :) = repmat(leftOutColor(), nnz(isOut), 1);
 
@@ -593,24 +593,16 @@ end
 end
 
 
-function [name, label] = leftOutLanes(obj, d, ch)
+function [name, label] = leftOutLanes(d, ch)
 % The line's name (NAME) and the tick-label suffix (LABEL) of each channel
-% of CH a run leaves out or the dataset lists as bad, "" for the others:
-% the Probe tab's exclusions, and the bad channels (left out while Leave
-% out bad channels is ticked, listed but kept otherwise).
+% of CH a run leaves out, "" for the others: the Probe tab's exclusions,
+% and the bad channels (always left out, as if not recorded).
 name = strings(1, numel(ch));
 label = strings(1, numel(ch));
 if isempty(d); return; end
-if logical(obj.ArtBadCheckBox.Value)
-    badName = "Bad channel (left out)";
-    badLabel = " (bad, left out)";
-else
-    badName = "Bad channel (kept: Leave out unticked)";
-    badLabel = " (bad)";
-end
 isBad = ismember(ch, d.BadChannels);
-name(isBad) = badName;
-label(isBad) = badLabel;
+name(isBad) = "Bad channel (left out)";
+label(isBad) = " (bad)";
 isExcl = ismember(ch, d.ExcludeChannels);
 name(isExcl) = "Excluded (Probe tab)";
 label(isExcl) = " (excluded)";
@@ -857,7 +849,8 @@ else
         "Manual periods (purple) are always removed.";
 end
 cur = EphysDataset.normalizeArtifactConfig(EphysPipelineConfig.artifactConfig( ...
-    obj.gatherArtifactsSection(), obj.gatherReferenceSection(), obj.gatherICASection()));
+    obj.gatherArtifactsSection(), obj.gatherReferenceSection(), obj.gatherICASection(), ...
+    obj.gatherLineNoiseSection(), obj.gatherDenoiseSection()));
 d = obj.currentDataset();
 if cur.LocalReference && ~isempty(d)   % the active dataset's map, as the preview recorded it (onDetectArtifacts)
     cur.LocalReferenceMap = d.LocalReferenceMap;

@@ -6,8 +6,8 @@ function [p, notes] = localReferenceProblems(obj, opts)
 %   used):
 %     - no group is assigned;
 %     - a channel or reference past the recording's channel count;
-%     - a reference channel that is excluded (Probe tab) or bad (while
-%       Leave out bad channels is on): it would carry its fault onto its
+%     - a reference channel that is excluded (Probe tab) or bad: it would
+%       carry its fault onto its
 %       whole group;
 %     - the map was drawn on another probe than the dataset's own
 %       (LocalReferenceProbe and ProbeFile name different files);
@@ -66,11 +66,7 @@ if n > 0
 end
 
 % Left out by hand or as bad (not the zeros the map itself makes).
-base = obj.ExcludeChannels;
-if EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig).ExcludeBadChannels
-    base = [base, obj.BadChannels];
-end
-base = unique(base);
+base = unique([obj.ExcludeChannels, obj.BadChannels]);
 badRef = refs(ismember(refs, base));
 if ~isempty(badRef)
     p(end + 1) = sprintf(['Reference channel(s) %s are excluded or bad; a reference carries its ' ...

@@ -39,7 +39,9 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %   Intan's <SUBJ>_<yyMMdd>_<HHmmss>, the Open
 %   Ephys GUI's <SUBJ>_<yyyy-MM-dd>_<HH-mm-ss>[<appended text>] and a TDT
 %   Synapse block's <SUBJ>-<yyMMdd>-<HHmmss> (a tank named by the subject
-%   holding its blocks). Anything else
+%   holding its blocks). The Intan impedance files beside the recording
+%   folders (<SUBJ>_<yyMMdd>_<HHmmss>_impedance.csv, saved by RHX) go
+%   with the recordings (see ImpedanceFile below). Anything else
 %   in the subject folders is logged and skipped (never guessed at); it is
 %   also returned in SKIPPED.
 %
@@ -119,6 +121,13 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %     StitchFiles    cell, strings(0, 1) on every row: stitchCopySessions
 %                    merges rows picked by hand into a "stitched" row that
 %                    lists its ePsych files here
+%     ImpedanceFile  string, the recording's impedance file: of the
+%                    *_impedance.csv files beside its folder, the one
+%                    measured on its day nearest its start, before or after
+%                    it (impedanceFiles); "" when that day has none, and on
+%                    an ePsych-only row. copySessions copies it into the
+%                    session folder. A file of the days asked for that no
+%                    recording takes is logged
 %   A header that cannot be read is logged and leaves NaN.
 %   For an ambiguous ePsych file the row carries EpsychFile / EpsychTime and
 %   no recording folder.
@@ -144,7 +153,7 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %     R = copySessions(T(T.Status == "paired", :), DryRun=true);
 %
 %   See also copySessions, stitchCopySessions, findEpsychSessions,
-%   matchEpsychSession.
+%   matchEpsychSession, impedanceFiles.
 
 arguments
     subjects string
@@ -284,6 +293,7 @@ end
 
 % --- recording folders --------------------------------------------------------------
 iDir = strings(0, 1); iTime = NaT(0, 1);
+impDirs = strings(0, 1);   % the subject folders holding impedance files
 for root = opts.RecordingRoots
     stopIfCanceled(opts);
     nDir = fullfile(root, subjID);
@@ -292,9 +302,13 @@ for root = opts.RecordingRoots
         continue
     end
     D = dir(nDir);
+    isImp = ~[D.isdir] & endsWith({D.name}, '_impedance.csv', 'IgnoreCase', true);
+    if any(isImp)
+        impDirs(end+1, 1) = string(nDir); %#ok<AGROW>
+    end
     for k = 1:numel(D)
         name = D(k).name;
-        if any(strcmp(name, {'.', '..'})); continue; end
+        if any(strcmp(name, {'.', '..'})) || isImp(k); continue; end   % impedance files: paired below
         path = string(fullfile(nDir, name));
         [t, why] = recordingTime(string(name), subjID, opts.NamePatterns);
         if why ~= ""
@@ -374,6 +388,24 @@ if ~isempty(rows)
     T = T(inRange(T.RecordingTime) | inRange(T.EpsychTime), :);
     T.EpsychTrials = NaN(height(T), 1);
     T.StitchFiles = repmat({strings(0, 1)}, height(T), 1);
+    T.ImpedanceFile = strings(height(T), 1);
+end
+
+% --- each recording's impedance file: the one beside it measured on its day nearest its start ---
+parent = strings(height(T), 1);
+for k = find(T.RecordingDir ~= "").'
+    parent(k) = string(fileparts(T.RecordingDir(k)));
+end
+for p = impDirs.'
+    stopIfCanceled(opts);
+    in = find(parent == p);
+    if ~isempty(in)
+        T.ImpedanceFile(in) = impedanceFiles(p, Near=T.RecordingTime(in));
+    end
+    [f, t] = impedanceFiles(p);
+    for j = find(t >= day0 & t < day1 + days(1) & ~ismember(f, T.ImpedanceFile)).'
+        logFcn(sprintf("Impedance file not copied: %s (no recording of %s on its day)", f(j), subjID));
+    end
 end
 
 % --- trial count, for the listed rows only ------------------------------------------
@@ -482,9 +514,9 @@ end
 
 function T = emptySessions()
 T = table(strings(0, 1), strings(0, 1), NaT(0, 1), strings(0, 1), NaT(0, 1), duration.empty(0, 1), ...
-    strings(0, 1), strings(0, 1), strings(0, 1), duration.empty(0, 1), strings(0, 1), zeros(0, 1), cell(0, 1), ...
+    strings(0, 1), strings(0, 1), strings(0, 1), duration.empty(0, 1), strings(0, 1), zeros(0, 1), cell(0, 1), strings(0, 1), ...
     'VariableNames', {'Subject', 'RecordingDir', 'RecordingTime', 'EpsychFile', 'EpsychTime', 'DeltaT', 'Status', ...
-    'DestDir', 'Note', 'RecordingDuration', 'Reader', 'EpsychTrials', 'StitchFiles'});
+    'DestDir', 'Note', 'RecordingDuration', 'Reader', 'EpsychTrials', 'StitchFiles', 'ImpedanceFile'});
 end
 
 

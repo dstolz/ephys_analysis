@@ -92,6 +92,7 @@ end
 
 restorePrefs = AppPrefs.useTemporary(); %#ok<NASGU> no suite reads or writes your preferences
 restoreRecordings = RecordingFileIndex.useTemporary(); %#ok<NASGU> nor this machine's index of recording files
+restoreLab = LabBridge.isolate(); %#ok<NASGU> nor the lab database client's outbox, vault or sender
 
 functionSuites = findTestSuites(Kind="function");
 classSuites = findTestSuites(Kind="class");

@@ -2,8 +2,8 @@ function [inputs, ch, fp, groups] = icaFingerprint(obj, c, ~)
 %icaFingerprint  What decides dataset DS's ICA model.
 %   [INPUTS, CH] = icaFingerprint(DS, C), C the ICA options
 %   (ArtifactConfig.ICA, normalized): CH the recording channels fitted
-%   (1-based, ascending: all NumChannels but excludedChannels, as they
-%   stand) and INPUTS, as JSON text, what the model depends on but the
+%   (1-based, ascending: all NumChannels but excludedChannels, the bad
+%   channels among them, as they stand) and INPUTS, as JSON text, what the model depends on but the
 %   files' modified times: the reader, the recording files, the sample
 %   count, rate and channel count, CH, and the options Method,
 %   NumComponents, FitHighpassHz, FitSegmentSec, FitSamples, Tolerance and
@@ -46,11 +46,27 @@ function [inputs, ch, fp, groups] = icaFingerprint(obj, c, ~)
 %   used while INPUTS, the probe's path, match). GROUPS is [] under
 %   "all", and FP and INPUTS are then as they were before the option.
 %
+%   While a denoising step comes before ICA in ArtifactConfig.DenoiseOrder
+%   and acts (denoiseSteps(Until="ICA"): the line noise, the reference),
+%   INPUTS also hold before: those steps in their order and what decides
+%   each (the line-noise options; the reference's mode, channels and local
+%   map), since the fit sample is taken through them (prepareICA). Changing
+%   one fits the model again, and the components chosen on the old one are
+%   voided. The automatic detection counts as such a step while it is on
+%   and placed before ICA (EphysDataset.detectsBefore): the fit then leaves
+%   out the periods it finds and reads them filled (prepareICA), so before
+%   holds it at its place in order, its detector settings (detection: what
+%   decides the periods but the steps it reads, which before holds already,
+%   and the channels, INPUTS' own) and fill "line" (the models fitted while
+%   the sample still carried the artifacts fit again). Absent while no step before ICA acts (the default order with
+%   the line noise off), so the models fitted before the order existed
+%   keep their keys.
+%
 %   See also EphysDataset.prepareICA, EphysDataset.icaProblems.
 
 N = obj.NumSamples;
 nCh = obj.NumChannels;
-ch = setdiff(1:nCh, obj.excludedChannels());
+ch = setdiff(1:nCh, obj.excludedChannels());   % the bad channels among them
 ch = reshape(ch, 1, []);
 s = struct('schema', "ica-state/1", 'reader', string(obj.Reader.Kind), ...
     'files', {cellstr(obj.Files(:).')}, 'nSamples', N, 'fs', obj.Fs, 'nChannels', nCh, 'channels', ch);
@@ -62,6 +78,10 @@ byShank = isfield(m, 'Groups') && m.Groups == "shank";
 if byShank   % the probe the shanks come from (its path: the files are not looked at here)
     s.probe = obj.ProbeFile;
     if s.probe == ""; s.probe = obj.DefaultProbeFile; end
+end
+b = stepsBefore(obj);   % only when a step comes before ICA: the models fitted before the order existed keep theirs
+if ~isempty(fieldnames(b))
+    s.before = b;
 end
 inputs = string(jsonencode(s));
 fp = "";
@@ -83,4 +103,65 @@ if byShank   % each fitted channel's shank, as the probe has it now
     F.shanks = groups;
 end
 fp = string(jsonencode(F));
+end
+
+
+function b = stepsBefore(obj)
+%stepsBefore  The denoising steps the fit sample takes before ICA
+%   (denoiseSteps(Until="ICA"): those placed before it in DenoiseOrder that
+%   act), and what decides each: order, the steps in their order;
+%   lineNoise, ArtifactConfig.LineNoise but Enabled; reference, its mode,
+%   the channels it is taken over (referenceChannels) and, while the local
+%   reference is on, LocalReferenceMap (localReferenceRecord); detection,
+%   the detector settings while the automatic detection is placed before
+%   ICA (order then holds "Detection" at its place). An empty struct when
+%   no step before ICA acts.
+b = struct();
+pre = obj.denoiseSteps(Until="ICA");
+acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
+detects = EphysDataset.detectsBefore(acfg, "ICA");
+if isempty(pre) && ~detects
+    return
+end
+order = pre;
+if detects
+    whole = EphysDataset.checkDenoiseOrder(acfg.DenoiseOrder);
+    order = whole(ismember(whole, [pre "Detection"]));
+end
+b.order = strjoin(order, ">");
+if any(pre == "LineNoise")
+    b.lineNoise = rmfield(acfg.LineNoise, 'Enabled');
+end
+if any(pre == "Reference")
+    r = struct('mode', obj.referenceMode(), 'channels', double.empty(1, 0));
+    if r.mode ~= "none"
+        r.channels = obj.referenceChannels();
+    end
+    if obj.localReferenceOn()
+        r.local = EphysDataset.localReferenceRecord(obj.LocalReferenceMap);
+    end
+    b.reference = r;
+end
+if detects
+    b.detection = detectorSettings(obj, acfg);
+    b.fill = "line";   % the sample reads the periods filled (applyDenoise): a model fitted before that fits again
+end
+end
+
+
+function s = detectorSettings(obj, acfg)
+%detectorSettings  What decides the periods the automatic detection finds,
+%   but the steps it reads through (stepsBefore holds them) and the channels
+%   (the fingerprint's own): the detector and its filter, and the
+%   common-mode test of the recording as stored while a reference is
+%   placed before the detection (artifactRun: it is skipped otherwise).
+f = ["Method" "Threshold" "RmsWindowMs" "MergeGapMs" "MinChannels" "PadMs" ...
+    "Filter" "FilterType" "FilterCutoff" "FilterOrder"];
+if any(obj.denoiseSteps(Until="Detection") == "Reference")
+    f = [f "CommonModeUnreferenced" "CommonModeThreshold"];
+end
+s = struct();
+for k = f
+    s.(k) = acfg.(k);
+end
 end

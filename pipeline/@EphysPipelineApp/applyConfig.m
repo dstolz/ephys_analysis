@@ -71,8 +71,10 @@ obj.applyParallelSection(cfg.Parallel);
 obj.applyProbeSection(cfg.Probe);
 obj.applyReferenceSection(cfg.Reference);
 obj.applyICASection(cfg.ICA);
+obj.applyLineNoiseSection(cfg.LineNoise);
 obj.applyBehaviorSection(cfg.Behavior);
 obj.applyArtifactsSection(cfg.Artifacts);
+obj.applyDenoiseSection(cfg.Denoise);   % after the steps it orders: their Enable boxes decide what it lists
 obj.applySortingSection(cfg.Sorting);
 obj.applyConvertConfig(cfg.Signals);
 obj.applySpikesSection(cfg.Spikes);

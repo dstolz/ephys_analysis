@@ -15,9 +15,10 @@ classdef EphysTraceSource < handle
     %                  random access (every current reader), else the
     %                  streamPlan chunks holding the window, the last ones
     %                  kept in memory.
-    %                  Reference "pipeline" reads it with the dataset's ICA
-    %                  denoising and common reference (as every step reads
-    %                  it), "none" as stored (no ICA either).
+    %                  Reference "pipeline" reads it with the dataset's
+    %                  denoising steps (the line noise, ICA and the local and
+    %                  common reference, in the order in force) as every
+    %                  step reads it, "none" as stored (none of them).
     %     "bin"        the int16 .bin (EphysDataset.toBin): channel-major
     %                  samples, read with fread, microvolts = (raw - offset) /
     %                  scale from its JSON sidecar. It is what Kilosort4
@@ -31,8 +32,10 @@ classdef EphysTraceSource < handle
     %                  ("uA/mm^3"), and Geometry says where each sits.
     %     "components" the activity of each component of an ICA model
     %                  (EphysDataset.prepareICA's state), one column per
-    %                  component: the recording as stored (readWindowUV,
-    %                  Reference=false: no ICA, no reference), its fitted
+    %                  component: the recording as the model was fitted on
+    %                  it (readWindowUV, Until="ICA": the denoising steps
+    %                  placed before ICA, none of them by default but the
+    %                  line noise while it is on), its fitted
     %                  channels less the model's mean, times U.' .* g with
     %                  g = sqrt(mean(A.^2, 1)). Column k is then component
     %                  k's contribution to the fitted channels in
@@ -200,6 +203,13 @@ classdef EphysTraceSource < handle
                 if ~isempty(local)
                     k = k + "|local:" + string(jsonencode(EphysDataset.localReferenceRecord(local)));
                 end
+                [ln, order] = obj.appliedDenoise();
+                if ln ~= ""     % only then, so the keys of reads without it stay as they were
+                    k = k + "|ln:" + ln;
+                end
+                if order ~= ""  % likewise: only in another order than the default
+                    k = k + "|order:" + order;
+                end
             elseif obj.Kind == "components" && ~isempty(obj.Model)
                 % the model read with: another fit (another key, or U of another size) is another signal
                 k = k + "|" + obj.Dataset.Folder + "|model:" + obj.Model.key + "|" ...
@@ -274,6 +284,27 @@ classdef EphysTraceSource < handle
             nRemoved = numel(d.ICARemove);
         end
 
+        function [ln, order] = appliedDenoise(obj)
+            %appliedDenoise  The line noise read() removes and the order of the denoising steps, as text.
+            %   LN is "" unless the recording is read "pipeline" and its
+            %   dataset has ArtifactConfig.LineNoise on; then a hash of its
+            %   options (EphysDataset.optionsHash). ORDER is
+            %   EphysDataset.denoiseOrderKey: "" while the steps that act
+            %   are in their default order. Both "" for the other kinds.
+            %
+            %   See also appliedICA, appliedReference, EphysDataset.applyDenoise.
+            ln = "";
+            order = "";
+            if obj.Kind ~= "recording" || obj.Reference ~= "pipeline" || isempty(obj.Dataset)
+                return
+            end
+            acfg = EphysDataset.normalizeArtifactConfig(obj.Dataset.ArtifactConfig);
+            if isequal(acfg.LineNoise.Enabled, true)
+                ln = string(EphysDataset.optionsHash(rmfield(acfg.LineNoise, 'Enabled')));
+            end
+            order = EphysDataset.denoiseOrderKey(acfg);
+        end
+
         function [mode, ch, local] = appliedReference(obj)
             %appliedReference  The common reference read() subtracts: "car" | "cmr" over channels CH, or "none".
             %   The recording read "pipeline" takes the dataset's own
@@ -302,8 +333,9 @@ classdef EphysTraceSource < handle
             %stamp  What read() returns depends on, for a cache of it (EphysTraceEnvelope).
             %   The kind, the files read (name, bytes, modified time in whole
             %   seconds), the rate, rows and columns, and the reference
-            %   subtracted (appliedReference, the local one included) and the
-            %   ICA components removed (appliedICA) or the .bin's type, scale and
+            %   subtracted (appliedReference, the local one included), the
+            %   ICA components removed (appliedICA), the line noise removed
+            %   and the steps' order (appliedDenoise) or the .bin's type, scale and
             %   offset, or for the components the recording's files and the
             %   model's key. A file written again changes it.
             S = struct('kind', obj.Kind, 'signal', obj.SignalType, 'fs', obj.Fs, ...
@@ -319,6 +351,13 @@ classdef EphysTraceSource < handle
                     end
                     if ~isempty(local)         % the same: only while the local reference is on
                         S.referenceLocal = EphysDataset.localReferenceRecord(local);
+                    end
+                    [ln, order] = obj.appliedDenoise();
+                    if ln ~= ""                % the same: only while the line noise is removed
+                        S.lineNoise = ln;
+                    end
+                    if order ~= ""             % the same: only in another order than the default
+                        S.denoiseOrder = order;
                     end
                 case "bin"
                     S.files = fileStamps(obj.File);
@@ -674,7 +713,7 @@ classdef EphysTraceSource < handle
             src.RecordingChannels = NaN(1, nComp);
             src.Units = "uV";
             src.Reference = "none";                   % read as stored
-            src.Note = "each ICA component's contribution, its RMS over the channels fitted, from the recording as stored";
+            src.Note = "each ICA component's contribution, its RMS over the channels fitted, from the recording as the model was fitted on it";
             src.Model = struct('key', key(1), 'nFitted', nFit, 'channels', ch, 'mean', single(mu), ...
                 'W', single(U.' .* g));
         end
@@ -724,7 +763,8 @@ classdef EphysTraceSource < handle
 
         function X = readComponents(obj, r0, n)
             % The components' activity over rows r0 .. r0+n-1: the recording
-            % as stored (no ICA, no reference) in pieces of at most
+            % as the model was fitted on it (the steps placed before ICA; as
+            % stored when none acts) in pieces of at most
             % ReadValues samples x recording channels, each reduced to the
             % components at once.
             d = obj.Dataset;
@@ -733,7 +773,7 @@ classdef EphysTraceSource < handle
             rows = max(1, floor(obj.ReadValues / max(1, d.NumChannels)));
             for a = 0:rows:n - 1
                 k = min(rows, n - a);
-                R = d.readWindowUV(r0 + a, k, Reference=false);   % Denoise follows Reference: off
+                R = d.readWindowUV(r0 + a, k, Until="ICA");   % the steps before ICA (DenoiseOrder), as the fit sample
                 if size(R, 1) ~= k
                     error('EphysTraceSource:Short', 'Only %d of %d rows could be read from %s.', ...
                         size(R, 1), k, d.Name);

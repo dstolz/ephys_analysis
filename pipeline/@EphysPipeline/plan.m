@@ -481,8 +481,10 @@ end
 % dataset's ICA components out first: a dataset a run must not read that way
 % (with Selection "manual", components never chosen for it) stops the run
 % here, before any step. Only the rows that read through it: detection when
-% it is on, the signals when one of them takes it or they erase the periods
-% the detection found. Nothing is fitted:
+% it is on and ICA is placed before it in Denoise.Order, the signals when
+% one of them takes it or they erase the periods such a detection found.
+% Detection placed before ICA reads without it (artifactIntervalsFor), and
+% the ICA fit leaves the periods it finds out. Nothing is fitted:
 % icaProblems looks at the dataset as it stands (a hand-made choice a refit
 % voided under Selection "auto", waiting for a person, is one of its
 % problems). An ICA value out of its range is validate()'s to report, once:
@@ -495,10 +497,12 @@ catch
 end
 if c.ICA.Enabled && icaValid
     G = c.Signals;
+    detICA = c.Artifacts.Enabled ...   % the detection reads through ICA (placed before it)
+        && EphysDataset.configBefore(EphysPipeline.detectionConfig(c), "Detection").ICA.Enabled;
     reads = startsWith(T.Status, ["ready" "exists: overwrite" "exists: will re-sort"]) & ...
-        (T.Step == "sorting" | T.Step == "spikes" | (T.Step == "artifacts" & c.Artifacts.Enabled) | ...
+        (T.Step == "sorting" | T.Step == "spikes" | (T.Step == "artifacts" & detICA) | ...
         (T.Step == "signals" & (any([G.LFP & G.LFP_ICA, G.MUA & G.MUA_ICA, G.SPIKE & G.SPIKE_ICA, G.CSD & G.CSD_ICA]) | ...
-        (G.BlankArtifacts & c.Artifacts.Enabled & c.Artifacts.ApplyToSignals))));   % or erases periods detected on the denoised signal
+        (G.BlankArtifacts & detICA & c.Artifacts.ApplyToSignals))));   % or erases periods detected on the denoised signal
     for k = 1:numel(ds)
         rows = reads & Idx == obj.DatasetIdx(k);
         if ~any(rows); continue; end

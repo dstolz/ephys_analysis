@@ -308,7 +308,7 @@ else
     obj.logQuietly("Lab database: nothing noted for this run: it read no file and wrote none under a storage root mapped here");
 end
 if ~isempty(noted.unrecorded)
-    obj.logQuietly("Lab database: %d file(s) the run wrote are not recorded, being under no storage root mapped here (map one in File > Database...): in %s", ...
+    obj.logQuietly("Lab database: %d file(s) the run wrote are not recorded, being under no storage root mapped here (map one in File > Lab Database...): in %s", ...
         numel(noted.unrecorded), folderList(noted.unrecorded));
 end
 if ~isempty(noted.kept)

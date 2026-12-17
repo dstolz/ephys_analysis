@@ -8,7 +8,12 @@ function measureArtifactSelection(obj)
 %   filter the viewer read it with, referenced as every step reads it),
 %   the baselines taken over that whole window as detection takes them over
 %   its chunk. So it tells how far a stretch stands from each method's
-%   threshold before a Detect / Preview over the recording.
+%   threshold before a Detect / Preview over the recording. When Detection
+%   is not after every denoising step that is on (the Denoise order), the
+%   detection reads less than the plot shows: the window is then read again
+%   as the detection reads it (readWindowUV, Until="Detection"), filtered
+%   as the plot is, kept with the selection, and scored instead; the
+%   summary says what it read.
 %
 %   The method chosen on the left is held to its Threshold, the others to
 %   their defaults; Min channels and the RMS window are the left's too, and
@@ -63,7 +68,8 @@ end
 % --- the settings: the left's controls as they are now --------------------------
 try
     cur = EphysDataset.normalizeArtifactConfig(EphysPipelineConfig.artifactConfig( ...
-        obj.gatherArtifactsSection(), obj.gatherReferenceSection(), obj.gatherICASection()));
+        obj.gatherArtifactsSection(), obj.gatherReferenceSection(), obj.gatherICASection(), ...
+        obj.gatherLineNoiseSection(), obj.gatherDenoiseSection()));
 catch
     cur = EphysDataset.normalizeArtifactConfig(d.ArtifactConfig);
 end
@@ -78,9 +84,10 @@ if nCh == d.NumChannels
     ch = setdiff(ch, d.excludedChannels());
 end
 
-% --- common mode on the signal as recorded ---------------------------------------
+% --- the window as the detection reads it, and common mode as recorded ------------
+[X, detNote, S] = asDetected(obj, d, w, S);
 [cmX, cmNote] = unreferenced(obj, d, w, S);
-M = d.measureArtifacts(w.X, rows, Fs=w.Fs, Thresholds=thr, RmsWindowMs=cur.RmsWindowMs, ...
+M = d.measureArtifacts(X, rows, Fs=w.Fs, Thresholds=thr, RmsWindowMs=cur.RmsWindowMs, ...
     MinChannels=cur.MinChannels, Channels=ch, CommonModeX=cmX, CommonMode=cmNote == "");
 
 % --- the summary ---------------------------------------------------------------
@@ -92,8 +99,7 @@ end
 lines = [
     sprintf("%.4f to %.4f s: %s, %d samples, %d channels%s.", t(find(rows, 1)), ...
         t(find(rows, 1, 'last')) + 1 / w.Fs, durationText(M.durationSec), M.nSamples, nCh, excl)
-    sprintf("Against the %s window shown (%s), Min channels %d.", ...
-        durationText(m / w.Fs), w.view, cur.MinChannels)];
+    windowLine(m / w.Fs, w.view, detNote, cur.MinChannels)];
 flagged = [M.methods.flags];
 if any(flagged)
     lines(end+1) = "Would flag: " + strjoin([M.methods(flagged).label], ", ") + ".";
@@ -190,6 +196,63 @@ if ~d.supportsRandomAccess()
         "read the window again as recorded)";
     return
 end
+try
+    X = readAgain(d, w, Reference=false);
+catch ME
+    X = [];
+    note = "left out (" + string(ME.message) + ")";
+    return
+end
+S.cmX = X;
+obj.ArtView.sel = S;
+end
+
+
+function [X, note, S] = asDetected(obj, d, w, S)
+% The window as the automatic detection reads it: the denoising steps placed
+% before Detection in the Denoise order (readWindowUV, Until="Detection"),
+% filtered as the window was. The window itself (NOTE "") while those are
+% every step the plot takes (the default order); read again otherwise, and
+% kept with the selection (S, the selection as kept). NOTE names what the
+% detection reads, or says the window shown is scored and why.
+X = w.X;
+note = "";
+pre = d.denoiseSteps(Until="Detection");
+if isequal(pre, d.denoiseSteps())
+    return
+end
+words = ["line noise removed" "ICA" "referenced"];   % as EphysDataset.DenoiseSteps
+[~, at] = ismember(pre, EphysDataset.DenoiseSteps);
+if isempty(at)
+    note = "as the detection reads it: as recorded";
+else
+    note = "as the detection reads it: " + strjoin(words(at), ", then ");
+end
+key = string(jsonencode(struct('steps', {cellstr(pre)}, 's0', w.s0, 'm', size(w.X, 1), 'view', w.view)));
+if isfield(S, 'detX') && ~isempty(S.detX) && isfield(S, 'detKey') && S.detKey == key   % read for these steps and this window
+    X = S.detX;
+    return
+end
+if ~d.supportsRandomAccess()
+    note = "the window shown: this recording's reader cannot read it again as the detection does";
+    return
+end
+try
+    X = readAgain(d, w, Until="Detection");
+catch ME
+    X = w.X;
+    note = "the window shown: it could not be read as the detection does (" + string(ME.message) + ")";
+    return
+end
+S.detX = X;
+S.detKey = key;
+obj.ArtView.sel = S;
+end
+
+
+function X = readAgain(d, w, varargin)
+% The window W's rows read again (readWindowUV with VARARGIN), filtered as
+% the window was, with a margin for the filter's edges.
 m = size(w.X, 1);
 f = w.acfg;
 pad = 0;
@@ -201,20 +264,24 @@ b = w.s0 + m - 1 + pad;
 if isfinite(d.NumSamples)
     b = min(b, d.NumSamples - 1);
 end
-try
-    R = d.readWindowUV(a, b - a + 1, Reference=false);
-    if f.Filter && size(R, 1) > 6 * f.FilterOrder
-        R = d.filterContinuous(R, Type=f.FilterType, Cutoff=f.FilterCutoff, ...
-            Order=f.FilterOrder, Fs=w.Fs);
-    end
-    X = R(w.s0 - a + (1:m), :);
-catch ME
-    X = [];
-    note = "left out (" + string(ME.message) + ")";
-    return
+R = d.readWindowUV(a, b - a + 1, varargin{:});
+if f.Filter && size(R, 1) > 6 * f.FilterOrder
+    R = d.filterContinuous(R, Type=f.FilterType, Cutoff=f.FilterCutoff, ...
+        Order=f.FilterOrder, Fs=w.Fs);
 end
-S.cmX = X;
-obj.ArtView.sel = S;
+X = R(w.s0 - a + (1:m), :);
+end
+
+
+function s = windowLine(sec, viewText, detNote, minCh)
+% The line that says what the selection is scored against.
+if detNote == ""
+    s = sprintf("Against the %s window shown (%s), Min channels %d.", durationText(sec), viewText, minCh);
+elseif startsWith(detNote, "as the detection")
+    s = sprintf("Against the %s window %s (%s), Min channels %d.", durationText(sec), detNote, viewText, minCh);
+else
+    s = sprintf("Against %s (%s), Min channels %d.", detNote, viewText, minCh);
+end
 end
 
 

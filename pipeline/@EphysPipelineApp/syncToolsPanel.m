@@ -3,8 +3,10 @@ function syncToolsPanel(obj)
 %   The label names the datasets (toolTargets): the active one, or how many
 %   are ticked (every dataset when none is), and how many of several have
 %   sorted output when not all do. phy is on when at least one has (a
-%   params.py), the other buttons whenever there is a dataset. Called when
-%   the active dataset, the ticks, the scope or the table's rows change.
+%   params.py), Impedance when at least one has an impedance file
+%   (ImpedanceViewer.fileFor: in its folder or beside it), the other
+%   buttons whenever there is a dataset. Called when the active dataset,
+%   the ticks, the scope or the table's rows change.
 %
 %   See also EphysPipelineApp.onOpenTool.
 if isempty(obj.ToolsTargetLabel) || ~isvalid(obj.ToolsTargetLabel); return; end
@@ -42,4 +44,15 @@ obj.ToolsCopyManifestsButton.Enable = on;
 obj.ToolsAnalysisButton.Enable = on;
 obj.ToolsFolderButton.Enable = on;
 obj.ToolsPhyButton.Enable = matlab.lang.OnOffSwitchState(nPhy > 0);
+obj.ToolsImpedanceButton.Enable = matlab.lang.OnOffSwitchState(anyImpedance(obj, idx));
+end
+
+
+function tf = anyImpedance(obj, idx)
+%anyImpedance  Whether one of datasets IDX has an impedance file (hasImpedanceFile): the first found ends the look.
+tf = false;
+for i = idx
+    tf = hasImpedanceFile(obj.Project.Datasets(i));
+    if tf; return; end
+end
 end

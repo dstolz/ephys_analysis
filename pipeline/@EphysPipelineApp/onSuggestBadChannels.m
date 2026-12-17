@@ -6,8 +6,8 @@ function onSuggestBadChannels(obj)
 %   only the Probe tab's exclusions count as already out). The suggestion
 %   replaces the dataset's list, marked "suggested", and is saved in its
 %   manifest; edit the Bad field to change it. Each channel's ratio goes to
-%   the log. The channels are left out of every step while Leave out bad
-%   channels is ticked.
+%   the log. The channels are left out of every step, as if they were not
+%   recorded.
 %
 %   See also onBadChannelsEdited, refreshReferencePanel, EphysDataset.prepareBadChannels.
 
@@ -52,7 +52,7 @@ for k = 1:numel(info.ratio)
     end
 end
 obj.setStatus(sprintf("%s: %s.", d.Name, info.summary), ...
-    "Edit the Bad field to change it; tick Leave out bad channels to leave them out of every step.");
+    "Edit the Bad field to change it. Bad channels are left out of every step.");
 end
 
 

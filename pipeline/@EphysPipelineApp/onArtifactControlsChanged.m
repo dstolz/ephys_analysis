@@ -5,7 +5,8 @@ function onArtifactControlsChanged(obj)
 %   threshold while the Threshold field still holds the previous method's
 %   (9 robust SDs mean 9 uV to the microvolt methods, which default to 1500).
 %   The common-reference panel's controls (the Reference section) come here
-%   too: the panel and the viewer follow them. So do the ICA settings: an
+%   too: the panel and the viewer follow them, and so do the Line noise
+%   tab's and the Denoise order. So do the ICA settings: an
 %   ICA components window open takes the Distance taper (setTaper), so the
 %   variance it says the ticked components remove is what the reads remove.
 method = string(obj.ArtMethodDropDown.Value);

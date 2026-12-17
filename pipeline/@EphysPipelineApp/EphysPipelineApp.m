@@ -180,6 +180,7 @@ classdef EphysPipelineApp < handle
         DatasetAllMenu     matlab.ui.container.Menu   % "All datasets" submenu
         DatasetMenuItems   matlab.ui.container.Menu   % its items, one per dataset (index = dataset index)
         DatasetManifestItem matlab.ui.container.Menu  % bottom of the menu: View manifest (onViewManifest)
+        DatasetImpedanceItem matlab.ui.container.Menu % under it: View impedance... (onViewImpedance)
         DatasetTagsItem    matlab.ui.container.Menu   % under it: Tags... (onEditTags)
         DatasetVariablesItem matlab.ui.container.Menu % under it: Variables... (onEditVariables)
         RunMenu            matlab.ui.container.Menu
@@ -287,6 +288,7 @@ classdef EphysPipelineApp < handle
         TDTStatusLabel       matlab.ui.control.Label      % the stream the active block reads
         ScanButton        matlab.ui.control.Button
         RefreshMetaButton matlab.ui.control.Button
+        TickPanel         matlab.ui.container.Panel    % "Tick Datasets (k of n)": the count of ticked datasets (refreshDatasetMenu)
         SelectAllButton   matlab.ui.control.Button     % Tick Datasets: All Visible
         SelectSelectedButton matlab.ui.control.Button  % Tick Datasets: All Selected
         SelectNoneButton  matlab.ui.control.Button     % Tick Datasets: Clear all ticks
@@ -323,6 +325,7 @@ classdef EphysPipelineApp < handle
         ToolsTargetLabel    matlab.ui.control.Label      % names what the buttons open (syncToolsPanel)
         ToolsManifestButton matlab.ui.control.Button
         ToolsCopyManifestsButton matlab.ui.control.Button   % the manifests onto the clipboard as files (onCopyManifests)
+        ToolsImpedanceButton matlab.ui.control.Button   % each dataset's impedance file in an ImpedanceViewer (onViewImpedance)
         ToolsAnalysisButton matlab.ui.control.Button
         ToolsPhyButton      matlab.ui.control.Button
         ToolsFolderButton   matlab.ui.control.Button
@@ -420,7 +423,8 @@ classdef EphysPipelineApp < handle
 
         % --- Artifacts tab ---
         ArtDatasetDropDown  matlab.ui.control.DropDown
-        ArtSettingsTabs     matlab.ui.container.TabGroup         % left column: Bad channels | ICA | Reference | Detection (syncArtSettingsTabs)
+        ArtDenoiseOrderDropDown matlab.ui.control.DropDown       % Denoise.Order: the orders of the steps on (syncDenoiseOrder); UserData the whole order of the four (the detection's place too)
+        ArtSettingsTabs     matlab.ui.container.TabGroup         % left column: Bad channels | the four in Denoise order, Detection among them (syncArtSettingsTabs)
         ArtBadCheckBox      matlab.ui.control.CheckBox           % Artifacts.ExcludeBadChannels
         ArtBadField         matlab.ui.control.EditField          % active dataset's bad channels
         ArtBadSuggestButton matlab.ui.control.Button
@@ -437,6 +441,17 @@ classdef EphysPipelineApp < handle
         ArtRefLocalButton   matlab.ui.control.Button             % Local reference...: the active dataset's map (LocalReferenceDialog)
         ArtRefLocalLabel    matlab.ui.control.Label              % the active dataset's map in words, and what a run would say of it
         ArtRefLocalDialog = []                                   % the open LocalReferenceDialog ([] when none)
+        LineNoiseEnableCheckBox    matlab.ui.control.CheckBox     % LineNoise.Enabled: the mains interference removed from every read
+        LineNoiseHzField           matlab.ui.control.NumericEditField   % LineNoise.Hz: the line frequency (60, or 50)
+        LineNoiseHarmonicsField    matlab.ui.control.EditField    % LineNoise.Harmonics, as "1-3"
+        LineNoiseWindowField       matlab.ui.control.NumericEditField   % LineNoise.WindowSec
+        LineNoiseMaxDevField       matlab.ui.control.NumericEditField   % LineNoise.MaxDeviationHz
+        LineNoiseTrackingDropDown  matlab.ui.control.DropDown     % LineNoise.Tracking: window / global / fixed
+        LineNoiseSmoothField       matlab.ui.control.NumericEditField   % LineNoise.SmoothWindows (odd; Tracking "window" only)
+        LineNoisePerChannelCheckBox matlab.ui.control.CheckBox    % LineNoise.PerChannel
+        LineNoiseGateDropDown      matlab.ui.control.DropDown     % LineNoise.Gate: soft / hard / none
+        LineNoiseMinSNRField       matlab.ui.control.NumericEditField   % LineNoise.MinSNR (Gate "hard" only)
+        LineNoiseStatusLabel       matlab.ui.control.Label        % what the active dataset's reads remove, or what a run would stop on
         ICAEnableCheckBox          matlab.ui.control.CheckBox     % ICA.Enabled: ICA denoising of every read
         ICAMethodDropDown          matlab.ui.control.DropDown     % ICA.Method: picard / rica
         ICAComponentsAutoCheckBox  matlab.ui.control.CheckBox     % ICA.NumComponents NaN = automatic (the rank)
@@ -474,6 +489,8 @@ classdef EphysPipelineApp < handle
         ArtCacheCheckBox    matlab.ui.control.CheckBox
         ArtProbeOrderCheckBox matlab.ui.control.CheckBox         % plot / table in probe order (syncArtProbeControls)
         ArtDetectButton     matlab.ui.control.Button
+        ArtRerunCurrentButton matlab.ui.control.Button           % Rerun current: the denoising's kept results worked out again (onRerunDenoising)
+        ArtRerunTickedButton matlab.ui.control.Button            % Rerun ticked: the same, for every ticked dataset
         ArtSummaryLabel     matlab.ui.control.Label
         ArtChannelTable     matlab.ui.control.Table
         ArtStatusLabel      matlab.ui.control.Label
@@ -561,6 +578,9 @@ classdef EphysPipelineApp < handle
         PhyCmdField       matlab.ui.control.EditField
         SortBinDirField   matlab.ui.control.EditField      % Sorting.BinDir
         BrowseBinDirButton matlab.ui.control.Button
+        SortBinFilterCheckBox matlab.ui.control.CheckBox    % Sorting.BinFilter
+        SortBinHighpassField  matlab.ui.control.NumericEditField   % Sorting.BinHighpassHz
+        SortBinLowpassField   matlab.ui.control.NumericEditField   % Sorting.BinLowpassHz
         ExecModeDropDown  matlab.ui.control.DropDown
         DryRunCheckBox    matlab.ui.control.CheckBox
         KSOptimizeButton  matlab.ui.control.Button
@@ -969,6 +989,11 @@ classdef EphysPipelineApp < handle
         HiddenSelectedKeys (1,:) string = string.empty(1,0)   % ticked dataset keys hidden by the token filters
         DatasetsColumnOrder (1,:) string = string.empty(1,0)  % datasets-table variables in display order (a preference)
         TableSorts (1,1) struct = struct()   % each sortable table's remembered sort, a TableSort state by table id (a preference; tableSort)
+        % The shanks hidden on the Artifacts plot's and the Visualize tab's
+        % Shanks rows, by probe file name: per plot, one entry (probe, hidden)
+        % for each probe with a shank hidden (a preference; shankMemory).
+        HiddenShanks (1,1) struct = struct('Artifacts', struct('probe', {}, 'hidden', {}), ...
+            'Visualize', struct('probe', {}, 'hidden', {}))
 
         % --- config model ---
         Config EphysPipelineConfig = EphysPipelineConfig()   % working copy
@@ -1083,6 +1108,15 @@ classdef EphysPipelineApp < handle
             'layout', [], 'layoutKey', "", 'layoutProbe', "", 'mods', strings(1, 0), ...
             'edit', struct('armed', false, 'bound', "", 'x', NaN, 'pointer', 'arrow', 'interactions', []), ...
             'mark', struct('on', false, 'x0', NaN, 'interactions', [], 'kind', "mark"), 'sel', [])
+        % The automatic artifact detections of this session, by dataset
+        % folder and what decides them (EphysPipeline.detectionKey): what
+        % Detect / Preview found, a detection the tab showed from
+        % <Name>_artifacts.json, and those an ICA fit made. Every pipeline
+        % the app builds keeps its detections here (buildPipeline), so an
+        % ICA fit with Detection placed before ICA leaves out the periods
+        % found already instead of detecting again (prepareICAInDialog). A
+        % containers.Map, made on first use (artDetectionStore).
+        ArtDetections = []
         % The strip under the Artifacts tab's plot (drawArtifactOverview): an
         % EphysTraceOverview on ArtOverviewAxes, and the EphysTraceEnvelope of
         % the active dataset's recording as stored that it draws the signal
@@ -1259,6 +1293,10 @@ classdef EphysPipelineApp < handle
         applyReferenceSection(obj, R)
         I = gatherICASection(obj)
         applyICASection(obj, I)
+        L = gatherLineNoiseSection(obj)
+        applyLineNoiseSection(obj, L)
+        D = gatherDenoiseSection(obj)
+        applyDenoiseSection(obj, D)
         B = gatherBehaviorSection(obj)
         applyBehaviorSection(obj, B)
         A = gatherArtifactsSection(obj)
@@ -1406,6 +1444,7 @@ classdef EphysPipelineApp < handle
         refreshDatasetFacts(obj, idx)
         onDatasetStep(obj, dd, how)
         onViewManifest(obj, idx)
+        v = onViewImpedance(obj, idx)
         [dd, box] = datasetPicker(obj, parent, tab, opts)   % opts: Buttons
         highlightDatasetRow(obj, opts)   % opts: Scroll, ScrollRunning
 
@@ -1454,9 +1493,11 @@ classdef EphysPipelineApp < handle
         onManualArtifacts(obj)
         refreshReferencePanel(obj)
         refreshICAPanel(obj)
+        refreshLineNoisePanel(obj)
         onICAComponents(obj)
         refreshArtifactICA(obj)
         onICAFitTicked(obj)
+        onRerunDenoising(obj, which)
         onSuggestReferenceExclude(obj)
         onReferenceExcludeEdited(obj)
         onLocalReference(obj)

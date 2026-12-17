@@ -19,7 +19,12 @@ function [X, info] = removeLineNoise(X, opts)
 %        over the harmonics and channels and each term divided by its own
 %        background, is largest. A window whose peak does not stand clear of
 %        the noise is not trusted: it takes its neighbors' frequency. A
-%        running median over SmoothWindows windows steadies the track.
+%        running median over SmoothWindows windows steadies the track. A
+%        channel whose background is a million times smaller, in amplitude,
+%        than the window's largest holds only rounding (one that ICA or a
+%        reference emptied; no recorded channel is that quiet): it takes no
+%        part in the shared frequency (PerChannel false), which would
+%        otherwise depend on that rounding.
 %     3. Amplitude and phase: each channel's Hann-weighted projection onto
 %        each harmonic at that frequency (least squares, for windows of many
 %        cycles). The background is the same projection at 3-6 frequency
@@ -97,6 +102,12 @@ function [X, info] = removeLineNoise(X, opts)
 %                     or "fixed"; an untrusted window's frequency and a
 %                     partial window's background come from the nearest
 %                     good window within the piece).
+%     [~, INFO] = removeLineNoise(zeros(0, 1), Fs=..., Name=Value) runs
+%                     nothing and returns the settings' INFO alone (Fs,
+%                     LineHz ... MarginRows; no per-window fields), so a
+%                     reader can size the margins of a piece before reading
+%                     it (EphysDataset.lineNoiseMargin). The settings are
+%                     checked as for a run.
 %
 %   INFO: Fs, LineHz, Harmonics, WindowSec and HopSec (as used),
 %   BlockSamples, MaxDeviationHz, Tracking, SmoothWindows, PerChannel,
@@ -150,6 +161,21 @@ if any(opts.Exclude(:) < 1 | opts.Exclude(:) > N) || any(opts.Exclude(:, 1) > op
     error('removeLineNoise:Exclude', 'Exclude rows must be [first last] pairs within 1..%d.', N);
 end
 G = geometry(opts);
+if opts.Tracking == "global"
+    margin = Inf;
+elseif opts.Tracking == "fixed"
+    margin = 2 * G.H;
+else
+    margin = ((opts.SmoothWindows - 1) / 2 + 2) * G.H;
+end
+settings = struct('Fs', G.Fs, 'LineHz', G.f0, 'Harmonics', G.K, 'WindowSec', G.T, ...
+    'HopSec', G.H / G.Fs, 'BlockSamples', G.D, 'MaxDeviationHz', opts.MaxDeviationHz, ...
+    'Tracking', opts.Tracking, 'SmoothWindows', opts.SmoothWindows, ...
+    'PerChannel', opts.PerChannel, 'Gate', opts.Gate, 'MinSNR', opts.MinSNR, 'MarginRows', margin);
+if N == 0   % the settings alone: the margins a piece needs (see Running a recording in pieces)
+    info = settings;
+    return
+end
 
 % Windows j are centered on recording sample j*H (0-based) and span
 % [(j-1)*H, (j+1)*H): those from jmin to jmax cover X. Blocks b span
@@ -179,19 +205,13 @@ end
 [A, snr] = lineFits(Z, idx, fitted, wSum, delta, centers, G, opts);
 X = subtractLines(X, A, fitted, delta, G, r0, jmin);
 
-if opts.Tracking == "global"
-    margin = Inf;
-elseif opts.Tracking == "fixed"
-    margin = 2 * G.H;
-else
-    margin = ((opts.SmoothWindows - 1) / 2 + 2) * G.H;
-end
-info = struct('Fs', G.Fs, 'LineHz', G.f0, 'Harmonics', G.K, 'WindowSec', G.T, ...
-    'HopSec', G.H / G.Fs, 'BlockSamples', G.D, 'MaxDeviationHz', opts.MaxDeviationHz, ...
-    'Tracking', opts.Tracking, 'SmoothWindows', opts.SmoothWindows, ...
-    'PerChannel', opts.PerChannel, 'Gate', opts.Gate, 'MinSNR', opts.MinSNR, ...
-    'MarginRows', margin, 'time', centers / G.Fs, 'frequency', G.f0 + delta, ...
-    'trusted', trusted, 'fitted', fitted, 'amplitude', abs(A), 'snr', snr);
+info = settings;
+info.time = centers / G.Fs;
+info.frequency = G.f0 + delta;
+info.trusted = trusted;
+info.fitted = fitted;
+info.amplitude = abs(A);
+info.snr = snr;
 end
 
 
@@ -204,6 +224,15 @@ end
 function c = MIN_COVER
 %MIN_COVER  The share of a window's taper that must hold data for it to be fitted.
 c = 0.4;
+end
+
+
+function r = EMPTY
+%EMPTY  The background power, as a share of the window's largest, below
+%   which a channel holds only rounding: 1e-12, a millionth in amplitude
+%   (a recorded channel's noise is at least the ADC's step, about 0.2 uV,
+%   and no channel's is 0.2 V: an amplifier's range is a few mV).
+r = 1e-12;
 end
 
 
@@ -346,6 +375,10 @@ for w1 = 1:per:nWin
     for k = 1:G.nK
         m = max(mu{k}, least);
         use = ok & m > 0;
+        if ~perChannel   % a channel of rounding takes no part in the shared frequency
+            loud = max(reshape(m, nw, nCh), [], 2);   % [nw x 1]: each window's largest background
+            use = use & m >= EMPTY * reshape(repmat(loud, 1, nCh), 1, []);
+        end
         J(:, use) = J(:, use) + P{k}(:, use) ./ m(use);
         n = n + use;
     end

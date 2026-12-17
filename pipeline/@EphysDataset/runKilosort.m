@@ -1,7 +1,8 @@
 function result = runKilosort(obj, opts)
 %runKilosort  Run Kilosort4 on the recording via system().
 %   RESULT = ds.runKilosort() writes the recording to ds.BinFile (toBin,
-%   blanking the artifact intervals), writes a settings.json and a run_ks4.py
+%   blanking the artifact intervals, band-pass filtered at ds.BinHighpassHz
+%   to ds.BinLowpassHz while ds.BinFilter is on, as it is by default: writeSortBin), writes a settings.json and a run_ks4.py
 %   into the results dir, then launches Kilosort4 by calling a configurable
 %   python/conda executable through SYSTEM (not MATLAB's pyenv).
 %   ds.ProbeFile must point to an existing Kilosort4 probe .json that
@@ -20,9 +21,8 @@ function result = runKilosort(obj, opts)
 %     CondaEnv       conda env name; when set, uses `conda run -n <env> ...`
 %     ProbeFile      KS4 probe .json (default ds.ProbeFile)
 %     ExcludeChannels (1,:) double  1-based channels to drop from sorting
-%                    (default ds.excludedChannels(): ExcludeChannels and, while
-%                    ArtifactConfig.ExcludeBadChannels is on, BadChannels,
-%                    settled first by prepareBadChannels). Excluded channels stay in the
+%                    (default ds.excludedChannels(): ExcludeChannels and
+%                    BadChannels, settled first by prepareBadChannels). Excluded channels stay in the
 %                    .bin (n_chan_bin is unchanged) but are removed from the
 %                    probe's chanMap/xc/yc/kcoords via a derived probe written to
 %                    the run folder (result.runDir); the original probe .json

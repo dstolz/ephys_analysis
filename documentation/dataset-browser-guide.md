@@ -205,7 +205,7 @@ The grayed line in the menu shows how much memory the loaded data take now.
 If your lab uses its database, the app can record there what it does. It is
 optional, and the app works the same without it.
 
-- **Set it up once:** **File → Database...**. Tick the box, type the server
+- **Set it up once:** **File → Lab Database...**. Tick the box, type the server
   and your login, click **Set password...**, then **Test connection**.
 - **Its state**, in the Database window, is **connected**, **offline**
   (the server did not answer; keep working) or **attention** (something on

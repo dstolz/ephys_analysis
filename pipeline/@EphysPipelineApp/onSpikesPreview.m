@@ -43,7 +43,7 @@ try
     % read back, none with ICA off).
     prepareICAInDialog(d, @() uiprogressdlg(obj.Fig, "Title", "Spikes preview: ICA model", ...
         "Indeterminate", "on", "Cancelable", "on", "Message", "Fitting the ICA components of " + d.Name + ...
-        " for the preview: no model is kept for the settings and channels in force."));
+        " for the preview: no model is kept for the settings and channels in force."), Pipeline=@() obj.buildPipeline());
     if d.icaOn()
         obj.refreshICAPanel();   % the model, and a choice it voided or suggested
     end

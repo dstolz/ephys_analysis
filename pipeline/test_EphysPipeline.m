@@ -19,7 +19,9 @@ function test_EphysPipeline()
 %   options, the components and the ticks (not with Selection, LineHz, the
 %   suggestion rules, Device, MaxIterations, KeepUnconverged or a Tolerance
 %   that is the method's own); the "error: ICA" plan rows of a dataset never
-%   reviewed under Selection "manual" (none under "auto"), checkRun and
+%   reviewed under Selection "manual" (none under "auto"; none on the
+%   artifacts row, or on signals that only erase the detected periods,
+%   while the detection is placed before ICA), checkRun and
 %   prepareICAFor refusing it, the dry run's text.
 %   The CSD: while Signals.CSD is off every hash is that of a config without
 %   any CSD field (no output turns stale); on, the signals hash changes with
@@ -340,11 +342,26 @@ cfgOnA.Artifacts.Enabled = false;
 pC.Config = cfgOnA;
 TA0 = pC.plan(Steps="artifacts");
 check(TA.Status == "error: ICA" && TA0.Status == "ready", 'the artifacts row stops on it only while automatic detection is on');
+cfgOnA.Artifacts.Enabled = true;
+cfgOnA.Denoise.Order = ["Detection" "LineNoise" "ICA" "Reference"];
+pC.Config = cfgOnA;
+TAd = pC.plan(Steps="artifacts");
+check(TAd.Status == "ready" && ~isempty(d1.icaProblems()), ...
+    'Detection placed before ICA: the artifacts row goes on (it reads without ICA), the components still not chosen');
 cfgOnS = cfgOn; cfgOnS.Signals.LFP_ICA = false; cfgOnS.Signals.BlankArtifacts = false;
 pC.Config = cfgOnS;
 TS = pC.plan(Steps=icaSteps);
 check(TS.Status(TS.Step == "signals") == "ready" && all(TS.Status(TS.Step ~= "signals") == "error: ICA"), ...
     'no derived signal takes it: the signals row goes on');
+cfgOnS.Signals.BlankArtifacts = true; cfgOnS.Artifacts.Enabled = true; cfgOnS.Artifacts.ApplyToSignals = true;
+pC.Config = cfgOnS;
+TSb = pC.plan(Steps="signals");
+cfgOnS.Denoise.Order = ["Detection" "LineNoise" "ICA" "Reference"];
+pC.Config = cfgOnS;
+TSd = pC.plan(Steps="signals");
+check(TSb.Status == "error: ICA" && TSd.Status == "ready", ...
+    ['no derived signal takes it but they erase the detected periods: the signals row stops while the detection ' ...
+     'reads through ICA, and goes on with Detection placed before ICA']);
 cfgAuto = cfgOn; cfgAuto.ICA.Selection = "auto";
 pC.Config = cfgAuto;
 TC = pC.plan(Steps=icaSteps);
@@ -669,6 +686,31 @@ pipe.artifactIntervalsFor(d1);
 check(any(contains(logs, "(100%)") & contains(logs, "WARNING")), ...
     'silencing over half the recording is flagged in the log');
 d1.ManualArtifacts = manual0;
+% Always: detected and kept whatever Enabled and CacheIntervals say (the precompute after a copy).
+cfgW = cfg; cfgW.Artifacts.Enabled = false; cfgW.Artifacts.CacheIntervals = false;
+delete(cacheFile);
+pipe.Config = cfgW; pipe.reset(); logs = strings(0, 1);
+[ivW, srcW] = pipe.artifactIntervalsFor(d1, [], Always=true);
+cW = readJsonFile(cacheFile, ErrorOnFail=false);
+[okW, matchW] = EphysPipeline.cachedDetection(cfgW, d1, Preview=true);
+check(srcW == "computed" && isstruct(cW) && okW && matchW && ~d1.ArtifactConfig.Enabled ...
+    && isequal(ivW, EphysDataset.mergeIntervals([d1.ManualArtifacts; reshape(cW.intervals, [], 2)])), ...
+    ['Always: detection off and not cached, it is detected and kept as with both on; the dataset''s ' ...
+    'ArtifactConfig stays the config''s (Enabled off)']);
+[~, srcN] = pipe.artifactIntervalsFor(d1);
+check(startsWith(srcN, "manual"), 'without Always, detection off gives the manual periods only');
+% Detections: pipelines built on one store share what they detect (the app's buildPipeline).
+M = containers.Map('KeyType', 'char', 'ValueType', 'any');
+pA = EphysPipeline(cfg, Project=pipe.Project, Refresh=false, Detections=M); pA.LogFcn = [];
+pA.artifactIntervalsFor(d1);
+pB = EphysPipeline(cfg, Project=pipe.Project, Refresh=false, Detections=M); pB.LogFcn = [];
+[~, srcB] = pB.artifactIntervalsFor(d1);
+pB.reset();
+[~, srcR] = pB.artifactIntervalsFor(d1);
+check(isKey(M, EphysPipeline.detectionKey(cfg, d1)) && isKey(M, EphysPipeline.detectionKey(cfgW, d1)) ...
+    && srcB == "reused" && srcR == "cache" && M.Count == 1, ...
+    ['Detections=M: a pipeline takes what another built on M detected (detectionKey, the same with detection ' ...
+    'off: every detection is made with it on); reset starts a store of its own and leaves M']);
 pipe.Config = cfg;
 
 fprintf('\n== 5. sorting dry run ==\n');

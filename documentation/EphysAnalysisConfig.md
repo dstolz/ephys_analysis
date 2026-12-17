@@ -485,7 +485,7 @@ A figure's `observe.units` and a fixed layer's `units` (the source is the figure
 | `SiteSize` | 8 | probe map: the sites' marker size, points |
 | `YLim`, `XLim`, `CLim` | `[]` | fixed limits (`[]` = automatic); two ascending values, low then high. A figure does not use them: each panel has its own `options.yLim` / `cLim`, and the time panels show the epoch window. The automatic color limits are the range of the map, `[0 1]` for an auROC heat map and `[-1 1]` for a unit correlation; `CLim` also takes text whose ends name the data (`"0 max"`: [Color limits](#color-limits)) |
 | `Grid`, `Legend` | `true` | |
-| `LegendLocation` | `"auto"` | where the legend goes; it never shrinks a plot area. `"auto"`: in the figure's [legend panel](#panel-types) when it has one, else floating in the page's largest free space (`freeRect`) when the legend fits there, else inside the first panel; `"inside"`: in the first panel; `"none"`: no legend. A stacked PSTH has no legend |
+| `LegendLocation` | `"auto"` | where the legend goes; it never shrinks a plot area. `"auto"`: in the figure's [legend panel](#panel-types) when it has one, else floating in the page's largest free space (`freeRect`) when the legend fits there, else inside the first panel; `"inside"`: in the first panel; `"none"`: no legend. A stacked PSTH has no legend. An older file's `"north"`, `"south"`, `"east"` or `"west"` is read as `"auto"` |
 | `LegendOrientation` | `"auto"` | the legend inside a panel or floating: `"vertical"` or `"horizontal"` entries (`"auto"`: vertical). A legend panel has its own `options.orientation` |
 | `LegendBox` | `false` | the legend's outline and background |
 | `MaxTiles` | 16 | not used by a figure (it draws one observation per page); a version 1 plot's value is reset to the default when it is migrated |
@@ -3883,6 +3883,10 @@ listed as before (`Plots: dropped unknown field(s) ...`).
   the one renamed.
 - **A plot** becomes the figure that draws what it drew, through the converter below: its
   alignment, unit filter, bins, baseline, auROC settings and look.
+- **Raster marks saved before 2026-10-13** (`rasterEvents` as one struct for every mark:
+  `lines`, `sequences`, `edge`, `scope`, one look) become a mark per line and per sequence,
+  each with the look. `scope` `"window"` becomes `"recording"`; `"trial"` stays. Marks with no
+  line and no sequence give none.
 - **A session plot** becomes a session figure of its own id: the panels of its base plot
   (converted as a plot is, with the session plot's `layout` when it has one), `enabled`
   and `title` (when not empty) from the session plot, and its looks (`aesthetics`) after the

@@ -8,8 +8,7 @@ function [bad, info] = suggestReferenceExclude(obj, opts)
 %   high-impedance sites (typically 3-6x) above it - are returned in BAD
 %   (1-based, recording order). ExcludeChannels are already left out of the
 %   reference, so they are neither suggested nor counted in the level, and
-%   so are BadChannels while ArtifactConfig.ExcludeBadChannels is on
-%   (excludedChannels).
+%   so are BadChannels (excludedChannels).
 %
 %   The typical noise floor is the MEDIAN across the channels, not the
 %   paper's mean: a few floating channels at 25x the others would pull a mean

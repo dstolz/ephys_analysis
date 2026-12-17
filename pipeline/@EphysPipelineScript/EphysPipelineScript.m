@@ -33,7 +33,11 @@ classdef EphysPipelineScript
     %   Selection "manual", components never chosen) and settles each
     %   dataset's ICA model and components (EphysDataset.prepareICA) before
     %   the steps, as the runner does; with it off, nothing of ICA is
-    %   written but the config listing.
+    %   written but the config listing. Likewise the line noise
+    %   (artifactConfig.LineNoise, stepOptions.LineNoise) only while
+    %   LineNoise.Enabled is on, and the order of the denoising steps
+    %   (artifactConfig.DenoiseOrder, stepOptions.Denoise) only while
+    %   Denoise.Order is not the default.
     %
     %   The literal(value) helper renders strings, string lists, numbers
     %   (including Inf / NaN / []), logicals and structs so that
@@ -150,13 +154,21 @@ classdef EphysPipelineScript
             L(end+1, 1) = "";
             L(end+1, 1) = "% Shared settings pushed onto every dataset";
             ica = logical(cfg.ICA.Enabled);
-            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA);
+            acfg = EphysPipelineConfig.artifactConfig(cfg.Artifacts, cfg.Reference, cfg.ICA, cfg.LineNoise, cfg.Denoise);
             G = cfg.Signals;
             if ~ica
                 % ICA off: written as before the section existed (the
                 % dataset's own default is off, the hash drops the ticks).
                 acfg = rmfield(acfg, 'ICA');
                 G = rmfield(G, intersect(fieldnames(G), {'LFP_ICA', 'MUA_ICA', 'SPIKE_ICA', 'CSD_ICA'}));
+            end
+            lineOn = logical(cfg.LineNoise.Enabled);
+            if ~lineOn
+                acfg = rmfield(acfg, 'LineNoise');   % off: written as before the section existed (the dataset's default is off)
+            end
+            orderSet = ~isequal(cfg.Denoise.Order, EphysDataset.DefaultDenoiseOrder);   % the config holds the four steps (normalizeSection)
+            if ~orderSet
+                acfg = rmfield(acfg, 'DenoiseOrder');   % the default order: likewise
             end
             csdOn = logical(cfg.Signals.CSD);
             if ~csdOn
@@ -176,6 +188,12 @@ classdef EphysPipelineScript
             if ica
                 stepOptions.ICA = cfg.ICA;   % EphysPipeline.configHash hashes it while it is on
             end
+            if lineOn
+                stepOptions.LineNoise = cfg.LineNoise;   % likewise: the line noise every read takes
+            end
+            if orderSet
+                stepOptions.Denoise = cfg.Denoise;       % likewise: the order the reads take the steps in
+            end
             L = [L; EphysPipelineScript.structLiteral("stepOptions", stepOptions)];
             L(end+1, 1) = "provenance = ephysProvenance();";
             L(end+1, 1) = "provenanceFor = @(step, d) setfield(provenance, 'optionsHash', EphysPipeline.configHash(stepOptions, step, d));";
@@ -188,6 +206,18 @@ classdef EphysPipelineScript
             end
             if cfg.Sorting.BinDir ~= ""
                 L(end+1, 1) = "    d.BinDir = " + lit(cfg.Sorting.BinDir) + ";   % the sorting .bin goes here, apart from the other outputs";
+            end
+            if ~cfg.Sorting.BinFilter
+                L(end+1, 1) = "    d.BinFilter = false;   % the sorting .bin is written unfiltered (broadband)";
+            else
+                if cfg.Sorting.BinHighpassHz ~= 300
+                    L(end+1, 1) = "    d.BinHighpassHz = " + EphysPipelineConfig.numberText(cfg.Sorting.BinHighpassHz) + ...
+                        ";   % the sorting .bin's high-pass cut-off";
+                end
+                if cfg.Sorting.BinLowpassHz ~= 6000
+                    L(end+1, 1) = "    d.BinLowpassHz = " + EphysPipelineConfig.numberText(cfg.Sorting.BinLowpassHz) + ...
+                        ";   % the sorting .bin's low-pass cut-off (0 = none)";
+                end
             end
             L(end+1, 1) = "    d.ArtifactConfig = artifactConfig;";
             if ica && (cfg.ICA.Groups == "shank" || cfg.ICA.TaperUm > 0)

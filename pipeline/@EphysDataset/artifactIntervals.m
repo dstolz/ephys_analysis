@@ -28,7 +28,10 @@ function [iv, detected] = artifactIntervals(obj, opts)
 %   (per worker with UseParallel), so the preview and the actual run agree.
 %   Each chunk's intervals are shifted by the running sample offset so they are
 %   global (recording-relative), then stitched (MergeGapMs) and padded (PadMs)
-%   once over the whole list. The baselines of "rms" and "mad" are the
+%   once over the whole list. Each chunk is read as the detection reads it:
+%   through the denoising steps placed before "Detection" in
+%   ArtifactConfig.DenoiseOrder (readChunkUV's Until="Detection"; by default
+%   all of them, Detection being last). The baselines of "rms" and "mad" are the
 %   recording's own, and a chunk is read with context beside it for the filter
 %   and the running RMS, so the result depends on neither UseParallel nor
 %   MaxChunkSamples (artifactRun). A reference that a derived signal does not
@@ -59,8 +62,9 @@ function [iv, detected] = artifactIntervals(obj, opts)
 %     CommonModeUnreferenced logical  under a common reference, also flag
 %       the samples where the unreferenced recording's mean across the
 %       channels that take part exceeds CommonModeThreshold, and combine the
-%       two (default: ds.ArtifactConfig's, true; ignored for Reference "none"
-%       and Method "commonmode", which read the recording unreferenced
+%       two (default: ds.ArtifactConfig's, true; ignored for Reference "none",
+%       a reference placed after "Detection" in DenoiseOrder and Method
+%       "commonmode", which read the recording unreferenced
 %       already). The reference removes a broad artifact from the signals that
 %       take it, but not from the ones derived without it (deriveSignals: the
 %       LFP unless referenceSignals says otherwise).
@@ -132,12 +136,16 @@ end
 if isnan(obj.Fs) || isempty(obj.PerFile)
     obj.refreshMetadata();
 end
-% Settle the common reference's channels, the ICA model and its
-% components before any chunk is read.
+% Settle the common reference's channels (and the bad channels), and the ICA
+% model and its components while ICA is placed before the detection, before
+% any chunk is read. ICA placed after it is not read here: its fit leaves
+% these periods out (prepareICA), so it is not settled first.
 obj.prepareReference();
-requireICA(obj, "artifactIntervals");   % before a fit: what prepareICA cannot settle (never fits)
-obj.prepareICA();
-requireICA(obj, "artifactIntervals");   % after: a model fitted again may void the choice
+if any(obj.denoiseSteps(Until="Detection") == "ICA")
+    requireICA(obj, "artifactIntervals");   % before a fit: what prepareICA cannot settle (never fits)
+    obj.prepareICA();
+    requireICA(obj, "artifactIntervals");   % after: a model fitted again may void the choice
+end
 
 % Resolve detection params (per-call overrides ds.ArtifactConfig).
 method   = opts.Method;      if method == "";      method   = acfg.Method;      end
@@ -166,7 +174,7 @@ auto = res.intervals;
 detected = struct('channelCounts', res.channelCounts, 'rmsWindowMs', res.rmsWindowMs, ...
     'summary', artifactSummary(res, det, Fs, obj.ChannelNames, string({plan.name})));
 % How the detection ran, for the manifest (Processing.artifacts).
-s = EphysDataset.detectionSettings(acfg);
+s = EphysDataset.detectionSettings(EphysDataset.configBefore(acfg, "Detection"));   % as it read: the steps after it off
 s.Enabled = true;
 s.Method = method;
 s.Threshold = thr;
@@ -182,7 +190,7 @@ s.Files = opts.Files;
 s.MaxChunkSamples = opts.MaxChunkSamples;
 s.CommonModeUnreferenced = logical(cmOn);
 s.CommonModeThreshold = cmThr;
-obj.recordDetection(s, auto, obj.referenceInfo());
+obj.recordDetection(s, auto, obj.referenceInfo(Until="Detection"));   % what the detection read through
 if opts.IncludeManual
     auto = obj.adjustArtifacts(auto);   % the bounds moved by hand, before any merge
 end

@@ -2,7 +2,9 @@ function issues = validate(obj, opts)
 %validate  Check the config for problems, enabled steps only.
 %   ISSUES = cfg.validate() returns a table (Step, Field, Severity, Message)
 %   with Severity "error" (the run cannot start) or "warning". Project,
-%   Acquisition, Parallel, Probe and Reference are always checked; step
+%   Acquisition, Parallel, Probe, Reference, ICA, LineNoise (while it is
+%   on) and Denoise are always checked, their rows under step "reference"
+%   (Field "ICA.<name>", "LineNoise.<name>", "Denoise.Order"); step
 %   sections only when Enabled.
 %   Cross-step rules are checked too (e.g. a background sorting run cannot
 %   feed the sorted-unit consumers in the same run). An empty table means clean.
@@ -240,6 +242,41 @@ if I.Enabled
     end
 end
 
+% --- Line noise (always) -----------------------------------------------------------
+% Every step that reads the recording takes it when it is on (applyDenoise),
+% so its settings are checked whatever steps are on, while it is.
+LN = obj.LineNoise;
+if LN.Enabled
+    [msg, field] = EphysDataset.lineNoiseProblem(LN);
+    if msg ~= ""
+        add("reference", "LineNoise." + field, "error", "LineNoise." + msg);
+    else
+        % What removeLineNoise refuses for any rate: a window too short for
+        % the search and the background beside each harmonic (at a rate high
+        % enough for every harmonic to stay below Nyquist).
+        args = EphysDataset.lineNoiseArgs(LN);
+        try
+            removeLineNoise(zeros(0, 1), 'Fs', 1e6, args{:});
+        catch ME
+            add("reference", "LineNoise." + string(regexprep(ME.identifier, '^removeLineNoise:', '')), ...
+                "error", "LineNoise: " + string(ME.message));
+        end
+    end
+    if LN.Tracking == "global"
+        add("reference", "LineNoise.Tracking", "warning", ...
+            "LineNoise.Tracking ""global"" finds one frequency in what is read at once: the steps that read " + ...
+            "the recording in chunks find one per chunk. ""window"" follows the line the same way in every step.");
+    end
+end
+
+% --- Denoise (always) --------------------------------------------------------------
+denoiseOrder = strings(1, 0);   % the order in force (empty: refused)
+try
+    denoiseOrder = EphysDataset.checkDenoiseOrder(obj.Denoise.Order);
+catch ME
+    add("reference", "Denoise.Order", "error", "Denoise." + string(regexprep(ME.message, '^DenoiseOrder', 'Order')));
+end
+
 % --- Behavior --------------------------------------------------------------------
 B = obj.Behavior;
 if B.Enabled
@@ -346,6 +383,14 @@ for f = ["isiViolationsRatioMax" "presenceRatioMin" "amplitudeCutoffMax" "snrMin
         add("sorting", "Quality", "error", "Quality." + f + " must be NaN (not applied) or at least 0.");
     end
 end
+if S.BinFilter
+    if ~(isscalar(S.BinHighpassHz) && isfinite(S.BinHighpassHz) && S.BinHighpassHz > 0)
+        add("sorting", "BinHighpassHz", "error", "BinHighpassHz (the .bin's high-pass cut-off) must be a frequency above 0 Hz.");
+    elseif ~(isscalar(S.BinLowpassHz) && isfinite(S.BinLowpassHz) && (S.BinLowpassHz == 0 || S.BinLowpassHz > S.BinHighpassHz))
+        add("sorting", "BinLowpassHz", "error", "BinLowpassHz (the .bin's low-pass cut-off) must be 0 (none) or above " + ...
+            "the high-pass cut-off, " + S.BinHighpassHz + " Hz.");
+    end
+end
 if S.Enabled
     what = EphysDataset.sorterLabel(S.Sorter);   % "Kilosort4", "<sorter> (SpikeInterface)"
     if S.Sorter ~= "kilosort4" && ~EphysDataset.isSpikeInterfaceSorter(S.Sorter)
@@ -446,31 +491,19 @@ if G.Enabled
         add("signals", "LFP_ICA", "warning", ...
             "ICA is on but none of the derived signals (LFP, MUA, SPIKE, CSD) is ticked for it; the other reads still take it.");
     end
-    LN = G.LineNoise;
-    if LN.Enabled
-        if ~(isscalar(LN.Hz) && isfinite(LN.Hz) && LN.Hz > 0)
-            add("signals", "LineNoise.Hz", "error", "LineNoise.Hz must be a positive line frequency in Hz (60, or 50).");
-        end
-        if isempty(LN.Harmonics) || any(~(LN.Harmonics >= 1 & LN.Harmonics == round(LN.Harmonics)))
-            add("signals", "LineNoise.Harmonics", "error", "LineNoise.Harmonics must be positive whole numbers (1 = the line itself).");
-        end
-        if ~(LN.WindowSec > 0 && isfinite(LN.WindowSec))
-            add("signals", "LineNoise.WindowSec", "error", "LineNoise.WindowSec must be a positive number of seconds.");
-        end
-        if ~(LN.MaxDeviationHz >= 0 && isfinite(LN.MaxDeviationHz))
-            add("signals", "LineNoise.MaxDeviationHz", "error", "LineNoise.MaxDeviationHz must be 0 or more Hz.");
-        end
-        if ~ismember(LN.Tracking, ["window" "global" "fixed"])
-            add("signals", "LineNoise.Tracking", "error", "LineNoise.Tracking must be ""window"", ""global"" or ""fixed"".");
-        end
-        if ~(LN.SmoothWindows >= 1 && mod(LN.SmoothWindows, 2) == 1)
-            add("signals", "LineNoise.SmoothWindows", "error", "LineNoise.SmoothWindows must be an odd number of windows.");
-        end
-        if ~ismember(LN.Gate, ["soft" "hard" "none"])
-            add("signals", "LineNoise.Gate", "error", "LineNoise.Gate must be ""soft"", ""hard"" or ""none"".");
-        end
-        if isnan(LN.MinSNR)
-            add("signals", "LineNoise.MinSNR", "error", "LineNoise.MinSNR must be a number of dB.");
+    % The reference before ICA: the model is fitted on referenced data, so a
+    % signal ticked for ICA takes the reference too (deriveSignals).
+    refOn = obj.Reference.Mode ~= "none" || isequal(obj.Reference.Local, true);
+    if obj.ICA.Enabled && refOn && ~isempty(denoiseOrder) ...
+            && find(denoiseOrder == "Reference") < find(denoiseOrder == "ICA")
+        ampT = ["LFP" "MUA" "SPIKE" "CSD"];
+        also = ampT(derived & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA G.CSD_ICA] ...
+            & ~[G.LFP_Reference G.MUA_Reference G.SPIKE_Reference G.CSD_Reference]);
+        if ~isempty(also)
+            add("signals", also(1) + "_Reference", "warning", ...
+                "The reference comes before ICA (Denoise order), so " + join(also, ", ") + ...
+                " also take the reference, though not ticked for it: the ICA model is fitted on the " + ...
+                "referenced recording.");
         end
     end
 end

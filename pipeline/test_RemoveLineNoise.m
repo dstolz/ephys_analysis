@@ -17,7 +17,8 @@ function test_RemoveLineNoise()
 %     6. pieces run with INFO.MarginRows and FirstRow equal one run
 %        (Tracking "window" and "fixed", PerChannel, a piece starting
 %        mid-block)
-%     7. PerChannel: each channel's own frequency
+%     7. PerChannel: each channel's own frequency; without it, a channel
+%        of rounding takes no part in the shared one
 %     8. output class and shape, INFO's sizes and times, input checks
 %     9. an informational timing (minutes per 64-channel hour at 30 kHz)
 %   Needs no toolbox and no data files.
@@ -193,6 +194,21 @@ attD = dB(ld, Yd - sd);
 check(all(attD >= 50) && min(attS) < 30, sprintf( ...
     'a different line per channel: %s dB with PerChannel, as low as %.1f without', sprintf('%.1f ', attD), min(attS)));
 check(all(abs(median(id.frequency) - fc) < 1e-3), 'and its frequencies are theirs');
+% A channel of rounding (what ICA or a reference left of one it emptied)
+% takes no part in the shared frequency: with any rounding in it, the other
+% channels are as without it, to rounding (one more column regroups the
+% products). Were it to vote, the frequency would move by about 2e-5 Hz
+% and the others by about 2e-3.
+[Y0, i0] = removeLineNoise(X, Fs=Fs);
+dF = 0; dY = 0; same = true;
+for e = [1e-16 1e-9]
+    [Ye, ie] = removeLineNoise([X, e * X(:, 1) .* randn(size(X, 1), 1)], Fs=Fs);
+    dF = max(dF, max(abs(ie.frequency - i0.frequency)));
+    dY = max(dY, max(abs(Ye(:, 1:nCh) - Y0), [], 'all'));
+    same = same && isequal(ie.trusted, i0.trusted);
+end
+check(dF < 1e-9 && dY < 1e-8 && same, sprintf( ...
+    'a channel of rounding takes no part in the shared frequency: the others move by %.2g (frequency %.2g Hz)', dY, dF));
 
 fprintf('\n== 8. class, INFO, checks ==\n');
 [Ys1, is1] = removeLineNoise(single(X(1:20 * Fs, :)), Fs=Fs);

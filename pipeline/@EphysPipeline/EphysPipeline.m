@@ -938,7 +938,7 @@ classdef EphysPipeline < handle
             end
         end
 
-        function [iv, source] = artifactIntervalsFor(obj, d, report, opts)
+        function [iv, source, summary] = artifactIntervalsFor(obj, d, report, opts)
             %artifactIntervalsFor  Artifact intervals for D: the manual periods plus the automatic detection.
             %   The automatic detection alone is cached
             %   (<outputFolder>/<Name>_artifacts.json, when
@@ -976,12 +976,25 @@ classdef EphysPipeline < handle
             %   ArtifactConfig is the config's own all the same (Enabled as
             %   it is), so what D does with it after, its ICA fit above all,
             %   is what a run with this config does.
+            %
+            %   artifactIntervalsFor(D, REPORT, Refresh=true) reads the
+            %   recording again, whatever is kept (earlier in this run, or in
+            %   the cache file), and keeps what it finds in their place (the
+            %   app's Rerun denoising). The ICA model is prepareICA's to
+            %   refit, not this option's.
+            %
+            %   [IV, SOURCE, SUMMARY] = ... also gives the detection as
+            %   EphysDataset.analyzeArtifacts returns it (per channel; its
+            %   intervals the automatic ones, before the bounds moved by hand
+            %   and the manual periods) when SOURCE is "computed"; else [].
             arguments
                 obj (1,1) EphysPipeline
                 d (1,1) EphysDataset
                 report = []
                 opts.Always (1,1) logical = false
+                opts.Refresh (1,1) logical = false
             end
+            summary = [];
             if isempty(report)
                 report = @(done, total, msg) obj.progress("artifacts", d.Name, 1, 1, done, total, msg);
             end
@@ -1020,11 +1033,11 @@ classdef EphysPipeline < handle
             [key, fp] = EphysPipeline.detectionKey(obj.Config, d);
             cacheFile = obj.outputPathFor("artifacts", d);
             source = "";
-            if isKey(obj.Detections, key)
+            if ~opts.Refresh && isKey(obj.Detections, key)
                 auto = obj.Detections(key);
                 source = "reused";
                 how = "detected earlier in this run";
-            elseif keep && isfile(cacheFile)
+            elseif ~opts.Refresh && keep && isfile(cacheFile)
                 c = readJsonFile(cacheFile, ErrorOnFail=false);
                 if isstruct(c) && all(isfield(c, {'fingerprint', 'intervals'})) && string(c.fingerprint) == fp
                     auto = double(reshape(c.intervals, [], 2));
@@ -1059,6 +1072,10 @@ classdef EphysPipeline < handle
                 source = "computed";
                 how = "computed";
                 recorded = isstruct(d.Processing.artifacts);   % by artifactIntervals, when it detected
+                if isstruct(detected.summary)
+                    summary = cachedSummary(rmfield(detected.summary, ...
+                        intersect(fieldnames(detected.summary), {'intervals', 'nIntervals'})), auto);
+                end
                 if keep
                     c = struct('schema', schema, 'dataset', d.Name, ...
                         'fingerprint', fp, 'intervals', auto, 'nIntervals', size(auto, 1), ...

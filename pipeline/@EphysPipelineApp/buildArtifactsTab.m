@@ -143,11 +143,11 @@ g.Padding     = [10 10 10 10];
 changed = @(~,~) obj.onArtifactControlsChanged();
 
 % =========== left: the dataset, the denoising order, the settings' tabs, Detect / Preview, then Manual periods... ===========
-left = uigridlayout(g, [6 1]);
+left = uigridlayout(g, [7 1]);
 left.Layout.Column = 1;
 left.Padding = [0 0 0 0];
 left.RowSpacing = 6;
-left.RowHeight = {'fit', 'fit', '1x', 30, 'fit', 30};
+left.RowHeight = {'fit', 'fit', '1x', 30, 30, 'fit', 30};
 
 % the active dataset: every tab below and the manual periods act on it
 dg = uigridlayout(left, [1 2]);
@@ -201,8 +201,24 @@ obj.ArtDetectButton = uibutton(left, "Text", "Detect / Preview", "Icon", buttonI
     "table on the right, the detected artifacts in the viewer.", ...
     "ButtonPushedFcn", @(~,~) obj.onDetectArtifacts());
 obj.ArtDetectButton.Layout.Row = 4;
+
+% the denoising's kept results, worked out again (onRerunDenoising)
+rr = uigridlayout(left, [1 2]);
+rr.Layout.Row = 5;
+rr.Padding = [0 0 0 0]; rr.ColumnSpacing = 6;
+rr.ColumnWidth = {'1x', '1x'};
+rerunTip = "with the denoise order and settings shown: artifact detection (while it is on) reads the " + ...
+    "recording again and replaces what was kept, and the ICA model (while ICA is on) is fitted if its " + ...
+    "settings or the recording changed, else read back with your components. Line noise and the reference " + ...
+    "are applied on every read. No signal, sorting .bin or spike file is written.";
+obj.ArtRerunCurrentButton = uibutton(rr, "Text", "Rerun current", "Icon", buttonIcon("run"), ...
+    "Tooltip", "Rerun the denoising of the active dataset " + rerunTip, ...
+    "ButtonPushedFcn", @(~,~) obj.onRerunDenoising("current"));
+obj.ArtRerunTickedButton = uibutton(rr, "Text", "Rerun ticked", "Icon", buttonIcon("run"), ...
+    "Tooltip", "Rerun the denoising of every ticked dataset (Project tab), one after another, " + rerunTip, ...
+    "ButtonPushedFcn", @(~,~) obj.onRerunDenoising("ticked"));
 obj.ArtStatusLabel = uilabel(left, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
-obj.ArtStatusLabel.Layout.Row = 5;
+obj.ArtStatusLabel.Layout.Row = 6;
 
 % the manual periods are listed and marked from a window of their own
 % (onManualArtifacts); the button counts them (refreshManualArtifactsTable)
@@ -211,7 +227,7 @@ obj.ArtManualButton = uibutton(left, "Text", "Manual periods...", "Icon", button
     "active dataset's periods, with Mark artifacts (drag over the plot to mark one, click a purple one to " + ...
     "remove it) and Clear all. The app stays usable beside it.", ...
     "ButtonPushedFcn", @(~,~) obj.onManualArtifacts());
-obj.ArtManualButton.Layout.Row = 6;
+obj.ArtManualButton.Layout.Row = 7;
 
 % =========== middle: the artifact viewer, full height ===========
 % One detected artifact at a time with the signal around it, or a stretch of

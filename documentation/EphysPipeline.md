@@ -648,7 +648,8 @@ section, as the dataset's `ArtifactConfig` carries it) and the
 channels it is taken over, `ExcludeChannels`, the recording files and, while ICA
 removes components, the model and the components ([ICA denoising](#ica-denoising)). A cache
 with a different
-fingerprint is recomputed. The fingerprint is one function,
+fingerprint is recomputed, and `artifactIntervalsFor(d, report, Refresh=true)`
+recomputes it whatever is kept. The fingerprint is one function,
 `fp = EphysPipeline.artifactFingerprint(acfg, d)`, of the dataset
 `ArtifactConfig` a config detects with (`acfg = EphysPipeline.detectionConfig(cfg)`)
 and the dataset as it stands; it reads nothing, so `artifactIntervalsFor` first

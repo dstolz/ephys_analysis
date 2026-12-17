@@ -156,7 +156,9 @@ Three ideas make the rest easy:
    Choose a common reference on **Reference** if you want one, turn on
    [line noise](#remove-line-noise) removal if your recordings hum at 60 Hz,
    and press **Detect / Preview** to
-   see what the detector finds. Its summary and a table per channel are in a
+   see what the detector finds. **Rerun current** and **Rerun ticked**, under
+   it, do the denoising again for this recording or for every ticked one, for
+   example after you change a setting. Its summary and a table per channel are in a
    column on the right, hidden at first to give the plot room: press
    **Preview / Selection** above the plot to show or hide it. To mark extra noisy periods by hand, press
    **Manual periods...**, turn on **Mark artifacts** in the window that

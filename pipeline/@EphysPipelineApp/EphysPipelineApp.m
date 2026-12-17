@@ -489,6 +489,8 @@ classdef EphysPipelineApp < handle
         ArtCacheCheckBox    matlab.ui.control.CheckBox
         ArtProbeOrderCheckBox matlab.ui.control.CheckBox         % plot / table in probe order (syncArtProbeControls)
         ArtDetectButton     matlab.ui.control.Button
+        ArtRerunCurrentButton matlab.ui.control.Button           % Rerun current: the denoising's kept results worked out again (onRerunDenoising)
+        ArtRerunTickedButton matlab.ui.control.Button            % Rerun ticked: the same, for every ticked dataset
         ArtSummaryLabel     matlab.ui.control.Label
         ArtChannelTable     matlab.ui.control.Table
         ArtStatusLabel      matlab.ui.control.Label
@@ -1490,6 +1492,7 @@ classdef EphysPipelineApp < handle
         onICAComponents(obj)
         refreshArtifactICA(obj)
         onICAFitTicked(obj)
+        onRerunDenoising(obj, which)
         onSuggestReferenceExclude(obj)
         onReferenceExcludeEdited(obj)
         onLocalReference(obj)

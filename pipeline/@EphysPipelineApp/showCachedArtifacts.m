@@ -37,19 +37,8 @@ if ~(ok && match && isstruct(summary))
     return
 end
 keepArtDetection(obj, d, iv);   % for an ICA fit that leaves these periods out (Detection before ICA)
-obj.ArtView.summary = summary;
-obj.refreshArtChannelTable();
-obj.ArtSummaryLabel.Text = artifactSummaryText(summary, logical(obj.ArtEnableCheckBox.Value));
 [~, f, e] = fileparts(EphysPipeline.artifactsFile(d));
-obj.ArtStatusLabel.Text = sprintf("Kept detection of %s (%s%s, %d file(s)): the recording was not read again.", ...
-    d.Name, f, e, numel(summary.files));
-obj.ArtView.intervals = summary.intervals;
-obj.ArtView.previewed = true;
-obj.ArtView.settings = EphysDataset.normalizeArtifactConfig(d.ArtifactConfig);
-if obj.ArtView.settings.LocalReference   % the map it read through: another one makes the preview stale
-    obj.ArtView.settings.LocalReferenceMap = d.LocalReferenceMap;
-end
-obj.ArtViewSpinner.Value = 1;
-obj.showArtifactView("artifact");
+showDetection(obj, d, summary, sprintf("Kept detection of %s (%s%s, %d file(s)): the recording was not read again.", ...
+    d.Name, f, e, numel(summary.files)));
 tf = true;
 end

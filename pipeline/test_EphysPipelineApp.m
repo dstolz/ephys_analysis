@@ -3333,6 +3333,20 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
     end
     app.ArtView.previewed = false;
 
+    % Rerun current reads the recording again: what the store held is replaced, the new detection shown
+    M = app.ArtDetections;
+    M(keyA) = [0.002 0.004];
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onRerunDenoising("current");
+    AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(~isequal(M(keyA), [0.002 0.004]) && app.ArtView.previewed ...
+        && isequal(app.ArtView.intervals, M(keyA)) ...
+        && startsWith(string(app.StatusBar.Text), "Rerun denoising: 1 of 1"), ...
+        'Rerun current: detected again though a detection was kept, and shown on the tab');
+    app.ArtView.previewed = false;
+
     % put back
     if ~isempty(app.ICADialog) && isvalid(app.ICADialog); delete(app.ICADialog); end
     dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = ""; dA.ICAModelKey = "";

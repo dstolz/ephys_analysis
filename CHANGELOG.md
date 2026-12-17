@@ -10,6 +10,10 @@ says how to cut a release.
 
 ### Added
 
+- **Rerun current** and **Rerun ticked** on the pipeline app's Artifacts tab work out again what the denoising
+  steps keep, for the active dataset or every ticked one: artifact detection reads the recording again, and the ICA
+  model is fitted when its settings or the recording changed. `EphysPipeline.artifactIntervalsFor` takes `Refresh`
+  and gives the detection's per-channel summary as a third output.
 - **The Copy tab copies each recording's Intan impedance file** (`<SUBJ>_<yyMMdd>_<HHmmss>_impedance.csv`, which RHX
   saves beside the recording folders) into its session folder. A recording takes the file of its day nearest its
   start, before or after it: RHX saves the impedances just before a recording, under its name, or just after it. The

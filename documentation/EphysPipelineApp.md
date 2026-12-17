@@ -3134,6 +3134,11 @@ are on only while it is ([Processing](#processing)).
     is derived. The box is live only while **Enable ICA denoising** is ticked
     and its signal is computed; nothing is removed for a dataset whose
     components are not chosen. Every file records it (`info.<TYPE>.ica`).
+    With **Reference** before **ICA** in the **Denoise order**, a signal
+    ticked here takes the reference too, whether its reference box is ticked
+    or not: the ICA model is fitted on the referenced recording. The
+    signal's file records it (`info.<TYPE>.reference`), the pipeline diagram
+    draws it, and **Check** warns about it.
     When a signal takes the common reference but not ICA, while another
     signal takes ICA, the step reads the recording a second time for it,
     which takes longer; the progress names that read. Without such a pair

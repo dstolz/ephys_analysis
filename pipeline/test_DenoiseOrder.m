@@ -25,7 +25,9 @@ function test_DenoiseOrder()
 %        taken over every channel): the LFP at the recording's rate is the
 %        denoised read of the whole recording; a signal that takes neither
 %        ICA nor the reference has only the line noise removed; two
-%        signals at once are their single runs; info.denoiseOrder. In the
+%        signals at once are their single runs; info.denoiseOrder; with the
+%        reference before ICA a signal that takes ICA takes the reference
+%        too (and Reference=false keeps it while ICA is read). In the
 %        default order the line noise comes from ArtifactConfig. The
 %        removed component is all of channel 1, so after ICA that channel
 %        holds only rounding, which differs between the reads (double) and
@@ -34,7 +36,9 @@ function test_DenoiseOrder()
 %     6. the hashes: the order only while two steps that act are out of
 %        their default order; the line noise in the spikes and sorting
 %        hashes only while it is on
-%     7. the pipeline diagram draws the line noise and the order
+%     7. the pipeline diagram draws the line noise and the order; with the
+%        reference before ICA it draws the LFP ticked for ICA referenced,
+%        and validate warns about it
 %     8. where the automatic detection reads ("Detection" in the order):
 %        checkDenoiseOrder (three steps put it last), configBefore,
 %        detectsBefore, detectionOrderKey; on a recording with a pulse on
@@ -203,9 +207,23 @@ check(near(Yn.LFP, W, 5e-3) && ~(isfield(In.LFP, 'ica') && In.LFP.ica) && In.LFP
 both = {'dataTypeOut', ["LFP" "SPIKE"], 'LFP_Fs', Fs, 'SPIKE_Fs', Inf};
 [Yb, ~, ~] = dsI.deriveSignals(both{:}, icaSignals="LFP", referenceSignals="SPIKE");
 Ys = dsI.deriveSignals('dataTypeOut', "SPIKE", 'SPIKE_Fs', Inf, icaSignals=strings(1, 0), referenceSignals="SPIKE");
-Yl = dsI.deriveSignals(lfpA{:}, icaSignals="LFP", referenceSignals=strings(1, 0));
+[Yl, ~, Il] = dsI.deriveSignals(lfpA{:}, icaSignals="LFP", referenceSignals=strings(1, 0));
 check(isequal(Yb.LFP, Yl.LFP) && isequal(Yb.SPIKE, Ys.SPIKE), ...
-    'two signals in two chains (ICA then the line noise; the reference then the line noise): each is its single run');
+    'two signals in two chains (the reference, ICA, the line noise; the reference, the line noise): each is its single run');
+check(near(Yl.LFP, E, 5e-3) && Il.LFP.ica && Il.LFP.reference == "car" && ismember("LFP", Il.reference.signals), ...
+    ['the reference before ICA: a signal that takes ICA takes the reference first though referenceSignals leaves it ' ...
+     'out (the model is fitted on referenced data); info says it is referenced']);
+check(isequal(dsI.denoiseSteps(Reference=false, Denoise=true), ["Reference" "ICA" "LineNoise"]) ...
+    && isempty(dsI.denoiseSteps(Reference=false, Denoise=true, Until="ICA")) ...
+    && isequal(dsI.denoiseSteps(Until="ICA"), "Reference") ...
+    && near(dsI.readWindowUV(off, n, Reference=false, Denoise=true), E(rows(off, n), :), 1e-6), ...
+    'the reference before ICA: Reference=false keeps it while ICA is taken, and drops it when Until stops before ICA');
+setConfig(dsI, ICA=true, LineNoise=ln, Reference="car", Order=["ICA" "Reference" "LineNoise"]);
+giveModel(dsI, A, 1);
+check(isequal(dsI.denoiseSteps(Reference=false, Denoise=true), ["ICA" "LineNoise"]), ...
+    'ICA before the reference: Reference=false drops it');
+setConfig(dsI, ICA=true, LineNoise=ln, Reference="car", Order=["Reference" "ICA" "LineNoise"]);
+giveModel(dsI, A, 1);
 dsO = baseDataset(recDir, fullfile(root, 'out_plain'));
 setConfig(dsO, LineNoise=ln, Reference="car");
 [Yo, ~, Io] = dsO.deriveSignals(lfpA{:}, referenceSignals="LFP");
@@ -223,6 +241,15 @@ f0 = EphysPipelineConfig(); f0.Reference.Mode = "car";
 f1 = f0; f1.Denoise.Order = ["Reference" "ICA" "LineNoise"];
 check(h(f0, "signals") == h(f1, "signals") && h(f0, "spikes") == h(f1, "spikes") && h(f0, "sorting") == h(f1, "sorting"), ...
     'another order while one step acts (the reference): no hash changes, the outputs stay current');
+r0 = EphysPipelineConfig(); r0.Reference.Mode = "car"; r0.ICA.Enabled = true;
+r0.Signals.LFP = true; r0.Signals.LFP_ICA = true; r0.Signals.LFP_Reference = false;
+r0.Denoise.Order = ["Reference" "ICA" "LineNoise"];
+r1 = r0; r1.Signals.LFP_Reference = true;
+r2 = r0; r2.Denoise.Order = EphysDataset.DenoiseSteps;
+r3 = r2; r3.Signals.LFP_Reference = true;
+check(h(r0, "signals") == h(r1, "signals") && h(r2, "signals") ~= h(r3, "signals"), ...
+    ['the reference before ICA: a signal ticked for ICA hashes as referenced, ticked for the reference or not ' ...
+     '(the files are the same); ICA first, the reference tick counts']);
 g0 = EphysPipelineConfig(); g1 = g0; g1.LineNoise.Hz = 50;
 g2 = g0; g2.LineNoise.Enabled = true;
 check(h(g0, "spikes") == h(g1, "spikes") && h(g0, "sorting") == h(g1, "sorting") ...
@@ -249,6 +276,17 @@ dI0 = string(PipelineDiagram.detail(cI0, dsO));
 check(contains(dI, "the reference, then ICA denoised") && contains(dI0, "ICA denoised, then the reference") ...
     && contains(dI, "after the references") && contains(dI0, "after the line noise"), ...
     'the detail view says where ICA sits: after the reference when it comes first, before it by default');
+cI.Signals.Enabled = true; cI.Signals.LFP = true; cI.Signals.LFP_ICA = true; cI.Signals.LFP_Reference = false;
+cI0.Signals.Enabled = true; cI0.Signals.LFP = true; cI0.Signals.LFP_ICA = true; cI0.Signals.LFP_Reference = false;
+dIL = string(PipelineDiagram.detail(cI, dsO));
+dIL0 = string(PipelineDiagram.detail(cI0, dsO));
+vI = cI.validate(CheckPaths=false); vI0 = cI0.validate(CheckPaths=false);
+warnI = vI(vI.Severity == "warning" & vI.Field == "LFP_Reference", :);
+check(~contains(dIL, "not Signals' LFP") && contains(dIL0, "not Signals' LFP") ...
+    && height(warnI) == 1 && contains(warnI.Message, "LFP") ...
+    && ~any(vI0.Field == "LFP_Reference" & vI0.Severity == "warning"), ...
+    ['the reference before ICA: the LFP ticked for ICA takes it too, which the detail view draws and validate warns ' ...
+     'about; ICA first, neither']);
 
 fprintf('\n== 8. where the automatic detection reads ==\n');
 check(isequal(EphysDataset.DefaultDenoiseOrder, ["LineNoise" "ICA" "Reference" "Detection"]) ...

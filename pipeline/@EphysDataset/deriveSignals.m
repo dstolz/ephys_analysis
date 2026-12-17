@@ -381,7 +381,10 @@ function [Y, ev, info, csdError] = deriveSignals(obj, opts)
 %   takes, applyDenoise: ICA before the line noise, the reference before
 %   ICA, ...); the signals then take their steps in it, each only the
 %   steps it takes (the line noise all of them, ICA those of icaSignals,
-%   the reference those of referenceSignals). When the steps this run
+%   the reference those of referenceSignals). With the reference before
+%   ICA the ICA model is fitted on referenced data, so the signals of
+%   icaSignals take the reference too, before ICA, whether
+%   referenceSignals names them or not. When the steps this run
 %   takes are not in their default order, the signals that take the same
 %   steps are derived together from a read of their own, the steps taken
 %   one after another over all of its channels before the kept channels
@@ -618,6 +621,21 @@ icaActive = ~isempty(icaTypes);
 if ~icaActive
     opts = rmfield(opts, 'icaSignals');
     icaState = [];
+end
+% With the reference placed before ICA (ArtifactConfig.DenoiseOrder) the
+% model is fitted on the referenced recording (prepareICA), so its
+% components are removed only from referenced data: every signal that takes
+% ICA takes the reference before it, whether referenceSignals names it or
+% not (info.<type>.reference says so).
+if icaActive && any(obj.denoiseSteps(Until="ICA") == "Reference")
+    refTypes = ampTypes(ismember(ampTypes, [refTypes icaTypes]));
+    if ~referenced   % no signal of referenceSignals took it: set up as above
+        refMode = obj.referenceMode();
+        localOn = obj.localReferenceOn();
+        referenced = true;   % denoiseSteps: a common reference or the local one acts
+        checkKeepChannels(obj, opts.keepAmpChannels);
+        obj.prepareReference();
+    end
 end
 % The projection's unmixing rows span every fitted channel, so with ICA, as
 % with a reference, the whole recording is read and the kept channels are

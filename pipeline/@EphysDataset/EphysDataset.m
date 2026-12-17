@@ -722,7 +722,9 @@ classdef EphysDataset < handle
             %   readChunkUV(CHUNK, Reference=false) returns it as recorded.
             %   Denoise (default: the value of Reference) sets the line
             %   noise and ICA on their own: Reference=false, Denoise=true
-            %   is the denoised recording without any reference. Until
+            %   is the denoised recording without any reference (the
+            %   reference stays when it comes before ICA, as the ICA model
+            %   is fitted on referenced data). Until
             %   ("" by default, or a step of DefaultDenoiseOrder): only the
             %   steps placed before that one in the order (still as
             %   Reference and Denoise say), so readChunkUV(CHUNK,
@@ -795,7 +797,9 @@ classdef EphysDataset < handle
             %   "Reference" while ArtifactConfig.Reference is not "none" or
             %   LocalReference is on. Never "Detection", which reads and
             %   changes nothing. Options as readChunkUV's: Reference
-            %   (true) keeps "Reference", Denoise (default: Reference)
+            %   (true) keeps "Reference" (false drops it, except where it
+            %   comes before an "ICA" that is kept: the model is fitted on
+            %   referenced data), Denoise (default: Reference)
             %   keeps "LineNoise" and "ICA", Until ("" = all) keeps only the
             %   steps placed before the one it names in the order, whether
             %   that one acts or not: Until="Detection" gives the steps the
@@ -816,7 +820,13 @@ classdef EphysDataset < handle
             end
             on = [denoise && isequal(acfg.LineNoise.Enabled, true), ...
                 denoise && isequal(acfg.ICA.Enabled, true), ...
-                opts.Reference && (string(acfg.Reference) ~= "none" || isequal(acfg.LocalReference, true))];
+                string(acfg.Reference) ~= "none" || isequal(acfg.LocalReference, true)];
+            % The ICA model is fitted on the recording as the steps before
+            % ICA leave it, so a read that takes ICA takes the reference
+            % placed before it too, whatever Reference says.
+            k = find(order == "ICA", 1);
+            refBeforeIca = on(2) && ~isempty(k) && any(order(1:k-1) == "Reference");
+            on(3) = on(3) && (opts.Reference || refBeforeIca);
             act = EphysDataset.DenoiseSteps(on);
             steps = order(ismember(order, act));
         end

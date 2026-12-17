@@ -105,6 +105,8 @@ switch key
             takesICA = ica && signalsTakeICA(G);
             if ~takesICA   % the ticks decide nothing then (and a config from before them hashes as it did)
                 G = without(G, ["LFP_ICA" "MUA_ICA" "SPIKE_ICA"]);
+            else
+                G = referencedBeforeICA(G, c, ["LFP" "MUA" "SPIKE"]);
             end
             if ~isfield(G, 'LineNoise')   % where Signals.LineNoise was, so the hashes made then stay as they were
                 G.LineNoise = lineNoisePart(c);
@@ -341,6 +343,8 @@ tick = @(t) ~isfield(G, t) || logical(G.(t));
 takesICA = ica && (tick('CSD_ICA') || (auto && tick('LFP_ICA')));
 if ~takesICA
     G = without(G, ["CSD_ICA" "LFP_ICA"]);
+else
+    G = referencedBeforeICA(G, c, "CSD");
 end
 o.Signals = G;
 if (isfield(G, 'CSD_Reference') && logical(G.CSD_Reference)) || auto
@@ -413,6 +417,34 @@ if hasSection(c, 'Denoise')
     k = EphysDataset.detectionOrderKey(orderConfig(c));
     if k ~= ""
         a.Order = k;
+    end
+end
+end
+
+
+function G = referencedBeforeICA(G, c, types)
+%referencedBeforeICA  G (the Signals section as hashed) with <TYPE>_Reference
+%   on for each of TYPES computed and ticked for ICA, while the reference
+%   acts and comes before ICA in C's Denoise.Order: deriveSignals then
+%   references them before ICA, ticked for it or not (the ICA model is
+%   fitted on referenced data), so their files are those a ticked reference
+%   makes. For a caller whose signals take ICA (ICA on). Nothing for C
+%   without the Denoise section (a script's stepOptions written before it).
+if ~hasSection(c, 'Denoise')
+    return
+end
+a = orderConfig(c);
+if string(a.Reference) == "none" && ~a.LocalReference
+    return
+end
+order = EphysDataset.checkDenoiseOrder(a.DenoiseOrder);
+if find(order == "ICA") < find(order == "Reference")
+    return
+end
+tick = @(t) ~isfield(G, t) || logical(G.(t));   % a tick G lacks is on, as the defaults have it
+for t = types
+    if isfield(G, t) && logical(G.(t)) && isfield(G, t + "_Reference") && tick(t + "_ICA")
+        G.(t + "_Reference") = true;
     end
 end
 end

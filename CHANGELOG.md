@@ -93,6 +93,14 @@ says how to cut a release.
 
 ### Fixed
 
+- **With the reference before ICA, the signals that take ICA are referenced first.** In a **Denoise order** with
+  **Reference** before **ICA**, the ICA model is fitted on the referenced recording, but a signal ticked for ICA and
+  not for the reference (the LFP and the CSD, by default) had the components removed from its unreferenced data, so
+  the common signal leaked into what was removed. `deriveSignals` now takes the reference before ICA for every signal
+  of `icaSignals` (its `info.<TYPE>.reference` says so), and `readChunkUV` / `readWindowUV` with `Reference=false,
+  Denoise=true` keep the reference in that order. The pipeline diagram draws those signals referenced, and `validate`
+  warns about them (`Signals.<TYPE>_Reference`). The signals hash counts those signals as referenced, so the files
+  made in that order before this fix are stale, and are made again by a run with **Overwrite stale** on.
 - **Detection placed before ICA no longer waits on the ICA components.** With **Detection** before **ICA** in the
   **Denoise order** and the components not chosen yet (*By hand*), the pipeline app's **Detect / Preview** stopped
   with *The ICA components ... are not chosen*, the plan marked the artifacts row `error: ICA`, and the precompute

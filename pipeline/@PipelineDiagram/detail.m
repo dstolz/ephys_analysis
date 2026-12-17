@@ -455,6 +455,9 @@ end
 types = ["LFP" "MUA" "SPIKE" "CSD"];
 ticked = [G.LFP G.MUA G.SPIKE G.CSD];
 referenced = [G.LFP_Reference G.MUA_Reference G.SPIKE_Reference G.CSD_Reference];
+if cfg.ICA.Enabled && ~icaBeforeReference(cfg)   % before ICA: the signals that take ICA take it too
+    referenced = referenced | [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA G.CSD_ICA];
+end
 if n.kind ~= "op"
     return
 end
@@ -642,7 +645,10 @@ types = ["LFP" "MUA" "SPIKE" "AUX" "CSD"];
 host = types(find([G.LFP G.MUA G.SPIKE G.AUX G.CSD], 1));
 kids = @(type) downstreamUnder(host, type, downstream);
 refFirst = ~icaBeforeReference(cfg);
-stage = @(type, on) ampHead(cfg.Reference.Mode, type, on, cfg.Reference.Local, cfg.ICA.Enabled, G.(type + "_ICA"), refFirst);
+% With the reference before ICA, a signal that takes ICA takes the reference
+% too (the model is fitted on referenced data), ticked for it or not.
+stage = @(type, on) ampHead(cfg.Reference.Mode, type, on || (refFirst && cfg.ICA.Enabled && G.(type + "_ICA")), ...
+    cfg.Reference.Local, cfg.ICA.Enabled, G.(type + "_ICA"), refFirst);
 
 sel = strings(1, 0);
 if G.KeepChannels ~= ""; sel(end+1) = "keep " + G.KeepChannels; end

@@ -865,7 +865,9 @@ reads differ:
   channels read this way.
 - `Denoise` (default: the value of `Reference`) keeps or drops the line noise
   and ICA on their own: `Reference=false, Denoise=true` is the denoised
-  recording with no reference.
+  recording with no reference. When the reference comes before ICA in the
+  order, that read keeps the reference, because the ICA model is fitted on
+  referenced data.
 - `Until` (`""`, or a step's name) keeps only the steps placed before that
   step in the order, whether it acts or not. `Until="ICA"` reads the recording
   as the ICA model is fitted on and applied to, and `Until="Detection"` as
@@ -873,7 +875,9 @@ reads differ:
 - `deriveSignals` has its own read and takes the same steps in the same
   order: the line noise for every signal, ICA for the signals `icaSignals`
   names and the reference for those `referenceSignals` names
-  ([below](#derived-signals-the-intan2matlab-processing)).
+  ([below](#derived-signals-the-intan2matlab-processing)). When the
+  reference comes before ICA, the signals `icaSignals` names take the
+  reference too, even if `referenceSignals` leaves them out.
 
 **Margins.** The line noise is fitted over windows of seconds. While it is on,
 a read takes **`m = lineNoiseMargin()`** more rows of the recording on either
@@ -902,7 +906,11 @@ before the order existed.
   the share of the line that every channel carries, so the line noise fits
   what is left on each channel.
 - The reference before ICA: the model is fitted on referenced data, so
-  what every channel shares is gone before the fit.
+  what every channel shares is gone before the fit. Its components can only
+  be taken out of referenced data, so every signal that takes ICA takes the
+  reference first, including one that is not ticked for the reference (the
+  LFP, by default). Its `info.<TYPE>.reference` says so, and `validate`
+  warns about it.
 - ICA before the line noise: a component that holds the line can take it out
   first; the line noise then fits what is left.
 
@@ -3013,7 +3021,10 @@ components (`ICARemove`), the signals `icaSignals` names (default
 and `SPIKE_ICA`) take [ICA denoising](#ica-denoising) at its place in the
 [order of the denoising steps](#the-order-of-the-denoising-steps): by default
 after the line-noise removal and before the local and the common reference,
-which are then taken over the cleaned channels. The projection spans
+which are then taken over the cleaned channels. With the reference placed
+before ICA, those signals take the reference first, even if
+`referenceSignals` leaves them out, because the model is fitted on referenced
+data. The projection spans
 every fitted channel, so with it every channel is read and `keepAmpChannels`
 picks from them. The removed components' time courses (`[nSamples x r]` double)
 are held from the read until the kept columns are cleaned. A signal that takes the

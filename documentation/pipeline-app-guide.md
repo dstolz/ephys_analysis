@@ -233,7 +233,9 @@ it is grayed out. The default, *Line noise → ICA → Reference*, suits most
 recordings. The tabs below it follow the order you pick. ICA's
 components are found on the recording as the steps before ICA leave it, so
 when you move a step to before or after ICA, the components are found again
-and you pick them again.
+and you pick them again. If you put **Reference** before **ICA**, every signal
+ticked for ICA on the Signals tab is referenced too, even if its
+reference box is not ticked. The check warns you when this happens.
 
 **Detection** is in the list too, while **Enable automatic detection** is
 ticked. It says what the artifact detection looks at: the recording after the

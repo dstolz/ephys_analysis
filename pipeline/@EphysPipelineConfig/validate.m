@@ -270,8 +270,9 @@ if LN.Enabled
 end
 
 % --- Denoise (always) --------------------------------------------------------------
+denoiseOrder = strings(1, 0);   % the order in force (empty: refused)
 try
-    EphysDataset.checkDenoiseOrder(obj.Denoise.Order);
+    denoiseOrder = EphysDataset.checkDenoiseOrder(obj.Denoise.Order);
 catch ME
     add("reference", "Denoise.Order", "error", "Denoise." + string(regexprep(ME.message, '^DenoiseOrder', 'Order')));
 end
@@ -489,6 +490,21 @@ if G.Enabled
     if obj.ICA.Enabled && any(derived) && ~any(derived & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA G.CSD_ICA])
         add("signals", "LFP_ICA", "warning", ...
             "ICA is on but none of the derived signals (LFP, MUA, SPIKE, CSD) is ticked for it; the other reads still take it.");
+    end
+    % The reference before ICA: the model is fitted on referenced data, so a
+    % signal ticked for ICA takes the reference too (deriveSignals).
+    refOn = obj.Reference.Mode ~= "none" || isequal(obj.Reference.Local, true);
+    if obj.ICA.Enabled && refOn && ~isempty(denoiseOrder) ...
+            && find(denoiseOrder == "Reference") < find(denoiseOrder == "ICA")
+        ampT = ["LFP" "MUA" "SPIKE" "CSD"];
+        also = ampT(derived & [G.LFP_ICA G.MUA_ICA G.SPIKE_ICA G.CSD_ICA] ...
+            & ~[G.LFP_Reference G.MUA_Reference G.SPIKE_Reference G.CSD_Reference]);
+        if ~isempty(also)
+            add("signals", also(1) + "_Reference", "warning", ...
+                "The reference comes before ICA (Denoise order), so " + join(also, ", ") + ...
+                " also take the reference, though not ticked for it: the ICA model is fitted on the " + ...
+                "referenced recording.");
+        end
     end
 end
 

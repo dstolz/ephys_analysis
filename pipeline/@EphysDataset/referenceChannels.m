@@ -2,8 +2,8 @@ function ch = referenceChannels(obj, opts)
 %referenceChannels  The channels averaged into the common reference.
 %   CH = ds.referenceChannels() returns the 1-based amplifier channels (in
 %   recording order) the CAR / CMR is taken over: all NumChannels of them
-%   except excludedChannels (ExcludeChannels and, while ExcludeBadChannels
-%   is on, BadChannels) and ReferenceExclude (left
+%   except excludedChannels (ExcludeChannels and BadChannels) and
+%   ReferenceExclude (left
 %   out of the reference, see suggestReferenceExclude).
 %
 %   CH = ds.referenceChannels(Exclude=CH2) also leaves the recording

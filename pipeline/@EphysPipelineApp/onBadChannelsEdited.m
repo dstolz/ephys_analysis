@@ -63,5 +63,5 @@ if scope == "ticked"
 else
     msg = sprintf("%s: %d bad channel(s).", d.Name, numel(d.BadChannels));
 end
-obj.setStatus(msg, "Tick Leave out bad channels to leave them out of every step.");
+obj.setStatus(msg, "Bad channels are left out of every step, as if they were not recorded.");
 end

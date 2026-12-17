@@ -2,8 +2,8 @@ function [inputs, ch, fp, groups] = icaFingerprint(obj, c, ~)
 %icaFingerprint  What decides dataset DS's ICA model.
 %   [INPUTS, CH] = icaFingerprint(DS, C), C the ICA options
 %   (ArtifactConfig.ICA, normalized): CH the recording channels fitted
-%   (1-based, ascending: all NumChannels but excludedChannels, as they
-%   stand) and INPUTS, as JSON text, what the model depends on but the
+%   (1-based, ascending: all NumChannels but excludedChannels, the bad
+%   channels among them, as they stand) and INPUTS, as JSON text, what the model depends on but the
 %   files' modified times: the reader, the recording files, the sample
 %   count, rate and channel count, CH, and the options Method,
 %   NumComponents, FitHighpassHz, FitSegmentSec, FitSamples, Tolerance and
@@ -66,7 +66,7 @@ function [inputs, ch, fp, groups] = icaFingerprint(obj, c, ~)
 
 N = obj.NumSamples;
 nCh = obj.NumChannels;
-ch = setdiff(1:nCh, obj.excludedChannels());
+ch = setdiff(1:nCh, obj.excludedChannels());   % the bad channels among them
 ch = reshape(ch, 1, []);
 s = struct('schema', "ica-state/1", 'reader', string(obj.Reader.Kind), ...
     'files', {cellstr(obj.Files(:).')}, 'nSamples', N, 'fs', obj.Fs, 'nChannels', nCh, 'channels', ch);

@@ -482,8 +482,8 @@ The constructor errors (`EphysDataset:NoFolder`) if the folder does not exist.
 | `ReferenceExcludeSource` | `""` | where `ReferenceExclude` came from: `""` (never set: the first referenced read suggests it), `"suggested"` or `"manual"` |
 | `LocalReferenceMap` | none | the [local reference](#local-reference-a-channel-per-shank-or-probe): a struct array, one element per reference channel, `reference` (the channel subtracted) and `channels` (the channels it is subtracted from). Used while `ArtifactConfig.LocalReference` is on. Saved to and restored from the dataset manifest |
 | `LocalReferenceProbe` | `""` | the probe file `LocalReferenceMap` was drawn on; a run refuses a map drawn on another probe than the dataset's own |
-| `BadChannels` | `[]` | 1-based bad channels, left out of every step while `ArtifactConfig.ExcludeBadChannels` is on (see [Bad channels](#bad-channels)). Saved to and restored from the dataset manifest |
-| `BadChannelsSource` | `""` | where `BadChannels` came from: `""` (never set: the first read with `ExcludeBadChannels` on suggests them), `"suggested"` or `"manual"` |
+| `BadChannels` | `[]` | 1-based bad channels, left out of every step as if they had not been recorded (see [Bad channels](#bad-channels)). Saved to and restored from the dataset manifest |
+| `BadChannelsSource` | `""` | where `BadChannels` came from: `""` (never set: the first read with `ExcludeBadChannels` on finds them), `"suggested"` or `"manual"` |
 | `ICARemove` | `[]` | the [ICA components](#the-choice-of-components-per-dataset) removed from every read while `ArtifactConfig.ICA.Enabled` is on: component numbers of the model `prepareICA` fitted, sorted, none = nothing removed. Saved to and restored from the manifest's `ica` block |
 | `ICARemoveSource` | `""` | where `ICARemove` came from: `""` (never chosen), `"suggested"` or `"manual"` |
 | `ICAModelKey` | `""` | the key of the model `ICARemove` was chosen on (`""` when there is no choice); a model with another key voids the choice |
@@ -1122,18 +1122,20 @@ returns the recording as stored.
 
 #### Bad channels
 
-With `ArtifactConfig.ExcludeBadChannels` on, a dataset's `BadChannels` are
-left out of every step that works on the signals, as `ExcludeChannels` are, and
-before any of them: the common reference, artifact detection (and the
+A dataset's `BadChannels` are treated as if they had not been recorded. They
+are left out of every step that works on the signals, as `ExcludeChannels` are,
+and before any of them: the common reference, the ICA fit, artifact detection (and the
 selection measure), spike detection (whatever `Spikes.Channels` says), the
 sorter (dropped from the chanMap of Kilosort4 or a SpikeInterface sorter; they
 stay in the `.bin`, so `n_chan_bin` is unchanged), and the Signals step, which
 drops them from the kept channels (whatever `Signals.ExcludeHandling` says), so
 no export holds them. The recording is never changed.
+`ArtifactConfig.ExcludeBadChannels` does not decide this: it only lets a run
+find the bad channels of a dataset whose list was never set (below).
 
-**`[ch, bad] = excludedChannels()`**: `ExcludeChannels` and the bad channels in
-force, sorted; `bad` alone is the bad channels (none while
-`ExcludeBadChannels` is off). Every step reads its channels from here.
+**`[ch, bad] = excludedChannels()`**: `ExcludeChannels` and the bad channels,
+sorted; `bad` alone is the bad channels. Every step reads its channels from
+here.
 
 **`[tf, info] = prepareBadChannels()`** settles them: with
 `ExcludeBadChannels` on and the list never set (`BadChannelsSource ""`), it
@@ -1250,8 +1252,8 @@ chunk and window reads agree exactly.
 
 A reference channel in its own group becomes all zeros. **`ch =
 localReferenceZeroed()`** lists those channels, and `excludedChannels()`
-counts them as bad channels in force while `LocalReference` is on, whatever
-`ExcludeBadChannels` says: they stay out of the common reference, artifact
+counts them as bad channels while `LocalReference` is on: they stay out of
+the common reference, artifact
 detection, spike detection, the sorter's chanMap and the derived signals (the
 Signals step drops them). The recording is never changed.
 
@@ -1374,7 +1376,7 @@ too (`HeldDetection`, [`fillPeriods`](#where-the-automatic-detection-reads)),
 so no worker detects.
 
 - **Channels.** All channels but `excludedChannels()`: `ExcludeChannels` and the
-  [bad channels](#bad-channels) in force, which are settled first. At least two
+  [bad channels](#bad-channels), which are settled first. At least two
   must be left.
 - **Shank by shank.** `ICA.Groups` `"shank"` (`"all"`, the default, fits every
   channel together) fits each shank of the probe the dataset is laid out on on
@@ -2081,7 +2083,7 @@ the rule:
 | `DenoiseOrder` | `["LineNoise" "ICA" "Reference" "Detection"]` | the order the reads take the line noise, ICA and the reference in, and where the automatic artifact detection reads among them ([The order of the denoising steps](#the-order-of-the-denoising-steps)); the three steps alone put `"Detection"` last |
 | `ReferenceBadLow`, `ReferenceBadHigh` | `0.3`, `2` | noise-floor band, as a multiple of the median across channels, outside which `suggestReferenceExclude` leaves a channel out of the reference, and `prepareBadChannels` marks it bad |
 | `LocalReference` | `false` | subtract the dataset's `LocalReferenceMap` before `Reference` ([local reference](#local-reference-a-channel-per-shank-or-probe)) |
-| `ExcludeBadChannels` | `false` | leave the [bad channels](#bad-channels) out of every step (`excludedChannels`) |
+| `ExcludeBadChannels` | `false` | find the [bad channels](#bad-channels) of a dataset whose list was never set (`prepareBadChannels`). The bad channels a dataset has are left out of every step either way (`excludedChannels`) |
 | `ICA` | `defaultICA()` | [ICA denoising](#ica-denoising), taken out of every read at its place in `DenoiseOrder`: `Enabled` (`false`), `Method` (`"picard"`), `Groups` (`"all"`; `"shank"`: each shank of the probe fitted on its own, [The fit](#the-fit)), `NumComponents` (`NaN`: the rank), `FitHighpassHz` (1), `FitLowpassHz` (0: none; above `FitHighpassHz` when both are set, [The fit](#the-fit)), `FitSegmentSec` (2), `FitSamples` (2^20), `Tolerance` (`NaN`: the method's own convergence threshold, 1e-7 for Picard, 1e-6 for RICA), `MaxIterations` (`NaN`: the method's own iteration limit, 500 for Picard, 1000 for RICA), `KeepUnconverged` (`false`; `true` keeps a fit that did not converge, [The fit](#the-fit)), `Device` (`"cpu"`; `"gpu"`: Picard's fit [on the GPU](#on-the-gpu)), `TaperUm` (0: no taper; µm, the [distance taper](#ica-denoising)), `Selection` (`"manual"`), `LineHz` (60) and the suggestion rules `Suggest_Breadth` (0.8), `Suggest_CarCorr` (0.8), `Suggest_LineRatio` (10), `Suggest_Kurtosis` and `Suggest_ArtifactRatio` (`NaN`: off). A value out of range is an error (`EphysDataset:ICA:Bad`, `EphysDataset.validateICA`) |
 | `Enabled` | `false` | `toBin` blanks, and `artifactIntervals` includes auto detections, only when true |
 | `Method` | `"rms"` | detector method |
@@ -2672,8 +2674,8 @@ from `chanMap`, `xc`, `yc` and `kcoords`. `n_chan` is unchanged (it equals
 not modified. The derived probe is written by `writeProbeMap`, so with one
 site left its arrays are still JSON lists, as Kilosort4 needs; excluding every
 site is refused (`EphysDataset:runKilosort:AllExcluded`). By default the list
-is `excludedChannels()`: `ExcludeChannels` plus, while
-`ArtifactConfig.ExcludeBadChannels` is on, the [bad channels](#bad-channels).
+is `excludedChannels()`: `ExcludeChannels` plus the
+[bad channels](#bad-channels).
 
 #### Shank spacing
 

@@ -9,6 +9,9 @@ function [tf, info] = prepareBadChannels(obj)
 %   already out, marks them "suggested" and writes the manifest so the
 %   choice can be reviewed (Artifacts tab). TF is true when it did so, and
 %   INFO is suggestReferenceExclude's (empty otherwise).
+%   ExcludeBadChannels decides only whether they are found here: the
+%   BadChannels a dataset has, found or set by hand, are left out of every
+%   step whatever it says (excludedChannels).
 %
 %   prepareReference calls it first, so every streaming entry point
 %   (toBin, artifact detection, noise levels, spike detection) and

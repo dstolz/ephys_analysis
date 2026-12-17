@@ -18,8 +18,8 @@ function st = prepareICA(obj, opts)
 %   (icaProblems).
 %
 %   The model (icaFit) is fitted on the channels every step keeps: all but
-%   ExcludeChannels and the bad channels in force (excludedChannels; the
-%   bad channels are settled first, prepareBadChannels). The others pass
+%   ExcludeChannels and the bad channels (excludedChannels; the bad
+%   channels are settled first, prepareBadChannels). The others pass
 %   through every read unchanged. With ICA.Groups "shank" each shank of
 %   the probe the dataset is laid out on (ProbeFile, else
 %   DefaultProbeFile: probeLayout; its kcoords) is fitted on its own
@@ -249,7 +249,7 @@ pre = obj.denoiseSteps(Until="ICA");   % the steps the fit sample takes before I
 if any(pre == "Reference")
     obj.prepareReference();    % the reference's channels settled before the sample is referenced (and the bad channels)
 else
-    obj.prepareBadChannels();  % the channels fitted leave out the bad channels in force
+    obj.prepareBadChannels();  % the channels fitted leave out the bad channels (icaFingerprint)
 end
 if ~opts.Refresh && ~given
     [held, loaded] = icaStateAtHand(obj, c, opts.Cache);

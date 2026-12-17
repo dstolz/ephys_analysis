@@ -69,6 +69,14 @@ says how to cut a release.
 
 ### Changed
 
+- **A bad channel is now left out of every step, as if it had not been recorded**, whether or not the box on the
+  Artifacts tab's Bad channels tab is ticked: the common reference, the ICA fit, artifact detection, spike detection,
+  the sorter's chanMap and the Signals step, so the exports. Before, a channel on the Bad list was still read
+  everywhere while **Leave out bad channels** was off. The box is now **Find bad channels automatically**
+  (`Artifacts.ExcludeBadChannels`, the same name in configs and scripts): it only finds the bad channels of a
+  dataset whose list was never set. `EphysDataset.excludedChannels` always holds `BadChannels`. A dataset with bad
+  channels marked while the box was off fits its ICA model again (a manual choice of components is voided) and its
+  outputs read as stale, since the channels they used changed.
 - **Detection placed before a denoising step now fills the artifact periods at its place in the Denoise order.**
   Every read that passes it (ICA and its fit sample, the references, the line noise, and through them the sorting
   `.bin`, spike detection and the app's views) has each detected and manual period replaced on every channel by a
@@ -81,7 +89,9 @@ says how to cut a release.
   `EphysDataset.fillsAtDetection` says whether the reads fill. The Artifacts plot draws the periods as the
   detection reads them, and says so. ICA models fitted with Detection before ICA are fitted again (their components
   are chosen again), and outputs made with Detection placed before a step are stale. The default order, Detection
-  last, is unchanged.
+  last, is unchanged. The Diagram tab's *Every parameter* view draws the Artifacts branch at Detection's place in
+  the run of denoising boxes, with a *Fill artifact periods* box there that leads on to the steps after it, and the
+  overview's recording box lists *artifact detection: periods filled* at that place.
 - **The sorting `.bin` is written band-pass filtered, 300-6000 Hz, by default**, so phy, which reads it, shows the
   spike band the sorter sorted instead of the broadband signal. The sorter still filters as it always does. The
   pipeline app's Sorting tab has **Write the .bin filtered (for Kilosort4 and phy)** with **High-pass (Hz)** and

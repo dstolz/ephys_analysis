@@ -155,11 +155,11 @@ classdef EphysDataset < handle
         % refuses a map drawn on another probe than the dataset's own.
         LocalReferenceProbe (1,1) string = ""
 
-        % Bad channels, 1-based like ExcludeChannels: while
-        % ArtifactConfig.ExcludeBadChannels is on they are left out of
-        % every step as ExcludeChannels are (excludedChannels): the common
-        % reference, artifact detection, spike detection, the sorter's
-        % chanMap (they stay in the .bin) and the signals, so the exports.
+        % Bad channels, 1-based like ExcludeChannels: treated as if they
+        % had not been recorded, left out of every step (excludedChannels):
+        % the common reference, the ICA fit, artifact detection, spike
+        % detection, the sorter's chanMap (they stay in the .bin) and the
+        % signals, so the exports.
         % Filled by the noise-floor rule of the common reference
         % (suggestReferenceExclude, ReferenceBadLow / ReferenceBadHigh) or
         % set by hand; saved in the manifest. See BadChannelsSource,
@@ -167,7 +167,7 @@ classdef EphysDataset < handle
         BadChannels (1,:) double = double.empty(1,0)
 
         % Where BadChannels came from: "" = never set (the first read with
-        % ExcludeBadChannels on suggests them, see prepareBadChannels),
+        % ExcludeBadChannels on finds them, see prepareBadChannels),
         % "suggested" or "manual".
         BadChannelsSource (1,1) string {mustBeMember(BadChannelsSource, ["" "suggested" "manual"])} = ""
 
@@ -1546,8 +1546,9 @@ classdef EphysDataset < handle
                 'probe', obj.LocalReferenceProbe, ...
                 'groups', {EphysDataset.localReferenceRecord(obj.LocalReferenceMap)});
 
-            % Bad channels: whether they are left out (ExcludeBadChannels),
-            % which, where they came from ("" = never set), and the noise
+            % Bad channels: whether a run finds them for a dataset whose
+            % list was never set (ExcludeBadChannels), which (always left
+            % out), where they came from ("" = never set), and the noise
             % band that suggests them.
             acfg = EphysDataset.normalizeArtifactConfig(obj.ArtifactConfig);
             m.bad_channels = struct( ...
@@ -2298,7 +2299,7 @@ classdef EphysDataset < handle
                 'ReferenceBadLow',  0.3, ... % x median noise: quieter channels are left out of the reference
                 'ReferenceBadHigh', 2, ...   % x median noise: noisier channels are left out of the reference
                 'LocalReference', false, ... % subtract LocalReferenceMap (a channel per shank / probe) before Reference
-                'ExcludeBadChannels', false, ... % leave BadChannels (noise floor outside [ReferenceBadLow ReferenceBadHigh]) out of every step
+                'ExcludeBadChannels', false, ... % find BadChannels (noise floor outside [ReferenceBadLow ReferenceBadHigh]) for a dataset whose list was never set; BadChannels are left out of every step either way
                 'Enabled',      false, ...   % toBin blanks only when true
                 'Method',       "rms", ...   % running-RMS amplitude deviation
                 'Threshold',    9, ...       % robust SDs above per-channel baseline

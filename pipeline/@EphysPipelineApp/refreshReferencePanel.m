@@ -5,7 +5,7 @@ function refreshReferencePanel(obj)
 %   the Left out field are live only while a reference is chosen. The
 %   bad-channels tab too: the active dataset's bad channels and where they
 %   came from; the bounds stay live
-%   while Leave out bad channels is ticked, since they suggest those. The
+%   while Find bad channels automatically is ticked, since they find those. The
 %   local reference line: the active dataset's map in words and, while
 %   Local reference first is ticked, what a run would stop on
 %   (EphysDataset.localReferenceProblems, on the probe the steps resolve).
@@ -145,10 +145,9 @@ switch d.BadChannelsSource
     case "manual",    src = "set by hand";
     otherwise,        src = "not set yet: suggested on the first run or preview";
 end
-if on
-    txt = sprintf("%s: %s; left out of every step.", d.Name, src);
-else
-    txt = sprintf("%s: %s; not used (tick the box to leave them out).", d.Name, src);
+if d.BadChannelsSource == "" && ~on
+    src = "not set yet";   % nothing finds them while the box is off
 end
+txt = sprintf("%s: %s; left out of every step.", d.Name, src);
 obj.ArtBadStatusLabel.Text = txt;
 end

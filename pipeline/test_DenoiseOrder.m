@@ -408,6 +408,18 @@ check(contains(dD, "reads the recording as stored, before the references") && co
     'the diagrams say where the detection reads, and that the ICA fit leaves its periods out, only while it is before a step');
 check(contains(dD, "fills the periods there") && ~contains(dD0, "fills the periods there"), ...
     'the detail diagram says the detection fills its periods for the steps after it, only while it is before a step');
+% The Artifacts branch leaves the run at Detection's place: before the
+% reference box with Detection first, after it in the default order; in the
+% steps layout the Artifacts tree has no reference box, the Signals tree has.
+artAt = @(h) strfind(h, ">Artifacts <span");
+refAt = @(h) strfind(h, ">Common average reference<");
+cards = split(string(PipelineDiagram.detail(cH2, dsA, Layout="steps")), "<div class=""card"">");
+artCard = cards(contains(cards, ">Artifacts <span")); sigCard = cards(contains(cards, ">Signals <span"));
+check(artAt(dD) < refAt(dD) && artAt(dD0) > refAt(dD0) ...
+    && isscalar(artCard) && ~contains(artCard, "Common average reference") ...
+    && ~isempty(sigCard) && contains(sigCard(1), "Common average reference") ...
+    && contains(oD, "artifact detection: periods filled") && ~contains(oD0, "periods filled"), ...
+    'the diagrams draw the detection at its place in the order: Artifacts branches off before the reference');
 
 fprintf('\n== 9. the fill at Detection''s place ==\n');
 % Detection first, then the common reference: the pulse (3.00-3.05 s) is

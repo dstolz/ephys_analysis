@@ -437,7 +437,7 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
                        "probe": <probe file it was picked on, or "">,
                        "groups": [ { "reference": <channel>,              subtracted, as recorded,
                                      "channels": <compact list> }, ... ] },   from these channels; [] when none
-  "bad_channels": { "enabled": <bool>,                  Artifacts.ExcludeBadChannels
+  "bad_channels": { "enabled": <bool>,                  Artifacts.ExcludeBadChannels (found when never set)
                     "channels": <compact list or "">,   the dataset's bad channels
                     "source": "" | "suggested" | "manual",
                     "low": <x median>, "high": <x median>,   the noise band that suggests them
@@ -585,12 +585,13 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
   [`<Name>_ica.mat`](#ica-model-name_icamat)). The block is written only once
   one of the three is set, so the manifest of a dataset that never used ICA is
   as it was. A block that is not complete is not applied.
-- `bad_channels` lists the dataset's bad channels (1-based) and whether they
-  are left out (`enabled`, the config's `Artifacts.ExcludeBadChannels`).
+- `bad_channels` lists the dataset's bad channels (1-based), always left out,
+  and whether a run finds them for a dataset whose list was never set
+  (`enabled`, the config's `Artifacts.ExcludeBadChannels`).
   `source` is `"suggested"` (by the noise-floor rule with the `low` / `high`
   band, `prepareBadChannels`), `"manual"` (typed on the Artifacts tab) or `""`
   (never set). `excluded` is what every step leaves out: `exclude_channels`
-  plus, while `enabled`, the bad channels.
+  plus the bad channels.
 - `artifact_adjustments` lists the detected artifacts whose onset or offset
   was moved by hand (the GUI's Artifacts tab): the artifact as the detector
   found it, `[det0 det1)`, then the bounds used instead, `[t0 t1)`

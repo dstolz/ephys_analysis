@@ -208,6 +208,23 @@ for mcs = [round(1.7 * Fs), 4999, nS]
 end
 check(ok, 'readChunkUV over the stream plan (chunks of 1.7 s, 4999 samples, the whole), laid end to end, is the window read exactly');
 check(isequal(dsP.readWindowUV(12345, 678), Y(12345 + (1:678), :)), 'any window is the same rows of the whole read');
+dsU = EphysDataset(recDir);                % channel 3 marked bad, ExcludeBadChannels (find them automatically) off
+dsU.OutputDir = fullfile(root, 'outUnforced');
+dsU.ExcludeChannels = 7;
+dsU.BadChannels = 3;
+dsU.BadChannelsSource = "manual";
+dsU.ReferenceExclude = double.empty(1, 0);
+dsU.ReferenceExcludeSource = "manual";
+a = dsU.ArtifactConfig; a.ExcludeBadChannels = false; dsU.ArtifactConfig = a;
+setICA(dsU, struct('Enabled', true, 'Method', "rica"));
+dsU.ICARemove = R;
+dsU.ICARemoveSource = "manual";
+stU = dsU.prepareICA(Model=M);             % M is over [1 2 4 5 6 8]: a fit over channel 3 too would refuse it
+YU = dsU.readWindowUV(0, nS);
+check(isequal(dsU.excludedChannels(), [3 7]), 'a channel marked bad is left out of every step while ExcludeBadChannels is off');
+check(isequal(stU.channels, ch) && isequal(YU(:, 3), X(:, 3)) ...
+    && max(abs(YU(:, ch) - X(:, ch) * P.'), [], 'all') < 1e-9 * scale, ...
+    'a channel marked bad is left out of the ICA fit while ExcludeBadChannels is off, and passes through unchanged');
 
 fprintf('\n== 3. the order with the references ==\n');
 modes = ["car" "cmr" "car"];

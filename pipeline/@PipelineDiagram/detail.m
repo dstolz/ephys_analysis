@@ -9,8 +9,8 @@ function [html, summary] = detail(cfg, d, opts)
 %
 %   The detail view draws one tree from the raw
 %   recording. Under it, Leave out channels: the channels every step leaves
-%   out (the dataset's bad channels while Artifacts.ExcludeBadChannels is
-%   on, and its Probe-tab exclusions; EphysDataset.excludedChannels). The
+%   out (the dataset's bad channels and its Probe-tab exclusions;
+%   EphysDataset.excludedChannels). The
 %   line noise removal (the LineNoise section, when it is on), the ICA
 %   denoising (the ICA section, when it is on) and the common reference
 %   (the Reference section) come next, each drawn once, in the order every
@@ -18,9 +18,14 @@ function [html, summary] = detail(cfg, d, opts)
 %   local and the common reference): every step takes them once out of its
 %   own read of the recording (the Signals ICA leaves out, such as the LFP,
 %   say so on its box). The tree then branches into Artifacts, Signals (LFP / MUA /
-%   SPIKE / AUX / CSD / digital events) and Spikes (threshold detection), and runs
+%   SPIKE / AUX / CSD / digital events) and Spikes (threshold detection). With
+%   the automatic detection placed before a denoising step that acts
+%   (Denoise.Order, detectionPlace), the Artifacts branch leaves the run at
+%   Detection's place instead, and the boxes after it, from Fill artifact
+%   periods (the reads fill them there), lead on to every other step,
+%   Sorting included. The tree runs
 %   each through its stages, with their filter and detection parameters, to
-%   what the step writes. Sorting (the selected sorter on a .bin), Signals and Spikes
+%   what the step writes. In the default order, Sorting (the selected sorter on a .bin), Signals and Spikes
 %   hang from the artifact periods when they erase them from the recording
 %   before they read it: the .bin always, the amplifier data the LFP / MUA /
 %   SPIKE / CSD are derived from while Signals.BlankArtifacts, the trace spikes
@@ -72,31 +77,52 @@ if ~isempty(d); dsName = d.Name; end
 sorting = sortingTree(cfg, d);
 signals = signalsTree(cfg, dsName, {exportTree(cfg, dsName), analysisTree(cfg)});
 spikes = spikesTree(cfg, dsName);
-% The steps that erase the artifact periods before they read the recording
-% hang from them: Sorting always, Signals while BlankArtifacts is on, Spikes
-% while its ArtifactMode is "erase". The others hang from the reference.
-hung = {sorting};
-steps = {};
-if cfg.Signals.BlankArtifacts; hung{end+1} = signals; else; steps{end+1} = signals; end
-if cfg.Spikes.ArtifactMode == "erase"; hung{end+1} = spikes; else; steps{end+1} = spikes; end
+% With the automatic detection placed before a denoising step that acts
+% (detectionPlace), the reads fill the periods at Detection's place: the
+% Artifacts branch leaves the run of denoising boxes there, and the rest of
+% the run (POST, from a box for the fill) leads on to every other step.
+split = cfg.Artifacts.Enabled && ~isempty(detectionPlace(cfg));
+% Otherwise the steps that erase the artifact periods before they read the
+% recording hang from them: Sorting always, Signals while BlankArtifacts is
+% on, Spikes while its ArtifactMode is "erase". The others hang from the
+% reference. (Each step's own branch draws its erase either way.)
+hung = {};
+steps = {sorting};
+if ~split
+    hung = {sorting};
+    steps = {};
+end
+if cfg.Signals.BlankArtifacts && ~split; hung{end+1} = signals; else; steps{end+1} = signals; end
+if cfg.Spikes.ArtifactMode == "erase" && ~split; hung{end+1} = spikes; else; steps{end+1} = spikes; end
 artifacts = artifactsTree(cfg, hung);
 steps = [{artifacts}, steps];
 % The recording, the channels every step leaves out and, once, the line
 % noise, ICA and the reference every step's read takes, in Denoise.Order.
 L = channelsLeftOut(cfg, d);
-denoise = {};
+pre = {};
+post = {};
+if split
+    post = {node("link", "Fill artifact periods", ["the detected + manual periods, at Detection's place", ...
+        "a straight line on each channel", "for the steps after it"], "ArtDenoiseOrderDropDown,ArtManualButton")};
+end
+past = false;   % past Detection's place
 for s = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order)
     switch s
-        case "LineNoise"; denoise = [denoise, lineNoiseNodes(cfg)]; %#ok<AGROW>
-        case "ICA";       denoise = [denoise, icaNodes(cfg, d)]; %#ok<AGROW>
-        case "Reference"; denoise = [denoise, {referenceNode(cfg, d, L)}]; %#ok<AGROW>
-        % "Detection" changes no read: the Artifacts branch says where it reads.
+        case "LineNoise"; boxes = lineNoiseNodes(cfg);
+        case "ICA";       boxes = icaNodes(cfg, d);
+        case "Reference"; boxes = {referenceNode(cfg, d, L)};
+        otherwise         % Detection: no box of its own, the Artifacts branch hangs here
+            past = split;
+            continue
     end
+    if past; post = [post, boxes]; else; pre = [pre, boxes]; end %#ok<AGROW>
 end
-raw = chain([{rawNode(d), leftOutNode(L, d)}, denoise]);
+raw = chain([{rawNode(d), leftOutNode(L, d)}, pre]);
+if ~isempty(post); post = {chain(post)}; end
 if opts.HideUnused
     kept = pruneUnused(raw);
     raw = kept{1};
+    if ~isempty(post); post = pruneUnused(post{1}); end
     steps = cellfun(@pruneUnused, steps, "UniformOutput", false);
     steps = [steps{:}];
 end
@@ -114,7 +140,7 @@ zoom = PipelineDiagram.zoomFrame("detail_" + layout + ternary(lr, "_lr", ""), "a
 body = "<h1>" + esc(pageTitle) + "</h1>" + legendHTML() ...
     + ternary(opts.HideUnused, "<div class=""note"">Hiding what this config does not use: stages left off and disabled steps.</div>", "") ...
     + "<div class=""hint"">Click any box to open the setting it draws. Scroll to zoom, drag to pan.</div>" ...
-    + zoom.open + ternary(layout == "steps", stepsHTML(raw, steps), treeHTML(raw, steps)) + zoom.close ...
+    + zoom.open + ternary(layout == "steps", stepsHTML(raw, steps, post), treeHTML(raw, steps, post)) + zoom.close ...
     + "<script>" + zoom.js + newline + js() + "</script>";
 html = "<!DOCTYPE html><html><head><meta charset=""utf-8""><title>" + esc(pageTitle) + "</title><style>" ...
     + zoom.css + css() + "</style></head><body" + ternary(lr, " class=""lr""", "") + ">" + body + "</body></html>";
@@ -228,21 +254,19 @@ end
 function n = leftOutNode(L, d)
 %leftOutNode  The channels left out before any step reads the recording
 %   (EphysDataset.excludedChannels; L from channelsLeftOut): the dataset's
-%   bad channels while Leave out bad channels is ticked, out of every step,
+%   bad channels, out of every step as if not recorded,
 %   and the Probe tab's exclusions, out of the reference, artifact detection
 %   and sorting (Signals and Spikes as their channel settings say). Drawn
 %   once, above the common reference, which none of them takes part in.
 target = "ArtBadCheckBox,ArtBadField,ArtBadSuggestButton,ExcludeChannelsField";
 settled = ~isempty(d) && L.source ~= "";
 lines = strings(1, 0);
-if L.on && settled && isempty(L.bad)
-    lines(end+1) = "bad: " + L.text;
-elseif L.on
+if ~isempty(L.bad) || (L.on && ~settled)
     lines(end+1) = "bad: " + L.text + ", out of every step";
-elseif ~isempty(L.marked)
-    lines(end+1) = "bad: " + EphysDataset.formatChannelList(L.marked) + " still read (Leave out bad channels is off)";
+elseif L.text ~= ""
+    lines(end+1) = "bad: " + L.text;
 else
-    lines(end+1) = "bad channels: Leave out bad channels is off";
+    lines(end+1) = "bad channels: none";
 end
 if ~isempty(L.probe)
     lines(end+1) = "Probe tab: " + EphysDataset.formatChannelList(L.probe) + ", out of reference / artifacts / sorting";
@@ -520,7 +544,7 @@ elseif cfg.Probe.DefaultProbeFile ~= ""
 else
     probe = "per-dataset probe (none set)";
 end
-left = channelsLeftOut(cfg, d).all;   % the Probe tab's and, while left out, the bad channels
+left = channelsLeftOut(cfg, d).all;   % the Probe tab's and the bad channels
 if ~isempty(left)
     probe(end+1) = "excluding " + compactList(left);
 end
@@ -1102,21 +1126,31 @@ end
 % rendering
 % =========================================================================
 
-function h = treeHTML(raw, steps)
+function h = treeHTML(raw, steps, post)
 %treeHTML  The "tree" layout: every step hangs from one recording box
-%   (under the common reference, the last box of RAW's run).
+%   (under the last box of RAW's run). With POST (the denoising after
+%   Detection's place: {} or one run), Artifacts hangs at the end of RAW
+%   and the other steps under the end of POST, which hangs beside it.
+if ~isempty(post)
+    art = cellfun(@(s) s.key == "artifacts", steps);
+    steps = [steps(art), {hangFromEnd(post{1}, steps(~art))}];
+end
 raw = hangFromEnd(raw, steps);
 h = "<div class=""card""><div class=""tree""><ul>" + nodeHTML(raw) + "</ul></div></div>";
 end
 
 
-function h = stepsHTML(raw, steps)
+function h = stepsHTML(raw, steps, post)
 %stepsHTML  The "steps" layout: a tree per step from the recording box, then
 %   the steps hung from their outputs as downstream trees, each under a box
-%   for the file it reads.
+%   for the file it reads. With POST (as treeHTML), every step but
+%   Artifacts reads through POST too.
 top = strings(1, 0); down = strings(1, 0);
 for k = 1:numel(steps)
     [s, cut] = detach(steps{k}, steps{k}.title);
+    if ~isempty(post) && s.key ~= "artifacts"
+        s = hangFromEnd(post{1}, {s});
+    end
     r = hangFromEnd(raw, {s});
     top(end+1) = treeCard(r); %#ok<AGROW>
     for j = 1:numel(cut)

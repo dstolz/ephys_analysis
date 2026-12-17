@@ -76,13 +76,14 @@ function buildArtifactsTab(obj)
 %   subtracted from every read (removeLineNoise, through
 %   EphysDataset.applyDenoise), first in the default order.
 %
-%   Before them all, the bad channels (Artifacts.ExcludeBadChannels): with the box
-%   ticked, the active dataset's channels whose noise floor lies outside
-%   the reference's Good noise band are left out of every step - the
-%   reference, artifact detection, spike detection, the sorter's chanMap
-%   (they stay in the .bin) and the signals, so the exports
-%   (EphysDataset.excludedChannels). A run suggests them when the list was
-%   never set (EphysDataset.prepareBadChannels); Suggest
+%   Before them all, the bad channels: the active dataset's Bad list,
+%   treated as channels that were never recorded, left out of every step -
+%   the reference, the ICA fit, artifact detection, spike detection, the
+%   sorter's chanMap (they stay in the .bin) and the signals, so the
+%   exports (EphysDataset.excludedChannels). With Find bad channels
+%   automatically (Artifacts.ExcludeBadChannels) ticked, a run finds them,
+%   the channels whose noise floor lies outside the reference's Good noise
+%   band, when the list was never set (EphysDataset.prepareBadChannels); Suggest
 %   (onSuggestBadChannels) or the field (onBadChannelsEdited) set them here,
 %   and so does a right-click on a channel's lane in the viewer (laneMenu),
 %   which draws them gray (drawArtifactView), as the table grays their rows.
@@ -181,7 +182,7 @@ obj.ArtDenoiseOrderDropDown = uidropdown(og, "Items", {''}, "ItemsData", {''}, .
 obj.ArtSettingsTabs = uitabgroup(left);
 obj.ArtSettingsTabs.Layout.Row = 3;
 buildBadChannelsPanel(obj, settingsTab(obj, "Bad channels", "badchannels", ...
-    "Bad channels, left out before every step (Artifacts.ExcludeBadChannels)."), changed);
+    "Bad channels, left out of every step as if they were not recorded."), changed);
 buildLineNoisePanel(obj, settingsTab(obj, "Line noise", "linenoise", ...
     "Line noise removal, at its place in the denoise order, for every step that reads the recording (the config's LineNoise section)."), changed);
 buildICAPanel(obj, settingsTab(obj, "ICA", "ica", ...
@@ -526,7 +527,7 @@ s = join([
     "- Black, or the shank's color (the Shanks buttons): the signal a run keeps. Red: the samples a run removes (replaced)."
     "- Shading: orange, the detected (automatic) artifacts; purple, the manual periods; blue, the stretch measured."
     "- Dashed lines: the shown artifact's bounds. Dotted gray: where the detector put bounds moved by hand."
-    "- Gray lanes: bad or excluded channels; their names end in (bad), (bad, left out) or (excluded)."
+    "- Gray lanes: bad or excluded channels; their names end in (bad) or (excluded)."
     "- Light blue: the recording before ICA (ICA: ICA removed + original)."
     "- The heatmap (Heatmap, beside ICA): blue negative, white zero, red positive; the y label gives the microvolts at full color."
     "- Digital lines (Events, at the right of that row; Lines picks them), each in a color of its own: over the traces, a solid line at each onset and a dotted one at each offset; above the traces, a TTL row per line, named at the left, high while the line is on."
@@ -627,8 +628,7 @@ end
 
 function laneMenu(obj, menu)
 % The plot's right-click menu, built as it opens: mark the channel of the
-% lane under the pointer bad, or not (its Bad field, onBadChannelsEdited),
-% and Leave out bad channels.
+% lane under the pointer bad, or not (its Bad field, onBadChannelsEdited).
 delete(menu.Children);
 d = obj.currentDataset();
 k = laneChannel(obj);
@@ -643,9 +643,6 @@ else
     end
     uimenu(menu, "Text", txt, "MenuSelectedFcn", @(~,~) toggleBad(obj, k));
 end
-uimenu(menu, "Text", "Leave out bad channels", "Separator", "on", ...
-    "Checked", matlab.lang.OnOffSwitchState(obj.ArtBadCheckBox.Value), ...
-    "MenuSelectedFcn", @(~,~) toggleLeaveOut(obj));
 end
 
 
@@ -681,13 +678,6 @@ else
 end
 obj.ArtBadField.Value = EphysDataset.formatChannelList(bad);
 obj.onBadChannelsEdited();
-end
-
-
-function toggleLeaveOut(obj)
-% Leave out bad channels, flipped as its box would be.
-obj.ArtBadCheckBox.Value = ~obj.ArtBadCheckBox.Value;
-obj.onArtifactControlsChanged();
 end
 
 
@@ -974,9 +964,10 @@ end
 
 
 function buildBadChannelsPanel(obj, parent, changed)
-% The bad channels, on the tab PARENT: whether they are left out (the
-% config's Artifacts.ExcludeBadChannels) and the active dataset's list
-% (manifest). refreshReferencePanel fills the dataset part.
+% The bad channels, on the tab PARENT: the active dataset's list
+% (manifest), always left out of every step, and whether a run finds them
+% for a dataset whose list was never set (the config's
+% Artifacts.ExcludeBadChannels). refreshReferencePanel fills the dataset part.
 bg = uigridlayout(parent, [5 2]);
 bg.RowHeight   = {'fit', 'fit', 30, 30, 'fit'};
 bg.ColumnWidth = {'fit', '1x'};
@@ -984,16 +975,18 @@ bg.RowSpacing  = 6;
 bg.Scrollable  = "on";
 
 note = uilabel(bg, "WordWrap", "on", "FontColor", [0.4 0.4 0.4], "Text", ...
-    "Left out before every step: the reference, artifact detection, spike detection, the sorter and " + ...
-    "the signals. Bad means a noise floor outside the Good noise band on the Reference tab.");
+    "Bad channels are treated as if they were not recorded: left out of every step (the reference, ICA, " + ...
+    "artifact detection, spike detection, the sorter and the signals).");
 note.Layout.Row = 1; note.Layout.Column = [1 2];
 
-obj.ArtBadCheckBox = uicheckbox(bg, "Text", "Leave out bad channels", "FontWeight", "bold", "Value", false, ...
-    "Tooltip", "Leave out bad channels: the channels whose noise floor lies outside the Good noise band " + ...
-    "on the Reference tab (Reference.BadLow / BadHigh, x the median across channels; Ludwig et al. 2009) take no part in any " + ...
-    "step: the common reference, artifact detection, spike detection and the sorter (dropped from its chanMap; " + ...
-    "they stay in the .bin), and the Signals step drops them, so no export holds them. A run suggests them for a " + ...
-    "dataset whose list was never set, whatever the reference. The recording is never changed." + newline + "Script name: Artifacts.ExcludeBadChannels", ...
+obj.ArtBadCheckBox = uicheckbox(bg, "Text", "Find bad channels automatically", "FontWeight", "bold", "Value", false, ...
+    "Tooltip", "Find bad channels automatically: a run or preview marks as bad, on a dataset whose list was " + ...
+    "never set, the channels whose noise floor lies outside the Good noise band on the Reference tab " + ...
+    "(Reference.BadLow / BadHigh, x the median across channels; Ludwig et al. 2009), whatever the reference. " + ...
+    "Ticked or not, the channels on a dataset's Bad list take no part in any step: the common reference, the " + ...
+    "ICA fit, artifact detection, spike detection and the sorter (dropped from its chanMap; they stay in the " + ...
+    ".bin), and the Signals step drops them, so no export holds them. The recording is never changed." + ...
+    newline + "Script name: Artifacts.ExcludeBadChannels", ...
     "ValueChangedFcn", changed);
 obj.ArtBadCheckBox.Layout.Row = 2; obj.ArtBadCheckBox.Layout.Column = [1 2];
 
@@ -1003,8 +996,8 @@ xg.Layout.Row = 3; xg.Layout.Column = 2;
 xg.Padding = [0 0 0 0]; xg.ColumnSpacing = 6;
 xg.ColumnWidth = {'1x', 'fit'};
 obj.ArtBadField = uieditfield(xg, "text", "Value", "", "Placeholder", "none", ...
-    "Tooltip", "The active dataset's bad channels (1-based, e.g. ""3,7,12-14""), left out of every step while " + ...
-    "the box above is ticked. Saved in its manifest.", ...
+    "Tooltip", "The active dataset's bad channels (1-based, e.g. ""3,7,12-14""), left out of every step as " + ...
+    "if they were not recorded. Saved in its manifest.", ...
     "ValueChangedFcn", @(~,~) obj.onBadChannelsEdited());
 obj.ArtBadSuggestButton = uibutton(xg, "Text", "Suggest", "Icon", buttonIcon("suggest"), ...   % as the Reference tab's
     "Tooltip", "Measure each channel's noise floor on a sample of the recording, as is (no reference), and " + ...

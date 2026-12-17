@@ -166,11 +166,14 @@ for s = EphysDataset.checkDenoiseOrder(cfg.Denoise.Order)
             end
         case "Reference"
             ref(end+1) = common; %#ok<AGROW>
-        % "Detection" changes no read: the Artifacts box says where it reads.
+        case "Detection"   % said only before a step that acts: the reads fill the periods there
+            if cfg.Artifacts.Enabled && ~isempty(detectionPlace(cfg))
+                ref(end+1) = "artifact detection: periods filled"; %#ok<AGROW>
+            end
     end
 end
 L = channelsLeftOut(cfg, d);
-if L.on   % Leave out bad channels: out of every step, so said on what they all read
+if L.text ~= "" && (~isempty(L.bad) || L.on)   % the bad channels: out of every step, so said on what they all read
     ref(end+1) = "bad channels left out: " + L.text;
 end
 raw = node("rec", "rec", "src", 0, 2, "Raw recording", ...

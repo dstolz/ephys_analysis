@@ -1741,24 +1741,25 @@ the local reference's or ICA's when a run would stop. So a problem shows while
 another tab is in front. A setting opened from the [Diagram](#diagram) or
 from the Run tab's issues shows its tab.
 
-The **Bad channels** tab leaves
-the active dataset's bad channels out of every step that works on the signals:
-the common reference, artifact detection, spike detection, the sorter (dropped
-from its chanMap; they stay in the `.bin`) and the Signals step, so the exports
-([Bad channels](EphysDataset.md#bad-channels)). A bad channel is one whose
-noise floor lies outside the *Good noise* band on the **Reference** tab,
-which stays live while the box is ticked.
+The **Bad channels** tab lists the active dataset's bad channels. A bad
+channel is treated as if it had not been recorded: it is left out of every
+step that works on the signals, the common reference, the ICA fit, artifact
+detection, spike detection, the sorter (dropped from its chanMap; they stay in
+the `.bin`) and the Signals step, so the exports
+([Bad channels](EphysDataset.md#bad-channels)). **Find bad channels
+automatically** finds them for a dataset whose list was never set: the
+channels whose noise floor lies outside the *Good noise* band on the
+**Reference** tab, which stays live while the box is ticked.
 
 | Control | Maps to |
 | --- | --- |
-| **Leave out bad channels** | `Artifacts.ExcludeBadChannels` (off): leave each dataset's `BadChannels` out of every step. A run or preview suggests them for a dataset whose list was never set, whatever the reference |
+| **Find bad channels automatically** | `Artifacts.ExcludeBadChannels` (off): a run or preview marks as bad, on a dataset whose list was never set, the channels outside the *Good noise* band, whatever the reference. Ticked or not, the channels on a dataset's Bad list are left out of every step |
 | Bad, **Suggest** | the active dataset's `BadChannels` (written to its manifest). **Suggest** measures each channel's noise floor on a sample of the recording as it is and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). Channels excluded on the Probe tab are not counted |
 | **Apply to ticked datasets** | gives every dataset ticked in the Project table the Bad field's list, in place of its own, set by hand, and writes their manifests; with none ticked it asks you to tick some. A click on it commits the field first, so the active dataset takes the list too |
-| right-click a lane of the viewer's plot | **Mark ch *N* as bad** / **Unmark ch *N* as bad** adds the lane's channel to the Bad list or takes it off (set by hand, as typing it); **Leave out bad channels** ticks or unticks the box |
+| right-click a lane of the viewer's plot | **Mark ch *N* as bad** / **Unmark ch *N* as bad** adds the lane's channel to the Bad list or takes it off (set by hand, as typing it) |
 
-The viewer draws the bad channels' lanes light gray, with *(bad, left out)*
-after their names while **Leave out bad channels** is ticked and *(bad)* while
-they are only listed; the Probe tab's exclusions are gray too, *(excluded)*.
+The viewer draws the bad channels' lanes light gray, with *(bad)* after their
+names; the Probe tab's exclusions are gray too, *(excluded)*.
 The preview's per-channel table grays their rows.
 
 The **Line noise** tab removes mains interference (hum at 60 Hz, or 50 Hz,
@@ -1861,8 +1862,8 @@ referenced signal. The Signals tab picks which derived signals take it.
 | **Give new datasets their probe's default** (under **Local reference first** and **Local reference...**) | `Reference.LocalAutoAssign`: a dataset without a local reference of its own takes its probe's default, on its own channels, and keeps it in its manifest, on Scan and when a run starts ([A probe's default](#a-probes-default)). **Save and use for new datasets** in the window makes a probe's default and ticks it |
 | **Local reference...** | opens the [Local reference window](#local-reference) on the active dataset's probe |
 | Reference: *None (as recorded)* / *CAR: common average* / *CMR: common median* | `Reference.Mode` (`"none"` / `"car"` / `"cmr"`), a setting for the whole pipeline: subtract, sample by sample, the mean or median of the good channels from every channel, once, as each step reads the recording - artifact detection, the noise level of the fill, the sorting `.bin` (Kilosort4's own `do_CAR`, or a SpikeInterface sorter's own common reference, is then turned off, so it is not referenced twice), spike detection, the derived signals ticked on the Signals tab (MUA and SPIKE by default, not the LFP), and the Visualize tab's *As the pipeline*. The preview and the viewer show the referenced signal. A config saved with the adaptive weighted CAR (`"wcar"`, since removed) keeps the reference shown and says so when it is opened. See [Common reference](EphysDataset.md#common-reference-car--cmr) |
-| Good noise (x median): *low* to *high* | `Reference.BadLow`, `BadHigh` (0.3 and 2, Ludwig et al. 2009): a channel whose noise floor lies outside this band, relative to the median across channels, is suggested to stay out of the reference, and is suggested as bad while *Leave out bad channels* is ticked |
-| Left out, **Suggest** | the active dataset's `ReferenceExclude` (written to its manifest): channels kept out of the average, though still referenced. **Suggest** measures each channel's noise floor on a sample of the recording and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). A dataset whose list was never set gets the suggestion on its first referenced run or preview. Channels excluded on the Probe tab, and the bad channels in force, stay out of the reference too |
+| Good noise (x median): *low* to *high* | `Reference.BadLow`, `BadHigh` (0.3 and 2, Ludwig et al. 2009): a channel whose noise floor lies outside this band, relative to the median across channels, is suggested to stay out of the reference, and is marked bad while *Find bad channels automatically* is ticked |
+| Left out, **Suggest** | the active dataset's `ReferenceExclude` (written to its manifest): channels kept out of the average, though still referenced. **Suggest** measures each channel's noise floor on a sample of the recording and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). A dataset whose list was never set gets the suggestion on its first referenced run or preview. Channels excluded on the Probe tab, and the bad channels, stay out of the reference too |
 
 The **Detection** tab is the config's `Artifacts` section, after its bad
 channels; the rows after *Order channels by probe layout* are the controls
@@ -2201,7 +2202,7 @@ here, through the recording there.
 | M, **Measure** | Measure on / off |
 | drag, click (with **Measure** on) | select a stretch and score it; clear the selection (below) |
 | Esc | turn **Mark artifacts** or **Measure** off (in the Manual periods window too) |
-| right-click a lane | mark its channel bad or not; **Leave out bad channels** (above) |
+| right-click a lane | mark its channel bad or not (above) |
 | click the strip under the plot | show the detected artifact clicked, or the recording around that time (*The whole recording*, above) |
 
 The voltage scale carries over from one artifact to the next until **Reset
@@ -2360,7 +2361,7 @@ a group of its own stays on its shank):
 - The line under the probe sums up the references. In red, it lists what a
   run would stop on (`EphysDataset.localReferenceProblems`): a shank of the
   probe without a reference (sites that are not connected need none), a
-  reference that is excluded on the Probe tab or a bad channel in force, a map
+  reference that is excluded on the Probe tab or a bad channel, a map
   picked on another probe.
 - **Save** keeps the map on the active dataset, in its manifest, with the
   probe it was picked on. **Save to N ticked datasets** keeps it on every
@@ -2379,7 +2380,7 @@ a group of its own stays on its shank):
 A reference on its own shank is all zeros after the subtraction, so every step
 leaves it out: the common reference, artifact detection, the sorter's chanMap,
 spike detection and the derived signals (`EphysDataset.localReferenceZeroed`,
-counted as a bad channel in force). The other channels of the shank are kept.
+counted as a bad channel). The other channels of the shank are kept.
 A map saved earlier that does not follow the shanks (from a script, say) is
 shown as it is (*mixed* in the table) and kept until a shank is set again.
 
@@ -3661,11 +3662,10 @@ drawn once, and under it the steps that read the recording, each drawn
 top-down from its own colored step box to the files it writes:
 
 - **Leave out channels**: the channels no step reads, drawn once above the
-  reference since none of them takes part in it. With **Leave out bad
-  channels** ticked (`Artifacts.ExcludeBadChannels`), the active dataset's
-  bad channels and where they came from (*bad: 3 (set by hand), out of every
-  step*; *worked out at the first read* while the list was never set); with
-  it off, the bad channels that are still read. Then the Probe tab's
+  reference since none of them takes part in it. The active dataset's bad
+  channels and where they came from (*bad: 3 (set by hand), out of every
+  step*; *worked out at the first read* while the list was never set and
+  **Find bad channels automatically** is ticked). Then the Probe tab's
   exclusions, which the reference, artifact detection and sorting leave out.
   Dashed *every channel is read* when there are none. The box opens the
   Artifacts tab's bad-channel controls.
@@ -3698,6 +3698,13 @@ top-down from its own colored step box to the files it writes:
   (automatic and manual) that Sorting, Signals and Spikes read. Its boxes
   below the periods are Sorting, Signals and then Spikes when they hang
   there, else *Reject in Spikes* (or a dashed *Spikes: ignores the periods*).
+  With automatic detection on and **Detection** placed before a step that is
+  on in the **Denoise order**, the Artifacts branch leaves the run of
+  denoising boxes at Detection's place (under the line noise box, say, and
+  above ICA and the reference), since the detection reads the recording
+  there. A **Fill artifact periods** box takes its place in the run, and
+  the boxes after it lead on to Sorting, Signals and Spikes, which then hang
+  there rather than from the periods.
 - **Sorting**, **Signals** and **Spikes** hang from those artifact periods
   when they erase them from the recording before reading it: Sorting always
   (the `.bin`), Signals while `Signals.BlankArtifacts` is on (the amplifier
@@ -3776,8 +3783,7 @@ sessions (their search folders and how they are matched, or, with
 (the active dataset's own, else the default). The recording box also stands
 for the dataset's manifest (probe, channel exclusions, manual artifact
 periods), names the common reference (and, with ICA enabled, *ICA denoising:
-<method>* above it) and, with **Leave out bad channels** ticked, lists the bad
-channels every step leaves out. The Signals box adds *ICA: LFP + MUA* for the
+<method>* above it) and lists the bad channels every step leaves out. The Signals box adds *ICA: LFP + MUA* for the
 signals that take it. An arrow runs from each input or
 written file to every step that reads it, in the color of whatever wrote
 it:

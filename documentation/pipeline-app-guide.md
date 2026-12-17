@@ -170,7 +170,9 @@ Three ideas make the rest easy:
    which keys move it. With a probe, the colored **Shanks** buttons show or
    hide each shank's channels, in the shank's color; **All** shows them all again.
    The shanks you hid, and **Order channels by probe layout**, stay as you
-   set them when you switch to a dataset on the same probe. **Leave out bad channels** (on **Bad channels**) finds dead or noisy
+   set them when you switch to a dataset on the same probe. A channel in
+   **Bad** (on **Bad channels**) is treated as if it had not been recorded:
+   no step uses it. **Find bad channels automatically** finds dead or noisy
    channels for you. To mark the same bad channels on several recordings,
    tick them on the Project tab, type the channels in **Bad** and press
    **Apply to ticked datasets**. To reference each shank to one of its own

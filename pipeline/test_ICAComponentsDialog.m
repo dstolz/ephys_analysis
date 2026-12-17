@@ -62,6 +62,10 @@ function test_ICAComponentsDialog()
 %        the summary names it; um 0 is no taper; setTaper on an open
 %        window: all of these follow, the ticks and the component shown
 %        kept, and [] takes the taper away
+%    14. a model fitted over two or three shanks together: the Main shank (%)
+%        column after #, each component's shank and share of the squared
+%        weights, the channels off the probe "off", its sort order (shank,
+%        then the largest share), kept by a tick; none for one shank
 %   Every window is built hidden (Visible=false), never waiting on a person
 %   (no uiwait, no alert), and deleted when its section ends.
 %   Needs the Signal Processing Toolbox (pwelch) and icaSuggest /
@@ -861,6 +865,43 @@ dlg.setTaper([]);
 check(isempty(dlg.Taper) && abs(dlg.RemovedShare - sum(M.varShare([1 3]))) <= 1e-15 ...
     && ~contains(string(dlg.Ctl.Summary.Text), "taper") && ~contains(string(dlg.Ctl.WeightsTitle.Text), "taper"), ...
     'setTaper([]): no taper again');
+windows = {};
+
+fprintf('\n== 14. the Main shank (%%) column ==\n');
+two = probe;
+two.kcoords = [1 1 1 1 2 2 2 2];   % fitted channels [1 2 3] on shank 1, [5 6 8] on shank 2
+stM = st;
+stM.A = [1 1 1 0 0 0; 0 0 0 1 1 1; 3 0 0 1 0 0; 1 1 1 1 1 1].';   % shares: 1: 100, 2: 100, 1: 90, 1: 50 (a tie: the first)
+dlg = openDlg(stM, Probe=two, ReadFcn=@readX);
+names = string(dlg.Ctl.Table.ColumnName);
+D = sortrows(dlg.Ctl.Table.Data, 'Component');
+check(numel(names) == 11 && names(3) == "Main shank (%)" && numel(dlg.Ctl.Table.ColumnWidth) == 11 ...
+    && isequal(string(D.MainShank), ["1: 100"; "2: 100"; "1: 90"; "1: 50"]), ...
+    'two shanks fitted together: after #, each component''s main shank and its share of the squared weights');
+S14 = sortrows(dlg.Ctl.Table.Data, 'MainShank');
+check(isequal(S14.Component, [1; 3; 4; 2]), 'sorted by it: shank by shank, the largest share first within each');
+dlg.tick(3);
+D = sortrows(dlg.Ctl.Table.Data, 'Component');
+check(isequal(dlg.remove(), 3) && D.Remove(3) && string(D.MainShank(3)) == "1: 90", 'a tick keeps the column');
+windows = {};
+three = probe;
+three.kcoords = [1 1 2 2 2 2 2 2];
+three.connected = true(1, 8);
+three.connected(8) = false;   % channel 8 off the probe
+dlg = openDlg(stM, Probe=three, ReadFcn=@readX);
+D = sortrows(dlg.Ctl.Table.Data, 'Component');
+check(string(D.MainShank(2)) == "2: 67" && string(D.MainShank(3)) == "1: 90", 'channels off the probe count in the total');
+windows = {};
+stO = stM;
+stO.A(:, 2) = [0 0 0 0 0 1].';
+dlg = openDlg(stO, Probe=three, ReadFcn=@readX);
+D = sortrows(dlg.Ctl.Table.Data, 'Component');
+S14 = sortrows(dlg.Ctl.Table.Data, 'MainShank');
+check(string(D.MainShank(2)) == "off: 100" && S14.Component(end) == 2, 'mostly off the probe: "off", sorted last');
+windows = {};
+dlg = openDlg(st, Probe=probe, ReadFcn=@readX);
+check(~ismember("MainShank", string(dlg.Ctl.Table.Data.Properties.VariableNames)) && numel(dlg.Ctl.Table.ColumnName) == 10, ...
+    'one shank: no Main shank column');
 windows = {};
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);

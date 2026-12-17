@@ -10,6 +10,9 @@ says how to cut a release.
 
 ### Added
 
+- **A Main shank (%) column in the ICA components window**, for a model fitted over all channels together on a
+  probe with two or more shanks: the shank carrying most of each component and its share of the summed squared
+  mixing weights. Sorting by it groups the components by shank, the largest share first.
 - **Rerun current** and **Rerun ticked** on the pipeline app's Artifacts tab work out again what the denoising
   steps keep, for the active dataset or every ticked one: artifact detection reads the recording again, and the ICA
   model is fitted when its settings or the recording changed. `EphysPipeline.artifactIntervalsFor` takes `Refresh`

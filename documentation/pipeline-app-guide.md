@@ -361,6 +361,11 @@ components window lists them all, with a **Shank** column. The recording needs
 a probe (its own or the default one); the components are fitted again, so you
 pick them again.
 
+With one fit over several shanks, the ICA components window has a **Main shank
+(%)** column: the shank each component sits mostly on, and how much of it is
+there (`2: 97` is 97% on shank 2). Click the header to group the components by
+shank, the most concentrated first.
+
 **Want a removal to stay local?** Set **Distance taper (µm)** above 0 (try the
 spacing of a few sites, say 100). Each removed component is then taken out in
 full where it is strongest and less and less farther away. The fit and your

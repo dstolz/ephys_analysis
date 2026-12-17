@@ -2429,7 +2429,12 @@ components: <dataset name>*.
 - **The table**, on the left, has one row per component: **Remove** (tick it
   to take the component out), **#** (its number in this model), **Shank**
   (only for a model fitted with *Each shank on its own*: the component's shank;
-  NaN for the channels off the probe), **Variance
+  NaN for the channels off the probe), **Main shank (%)** (only for a model
+  fitted over all channels together, on a probe with two or more shanks: the
+  shank carrying most of the component and that shank's share of its summed
+  squared mixing weights, `2: 97`; `off` for the channels off the probe. A
+  click on its header sorts by shank, the largest share first within each),
+  **Variance
   (%)** (its share of the fit sample's variance), **Breadth** (how evenly it
   spreads over the channels: 1 when every channel carries it alike),
   **Kurtosis** (how spiky it is: 3 for noise), **Line ratio** (its power at the

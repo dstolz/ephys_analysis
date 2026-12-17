@@ -116,7 +116,30 @@ function st = prepareICA(obj, opts)
 %   rows, so to jsonencode's digits). A model fitted again (a deleted
 %   <Name>_ica.mat, Refresh, another machine or release) keeps its key, and
 %   the choice made on it, only when it reproduces U; any other model has
-%   another key and voids the choice (below).
+%   another key and voids the choice (below). Before <Name>_ica.mat is
+%   written over by another model, the model in it is kept as
+%   <Name>_ica_<key>.mat beside it while a choice made by hand (ICARemove or
+%   ICARemoveSource set, the source not "suggested") names its components
+%   (ICAModelKey is its key), with that choice added as the variable choice
+%   (remove, source, model, replacedBy: the new model's key, kept: when);
+%   the voided choice's warning names the file. When that copy cannot be
+%   made, <Name>_ica.mat is not written over (the warning
+%   EphysDataset:prepareICA:Keep; the new model is held, not cached).
+%
+%   Components chosen by hand lock their model (icaChosenByHand: ICARemove
+%   or ICARemoveSource set, the source not "suggested", ICAModelKey not
+%   ""): without Refresh or Model, prepareICA returns the model whose key is
+%   ICAModelKey (held, else read from <Name>_ica.mat or
+%   <Name>_ica_<key>.mat: icaCuratedState) whatever its fingerprint, so a
+%   change of the ICA options, the steps before ICA, the bad channels, the
+%   recording's metadata or the code fits nothing and the choice, the
+%   manifest and the files stay as they are. Nothing else is done first:
+%   no channel is settled and no manifest written. When that model is not
+%   at hand, or no longer fits the recording's channels, it is the error
+%   EphysDataset:prepareICA:CuratedModelMissing and nothing is fitted or
+%   voided. Only Refresh (the ICA components window's Fit again) or a model
+%   given replaces it; the rules below then apply. What follows describes
+%   every other dataset.
 %
 %   The choice (ICARemove, ICARemoveSource, ICAModelKey: the key of the
 %   model the choice was made on, "" while there is no choice) is settled
@@ -234,6 +257,25 @@ nCh = obj.NumChannels;
 if ~(isfinite(Fs) && Fs > 0 && isfinite(N) && N > 0 && isfinite(nCh) && nCh > 0)
     error('EphysDataset:prepareICA:NoMetadata', ...
         'The rate, sample count or channel count of %s is unknown.', obj.Name);
+end
+
+% Components chosen by hand lock their model: it is used as it is, whatever
+% changed since, and nothing is fitted, settled or written (icaCuratedState).
+% Only Refresh (Fit again) or a model given replaces it.
+if ~opts.Refresh && ~given && icaChosenByHand(obj)
+    [held, loaded] = icaCuratedState(obj, c, true);
+    if isempty(held)
+        error('EphysDataset:prepareICA:CuratedModelMissing', ...
+            ['The ICA components of %s (%s) were chosen by hand on model %s, which is not in %s ' ...
+             '(nor kept as %s), or no longer fits the recording''s channels. Nothing is fitted, so the ' ...
+             'choice is not lost: put that file back, or press Fit again in the ICA components window ' ...
+             '(prepareICA(Refresh=true)) to fit a new model and choose its components.'], ...
+            obj.Name, EphysDataset.formatChannelList(obj.ICARemove), obj.ICAModelKey, ...
+            obj.Name + "_ica.mat", obj.Name + "_ica_" + obj.ICAModelKey + ".mat");
+    end
+    if loaded; obj.ICAState = held; end
+    st = held;   % its key is ICAModelKey: settleChoice would change nothing
+    return
 end
 
 % The state at hand (every read asks): its channels were settled before it
@@ -388,6 +430,7 @@ end
 fprintf('ICA of %s: %d component(s) over %d channel(s), in %.1f s%s%s (model %s).\n', obj.Name, ...
     size(st.U, 1), nGood, st.seconds, onGPU(isfield(st, 'options') && isfield(st.options, 'Device') ...
     && st.options.Device == "gpu"), unconverged, key);
+kept = "";
 if opts.Cache
     icaState = st; %#ok<NASGU> saved by name
     fingerprint = st.fingerprint; %#ok<NASGU> and, small, what icaProblems reads without the model
@@ -397,16 +440,19 @@ if opts.Cache
     if isfield(st, 'options') && isstruct(st.options) && isfield(st.options, 'MaxIterations')
         maxIterations = st.options.MaxIterations;
     end
-    try
-        outDir = fileparts(cacheFile);
-        if ~isfolder(outDir); mkdir(outDir); end
-        save(cacheFile, 'icaState', 'fingerprint', 'key', 'nComponents', 'converged', 'maxIterations');
-    catch ME
-        warning('EphysDataset:prepareICA:Cache', ...
-            'Could not save the ICA model of %s: %s', obj.Name, ME.message);
+    [kept, mayWrite] = keepChosenModel(obj, cacheFile, key);   % the model a choice by hand was made on, before it is written over
+    if mayWrite
+        try
+            outDir = fileparts(cacheFile);
+            if ~isfolder(outDir); mkdir(outDir); end
+            save(cacheFile, 'icaState', 'fingerprint', 'key', 'nComponents', 'converged', 'maxIterations');
+        catch ME
+            warning('EphysDataset:prepareICA:Cache', ...
+                'Could not save the ICA model of %s: %s', obj.Name, ME.message);
+        end
     end
 end
-st = settleChoice(obj, st, c);
+st = settleChoice(obj, st, c, kept);
 
     function report(done, total, msg, phase, fraction)
         if isempty(opts.ProgressFcn); return; end
@@ -506,8 +552,11 @@ end
 end
 
 
-function st = settleChoice(obj, st, c)
-%settleChoice  The components' choice made valid for the model ST (see the help).
+function st = settleChoice(obj, st, c, kept)
+%settleChoice  The components' choice made valid for the model ST (see the
+%   help). KEPT is the file keepChosenModel kept the old model in ("" for none),
+%   named in the warning of a voided choice.
+if nargin < 4; kept = ""; end
 changed = false;
 key = string(st.key);
 chosen = ~isempty(obj.ICARemove) || obj.ICARemoveSource ~= "";
@@ -515,8 +564,11 @@ if chosen && obj.ICAModelKey ~= "" && obj.ICAModelKey ~= key
     byHand = obj.ICARemoveSource ~= "suggested";   % "manual", or set by a script without a source
     wait = byHand && c.Selection == "auto";
     more = '';
+    if kept ~= ""
+        more = sprintf(' The model they were chosen on is kept in %s, with the choice (variable choice).', kept);
+    end
     if wait
-        more = [' It is not replaced by a suggestion (Selection "auto" suggests only for a dataset ' ...
+        more = [more ' It is not replaced by a suggestion (Selection "auto" suggests only for a dataset ' ...
             'whose components were never chosen by hand); until they are chosen again the reads take ' ...
             'no component out and the steps that write stop on it (icaProblems).'];
     end
@@ -560,6 +612,64 @@ if c.Selection == "auto" && obj.ICARemoveSource == "" && obj.ICAModelKey == ""
 end
 if changed && ~onWorker()
     obj.writeManifest();   % never from a pool worker: the client settled the choice before the chunks
+end
+end
+
+
+function [kept, mayWrite] = keepChosenModel(obj, cacheFile, newKey)
+%keepChosenModel  Keep the model a choice by hand was made on before CACHEFILE is written over.
+%   [KEPT, MAYWRITE] = keepChosenModel(DS, CACHEFILE, NEWKEY), before the
+%   model NEWKEY is saved as CACHEFILE (<Name>_ica.mat): while DS holds a
+%   choice made by hand (ICARemove or ICARemoveSource set, the source not
+%   "suggested") on the model CACHEFILE holds (its key is ICAModelKey, and not
+%   NEWKEY), that file is copied to <Name>_ica_<key>.mat beside it, with the
+%   variable choice added (remove, source, model: the key it was made on,
+%   replacedBy: NEWKEY, kept: when), so a refit (other settings, channels or
+%   code) never destroys the model whose component numbers the choice names.
+%   KEPT is that file ("" when nothing needed keeping). MAYWRITE is false
+%   when the old model could not be kept (or its key not read): CACHEFILE is
+%   then left as it is, with the warning EphysDataset:prepareICA:Keep.
+kept = "";
+mayWrite = true;
+if ~isfile(cacheFile) || ~icaChosenByHand(obj)
+    return
+end
+try
+    if ismember('key', who('-file', cacheFile))
+        S = load(cacheFile, 'key');
+        oldKey = string(S.key);
+    else   % a file written before the key was saved beside the state
+        S = load(cacheFile, 'icaState');
+        oldKey = string(S.icaState.key);
+    end
+catch ME
+    mayWrite = false;
+    warning('EphysDataset:prepareICA:Keep', ...
+        ['Could not read the key of the ICA model of %s in %s, on which components were chosen by hand ' ...
+         '(%s), so the file is not written over: %s'], obj.Name, cacheFile, ...
+        EphysDataset.formatChannelList(obj.ICARemove), ME.message);
+    return
+end
+if oldKey ~= obj.ICAModelKey || oldKey == string(newKey)
+    return   % not the model the choice was made on, or that very model again
+end
+[folder, base] = fileparts(cacheFile);
+target = string(fullfile(folder, base + "_" + oldKey + ".mat"));
+try
+    copyfile(cacheFile, target, 'f');
+    choice = struct('remove', reshape(double(obj.ICARemove), 1, []), 'source', obj.ICARemoveSource, ...
+        'model', oldKey, 'replacedBy', string(newKey), ...
+        'kept', string(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'))); %#ok<NASGU> saved by name
+    save(target, 'choice', '-append');
+    kept = target;
+    fprintf('ICA of %s: the model %s, on which component(s) %s were chosen by hand, is kept in %s.\n', ...
+        obj.Name, oldKey, EphysDataset.formatChannelList(obj.ICARemove), target);
+catch ME
+    mayWrite = false;
+    warning('EphysDataset:prepareICA:Keep', ...
+        ['Could not keep the ICA model of %s on which components were chosen by hand (%s) in %s, ' ...
+         'so %s is not written over: %s'], obj.Name, EphysDataset.formatChannelList(obj.ICARemove), ...
+        target, cacheFile, ME.message);
 end
 end
 

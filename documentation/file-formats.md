@@ -42,6 +42,7 @@ the readers take both. Probe maps are the exception
 ├─ <Name>_events.mat                    digital-input events cache (digitalEvents; trial pairing)
 ├─ <Name>_ica.mat                       ICA model, a record of the components the manifest's ica block numbers
 │                                       (prepareICA; ICA.Enabled)
+├─ <Name>_ica_<key>.mat                 an older ICA model, kept with the components chosen on it by hand when a refit replaced it
 ├─ <Name>_envelope_<what>.dat           min / max envelope of one signal for the Visualize tab (EphysTraceEnvelope):
 │                                       <what> recording[_ica][_local][_car / _cmr], bin, LFP, MUA, SPIKE, AUX or CSD;
 │                                       components: the ICA components' activity, for the Artifacts tab's strip
@@ -929,7 +930,11 @@ what `prepareICA` adds:
 | `fit` | the fit sample: `segments`, `segmentSamples`, `samplesWanted` (rows asked for), `starts` (each segment's first sample, 0-based), `excludedIntervals` (`[k x 2]` seconds: the manual periods in the sample, left out of the fit), `highpassHz` and `lowpassHz` (the sample's filter, Hz; 0 = none; a model fitted before the low-pass existed has no `lowpassHz`) |
 | `seconds`, `created` | how long the fit took, and when |
 
-The fingerprint alone decides whether the file is reused without a fit. Another
+For a dataset whose components were chosen by hand, the model is locked: its
+`key` (the manifest's `ica.model`) alone decides, and the file is reused
+whatever its fingerprint, until **Fit again** in the ICA components window
+([EphysDataset](EphysDataset.md#the-model-file)). For every other dataset, the
+fingerprint alone decides whether the file is reused without a fit. Another
 method or fit option, other channels fitted, or a recording written again fit
 again. The manual artifact periods, `TaperUm`, `Selection`, `LineHz` and the suggestion
 rules are not in the fingerprint: changing them keeps the model. Nor are
@@ -940,6 +945,29 @@ again (the file deleted, `prepareICA(Refresh=true)`, another machine or MATLAB
 release) keeps its `key`, and the choice made on it, only if it reproduces `U`;
 any other has another `key` and the choice made on the old one is voided. A model given to `prepareICA`
 (`Model=`) is saved the same way, with `method` `"given"` and a `fit` of zero segments.
+
+### A model kept with a choice by hand (`<Name>_ica_<key>.mat`)
+
+Path: `<outputFolder>/<Name>_ica_<key>.mat`, `<key>` the old model's `key`.
+Before `<Name>_ica.mat` is written over by another model (only **Fit again**, or
+a model given, can do that to a model chosen on by hand) while components were
+chosen by hand on the model it holds (the manifest's `ica.source` `"manual"` and
+`ica.model` its `key`), `prepareICA` copies it here, so the model those
+component numbers name survives the refit. It holds the variables of
+`<Name>_ica.mat` and one more, `choice`:
+
+| Field | Contents |
+| --- | --- |
+| `remove` | the components chosen (`ICARemove`) |
+| `source` | `"manual"` |
+| `model` | the key the choice was made on, this file's model |
+| `replacedBy` | the key of the model written to `<Name>_ica.mat` in its place |
+| `kept` | when the copy was made |
+
+`prepareICA` reads it back while the manifest's `ica.model` names its key and
+`<Name>_ica.mat` holds another model, so putting the `choice` back in the
+manifest (`ica.remove`, `ica.source`, `ica.model`) restores both. A suggested
+choice is not kept this way.
 
 ---
 

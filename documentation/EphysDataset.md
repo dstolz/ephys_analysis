@@ -1750,6 +1750,32 @@ another key, and that **voids the choice**: `ICARemove` goes back to none and
 reviewed; under `"auto"` see above. Choices are never carried from one model to
 another, and the app does not offer to copy them to other datasets.
 
+**Components chosen by hand lock their model.** Once a person has chosen a
+dataset's components (`ICARemoveSource` `"manual"`, or components set without a
+source, on the model `ICAModelKey` names), `prepareICA` uses that model as it is
+on every call, held or read from `<Name>_ica.mat` (or `<Name>_ica_<key>.mat`),
+whatever its fingerprint: changing an ICA option, the steps before ICA, the bad
+channels or the code fits nothing, and the choice, the manifest and the files
+stay as they are. A run, **Rerun current/ticked**, **Fit ticked**, the
+precompute and the previews all leave it alone. If that model is missing or no
+longer fits the recording's channels, `prepareICA` stops with
+`EphysDataset:prepareICA:CuratedModelMissing` (and `icaProblems` says so, so a
+run stops on the dataset before it starts): nothing is fitted and the choice is
+kept. Only **Fit again** in the ICA components window
+(`prepareICA(Refresh=true)`) or a model given (`Model=`) replaces the model; the
+fingerprint and voiding rules above apply to every dataset not chosen by hand.
+
+When a model chosen on by hand is replaced that way, it is not lost. Before
+`<Name>_ica.mat` is written over by another model while components were chosen
+by hand on the one it holds (`ICARemoveSource` `"manual"`, or components set
+without a source), that file is copied to `<Name>_ica_<key>.mat` beside it, with
+the choice added as the variable `choice` (`remove`, `source`, `model`: the key it
+was made on, `replacedBy`: the new model's key, `kept`: when). The voided choice's
+warning names the file. A suggested choice is not kept this way: `icaSuggest`
+makes it again. When the copy cannot be made, `<Name>_ica.mat` is not written
+over (the warning `EphysDataset:prepareICA:Keep`); the new model is used but
+not cached.
+
 #### Records
 
 A denoised output says what was taken out: `referenceInfo()` holds `ica`

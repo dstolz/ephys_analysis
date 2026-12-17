@@ -20,7 +20,15 @@ function test_ICADataset()
 %        the choice with a warning (ICA.Tolerance: a value set fits another
 %        model, the method's own typed in, rica's here and Picard's below,
 %        keeps the model fitted with NaN, its key and the choice made on
-%        it), the manifest round trip, Selection
+%        it), components chosen by hand locking their model (a fit option
+%        changed: no fit, the choice, manifest and <Name>_ica.mat unchanged,
+%        held and read back by a new object; the model missing refused with
+%        CuratedModelMissing; only Refresh, Fit again, replaces it), the
+%        model a choice by hand was made on kept as
+%        <Name>_ica_<key>.mat with the choice before a refit or a given model
+%        writes over <Name>_ica.mat (not for a suggested choice; when it
+%        cannot be kept, <Name>_ica.mat is not written over), the manifest
+%        round trip, Selection
 %        "auto" suggests and writes the manifest, Selection "manual" with no
 %        choice is a problem (icaProblems) that toBin refuses while a read
 %        returns the recording without ICA; under "auto" a hand-made choice
@@ -403,13 +411,89 @@ dsF.ICARemoveSource = "manual";
 dsF.prepareICA();
 check(isequal(dsF.ICARemove, 1) && dsF.ICAModelKey == st1.key, 'the model held: the choice kept, on its model''s key');
 setICA(dsF, struct('FitSamples', 6000));
+mBefore = fileread(dsF.manifestFile());
+nFits = 0;
+stL = dsF.prepareICA(ProgressFcn=@countProgress);
+dsL = EphysDataset(fitDir);                % a new object (a run): the locked model read from <Name>_ica.mat
+dsL.OutputDir = fitOut;
+dsL.applyManifest();
+setICA(dsL, icaF);
+setICA(dsL, struct('FitSamples', 6000));
+stL2 = dsL.prepareICA(ProgressFcn=@countProgress);
+check(nFits == 0 && stL.key == st1.key && stL2.key == st1.key && isequal(dsF.ICARemove, 1) && dsF.ICAModelKey == st1.key ...
+    && isequal(dsL.ICARemove, 1) && dsL.ICAModelKey == st1.key && isempty(dsL.icaProblems()) ...
+    && strcmp(fileread(dsF.manifestFile()), mBefore) && savedKey(cacheF) == st1.key, ...
+    ['FitSamples changed, components chosen by hand: the model they were chosen on is locked (held, and read ' ...
+     'back by a new object whatever the fingerprint): no fit, the choice, the manifest and <Name>_ica.mat unchanged']);
+dsE = EphysDataset(fitDir);                % the locked model missing: refused, nothing fitted or voided
+dsE.OutputDir = fullfile(root, 'outMissing');
+setICA(dsE, icaF);
+dsE.ICARemove = 2;
+dsE.ICARemoveSource = "manual";
+dsE.ICAModelKey = st1.key;
+nFits = 0;
+pE = dsE.icaProblems();
+check(strcmp(errorId(@() dsE.prepareICA(ProgressFcn=@countProgress)), 'EphysDataset:prepareICA:CuratedModelMissing') ...
+    && nFits == 0 && isequal(dsE.ICARemove, 2) && dsE.ICAModelKey == st1.key && isscalar(pE) && contains(pE, "chosen by hand") ...
+    && ~isfile(fullfile(dsE.OutputDir, "icafit_ica.mat")), ...
+    ['the model chosen on by hand missing: prepareICA refuses (CuratedModelMissing), icaProblems says so, ' ...
+     'nothing fitted, the choice kept']);
 lastwarn('');
 nFits = 0;
-st3 = dsF.prepareICA(ProgressFcn=@countProgress);
+st3 = dsF.prepareICA(Refresh=true, ProgressFcn=@countProgress);   % Fit again: the one way to replace it
 [~, wid] = lastwarn();
 check(nFits > 0 && st3.key ~= st1.key && st3.fit.samplesWanted == 6000 && strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') ...
     && isempty(dsF.ICARemove) && dsF.ICARemoveSource == "" && dsF.ICAModelKey == "", ...
-    'FitSamples changed: fitted again, another key, the choice voided with a warning (Selection "manual")');
+    'Fit again (Refresh) under FitSamples 6000: fitted again, another key, the choice voided with a warning (Selection "manual")');
+keptF = fullfile(fitOut, "icafit_ica_" + st1.key + ".mat");
+kF = struct();
+if isfile(keptF); kF = load(keptF); end
+cF = load(cacheF, 'key');
+check(isfield(kF, 'icaState') && isfield(kF, 'choice') && kF.icaState.key == st1.key && isequal(kF.icaState.U, st1.U) ...
+    && isequal(kF.choice.remove, 1) && kF.choice.source == "manual" && kF.choice.model == st1.key ...
+    && kF.choice.replacedBy == st3.key && string(cF.key) == st3.key, ...
+    ['the model the hand-made choice was made on is kept as <Name>_ica_<key>.mat, with the choice; ' ...
+     '<Name>_ica.mat holds the new model']);
+% Keeping the old model: given models (no fit), in a folder of their own.
+keepOut = fullfile(root, 'outKeepModel');
+cacheG = fullfile(keepOut, "icafit_ica.mat");
+UG1 = eye(nF) + 0.2 * randn(nF);
+UG2 = eye(nF) + 0.2 * randn(nF);
+MG1 = struct('U', UG1, 'A', inv(UG1), 'method', "given");
+MG2 = struct('U', UG2, 'A', inv(UG2), 'method', "given");
+dsG = EphysDataset(fitDir);
+dsG.OutputDir = keepOut;
+setICA(dsG, icaF);
+stG1 = dsG.prepareICA(Model=MG1);
+dsG.ICARemove = [1 2];
+dsG.ICARemoveSource = "manual";
+dsG.prepareICA();
+lastwarn('');
+stG2 = dsG.prepareICA(Model=MG2);
+[wmsg, wid] = lastwarn();
+keptG1 = fullfile(keepOut, "icafit_ica_" + stG1.key + ".mat");
+kG = struct();
+if isfile(keptG1); kG = load(keptG1); end
+check(strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') && contains(wmsg, "icafit_ica_" + stG1.key + ".mat") ...
+    && isfield(kG, 'choice') && isequal(kG.choice.remove, [1 2]) && kG.icaState.key == stG1.key ...
+    && savedKey(cacheG) == stG2.key, ...
+    'a given model over a hand-made choice: the old model kept with the choice, and the warning names the file');
+dsG.ICARemove = 1;
+dsG.ICARemoveSource = "suggested";
+dsG.ICAModelKey = stG2.key;
+dsG.prepareICA(Model=MG1);
+check(~isfile(fullfile(keepOut, "icafit_ica_" + stG2.key + ".mat")) && savedKey(cacheG) == stG1.key, ...
+    'a suggested choice: the model it was made on is written over, not kept (icaSuggest makes it again)');
+dsG.ICARemove = 3;
+dsG.ICARemoveSource = "manual";
+dsG.ICAModelKey = stG1.key;
+delete(keptG1);
+mkdir(keptG1);                              % a folder in the way: the old model cannot be kept
+said = evalc('dsG.prepareICA(Model=MG2);');   % both warnings print (lastwarn holds only the last)
+check(contains(said, "Could not keep the ICA model of icafit") && ~contains(said, "is kept in") ...
+    && savedKey(cacheG) == stG1.key ...
+    && dsG.ICAState.key == stG2.key, ...
+    'the old model cannot be kept: <Name>_ica.mat is not written over (EphysDataset:prepareICA:Keep), the new model only held');
 dsF.ICARemove = [1 3];
 dsF.ICARemoveSource = "manual";
 dsF.ICAModelKey = st3.key;
@@ -456,21 +540,27 @@ dsM.ICARemove = 2;
 dsM.ICARemoveSource = "manual";
 dsM.ICAModelKey = "another-model";
 pM = dsM.icaProblems();
-check(isscalar(pM) && contains(pM, "another model"), 'a choice made on another model: icaProblems says so');
-% Selection "auto" never replaces a choice made by hand that a refit voided.
+check(isscalar(pM) && contains(pM, "chosen by hand on model another-model"), ...
+    'a choice made by hand on a model that is not kept: icaProblems says its locked model is missing');
+% Selection "auto": a choice made by hand locks its model; only Fit again voids
+% it, and a suggestion never replaces it.
 dsAu.ICARemove = 1;
 dsAu.ICARemoveSource = "manual";
-setICA(dsAu, struct('FitSamples', 4000));   % another model, not fitted yet
-check(isempty(dsAu.icaProblems()), ...
-    '"auto", a model still to be fitted: its key is not known before the fit, so no problem yet');
+setICA(dsAu, struct('FitSamples', 4000));   % settings that would fit another model
+check(isempty(dsAu.icaProblems()), '"auto", components chosen by hand: their model is locked, no problem');
+infoL = dsAu.toBin(BinFile=fullfile(root, 'binAuL', 'a.bin'));
+check(isfile(fullfile(root, 'binAuL', 'a.bin')) && dsAu.ICAState.key == stAu.key && isequal(dsAu.ICARemove, 1) ...
+    && dsAu.ICARemoveSource == "manual" && infoL.reference.ica.key == stAu.key, ...
+    'toBin under settings that would fit another model: the locked model and the choice made on it, no fit');
 lastwarn('');
-idAu = errorId(@() dsAu.toBin(BinFile=fullfile(root, 'binAu', 'a.bin')));
+dsAu.prepareICA(Refresh=true);               % Fit again
 [~, wid] = lastwarn();
 stAu2 = dsAu.ICAState;
 pAu = dsAu.icaProblems();
+idAu = errorId(@() dsAu.toBin(BinFile=fullfile(root, 'binAu', 'a.bin')));
 check(strcmp(idAu, 'EphysDataset:ICA:Problems') && ~isfile(fullfile(root, 'binAu', 'a.bin')) ...
     && strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') && stAu2.key ~= stAu.key, ...
-    'toBin fits, the refit voids the hand-made choice, and the check after the fit refuses to write');
+    'Fit again voids the hand-made choice, and toBin refuses to write');
 check(isempty(dsAu.ICARemove) && dsAu.ICARemoveSource == "" && dsAu.ICAModelKey == stAu.key ...
     && isscalar(pAu) && contains(pAu, "voided"), ...
     '"auto": the voided hand-made choice is not replaced by a suggestion; the old key marks it; icaProblems says so');
@@ -598,24 +688,30 @@ if usePicard()
     dsKN.ICARemove = 1;
     dsKN.ICARemoveSource = "manual";
     dsKN.ICAModelKey = stK.key;
-    pK = dsKN.icaProblems();   % nothing held: the cache's small variables say the model is not to be used
+    pK = dsKN.icaProblems();   % nothing held: the locked model's small variables, from <Name>_ica.mat
+    nFits = 0;
     idK = '';
     try
-        dsK.prepareICA();
+        stKL = dsK.prepareICA(ProgressFcn=@countProgress);
     catch ME
         idK = ME.identifier;
     end
-    check(strcmp(idK, 'icaFit:NotConverged') && isempty(pK) && dsK.ICAModelKey == stK.key, ...
-        ['KeepUnconverged turned off: the model held and cached is not used, the fit is made again and is the ' ...
-         'error; icaProblems sees no model to check the choice against (the run fits), and the choice stays']);
+    check(isempty(idK) && nFits == 0 && stKL.key == stK.key && isempty(pK) && isequal(dsK.ICARemove, 1) ...
+        && dsK.ICAModelKey == stK.key, ...
+        ['KeepUnconverged turned off, components chosen by hand on the kept model: that model is locked, used ' ...
+         'as it is (no fit, no error), the choice stays; icaProblems sees no problem']);
     setICA(dsK, struct('KeepUnconverged', true, 'MaxIterations', NaN));
-    lastwarn('');
+    nFits = 0;
+    stKL2 = dsK.prepareICA(ProgressFcn=@countProgress);
+    check(nFits == 0 && stKL2.key == stK.key && isequal(dsK.ICARemove, 1), ...
+        'another limit, still locked: the model chosen on by hand is kept, no fit');
+    dsK.ICARemove = double.empty(1, 0);       % no choice: the lock is gone
+    dsK.ICARemoveSource = "";
+    dsK.ICAModelKey = "";
     stK3 = dsK.prepareICA();
-    [~, wid] = lastwarn();
-    check(stK3.converged && stK3.key == stPic.key && strcmp(wid, 'EphysDataset:prepareICA:ChoiceVoided') ...
-        && isempty(dsK.ICARemove) && dsK.ICAModelKey == "", ...
-        ['another limit (NaN: Picard''s 500) under KeepUnconverged: fitted again, it converges, the model of the ' ...
-         'default settings (its key), and the choice made on the kept model is voided']);
+    check(stK3.converged && stK3.key == stPic.key, ...
+        ['no choice by hand, another limit (NaN: Picard''s 500) under KeepUnconverged: fitted again, it converges, ' ...
+         'the model of the default settings (its key)']);
     S = load(cacheK, 'converged', 'maxIterations');
     nFits = 0;
     setICA(dsK, struct('KeepUnconverged', false));
@@ -856,6 +952,13 @@ a = ds.ArtifactConfig;
 a.Reference = mode;
 a.LocalReference = local;
 ds.ArtifactConfig = a;
+end
+
+
+function k = savedKey(file)
+%savedKey  The key saved beside the model in an <Name>_ica.mat FILE.
+S = load(file, 'key');
+k = string(S.key);
 end
 
 

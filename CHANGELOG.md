@@ -10,6 +10,20 @@ says how to cut a release.
 
 ### Added
 
+- **ICA components chosen by hand are never undone by a run.** Once you have chosen a dataset's components in the
+  ICA components window, its model is locked: a run, **Rerun current/ticked**, **Fit ticked**, the precompute and
+  the previews use that model and your choice as they are, even after an ICA setting, the Denoise order, a step
+  before ICA, the bad channels or the code changed what a new fit would be. Nothing is fitted and the manifest and
+  `<Name>_ica.mat` are left alone. Before, any such change fitted the model again and cleared the choice. If the
+  model the choice was made on is missing, the run stops on that dataset
+  (`EphysDataset:prepareICA:CuratedModelMissing`) instead of fitting a new one. Only **Fit again** in the ICA
+  components window (`prepareICA(Refresh=true)`) replaces a curated model.
+- **The ICA model a hand-made choice names is kept when Fit again replaces it**: it is copied to
+  `<Name>_ica_<key>.mat` beside `<Name>_ica.mat`, with the choice (variable `choice`: `remove`, `source`, `model`,
+  `replacedBy`, `kept`), and the warning `EphysDataset:prepareICA:ChoiceVoided` names the file. Putting the choice
+  back in the manifest uses that model again. If the copy cannot be made, `<Name>_ica.mat` is not replaced
+  (`EphysDataset:prepareICA:Keep`). See
+  [file-formats](documentation/file-formats.md#a-model-kept-with-a-choice-by-hand-name_ica_keymat).
 - **A Main shank (%) column in the ICA components window**, for a model fitted over all channels together on a
   probe with two or more shanks: the shank carrying most of each component and its share of the summed squared
   mixing weights. Sorting by it groups the components by shank, the largest share first.

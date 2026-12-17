@@ -791,12 +791,21 @@ See [Lab database](database.md) for the details.
   untick **Local reference first**.
 - **The plan says "error: ICA".** **Enable ICA denoising** is ticked, the
   components are picked *By hand*, and a dataset's components were not
-  reviewed, or your choice no longer applies because the components were fitted
-  again. With *Automatically (suggestion rules)* it appears only for a choice
-  you made yourself that was voided that way. The Note column says which. Open
+  reviewed, or your choice no longer applies because you pressed **Fit again**.
+  With *Automatically (suggestion rules)* it appears only for a choice
+  you made yourself that was cleared that way. It also appears when the model
+  your components were chosen on is missing from the dataset's output folder
+  (`<Name>_ica.mat`): put the file back, or press **Fit again** and choose
+  again. The Note column says which. Open
   **ICA components...** for that dataset, tick what to remove and press
   **Save**; or, for a recording never reviewed, choose *Automatically
   (suggestion rules)*; or untick **Enable ICA denoising**.
+- **Will a run undo my ICA choices?** No. Once you have saved a dataset's
+  components in **ICA components...**, runs, **Rerun**, **Fit ticked** and the
+  previews keep that model and your choice, even after you change an ICA
+  setting, the Denoise order or the bad channels. Only **Fit again** in that
+  window makes a new model; the old one is then kept beside it as
+  `<Name>_ica_<key>.mat`, with your choice.
 - **Validate config says ICA needs Picard's MATLAB code** (or the Statistics
   and Machine Learning Toolbox). *Picard (maximum likelihood)* comes with this
   repository, in the folder `toolboxes/picard_matlab`. The message means that

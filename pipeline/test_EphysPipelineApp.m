@@ -3027,7 +3027,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
         'Save on a model the dataset no longer has: refused, said in the window, nothing saved');
     dlg.cancel();
 
-    % the plot settles a stale model itself: fitted under a progress dialog shown only for a fit, never unseen
+    % components chosen by hand lock their model: an ICA setting changed, the plot reads it as it is
     dA.ICARemove = 1; dA.ICARemoveSource = "manual"; dA.ICAModelKey = string(dA.ICAState.key);
     app.saveManifests(dA);
     kAuto = string(dA.ICAState.key);
@@ -3035,6 +3035,18 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     app.ICAComponentsField.Value = 2;
     app.onArtifactControlsChanged();
     app.applyArtifactConfigToProject();
+    app.showArtifactView([0 0.012]);
+    w7 = app.ArtView.win;
+    check(string(dA.ICAState.key) == kAuto && isequal(dA.ICARemove, 1) && dA.ICAModelKey == kAuto ...
+        && isfield(w7, 'ica') && ~isempty(w7.ica) && w7.ica.reviewed && ~contains(subOf(), "NOT ICA denoised"), ...
+        'an ICA setting changed under components chosen by hand: the plot reads the locked model and the choice, no fit');
+
+    % a choice the rules made (not by hand) does not lock its model: the plot settles a stale model itself,
+    % fitted under a progress dialog shown only for a fit; the suggestion is voided (Selection by hand: not
+    % suggested again)
+    dA.ICARemoveSource = "suggested";
+    app.saveManifests(dA);
+    app.ArtView.win = [];
     lastwarn('');
     app.showArtifactView([0 0.012]);
     [~, wid] = lastwarn();
@@ -3043,7 +3055,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     w8 = app.ArtView.win;
     check(string(dA.ICAState.key) ~= kAuto && isfield(w8, 'ica') && ~isempty(w8.ica) && ~w8.ica.reviewed ...
         && contains(subOf(), "NOT ICA denoised (components not reviewed)"), ...
-        'a read of the plot on a stale model: fitted there (its progress shown), the old model''s choice voided and said');
+        'a read of the plot on a stale model, a suggested choice: fitted there (its progress shown), the choice voided, not reviewed, said');
     w8.ica.why = "the ICA fit was canceled"; w8.ica.reviewed = true; w8.ica.remove = zeros(1, 0);
     app.ArtView.win = w8;
     app.drawArtifactView();
@@ -3215,8 +3227,8 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
          'cleanup warning) and kept, the rules'' choice settled, then the block previewed']);
 
     % Selection by hand, components chosen on that model, the ICA components window open on it with a tick not
-    % saved; then a fit setting changed. The preview's fit voids the choice: the preview stops and says so,
-    % rather than previewing without ICA unsaid, and the window on the old model is closed (said).
+    % saved; then a fit setting changed. The choice made by hand locks its model: the preview reads it with
+    % the choice (no fit), and the window on it stays open.
     app.ICASelectionDropDown.Value = 'manual';
     app.onArtifactControlsChanged();
     app.applyArtifactConfigToProject();
@@ -3228,45 +3240,68 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
     dlg.Fig.Visible = 'off';
     dlg.tick(2);
     app.ICAComponentsAutoCheckBox.Value = false;
-    app.ICAComponentsField.Value = 2;                         % another model
+    app.ICAComponentsField.Value = 2;                         % settings that would fit another model
     app.onArtifactControlsChanged();
     app.applyArtifactConfigToProject();
-    pre = dA.icaProblems();                                   % the new model's key is not known before its fit: nothing to say yet
+    pre = dA.icaProblems();
     app.SpkPreviewTable.Data = cell(0, 6);
-    capWas = AppDialog.capture(true);                         % the alert read here, not shown
+    capWas = AppDialog.capture(true);                         % any alert read here, not shown
     AppDialog.captured(Clear=true);
     app.onSpikesPreview();
     A = AppDialog.captured(Clear=true);
     AppDialog.capture(capWas);
     sV = string(app.StatusBar.Text);
-    check(isempty(pre) && string(dA.ICAState.key) ~= kOld && isempty(dA.ICARemove) && dA.ICARemoveSource == "" ...
-        && isscalar(A) && A.Title == "Spikes preview" && contains(A.Message, "not chosen") ...
-        && startsWith(string(app.SpkPreviewLabel.Text), "Not previewed") && isempty(app.SpkPreviewTable.Data) ...
-        && contains(sV, "need a look first"), ...
-        ['Spikes preview after an ICA setting changed under a choice made by hand: the new fit voids the choice, ' ...
-         'so an alert says the components are not chosen and nothing is previewed (not a preview without ICA)']);
-    check(~isvalid(dlg) && contains(sV, "window on the old model was closed"), ...
-        'the ICA components window open on the old model: closed by the preview''s fit, said on the status line');
+    check(isempty(pre) && string(dA.ICAState.key) == kOld && isequal(dA.ICARemove, 1) && dA.ICARemoveSource == "manual" ...
+        && isempty(A) && startsWith(string(app.SpkPreviewLabel.Text), dA.Name + ":") ...
+        && isvalid(dlg) && dlg.isOpen() && ~contains(sV, "was closed"), ...
+        ['Spikes preview after an ICA setting changed under a choice made by hand: the model is locked, so the ' ...
+         'preview reads it with the choice (no fit, no alert) and the window on it stays open']);
 
-    % the window closed by Save: its object stays in app.ICADialog. A fit of another model after that says
+    % a choice the rules made (Selection "auto") does not lock its model: the preview's fit replaces it, and
+    % the window open on the old model is closed (said)
+    app.ICASelectionDropDown.Value = 'auto';
+    app.onArtifactControlsChanged();
+    app.applyArtifactConfigToProject();
+    dA.ICARemove = 1; dA.ICARemoveSource = "suggested"; dA.ICAModelKey = kOld;
+    app.saveManifests(dA);
+    capWas = AppDialog.capture(true);
+    app.onSpikesPreview();
+    AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    sV = string(app.StatusBar.Text);
+    check(string(dA.ICAState.key) ~= kOld && dA.ICARemoveSource == "suggested" && ~isvalid(dlg) ...
+        && contains(sV, "window on the old model was closed"), ...
+        'a suggested choice: the preview fits another model, and the ICA components window open on the old one is closed, said');
+
+    % the window closed by Save: its object stays in app.ICADialog. The choice saved by hand locks the model
+    % (a setting changed fits nothing, the object kept); a fit of another model after a suggested choice says
     % nothing of a window closed (none was open), and the old model's object is deleted all the same
-    app.onICAComponents();                                    % on the new model, nothing chosen on it
+    app.onICAComponents();                                    % on the new model
     dlg = app.ICADialog;
     dlg.Fig.Visible = 'off';
     dlg.tick(1);
     dlg.save();
-    kept = isvalid(dlg) && ~dlg.isOpen() && ~isempty(app.ICADialog) && app.ICADialog == dlg && isequal(dA.ICARemove, 1);
-    app.ICAComponentsAutoCheckBox.Value = true;               % another model again
+    kSaved = string(dA.ICAState.key);
+    kept = isvalid(dlg) && ~dlg.isOpen() && ~isempty(app.ICADialog) && app.ICADialog == dlg && isequal(dA.ICARemove, 1) ...
+        && dA.ICARemoveSource == "manual";
+    app.ICAComponentsAutoCheckBox.Value = true;               % settings that would fit another model again
     app.onArtifactControlsChanged();
     app.applyArtifactConfigToProject();
     capWas = AppDialog.capture(true);
     app.onSpikesPreview();
     AppDialog.captured(Clear=true);
     AppDialog.capture(capWas);
+    check(kept && string(dA.ICAState.key) == kSaved && isequal(dA.ICARemove, 1) && isvalid(dlg), ...
+        'the window closed by Save: the choice saved by hand locks its model; the preview fits nothing, the object kept');
+    dA.ICARemoveSource = "suggested";                         % as the rules would have chosen it
+    capWas = AppDialog.capture(true);
+    app.onSpikesPreview();
+    AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
     sV = string(app.StatusBar.Text);
-    check(kept && ~isvalid(dlg) && contains(sV, "need a look first") && ~contains(sV, "was closed"), ...
-        ['the window closed by Save, then the preview fits another model: the status line says the choice needs ' ...
-         'a look, not that a window was closed; the window''s object deleted (closeICADialog)']);
+    check(string(dA.ICAState.key) ~= kSaved && ~isvalid(dlg) && ~contains(sV, "was closed"), ...
+        ['a suggested choice after the window was closed by Save: the preview fits another model, the status ' ...
+         'line says no window was closed; the window''s object deleted (closeICADialog)']);
 
     % the window closed by Cancel, then Fit ticked fits another model: not said to close a window either
     app.onICAComponents();

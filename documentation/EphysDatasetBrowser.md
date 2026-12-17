@@ -44,12 +44,16 @@ B = EphysDatasetBrowser(root, Scan=false);     % only read the result file: B.Re
 | `Visible` | `false`: no window shows |
 | `Scan` | `false`: only restore the result file, without touching the share |
 | `Workers` | the process workers **Compute** and `forEach` use ([Workers](#workers)). Default: all workers of a process pool already open, else the last one set, else 0 |
+| `Advanced` | `true`: typing `B` lists every property (see [the properties](#without-a-window)). Default `false`: only what a script reads |
 
 While the window opens, a small startup window (the name, the version with the
 commit's date and time, whether a newer version is on GitHub, and a progress bar;
 [`AppSplash`](EphysPipelineApp.md#launching)) shows the steps above all other windows: the window is built hidden, the last session restored and
 the root scanned, then the browser appears. `Splash=false` starts without it
-(the default with `Visible=false` and under `-batch`).
+(the default with `Visible=false` and under `-batch`). During the scan the
+startup window has a **Skip scan** button for a slow network share: pressed,
+the scan stops at the next dataset and the browser opens without it (press
+**Scan** later).
 
 `B.OnTop` (the **Keep on top** checkbox) is settable at any time; its default is the last one set, else `false`.
 
@@ -846,6 +850,12 @@ result's default name, `R.name`; `""` before a result), `Definitions` (read-only
 `Runner`, `Busy`, `CancelRequested`, `Fig` and `Ctl` (the window and its
 controls). `OnChange(B, what)` is called with `"scan"`, `"filter"`,
 `"ticks"`, `"tags"`, `"settings"`, `"definitions"`, `"result"`, `"sessions"`, `"script"`, `"done"` or `"closed"`.
+
+Typing `B` lists only what a script reads: `Result`, `Results`, `ResultName`,
+`Computed`, `ResultCurrent`, `Sessions`, `Settings`, `Filter`, `Datasets`,
+`Selected`, `Table` and `Root`. The others (the project and files, the
+background work, the window, the constants) are still there by name; to list
+them too, open the browser with `Advanced=true` or set `B.Advanced = true`.
 
 ### Export a script
 

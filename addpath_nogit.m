@@ -36,6 +36,9 @@ arguments
     rootpth (1,:) char {mustBeFolder}
 end
 
+% A trailing separator would shift the hidden-folder test below by one character.
+rootpth = regexprep(rootpth, '[\\/]+$', '');
+
 sep = ";";
 if ~ispc(), sep = ":"; end
 

@@ -1,4 +1,4 @@
-classdef EphysDatasetBrowser < handle
+classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
     %EphysDatasetBrowser  Pick a project's datasets in a window, set the epoch settings, compute; read the result from a script.
     %   B = EphysDatasetBrowser(ROOT) scans the project ROOT (an EphysProject root,
     %   or a copy of its output root), lists its datasets in a window where
@@ -52,6 +52,10 @@ classdef EphysDatasetBrowser < handle
     %                  DatasetRuns.run's Workers). Default: all workers of a
     %                  process pool already open, else the last one set,
     %                  else 0
+    %     Advanced     true: typing B lists every property (the window,
+    %                  the files, the background work, the constants);
+    %                  false (default): only what a script reads, the
+    %                  results and what made them (B.Advanced switches it)
     %   On opening, the ticks, filter, settings and result saved in the result
     %   file are restored, unless the options set them. With no saved state,
     %   the first scan ticks what the filter shows.
@@ -445,6 +449,7 @@ classdef EphysDatasetBrowser < handle
 
     properties
         OnChange = []                      % OnChange(B, what): "scan" | "filter" | "ticks" | "tags" | "variables" | "settings" | "definitions" | "result" | "sessions" | "script" | "done" | "closed"
+        Advanced (1,1) logical = false     % typing B lists every property (true) or only what a script reads (false: the results, settings, filter and datasets)
     end
 
     properties (Hidden)
@@ -539,6 +544,8 @@ classdef EphysDatasetBrowser < handle
     end
 
     properties (Constant, Access = private)
+        ScriptProps = ["Result" "Results" "ResultName" "Computed" "ResultCurrent" "Sessions" ...
+            "Settings" "Filter" "Datasets" "Selected" "Table" "Root"]   % what typing B lists without Advanced
         DataItems = ["units" "detected" DatasetOutputs.SignalTypes]   % the Data boxes: spikes, then each signal (LFP MUA SPIKE AUX CSD)
         Controls = ["Root" "Browse" "Pattern" "Scan" "Subject" "NotSubject" "Search" "Tags" "TagMode" "NotTags" ...
             "TickShown" "UntickAll" "Table" "FileMenu" "CacheMenu" "Data" "Normalize" "NormBaseline" "NormScope" ...
@@ -565,11 +572,13 @@ classdef EphysDatasetBrowser < handle
                 opts.Scan (1,1) logical = true
                 opts.Workers (1,1) double {mustBeInteger, mustBeNonnegative}
                 opts.Splash (1,1) logical = ~batchStartupOptionUsed()   % no one watches a -batch run
+                opts.Advanced (1,1) logical = false
             end
             % Behind the startup window (AppSplash) the UI is built hidden and
             % the root scanned; the window shows at the end. A hidden browser
             % (Visible=false) or Splash=false has none.
             [steps, weights] = startupSteps();
+            B.Advanced = opts.Advanced;
             B.Splash = AppSplash("Dataset browser", steps, weights, Show=opts.Visible && opts.Splash);
             splash = B.Splash;
             unfinished = onCleanup(@() splash.close()); %#ok<NASGU> an error closes the splash too
@@ -639,10 +648,14 @@ classdef EphysDatasetBrowser < handle
             if opts.Visible && ~behind; B.Fig.Visible = "on"; end
             if opts.Scan && B.Root ~= ""
                 B.Splash.step("scan", "Scanning " + B.Root + " ...");
+                B.Splash.offerSkip("Skip scan");   % a slow share: the scan stops at the next dataset
                 if opts.Visible
                     B.uiRun(@() B.scan());
                 else
                     B.scan();
+                end
+                if EphysDatasetBrowser.skipAsked(B.Splash)
+                    B.setStatus("The scan of " + B.Root + " was skipped at startup. Press Scan once the folder can be reached.");
                 end
             elseif B.Root == ""
                 B.setStatus("Choose the project root and press Scan.");
@@ -2277,6 +2290,36 @@ classdef EphysDatasetBrowser < handle
                 "Root: " + ternary(B.Root == "", "(none)", B.Root); ...
                 "Datasets found: " + height(B.Datasets); ...
                 "Settings file: " + ternary(B.SettingsFile == "", "(none)", B.SettingsFile)];
+        end
+    end
+
+    methods (Access = protected)
+        function groups = getPropertyGroups(B)
+            %getPropertyGroups  What typing B lists: the results and what made them; with Advanced, every property.
+            if ~isscalar(B)
+                groups = getPropertyGroups@matlab.mixin.CustomDisplay(B);
+                return
+            end
+            groups = matlab.mixin.util.PropertyGroup(EphysDatasetBrowser.ScriptProps);
+            if B.Advanced
+                groups(1).Title = "Results and their settings";
+                groups(2) = matlab.mixin.util.PropertyGroup(["OutputRoot" "NamePattern" "Recordings" "Runner" ...
+                    "Shown" "ResultFile" "SettingsFile" "RecentSettings"], "Project and files");
+                groups(3) = matlab.mixin.util.PropertyGroup(["Runs" "LoadedData" "Caching" "Workers" ...
+                    "Busy" "CancelRequested"], "Background work");
+                groups(4) = matlab.mixin.util.PropertyGroup(["Fig" "Ctl" "Sort" "OnTop" "Scripts" "Script" ...
+                    "ScriptAfterCompute" "Definitions" "OnChange" "Advanced"], "Window");
+                groups(5) = matlab.mixin.util.PropertyGroup(["EarlierSettings" "LimitChoicesGB" "PrefGroup" ...
+                    "LegacyPrefGroup" "WikiURL" "Schema" "Version"], "Constants");
+            end
+        end
+
+        function footer = getFooter(B)
+            %getFooter  Says how to list every property (Advanced).
+            footer = '';
+            if isscalar(B) && isvalid(B) && ~B.Advanced
+                footer = sprintf('  The window, files and background work: B.Advanced = true\n');
+            end
         end
     end
 
@@ -4070,7 +4113,7 @@ classdef EphysDatasetBrowser < handle
             variables = strings(n, 1);
             stamp = strings(n, 1);
             for k = 1:n
-                B.progress(0.5 + 0.5 * (k - 1) / max(n, 1), sprintf("Reading %d/%d: %s", k, n, names(k)));
+                B.scanProgress(0.5 + 0.5 * (k - 1) / max(n, 1), sprintf("Reading %d/%d: %s", k, n, names(k)));
                 B.checkCancel();
                 out = r.Outputs(k);
                 [stamp(k), units(k)] = outputsStamp(out);   % its listing of the sorting folder is has("sorting")

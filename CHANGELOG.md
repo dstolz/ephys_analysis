@@ -8,6 +8,14 @@ says how to cut a release.
 
 ## [Unreleased]
 
+### Added
+
+- Dataset browser: the startup window has a **Skip scan** button, as the pipeline app's does, for a slow network
+  share. The browser then opens without scanning; press **Scan** later.
+- Dataset browser: typing `B` in the command window lists only what a script reads (the results, settings,
+  filter and datasets). `EphysDatasetBrowser(..., Advanced=true)` or `B.Advanced = true` lists the window, files and
+  background work too.
+
 ### Fixed
 
 - The Copy tab's **Find sessions** (and the scheduled copy) found no ePsych files on the rigs. It took an ePsych

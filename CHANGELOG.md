@@ -12,6 +12,11 @@ says how to cut a release.
 
 - **R ticks or unticks Remove in the ICA components window.** Click a row, then press **R** to flip its **Remove**
   tick; the row stays selected, so **R** again undoes it. With no row clicked yet, the window says to click one.
+- Dataset browser: the startup window has a **Skip scan** button, as the pipeline app's does, for a slow network
+  share. The browser then opens without scanning; press **Scan** later.
+- Dataset browser: typing `B` in the command window lists only what a script reads (the results, settings,
+  filter and datasets). `EphysDatasetBrowser(..., Advanced=true)` or `B.Advanced = true` lists the window, files and
+  background work too.
 - **ICA components chosen by hand are never undone by a run.** Once you have chosen a dataset's components in the
   ICA components window, its model is locked: a run, **Rerun current/ticked**, **Fit ticked**, the precompute and
   the previews use that model and your choice as they are, even after an ICA setting, the Denoise order, a step

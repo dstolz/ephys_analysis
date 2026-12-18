@@ -48,7 +48,9 @@ EphysDatasetBrowser("D:\EPHYS")      % your project folder
 ticks, settings and result.
 
 A small start-up window shows while it opens. It stays in front of your
-other windows, and it says whether a newer version is on GitHub.
+other windows, and it says whether a newer version is on GitHub. If the project
+is on a slow network share, press **Skip scan** on that window. The browser opens
+without listing the recordings; press **Scan** when you want them.
 
 ## The window
 

@@ -73,13 +73,13 @@ switch obj.Tabs.SelectedTab
         msg = "Ready.";
 end
 obj.setStatus(msg);
-% The Review tab shows the active dataset's sorted output (after the status
-% line, so the load's own message stays), and its Datasets table reads the
-% rows it has not read yet and the active dataset's again, which phy may
-% have saved since (refreshReviewDatasets).
+% The Review tab shows which of the active dataset's sorts Load dataset
+% would read, without reading it (syncReviewDataset), and its Datasets
+% table reads the rows it has not read yet and the active dataset's again,
+% which phy may have saved since (refreshReviewDatasets).
 if obj.Tabs.SelectedTab == obj.TabReview
     if obj.ReviewDatasetIdx ~= obj.SelectedDatasetIdx
-        obj.syncReviewDataset();
+        obj.syncReviewDataset(Load=false);
     else
         obj.refreshReviewDatasets(Datasets=obj.SelectedDatasetIdx);
     end

@@ -5259,7 +5259,7 @@ if S.sec("4a3", "Review tab: any of the dataset's sorts")
     drow = @() find(app.ReviewDatasetRows == app.SelectedDatasetIdx, 1);
     sortCell = @() string(app.ReviewDatasetTable.Data{drow(), 2});
     labels = @() string({app.ReviewSorts.label});
-    pick = @(name) app.onReviewSortEdited(struct('Indices', [drow() 2], 'NewData', char(name)));
+    pick = @(name) pickReviewSort(app, drow(), name);   % the Sort cell, then Load dataset
     L = labels();
     N = string({app.ReviewSorts.name});
     fmt = string(app.ReviewDatasetTable.ColumnFormat{2});
@@ -5278,6 +5278,11 @@ if S.sec("4a3", "Review tab: any of the dataset's sorts")
         && isequal(app.ReviewDatasetRows(app.ReviewDatasetTable.Selection), app.SelectedDatasetIdx), ...
         'the Datasets table''s row: the sort in use''s sorter, its clusters and phy''s good / mua, when phy saved it, the dataset''s three sorts');
     phyCur = app.ReviewPhyButton.Text;
+    app.onReviewSortEdited(struct('Indices', [drow() 2], 'NewData', char(N(3))));
+    check(isempty(app.ReviewData) && key(app.ReviewFolderField.Value) == key(siA) && sortCell() == N(3) ...
+        && app.ReviewLoadButton.Enable == "on" && contains(string(app.ReviewSummaryLabel.Text), "si_tridesclous2") ...
+        && contains(string(app.ReviewSummaryLabel.Text), "Press Load dataset"), ...
+        'picking a sort in the Sort cell names it in the folder field and the summary, and reads nothing until Load dataset');
     pick(N(3));
     R = app.ReviewData;
     check(phyCur == "Open in phy (curated)" && app.ReviewPhyButton.Text == "Open in phy" ...
@@ -5289,7 +5294,7 @@ if S.sec("4a3", "Review tab: any of the dataset's sorts")
         && any(string(app.ReviewSummaryLabel.Text) == "Sorter  : tridesclous2 (SpikeInterface); groups by the good-unit criteria (SILabel)") ...
         && contains(string(app.StatusBar.Text), "tridesclous2 (SpikeInterface) sort") && sortCell() == N(3) && numel(app.ReviewSorts) == 3 ...
         && app.ReviewUseSortButton.Enable == "on", ...
-        'picking the SpikeInterface sort in the Sort cell loads it: full unit labels, its good / mua groups, quality metrics; the summary names the sorter; Use this sort is on');
+        'picking the SpikeInterface sort in the Sort cell and pressing Load dataset loads it: full unit labels, its good / mua groups, quality metrics; the summary names the sorter; Use this sort is on');
     check(key(dR.sortingResultsDir()) == key(phyDir), 'picking a sort to review changes nothing the other steps read');
     otherDir = fullfile(root, 'phy_other');
     copyfile(phyDir, otherDir);
@@ -5348,8 +5353,8 @@ if S.sec("4a3", "Review tab: any of the dataset's sorts")
     rmdir(ksA, 's'); rmdir(siA, 's'); rmdir(otherDir, 's');
     app.syncReviewDataset();
     check(isempty(app.ReviewData) && contains(string(app.ReviewSummaryLabel.Text), "no sorted output yet") ...
-        && isempty(app.ReviewSorts) && strcmp(app.ReviewFolderField.Value, ''), ...
-        'a dataset without sorted output clears the tab and the folder field, so Load cannot bring back the previous sort');
+        && isempty(app.ReviewSorts) && strcmp(app.ReviewFolderField.Value, '') && app.ReviewLoadButton.Enable == "off", ...
+        'a dataset without sorted output clears the tab and the folder field, so Load cannot bring back the previous sort; Load dataset is off');
     dR.SortingDir = phyDir;
     app.syncReviewDataset();
     check(isscalar(app.ReviewSorts) && key(app.ReviewData.folder) == key(phyDir), 'with the extra sorts gone, only the pinned sort is listed');
@@ -6820,6 +6825,14 @@ function clickTool(app, tag)
 %clickTool  Run the toolbar tool TAG's callback as a click would.
 t = findobj(app.Toolbar.Children, 'flat', 'Tag', tag);
 t.ClickedCallback(t, []);
+end
+
+
+function pickReviewSort(app, row, name)
+%pickReviewSort  Pick sort NAME in the Review tab's Datasets table's Sort cell of ROW, then press Load dataset.
+app.onReviewSortEdited(struct('Indices', [row 2], 'NewData', char(name)));
+b = app.ReviewLoadButton;
+b.ButtonPushedFcn(b, []);
 end
 
 

@@ -6,17 +6,17 @@ function onReviewRefresh(obj)
 %   dataset's sorts or a browsed folder: its summary, units table and plots
 %   (loadReviewResults). The focused unit stays focused when the sort still
 %   has it, on a shank shown (the Shanks row keeps its selection). With nothing loaded, or the folder gone, the dataset's own sort
-%   is looked for again (syncReviewDataset), which says so when there is
-%   none. For after phy saved, a sorting run finished or the criteria were
-%   edited elsewhere.
+%   is looked for again without being read (syncReviewDataset, Load=false;
+%   Load dataset reads it), which says so when there is none. For after
+%   phy saved, a sorting run finished or the criteria were edited elsewhere.
 idx = obj.SelectedDatasetIdx;
 others = setdiff(obj.ReviewDatasetRows, idx);
 if ~isempty(others)
     obj.refreshReviewDatasets(Datasets=others);   % every other row, so a save in phy shows in its "phy saved" cell
 end
 folder = strtrim(string(obj.ReviewFolderField.Value));
-if idx >= 1 && (folder == "" || ~isfolder(folder))
-    obj.syncReviewDataset();
+if idx >= 1 && (isempty(obj.ReviewData) || folder == "" || ~isfolder(folder))
+    obj.syncReviewDataset(Load=false);
     return
 end
 

@@ -60,7 +60,7 @@ if any(done) && ~isempty(obj.Project)
     obj.saveManifests(ds(touched));
     obj.refreshDatasetsTable();
     obj.refreshSortingLabel();
-    obj.ReviewDatasetIdx = -1;   % the Review tab reloads
+    obj.ReviewDatasetIdx = -1;   % the Review tab shows it again (Load dataset reads it)
 end
 
 obj.onCleanupPreview();   % show what is left

@@ -112,7 +112,7 @@ if ~isempty(changed)
     if ~isempty(ix)
         obj.refreshDatasetsTable(Datasets=ix);
         if ismember(obj.SelectedDatasetIdx, ix)
-            obj.ReviewDatasetIdx = -1;   % its sorted output changed: the Review tab reloads
+            obj.ReviewDatasetIdx = -1;   % its sorted output changed: the Review tab shows it again (Load dataset reads it)
         end
     end
 end

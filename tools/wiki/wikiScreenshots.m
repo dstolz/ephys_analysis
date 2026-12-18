@@ -463,7 +463,8 @@ end
 
 if want("app-review-tab.png") || want("app-review-notes.png")
     app.selectDataset(1);
-    app.selectTab(app.TabReview);      % loads its sorted output (syncReviewDataset)
+    app.selectTab(app.TabReview);      % names its sort (syncReviewDataset, Load=false)
+    app.syncReviewDataset();           % Load dataset: reads it
     u = 2;
     if realData   % a real sort: its good unit with the most spikes
         R = app.ReviewData;

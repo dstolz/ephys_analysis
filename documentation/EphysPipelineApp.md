@@ -405,9 +405,9 @@ places, and all of them always show the same one:
 
 When the active dataset changes, results shown for the previous one are
 cleared: a loaded trial pairing, the Artifacts preview and the Spikes
-preview. The Review tab loads the new dataset's sorted output (at once when
-the tab is open, else when you open it), and so does the Visualize tab. Until
-it does, a Visualize plot of the previous dataset stays on screen, the status
+preview. The Review tab names the new dataset's sort (at once when the tab
+is open, else when you open it) and reads it when you press **Load dataset**;
+the Visualize tab loads the new dataset itself. Until it does, a Visualize plot of the previous dataset stays on screen, the status
 line names the dataset it shows. A plot stays tied to the dataset it was drawn from: a rescan finds
 that recording again by its folder.
 
@@ -2463,7 +2463,9 @@ components: <dataset name>*.
   like a neuron, see below; NaN for a model fitted before this measure,
   until **Fit again**) and **Suggested** (the rule or
   rules it meets, in amber). A click on a header sorts the table; a click on a
-  row shows that component on the right and on the Artifacts plot.
+  row shows that component on the right and on the Artifacts plot. **R** ticks
+  or unticks **Remove** on that row (with no row clicked yet, the window says
+  to click one).
 - **The line under the table** gives the number of components and of channels
   fitted (and the rank, when the channels hold fewer independent signals than
   there are channels; *each of 4 shank(s) on its own* for a model fitted by
@@ -4495,7 +4497,8 @@ dataset whose name does not match `Project.NamePattern`, is read with
   row per dataset the other tabs' **Dataset** boxes list (the ticked
   datasets, every one when none is ticked, and the active one), the active
   dataset's row selected. A click on a row makes that dataset active, here
-  and on every other tab. Its columns show where each dataset's sorting
+  and on every other tab, but reads none of its sort: press
+  **Load dataset** for that. Its columns show where each dataset's sorting
   stands, so you can see which have been curated without opening them:
 
   | Column | Shows |
@@ -4514,14 +4517,20 @@ dataset whose name does not match `Project.NamePattern`, is read with
   shows that dataset or is opened again on it (so a save in phy shows),
   after **Open in phy** and **Use this sort**, when a sorting run starts or
   ends, and every row after a scan.
-- The active dataset's own sorted output loads when the tab
-  opens and whenever the active dataset changes while it is open: the
+- **Load dataset** (the first button below the table) reads the active
+  dataset's sort and shows its summary, units table and plots. Nothing is
+  read on its own, since a large sort on a share takes a while: when the
+  tab opens, when you click a row, or when the active dataset changes
+  while the tab is open, the folder field and the summary name the sort
+  **Load dataset** would read, and the plots are cleared. That sort is
+  the one the row's **Sort** cell picks, else the dataset's own: the
   folder pinned with **Use folder...** on the Sorting tab, else the run
   folder of the config's **Sorter** (`kilosort4`, or `si_<sorter>`), else
   its most recently changed sort. A dataset without sorted output clears
   the tab, and so does one whose hand-picked sorted-output folder is not
-  there now: the tab says so, and no other sort stands in for it (the
-  folder field is emptied, or names the missing folder).
+  there now: the tab says so, no other sort stands in for it (the
+  folder field is emptied, or names the missing folder), and
+  **Load dataset** is off.
 - **Sort**: every sort the active dataset has, to review any of them. Its
   own comes first, marked **in use** (the one Export and the analysis
   read), then each other folder under its output folder that holds a sort
@@ -4530,15 +4539,15 @@ dataset whose name does not match `Project.NamePattern`, is read with
   copy. Each item names the folder (relative to the output folder;
   **pinned** and the full path for a pinned folder elsewhere), its sorter
   (the run's `settings.json`, else the folder's name) and its number of
-  units. Choosing one loads it for review only: it changes nothing the
-  other steps read. With a pinned folder that is not there, the list still
-  offers the others.
-- **Refresh** (beside Sort): reads the active dataset's row of the Datasets
+  units. Choosing one picks it for review only (press **Load dataset** to
+  read it): it changes nothing the other steps read. With a pinned folder
+  that is not there, the list still offers the others.
+- **Refresh** (beside **Load dataset**): reads the active dataset's row of the Datasets
   table, the **Sort** list and the sort shown (summary, units table, plots)
   again, and keeps the selected unit when the sort still has it. For after
   phy saved or a sorting run finished. With nothing shown, or the folder
-  gone, it looks for the dataset's own sort again.
-- **Use this sort** (beside Sort): makes the sort shown the active
+  gone, it looks for the dataset's own sort again, without reading it.
+- **Use this sort** (beside **Refresh**): makes the sort shown the active
   dataset's sorted output, as **Use folder...** on the Sorting tab does,
   so Export, the analysis, Visualize's units and phy from the Sorting tab
   read it, and the list marks it **in use**. The folder is pinned to the
@@ -5243,7 +5252,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `onPlotVisualization.m`, `applyVizSettings.m`, `onVizControlsChanged.m`, `onVizViewChanged.m`, `onVizInput.m`, `onVizButtonDown/Up.m`, `refreshVizShading.m`, `vizDetectedIntervals.m`, `updateVizArtStatus.m`, `syncVizDataset.m`, `loadVizEvents.m`, `onVizReadEvents.m`, `onVizSaveSVG.m`, `showVizHelp.m`; `pipeline/EphysTraceViewer.m`, `pipeline/EphysTraceOverview.m`, `pipeline/EphysTraceSource.m`, `pipeline/EphysTraceEnvelope.m`, `pipeline/private/setupTraceAxes.m`, `pipeline/private/plotPixels.m` | Visualize tab: loading the active dataset's signals and spikes, the controls, the wheel / keys / drags, the shading (`vizDetectedIntervals`: the Artifacts preview's intervals the plot shades, or why none; `updateVizArtStatus`: their counts, and whether the last run's match the current settings); the digital-input events and Read events; Save view as SVG; the "?" window of mouse and key controls; the viewer, its overview strip (`EphysTraceOverview`, also under the Artifacts plot), the windowed sources behind it and their envelopes (min / max cached on disk, built in the background) |
 | `buildFlowTab.m`, `refreshFlowChart.m`, `flowChartHTML.m`, `flowOverviewHTML.m`, `onFlowViewChanged.m`, `onFlowLayoutChanged.m`, `onSaveFlowChart.m`, `onOpenFlowChartInBrowser.m`, `onFlowNavigate.m`, `flowNavControls.m`, `clearFlowHighlight.m` | Diagram tab: the page in the view picked, drawn by [`PipelineDiagram`](../pipeline/@PipelineDiagram/PipelineDiagram.m), a plain class the app calls (`detail`: every parameter; `overview`: the data flow; `manifest`: a dataset's manifest, for the manifest viewer; `private/grid*`: the grid those two share, laid out and routed there; `zoomFrame`: the zoom and pan, kept per view by the app), save / open, a box's click |
 | `buildCopyTab.m`, `onCopyFind.m`, `onCopyRun.m`, `refreshCopyTable.m`, `onCopyTableEdited.m`, `onCopyStitch.m`, `onCopyUnstitch.m`, `onBrowseCopyFolder.m`, `copyLog.m`, `onCopyCancel.m`, `startCopyMonitor.m`, `stopCopyMonitor.m`, `pollCopyJob.m`, `setCopyRunning.m`, `applyCopyResult.m`, `finishCopyRun.m`, `showCopyProgress.m`, `copySummaryText.m`, `refreshCopySchedule.m`, `onCopyScheduleSave.m`, `onCopyScheduleRemove.m`, `onCopyScheduleRunNow.m`, `onCopyScheduleLog.m`; `pipeline/findCopySessions.m`, `pipeline/stitchCopySessions.m`, `pipeline/copySessions.m`, `pipeline/copy_engine.ps1`, `pipeline/stitchEpsychSessions.m`, `pipeline/CopySchedule.m` | Copy tab, the pairing / stitching / copy functions it calls, the detached copy engine, and the scheduled copy (its Windows task and what each run does) |
-| `loadReviewResults.m`, `renderReviewPlots.m`, `syncReviewDataset.m`, `showReviewSorts.m`, `onReviewSortEdited.m`, `reviewSortChoice.m`, `onReviewUseSort.m`, `private/reviewSorts.m`, `private/sorterOfSort.m`, `showReviewUnits.m`, `refreshReviewDatasets.m`, `onReviewDatasetSelected.m` | Review tab (`refreshReviewDatasets`: the Datasets table, each dataset's sort read once and kept; `onReviewDatasetSelected`: a row click makes its dataset active; `reviewSorts`: the active dataset's sorts and the one to show; `onReviewSortEdited` / `reviewSortChoice`: a row's Sort cell picks which of the dataset's sorts the tab loads when it shows the dataset, kept per dataset, for review only; `showReviewSorts`: whether Use this sort is on; `onReviewUseSort`: the sort shown made the dataset's own; `showReviewUnits`: the units table in its sort, the selected unit's row kept) |
+| `loadReviewResults.m`, `renderReviewPlots.m`, `syncReviewDataset.m`, `showReviewSorts.m`, `onReviewSortEdited.m`, `reviewSortChoice.m`, `onReviewUseSort.m`, `private/reviewSorts.m`, `private/sorterOfSort.m`, `showReviewUnits.m`, `refreshReviewDatasets.m`, `onReviewDatasetSelected.m` | Review tab (`refreshReviewDatasets`: the Datasets table, each dataset's sort read once and kept; `onReviewDatasetSelected`: a row click makes its dataset active, reading nothing; `syncReviewDataset`: the active dataset's sort named, read only with `Load=true`, **Load dataset**; `reviewSorts`: the active dataset's sorts and the one to show; `onReviewSortEdited` / `reviewSortChoice`: a row's Sort cell picks which of the dataset's sorts **Load dataset** reads, kept per dataset, for review only; `showReviewSorts`: whether Use this sort is on; `onReviewUseSort`: the sort shown made the dataset's own; `showReviewUnits`: the units table in its sort, the selected unit's row kept) |
 | `buildSyntheticTab.m`, `onSynthPreview.m`, `renderSynthPreview.m`, `onSynthGenerate.m`, `generateSynthetic.m`, `onSynthDesign.m`, `onSynthControlsChanged.m`, `syncSynthControls.m`, `gather/applySynthDesign.m`, `synthColumns.m`, `synthSourceLists.m`, `synthGeneratorArgs.m`, `synthOutputRoot.m`, `synthOutputFolder.m`; `pipeline/SyntheticDesign.m`, `pipeline/syntheticModel.m`, `pipeline/syntheticTaskSchedule.m`, `pipeline/makeSyntheticRecording.m` | Synthetic tab (`generateSynthetic`: Generate without its questions; `synthGeneratorArgs`: the options Preview and Generate share) and the generator |
 | `buildCleanupTab.m`, `onCleanupPreview.m`, `onCleanupRun.m`, `runCleanup.m`, `onCleanupMethodChanged.m`, `onCleanupBrowseDest.m`, `onCleanupSettingsChanged.m`, `refreshCleanupScope.m`, `refreshCleanupTable.m`, `refreshCleanupMove.m`, `private/cleanupMoveSentence.m`; `pipeline/planLocalCleanup.m`, `pipeline/cleanupMoveTargets.m`, `pipeline/runLocalCleanup.m` | Clean up tab and the functions that decide and remove |
 | `load/savePreferences.m` | preferences |
@@ -5440,7 +5449,8 @@ datasets) or the Project table updates all of them; the Dataset menu and
 every tab's Dataset box list only the ticked rows; a new active dataset
 clears the previous one's pairing and previews, flags a Visualize plot of the
 previous dataset (and, with the tab open, loads the new one at once; opening
-it loads the recording with its sorted units drawn) and loads the Review tab;
+it loads the recording with its sorted units drawn), and the Review tab names
+its sort without reading it until **Load dataset**;
 the Spikes preview runs; the Trials tab pairs the clean dataset, warns about
 the late-start one, resolves it with the expected cuts and records them on
 Approve; the Dataset boxes' marks and notes (Trials prefetched and approved,

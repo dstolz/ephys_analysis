@@ -198,8 +198,10 @@ Three ideas make the rest easy:
    waiting for it.
 8. **Save the config** (**File → Save config**), so the next batch runs the
    same way.
-9. **Review.** Look at the sorted units and their quality, add notes, or open
-   them in phy to curate them. The colored **Shanks** buttons above the units
+9. **Review.** Click a dataset in the table at the top, then press
+   **Load dataset**. Clicking a row only picks it, so you can move between
+   datasets without waiting. Look at the sorted units and their quality, add
+   notes, or open them in phy to curate them. The colored **Shanks** buttons above the units
    table show or hide each shank's units, in the same colors as the Artifacts
    plot. The shanks you hid stay hidden when you switch to a dataset on the
    same probe.

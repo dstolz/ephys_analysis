@@ -141,7 +141,7 @@ obj.finishRunDiagram(R, outcome, note);
 obj.RunResults = R;
 obj.showRunResults(R);
 obj.refreshDatasetsTable();
-obj.ReviewDatasetIdx = -1;   % new sorted output: the Review tab reloads
+obj.ReviewDatasetIdx = -1;   % new sorted output: the Review tab shows it again (Load dataset reads it)
 obj.refreshSortingLabel();
 obj.refreshManualArtifactsTable();
 obj.refreshReferencePanel();

@@ -9,9 +9,9 @@ function buildReviewTab(obj)
 %   sortable by any column (refreshReviewDatasets); a click on
 %   a row makes that dataset active everywhere (onReviewDatasetSelected), as
 %   any other tab's Dataset box does. Beside it, the loaded sort's aggregate
-%   stats. The active dataset's sorted output loads when the tab opens or
-%   the dataset changes (syncReviewDataset), the sort its Sort cell picks
-%   (else the one in use); Browse (the folder icon after the folder field)
+%   stats. Nothing is read on a click: Load dataset reads the active
+%   dataset's sort, the one its Sort cell picks (else the one in use;
+%   syncReviewDataset); Browse (the folder icon after the folder field)
 %   / Load take any other sorted-output folder. Below,
 %   on the left, the good-unit criteria, a Shanks row (a toggle per shank of
 %   the sort, in its color, as the Artifacts plot's; syncReviewShanks) and a
@@ -44,8 +44,8 @@ g.ColumnSpacing = 14;
 % rows of Data to the datasets, so a header click's order (kept, tableSort
 % "ReviewDatasets"; right-click clears it) never changes which dataset a
 % click picks. The Sort column is editable: a dropdown of the sorts the
-% datasets have, the one to review when the dataset is shown (onReviewSortEdited).
-dp = uipanel(g, "Title", "Datasets (click one to review it)");
+% datasets have, the one Load dataset reads (onReviewSortEdited).
+dp = uipanel(g, "Title", "Datasets (click one, then Load dataset)");
 dp.Layout.Row = 1; dp.Layout.Column = [1 2];
 dg = uigridlayout(dp, [1 1]);
 dg.Padding = [0 0 0 0];
@@ -57,7 +57,8 @@ obj.ReviewDatasetTable = uitable(dg, ...
     "RowName", {}, ...
     "SelectionType", "row", "Multiselect", "off", ...
     "Tooltip", "The datasets the other tabs' Dataset boxes list (the Project tab's ticked ones, and the active one). " + ...
-        "Sort: which of the dataset's sorts to review when it is shown (a folder under its output folder; (in use) is the one Export and the analysis read). Changing it changes nothing the other steps read. " + ...
+        "Click a row to select its dataset, then press Load dataset to read its sort. " + ...
+        "Sort: which of the dataset's sorts Load dataset reads (a folder under its output folder; (in use) is the one Export and the analysis read). Changing it changes nothing the other steps read. " + ...
         "Sorter: of the sort in use (missing: a pinned folder that is not there; -: none). " + ...
         "Units, Good, MUA: its clusters and their labels (phy's, else the sorter's). " + ...
         "phy saved: when phy last saved there (opened: phy opened it but saved nothing). " + ...
@@ -76,7 +77,7 @@ sg.RowHeight = {'fit'};
 sg.Padding = [8 6 8 6];
 sg.Scrollable = "on";
 obj.ReviewSummaryLabel = uilabel(sg, ...
-    "Text", "Pick a dataset's sort, or a sorted-output folder, and press Load.", ...
+    "Text", "Click a dataset and press Load dataset, or pick a sorted-output folder and press Load.", ...
     "VerticalAlignment", "top", "WordWrap", "on", ...
     "FontName", "monospaced", "FontColor", [0.2 0.2 0.2]);
 
@@ -87,12 +88,17 @@ left.RowHeight = {30, 30, 30, 30, 'fit', 30, '1x', 30};
 left.Padding   = [0 0 0 0];
 left.RowSpacing = 6;
 
-% Refresh, and Use this sort to make the sort shown (the Datasets table's
-% Sort cell picks it) the dataset's own, then the folder itself, which
-% Browse (the folder icon after the field) / Load take from anywhere.
-dr = uigridlayout(left, [1 2]);
-dr.ColumnWidth = {'1x', '1x'};
+% Load dataset reads the active dataset's sort (a click on its row only
+% names it), Refresh, and Use this sort to make the sort shown (the Datasets
+% table's Sort cell picks it) the dataset's own, then the folder itself,
+% which Browse (the folder icon after the field) / Load take from anywhere.
+dr = uigridlayout(left, [1 3]);
+dr.ColumnWidth = {'1x', '1x', '1x'};
 dr.Padding = [0 0 0 0];
+obj.ReviewLoadButton = uibutton(dr, "Text", "Load dataset", "Icon", buttonIcon("import"), "Enable", "off", ...
+    "Tooltip", "Read the selected dataset's sort (the one its Sort cell picks, else the one in use) and show its summary, units table and plots. " + ...
+        "Clicking a row of the Datasets table, or picking a sort in its Sort cell, only selects it. Off while the dataset has no sort.", ...
+    "ButtonPushedFcn", @(~,~) obj.syncReviewDataset());
 obj.ReviewRefreshButton = uibutton(dr, "Text", "Refresh", "Icon", buttonIcon("redraw"), ...
     "Tooltip", "Read the active dataset's row in the Datasets table, its list of sorts and the sort shown (summary, units table, plots) again, keeping the selected unit. For after phy saved or a sorting run finished.", ...
     "ButtonPushedFcn", @(~,~) obj.onReviewRefresh());

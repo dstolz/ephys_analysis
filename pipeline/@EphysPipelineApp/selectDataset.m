@@ -18,9 +18,10 @@ function selectDataset(obj, idx, opts)
 %
 %   When the active dataset changes, results shown for the previous one are
 %   cleared (a loaded trial pairing, the Artifacts and Spikes previews), the
-%   Review tab loads the new one's sorted output (now if it is open, else
-%   when it is next opened) and so does the Visualize tab (a plot of the
-%   previous one is flagged until then). IDX 0 = none (no datasets scanned).
+%   Review tab shows the new one's sort, to load with Load dataset (now if
+%   it is open, else when it is next opened; syncReviewDataset), and the
+%   Visualize tab loads it (a plot of the previous one is flagged until
+%   then). IDX 0 = none (no datasets scanned).
 %
 %   Options: FromTable (the choice is a click on the table, whose row need
 %   not be scrolled to) and Reset (the datasets were rebuilt by a scan:
@@ -74,7 +75,7 @@ if idx > 0 && obj.Tabs.SelectedTab == obj.TabVisualize && (isempty(shown) || sho
     obj.onPlotVisualization();
 end
 if obj.Tabs.SelectedTab == obj.TabReview && obj.ReviewDatasetIdx ~= idx
-    obj.syncReviewDataset();
+    obj.syncReviewDataset(Load=false);   % its sort is read when Load dataset is pressed
 end
 end
 

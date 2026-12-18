@@ -6,7 +6,7 @@ function onReviewSortEdited(obj, evt)
 %   The choice is what the tab loads when it shows the dataset
 %   (syncReviewDataset, reviewSortChoice), for review only: nothing the
 %   other steps read changes (Use this sort does). For the active dataset
-%   the sort is loaded now.
+%   the folder field names the sort now, and Load dataset reads it.
 rows = obj.ReviewDatasetRows;
 r = evt.Indices(1);
 if evt.Indices(2) ~= 2 || r > numel(rows)
@@ -33,6 +33,6 @@ end
 obj.ReviewDatasetStats(j).choice = choice;
 obj.refreshReviewDatasets();
 if i == obj.SelectedDatasetIdx
-    obj.syncReviewDataset();
+    obj.syncReviewDataset(Load=false);
 end
 end

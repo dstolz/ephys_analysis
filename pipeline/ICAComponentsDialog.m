@@ -6,8 +6,9 @@ classdef ICAComponentsDialog < handle
     %   variance, the breadth over the channels, the kurtosis, the line
     %   ratio, the correlation with the channels' average and the artifact
     %   ratio, and the rules a component meets. Tick Remove on the
-    %   components to take out of every step's signal; Suggest ticks what
-    %   the rules give, Clear unticks all. A header click sorts the table.
+    %   components to take out of every step's signal (the R key ticks or
+    %   unticks the selected row: toggleSelected); Suggest ticks what the
+    %   rules give, Clear unticks all. A header click sorts the table.
     %
     %   Click a row to see the component: its mixing weights (how much of
     %   it each channel carries) on the probe at the true site positions,
@@ -192,7 +193,8 @@ classdef ICAComponentsDialog < handle
     %   again fills); the cells of the components in SpikeLike are amber.
     %   Settable: OnSave, FitFcn, ReadFcn, Rules, OnChange, OnClose, OnGoTo,
     %   ArtifactsFcn.
-    %   Methods, the paths the controls take: tick(K, TF), select(K),
+    %   Methods, the paths the controls take: tick(K, TF), toggleSelected
+    %   (the R key: Remove flipped on the component shown), select(K),
     %   showWeights(MODE), showTime(MODE), goToPeak, suggest, clear, remove
     %   (the ticked numbers), setStretch(TIME, WINDOW) (setStretch(TIME,
     %   WINDOW, Filter=F) takes filter F too, in one draw), setFilter(F) (as
@@ -389,6 +391,17 @@ classdef ICAComponentsDialog < handle
             obj.Changed = true;
             obj.refresh();
             obj.notifyChange();
+        end
+
+        function toggleSelected(obj)
+            %toggleSelected  Flip Remove on the component shown (Selected): the R key. Says so when none is shown.
+            if obj.Done; return; end
+            if isempty(obj.Selected)
+                obj.showMessage("Click a row first: R ticks or unticks Remove on the component shown.");
+                return
+            end
+            k = obj.Selected;
+            obj.tick(k, ~obj.Ticked(k));
         end
 
         function setTaper(obj, tk)
@@ -642,6 +655,7 @@ classdef ICAComponentsDialog < handle
             end
             fig.Position = fitToScreen(fig.Position);
             fig.CloseRequestFcn = @(~, ~) obj.cancel();
+            fig.WindowKeyPressFcn = @(~, e) obj.onKey(e);
             obj.Fig = fig;
             gray = ICAComponentsDialog.Gray;
             red = ICAComponentsDialog.Red;
@@ -669,7 +683,8 @@ classdef ICAComponentsDialog < handle
                 "ColumnEditable", [true false false false false false false false false false], ...
                 "ColumnSortable", true, ...
                 "Tooltip", "One row per component. Tick Remove to take it out of every step's signal " + ...
-                "(Script name: ds.ICARemove). Click a row to see it. Variance: its share of the fit sample's " + ...
+                "(Script name: ds.ICARemove). Click a row to see it; R ticks or unticks Remove on that row. " + ...
+                "Variance: its share of the fit sample's " + ...
                 "variance. Breadth: how evenly it spreads over the channels (1: every channel alike). Kurtosis: " + ...
                 "how spiky it is (3: like noise). Line ratio: its power at the line frequency over the frequencies " + ...
                 "beside it. CAR corr.: its correlation with the average of the channels. Artifact ratio: its " + ...
@@ -942,6 +957,14 @@ classdef ICAComponentsDialog < handle
             row = e.Indices(1);
             if e.Indices(2) ~= 1 || row > height(D); return; end
             obj.tick(D.Component(row), logical(e.NewData));
+        end
+
+        function onKey(obj, e)
+            %onKey  The window's keys: R (no modifier) flips Remove on the selected row (toggleSelected).
+            if obj.Done; return; end
+            if lower(string(e.Key)) == "r" && isempty(e.Modifier)
+                obj.toggleSelected();
+            end
         end
 
         function onTableSelect(obj, e)

@@ -628,6 +628,7 @@ classdef EphysPipelineApp < handle
         ReviewFolderField   matlab.ui.control.EditField
         BrowseReviewButton  matlab.ui.control.Button
         ReviewDatasetTable  matlab.ui.control.Table           % the datasets with their sorts' state; its row picks the active dataset (refreshReviewDatasets)
+        ReviewLoadButton    matlab.ui.control.Button          % read the active dataset's sort, which a click on its row only names (syncReviewDataset)
         ReviewUseSortButton matlab.ui.control.Button          % make the sort shown the dataset's own (onReviewUseSort)
         LoadReviewButton    matlab.ui.control.Button
         ReviewRefreshButton matlab.ui.control.Button          % read the dataset's row, sorts and the sort shown again (onReviewRefresh)
@@ -1642,7 +1643,7 @@ classdef EphysPipelineApp < handle
         onBrowseReviewFolder(obj)
         onOpenReviewFolder(obj)
         onReviewOpenPhy(obj)
-        syncReviewDataset(obj)
+        syncReviewDataset(obj, opts)   % opts: Load
         refreshReviewDatasets(obj, opts)   % opts: Datasets
         onReviewDatasetSelected(obj, evt)
         showReviewSorts(obj, folder)

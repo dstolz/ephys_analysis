@@ -213,6 +213,22 @@ check(isequal(dlg.remove(), rs) && contains(string(dlg.Ctl.Message.Text), "1 to 
     'tick(9) on a 4-component model ticks nothing and says why');
 dlg2 = openDlg(st, ReadFcn=@readX);
 check(string(dlg2.Ctl.Suggest.Enable) == "off", 'no rules: Suggest off');
+
+% the R key flips Remove on the selected row, through the window's own key callback
+press = @(d, key, mods) d.Fig.WindowKeyPressFcn(d.Fig, struct('Key', key, 'Modifier', {mods}));
+press(dlg2, 'r', {});
+check(isempty(dlg2.remove()) && contains(string(dlg2.Ctl.Message.Text), "Click a row first"), ...
+    'R with no row selected: nothing ticked, the window says to click a row');
+dlg2.select(2);
+press(dlg2, 'r', {});
+D = dlg2.Ctl.Table.Data;
+check(isequal(dlg2.remove(), 2) && D.Remove(D.Component == 2) && contains(string(dlg2.Ctl.Summary.Text), "set by hand"), ...
+    'R on the selected row ticks Remove, shown in the table, as set by hand');
+press(dlg2, 'r', {'control'});
+press(dlg2, 'x', {});
+check(isequal(dlg2.remove(), 2), 'Ctrl+R and other keys leave the ticks alone');
+press(dlg2, 'r', {});
+check(isempty(dlg2.remove()) && dlg2.Selected == 2, 'R again unticks it; the row stays selected');
 windows = {};
 
 fprintf('\n== 4. the time course, the spectrum, the stretch ==\n');

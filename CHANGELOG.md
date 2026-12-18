@@ -10,6 +10,8 @@ says how to cut a release.
 
 ### Added
 
+- **R ticks or unticks Remove in the ICA components window.** Click a row, then press **R** to flip its **Remove**
+  tick; the row stays selected, so **R** again undoes it. With no row clicked yet, the window says to click one.
 - **ICA components chosen by hand are never undone by a run.** Once you have chosen a dataset's components in the
   ICA components window, its model is locked: a run, **Rerun current/ticked**, **Fit ticked**, the precompute and
   the previews use that model and your choice as they are, even after an ICA setting, the Denoise order, a step
@@ -83,6 +85,11 @@ says how to cut a release.
 
 ### Changed
 
+- **The pipeline app's Review tab loads a sort only when you press Load dataset.** Clicking a row of its Datasets
+  table, picking a sort in a row's **Sort** cell, opening the tab or choosing another dataset on any tab now only
+  names the sort to review (in the folder field and the summary) and clears the plots; the new **Load dataset**
+  button, first below the table, reads it. Before, each of these read the sort at once, which is slow for a large
+  sort on a share. `syncReviewDataset(Load=false)` names the sort without reading it.
 - **A bad channel is now left out of every step, as if it had not been recorded**, whether or not the box on the
   Artifacts tab's Bad channels tab is ticked: the common reference, the ICA fit, artifact detection, spike detection,
   the sorter's chanMap and the Signals step, so the exports. Before, a channel on the Bad list was still read

@@ -29,7 +29,7 @@ classdef EphysTraceOverview < handle
     %                     ones not given are hidden
     %     the view        (setView) a blue box, at least 0.4% of the strip
     %                     wide so a short view stays visible
-    %     the caption     (Caption) small gray words at the top left
+    %     the caption     (Caption) small black words at the top left
     %     shaded periods  (setShading) each set in its color, the strip's
     %                     full height, each period at least a pixel wide
     %                     (Duration / 1500) so a short one still shows;
@@ -84,7 +84,7 @@ classdef EphysTraceOverview < handle
                 'FaceAlpha', 0.25, 'EdgeColor', [0 0.45 0.74], 'Tag', 'OverviewView', ...
                 'HitTest', 'off', 'PickableParts', 'none');
             obj.CaptionText = text(ax, 0.004, 0.94, opts.Caption, 'Units', 'normalized', ...
-                'VerticalAlignment', 'top', 'FontSize', 8, 'Color', [0.45 0.45 0.45], ...
+                'VerticalAlignment', 'top', 'FontSize', 8, 'Color', [0 0 0], ...
                 'Interpreter', 'none', 'Tag', 'OverviewCaption', 'HitTest', 'off', 'PickableParts', 'none');
             obj.AxesListener = listener(ax, 'ObjectBeingDestroyed', @(~, ~) delete(obj));
         end

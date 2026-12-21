@@ -2,9 +2,10 @@ function refreshDatasetPickers(obj)
 %refreshDatasetPickers  List the Project tab's selected datasets in every tab's Dataset box.
 %   One entry per dataset ticked in the Project table's Select column
 %   (including ticked rows the token filters hide), or every dataset when
-%   none is ticked (selectedDatasetIndices), in project order. The active
-%   dataset is always listed and shown, even when it is not ticked (a click
-%   on an unticked table row or the "All datasets" menu can make it active).
+%   none is ticked (selectedDatasetIndices), in project order. An unticked
+%   dataset is never listed, even when it is active (a click on its
+%   Project-table row or the "All datasets" menu made it so): a tab with a
+%   box then makes a listed one active when it is shown (keepActiveTicked).
 %   Each box marks and notes every dataset for its own tab (✓ done, ○ still
 %   to do, – nothing to do; whether it is prefetched or processed:
 %   datasetPickerItems), from what the datasets hold and what their files
@@ -34,9 +35,6 @@ end
 
 idx = reshape(obj.selectedDatasetIndices(), 1, []);
 active = obj.SelectedDatasetIdx;
-if active >= 1 && active <= n && ~ismember(active, idx)
-    idx = sort([idx active]);
-end
 F = datasetFacts(obj, idx);
 k = find(idx == active, 1);
 onOff = @(tf) matlab.lang.OnOffSwitchState(tf);

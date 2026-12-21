@@ -394,14 +394,22 @@ places, and all of them always show the same one:
   every dataset, ticked or not, is under its **All datasets** submenu;
 - a **Dataset** box on the Trials, Probe, Artifacts, Sorting, Spikes and
   Visualize tabs. It lists the same ticked datasets (every dataset
-  when none is ticked), plus the active dataset if it is not ticked,
-  each marked with how far that tab's work on it has gone, and has
-  buttons to step through them ([The Dataset boxes](#the-dataset-boxes));
+  when none is ticked), never an unticked one, each marked with how far
+  that tab's work on it has gone, and has buttons to step through them ([The Dataset boxes](#the-dataset-boxes));
 - a click on a row of the Review tab's **Datasets** table, which lists the
   same datasets with the state of their sorts (see [Review](#review));
 - a click on a row of the **Project table** (the active row is bold on light
   blue; no row is highlighted while the filters hide it, but it stays
   active).
+
+A click on an unticked row makes that dataset active on the Project tab
+(its notes, source settings and tags), but the Dataset boxes and the Review
+tab's **Datasets** table never list it. When you open a tab with one of them
+while the active dataset is unticked, the next ticked dataset after it
+becomes active, so the tab always works on the dataset its box shows.
+Choosing an unticked dataset under **Dataset → All datasets** while such a
+tab is shown opens the Project tab on it; tick it to work on it on the other
+tabs.
 
 When the active dataset changes, results shown for the previous one are
 cleared: a loaded trial pairing, the Artifacts preview and the Spikes
@@ -1199,7 +1207,7 @@ need work. Tick a box and only the datasets in that state show:
 | Not sorted | no sorted output there: never sorted, or the folder associated is not there now |
 | Not curated in phy | sorted, but phy has not saved a label, merge or split there yet (the **Sorting** cell reads `auto`, not `phy`) |
 | No probe | no probe of its own, from a probe rule or the default, or its file is not there now |
-| No impedance | no Intan impedance file (`*_impedance.csv`) in the dataset's folder, and none beside it measured on the recording's day: the file the **Impedance** tool would open ([ImpedanceViewer](ImpedanceViewer.md)). The [Copy](#copy) tab copies it into each session folder |
+| Has impedance | an Intan impedance file (`*_impedance.csv`) in the dataset's folder, or beside it measured on the recording's day: the file the **Impedance** tool would open ([ImpedanceViewer](ImpedanceViewer.md)). The [Copy](#copy) tab copies it into each session folder |
 
 With several boxes ticked, a dataset in **any** of those states shows (tick
 **Not paired** and **Not approved** for every pairing still to do). The
@@ -1207,9 +1215,9 @@ status filter and the token and tag filters are combined: a row shows when it
 passes them all. Like them, it is a view only, not saved; ticks on hidden
 rows stay in the selection, and the label counts it as one filter. A box is
 looked at again on every refresh of the table, so a dataset leaves the view
-as soon as it is sorted, paired or approved. **No impedance** lists each
-dataset's folder (and the folder above it when its own has none), so it is
-looked at only while it is ticked.
+as soon as it is sorted, paired or approved. **Has impedance** lists
+each dataset's folder (and the folder above it when its own has none), so it
+is looked at only while it is ticked.
 
 ### Dataset variables
 
@@ -4495,7 +4503,7 @@ dataset whose name does not match `Project.NamePattern`, is read with
 
 - **Datasets** (across the top, beside the loaded sort's **Summary**): one
   row per dataset the other tabs' **Dataset** boxes list (the ticked
-  datasets, every one when none is ticked, and the active one), the active
+  datasets, every one when none is ticked; never an unticked one), the active
   dataset's row selected. A click on a row makes that dataset active, here
   and on every other tab, but reads none of its sort: press
   **Load dataset** for that. Its columns show where each dataset's sorting

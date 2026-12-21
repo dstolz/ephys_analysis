@@ -53,8 +53,8 @@ says how to cut a release.
   row marks its site, and clicking a site or a shank selects its rows. `readImpedance` reads a file into a table
   (with each channel's hardware number, the probe's `chanMap` value), `impedanceFiles` lists a folder's files with
   when each was measured. See [ImpedanceViewer](documentation/ImpedanceViewer.md).
-- **No impedance** in the pipeline app's Project tab **Status:** boxes: ticked, the table shows only the datasets
-  without an impedance file (none in the dataset's folder, and none beside it measured on the recording's day: the
+- **Has impedance** in the pipeline app's Project tab **Status:** boxes: ticked, the table shows only the datasets
+  with an impedance file (one in the dataset's folder, or beside it measured on the recording's day: the
   file the **Impedance** tool opens). It lists folders, so it is looked at only while ticked.
 - **Line noise removal in every step, with its own tab** (the pipeline app's Artifacts tab, **Line noise**; the
   config's new `LineNoise` section; a dataset's `ArtifactConfig.LineNoise`). With **Remove line noise** ticked, the
@@ -90,6 +90,11 @@ says how to cut a release.
 
 ### Changed
 
+- **The pipeline app's Dataset boxes list only the ticked datasets** (every dataset when none is ticked), and so
+  does the Review tab's Datasets table. A dataset made active by a click on its unticked Project-table row is no
+  longer added to them. Opening a tab with a Dataset box (or Review) while the active dataset is unticked makes the
+  next ticked dataset active, so the tab works on the one its box shows. Choosing an unticked dataset under
+  **Dataset → All datasets** while such a tab is shown opens the Project tab on it.
 - **The pipeline app's Review tab loads a sort only when you press Load dataset.** Clicking a row of its Datasets
   table, picking a sort in a row's **Sort** cell, opening the tab or choosing another dataset on any tab now only
   names the sort to review (in the folder field and the summary) and clears the plots; the new **Load dataset**

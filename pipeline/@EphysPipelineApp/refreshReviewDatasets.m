@@ -1,8 +1,8 @@
 function refreshReviewDatasets(obj, opts)
 %refreshReviewDatasets  Fill the Review tab's Datasets table, the tab's choice of dataset.
 %   One row per dataset the other tabs' Dataset boxes list (the Project
-%   tab's ticked datasets, else every one, and always the active one; see
-%   refreshDatasetPickers), with what its sorted output is now: the sorter
+%   tab's ticked datasets, else every one; never an unticked one, even when
+%   active: see refreshDatasetPickers, keepActiveTicked), with what its sorted output is now: the sorter
 %   of the sort in use (sortingResultsDir; "missing" for a pinned folder
 %   that is not there, "-" for none), its clusters and how many are good
 %   and mua (the labels the units table shows: phy's, else the sorter's;
@@ -41,11 +41,8 @@ if n == 0
     return
 end
 
-idx = obj.selectedDatasetIndices();
+idx = reshape(obj.selectedDatasetIndices(), 1, []);
 active = obj.SelectedDatasetIdx;
-if active >= 1 && active <= n && ~ismember(active, idx)
-    idx = sort([idx active]);
-end
 readNow = ~isempty(obj.Tabs) && isvalid(obj.Tabs) && obj.Tabs.SelectedTab == obj.TabReview;
 
 C = cell(numel(idx), 9);

@@ -17,7 +17,7 @@ function refreshDatasetsTable(obj, opts)
 %   empty filter passes every row. The status filter under it keeps the
 %   datasets in any of the states ticked (datasetStatus: no behavior, not
 %   paired, pairing not approved, not sorted, not curated in phy, no probe,
-%   no impedance file); none ticked passes every row.
+%   has an impedance file); none ticked passes every row.
 %
 %   refreshDatasetsTable(Datasets=IDX) only recomputes the cells of the
 %   datasets IDX (indices into Project.Datasets) in the rows the table
@@ -326,7 +326,7 @@ function states = datasetStatus(obj, d, F, want)
 %              "uncurated"  sorted, phy has not changed it
 %   probe      "noprobe"    no probe (EphysPipeline.resolveProbe: its own, a
 %                           rule's or the default), or its file not there
-%   impedance  "noimpedance" no impedance file (hasImpedanceFile: in its
+%   impedance  "hasimpedance" an impedance file (hasImpedanceFile: in its
 %                           folder, or beside it of its day); looked at only
 %                           when WANT (the boxes ticked) holds it, as it
 %                           lists folders
@@ -348,8 +348,8 @@ f = EphysPipeline.resolveProbe(obj.Config.Probe, d);
 if f == "" || ~isfile(f)
     states(end+1) = "noprobe";
 end
-if ismember("noimpedance", want) && ~hasImpedanceFile(d)
-    states(end+1) = "noimpedance";
+if ismember("hasimpedance", want) && hasImpedanceFile(d)
+    states(end+1) = "hasimpedance";
 end
 end
 

@@ -4178,7 +4178,7 @@ if S.sec("3e4", "Project tab: status filter")
     status = @(varargin) setStatusFilter(app, varargin{:});
     shownNames = @() sort(app.DatasetsTable.Data.Name).';
     boxes = app.StatusFilterChecks;
-    check(isequal(string({boxes.UserData}), ["nobehavior" "unpaired" "unapproved" "unsorted" "uncurated" "noprobe" "noimpedance"]) ...
+    check(isequal(string({boxes.UserData}), ["nobehavior" "unpaired" "unapproved" "unsorted" "uncurated" "noprobe" "hasimpedance"]) ...
         && ~any([boxes.Value]) && height(app.DatasetsTable.Data) == 2 && dA.ProbeFile == "" ...
         && app.Config.Probe.DefaultProbeFile == "", ...
         'a box per state under the tag filter, none ticked: every dataset shows (neither has a probe)');
@@ -4230,17 +4230,17 @@ if S.sec("3e4", "Project tab: status filter")
         'a refresh of one dataset while the status filter is on rebuilds the table: its row may come back');
 
     % Impedance file: none; one in the dataset's folder; one beside it of its day.
-    status("noimpedance");
-    check(isequal(shownNames(), [nameA nameB]), 'No impedance: neither has an impedance file');
+    status("hasimpedance");
+    check(height(app.DatasetsTable.Data) == 0, 'Has impedance: neither has an impedance file');
     writelines("Channel Number", fullfile(fB, 'recB_260102_115900_impedance.csv'));   % gone with fB
     app.refreshDatasetsTable();
-    check(isequal(shownNames(), nameA), 'one in the dataset''s folder (a copied session) is its impedance file');
+    check(isequal(shownNames(), nameB), 'one in the dataset''s folder (a copied session) is its impedance file');
     % Beside it, as RHX saves it, named for its start (recA.rhd's name has no
     % time, so the start is worked back from the file's modified time).
     impA = fullfile(proj, "recA_" + string(dA.AcqDate, 'yyMMdd_HHmmss') + "_impedance.csv");
     writelines("Channel Number", impA);
     app.refreshDatasetsTable();
-    check(~isnat(dA.AcqDate) && height(app.DatasetsTable.Data) == 0, ...
+    check(~isnat(dA.AcqDate) && isequal(shownNames(), [nameA nameB]), ...
         'so is one beside its folder measured on its day');
     delete(impA);
 

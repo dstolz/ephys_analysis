@@ -42,5 +42,6 @@ if ~isempty(obj.TickPanel)   % the menus are built before the Project tab
 end
 
 obj.refreshDatasetPickers();
+if keepActiveTicked(obj); return; end   % on a tab with a Dataset box, a ticked dataset is active
 obj.syncToolsPanel();
 end

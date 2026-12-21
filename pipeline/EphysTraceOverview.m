@@ -29,7 +29,7 @@ classdef EphysTraceOverview < handle
     %                     ones not given are hidden
     %     the view        (setView) a blue box, at least 0.4% of the strip
     %                     wide so a short view stays visible
-    %     the caption     (Caption) small black words at the top left
+    %     the caption     (Caption) small black words just above the top edge, at the left
     %     shaded periods  (setShading) each set in its color, the strip's
     %                     full height, each period at least a pixel wide
     %                     (Duration / 1500) so a short one still shows;
@@ -75,7 +75,10 @@ classdef EphysTraceOverview < handle
             end
             obj.Axes = ax;
             setupTraceAxes(ax);
-            set(ax, 'YLim', [0 1], 'YTick', [], 'XLim', [0 1], 'Box', 'on');
+            set(ax, 'YLim', [0 1], 'YTick', [], 'XLim', [0 1], 'Box', 'off');
+            % Box off drops the ticks mirrored on the top edge; draw the frame's top and right edges instead
+            line(ax, [0 1], [1 1], 'Color', ax.XColor, 'LineWidth', 0.5, 'Tag', 'OverviewFrame', 'HitTest', 'off', 'PickableParts', 'none');
+            line(ax, [1 1], [0 1], 'Color', ax.XColor, 'LineWidth', 0.5, 'Tag', 'OverviewFrame', 'HitTest', 'off', 'PickableParts', 'none');
             obj.SignalLine = line(ax, NaN, NaN, 'Color', [0.68 0.68 0.68], 'LineWidth', 0.5, 'Visible', 'off', ...
                 'Tag', 'OverviewSignal', 'HitTest', 'off', 'PickableParts', 'none');
             obj.RateLines = line(ax, NaN, NaN, 'Color', EphysTraceOverview.RateColor, 'Tag', 'OverviewRate', ...
@@ -83,9 +86,10 @@ classdef EphysTraceOverview < handle
             obj.ViewBox = patch(ax, 'XData', [0 1 1 0], 'YData', [0 0 1 1], 'FaceColor', [0 0.45 0.74], ...
                 'FaceAlpha', 0.25, 'EdgeColor', [0 0.45 0.74], 'Tag', 'OverviewView', ...
                 'HitTest', 'off', 'PickableParts', 'none');
-            obj.CaptionText = text(ax, 0.004, 0.94, opts.Caption, 'Units', 'normalized', ...
-                'VerticalAlignment', 'top', 'FontSize', 8, 'Color', [0 0 0], ...
+            % The axes' title, so the layout leaves room for it above the top edge.
+            obj.CaptionText = title(ax, opts.Caption, 'FontSize', 8, 'FontWeight', 'normal', 'Color', [0 0 0], ...
                 'Interpreter', 'none', 'Tag', 'OverviewCaption', 'HitTest', 'off', 'PickableParts', 'none');
+            ax.TitleHorizontalAlignment = 'left';
             obj.AxesListener = listener(ax, 'ObjectBeingDestroyed', @(~, ~) delete(obj));
         end
 

@@ -201,7 +201,7 @@ states = { ...
     "unsorted",   "Not sorted",   "No sorted output there: never sorted, or the folder associated is not there now."
     "uncurated",  "Not curated in phy", "Sorted, but phy has not saved labels, merges or splits there yet (the Sorting cell reads ""auto"")."
     "noprobe",    "No probe",     "No probe of its own and no default probe, or the probe file is not there now."
-    "noimpedance", "No impedance", "No Intan impedance file (*_impedance.csv) in the dataset's folder, and none beside it measured on the recording's day (the Copy tab copies it into the session folder)."};
+    "hasimpedance", "Has impedance", "An Intan impedance file (*_impedance.csv) in the dataset's folder, or beside it measured on the recording's day: the file the Impedance tool opens (the Copy tab copies it into the session folder)."};
 sf = uigridlayout(tb, [1 1 + height(states)]);
 sf.Layout.Row = 3; sf.Layout.Column = [5 7];
 sf.RowHeight   = {'fit'};

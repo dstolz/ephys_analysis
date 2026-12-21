@@ -6,7 +6,7 @@ function tf = hasImpedanceFile(d)
 %   listed has none. It lists D's folder, and its parent when D's has none.
 %
 %   The Tools panel's Impedance button (syncToolsPanel) and the Project
-%   table's No impedance status box (refreshDatasetsTable) ask it.
+%   table's Has impedance status box (refreshDatasetsTable) ask it.
 %
 %   See also ImpedanceViewer.fileFor, impedanceFiles.
 try

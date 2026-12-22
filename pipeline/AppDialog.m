@@ -12,7 +12,8 @@ classdef AppDialog
     %     AppDialog.alertNoProject(FIG, GOTOFCN, ...)
     %         that text as an alert with a "Go to <tab>" button
     %     AppDialog.alert(FIG, MESSAGE, TITLE, ...)
-    %         uialert; every alert of these helpers goes through it
+    %         uialert, or uiconfirm when Options names buttons; every
+    %         alert of these helpers goes through it
     %     AppDialog.showText(TITLE, TEXT, Parent=FIG)
     %         a small window that lists TEXT (the Help menus' "Keyboard
     %         shortcuts and right-click menus")
@@ -31,6 +32,9 @@ classdef AppDialog
 
         function alert(fig, message, title, varargin)
             %alert  uialert(FIG, MESSAGE, TITLE, ...), or kept for the tests when capture is on.
+            %   With Options (button labels, and DefaultOption, CancelOption)
+            %   it is a uiconfirm instead, since uialert has no buttons; its
+            %   CloseFcn gets the button pressed in evt.SelectedOption.
             %   FIG may be empty or deleted (nothing shows then). With
             %   capture on, the alert is recorded, not shown, and its
             %   CloseFcn is not called.
@@ -49,7 +53,14 @@ classdef AppDialog
                 return
             end
             if isempty(fig) || ~isvalid(fig); return; end
-            uialert(fig, message, title, varargin{:});
+            if isempty(AppDialog.optionsOf(varargin))
+                uialert(fig, message, title, varargin{:});
+            else
+                % uialert has no buttons of its own: Options, DefaultOption and
+                % CancelOption are uiconfirm's (always modal, so no Modal)
+                args = AppDialog.withoutModal(varargin);
+                uiconfirm(fig, message, title, args{:});
+            end
         end
 
         function tf = capture(on)
@@ -217,6 +228,17 @@ classdef AppDialog
                     o = cellstr(string(args{k + 1}));
                 end
             end
+        end
+
+        function args = withoutModal(args)
+            %withoutModal  The Name-Value pairs without Modal, which uiconfirm does not take.
+            keep = true(size(args));
+            for k = 1:2:numel(args) - 1
+                if (ischar(args{k}) || isstring(args{k})) && strcmpi(string(args{k}), "Modal")
+                    keep(k:k + 1) = false;
+                end
+            end
+            args = args(keep);
         end
 
     end

@@ -702,6 +702,23 @@ if S.sec("1b2", "messages, run confirmation, tab signs, banner, empty state")
         'a run with failures ends with k of n datasets failed, each with its step and message, and buttons to the results and the log');
     app.alertFailedDatasets(R(2, :));
     check(isempty(AppDialog.captured()), 'no failures: no alert');
+    % shown for real (capture off): buttons need uiconfirm, since uialert takes no Options
+    alertFig = uifigure("Visible", "on");
+    closeAlertFig = onCleanup(@() delete(alertFig));
+    AppDialog.capture(false);
+    try
+        AppDialog.alert(alertFig, "m", "t", "Icon", "warning", "Options", ["A" "B"], "DefaultOption", 1, ...
+            "CancelOption", 2, "Modal", false, "CloseFcn", @(~, ~) []);
+        AppDialog.alert(alertFig, "m", "t", "Icon", "warning", "Modal", false);
+        AppDialog.alertNoProject(alertFig, @() []);
+        shownOK = true;
+    catch err
+        shownOK = false;
+        fprintf('  shown alert failed: %s\n', err.message);
+    end
+    AppDialog.capture(true);
+    clear closeAlertFig
+    check(shownOK, 'an alert with buttons (Options) and a plain one show without an error');
 
     app.RunActive = true;
     app.runPipeline(Confirm=false);

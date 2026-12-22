@@ -1,8 +1,8 @@
 function onLaunchPhy(obj, idx)
 %onLaunchPhy  Open phy's template-gui on datasets' KS4 results.
-%   onLaunchPhy(obj) opens the active dataset's (the Sorting tab's Open in
-%   phy); onLaunchPhy(obj, IDX) each of datasets IDX, a window each (the
-%   Tools panel). Resolves each dataset's kilosort4 results directory and
+%   onLaunchPhy(obj) opens the active dataset's (the Sorting tab's Open
+%   in phy, the Visualize tab's phy); onLaunchPhy(obj, IDX) each of
+%   datasets IDX, a window each (the Tools panel). Resolves each dataset's kilosort4 results directory and
 %   hands it to launchPhy, which checks for params.py and launches phy
 %   detached so the app stays responsive.
 %

@@ -178,6 +178,7 @@ end
 
 obj.syncVizDataset();
 obj.updateVizArtStatus();
+obj.refreshSortingLabel();        % the phy button: phy may have saved since
 msg = sprintf("Visualize: %s, %d signal(s)", d.Name, numel(sources));
 if ~isempty(units); msg = msg + sprintf(", %d units", numel(units.unitId)); end
 if ~isempty(detected); msg = msg + ", detected spikes"; end

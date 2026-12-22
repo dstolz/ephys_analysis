@@ -421,7 +421,7 @@ that recording again by its folder.
 
 | Action | Target |
 | --- | --- |
-| Trials: every control but Prefetch ticked; Probe: Exclude channels, the channel-count check; Artifacts: Detect / Preview, Manual periods...; Sorting: Use folder / Use auto / Open in phy, Optimize for probe (the default probe when the dataset has none); Spikes: Preview; Analysis: Open report / Open figures folder (the active dataset's first); Visualize; Review; Project: Associate file / Clear, the Tools panel set to **Active dataset** | the **active dataset** |
+| Trials: every control but Prefetch ticked; Probe: Exclude channels, the channel-count check; Artifacts: Detect / Preview, Manual periods...; Sorting: Use folder / Use auto / Open in phy, Optimize for probe (the default probe when the dataset has none); Spikes: Preview; Analysis: Open report / Open figures folder (the active dataset's first); Visualize (its **phy** button too); Review; Project: Associate file / Clear, the Tools panel set to **Active dataset** | the **active dataset** |
 | Run pipeline, Dry run, Run this step, Plan, Signals / Export / Analysis target tables; Project: Find sessions for selected, the Tools panel set to **Ticked datasets**; Clean up: Preview and the files it lists | the rows **ticked** in the Project table (`Project.Selection = "list"`), or **all** datasets when none are ticked (`"all"`) |
 | Trials: Prefetch ticked; Probe and Artifacts: Apply to ticked datasets | the rows **ticked** in the Project table; with none ticked it asks you to tick some |
 | Probe: Assign to selected datasets | the rows **ticked** in the Project table, or the **active dataset** when none are ticked |
@@ -2116,11 +2116,12 @@ artifacts (the last before the stretch, the first after its start).
 dataset's recording from start to end, as the Visualize tab's overview strip
 does: its signal, the detected artifacts of the last preview shaded orange
 (with any bounds moved by hand) and the manual periods purple, each at least a
-pixel wide, and a blue box where the plot is. Click it to show that time in
+pixel wide, and a blue box where the plot is, which follows every pan and zoom. Click it to show that time in
 the plot: the detected artifact clicked (within three pixels of it, the
 nearest), with its **Context**, or else a stretch of the recording around the
 time clicked, as **Go to (s)** shows it (2 s, or as wide as the stretch
-already shown). Only a plain left click counts. It works before any preview,
+already shown). Hold the button and drag to move the plot along the recording,
+centered on the pointer. Only the plain left button counts. It works before any preview,
 so it is also a quick way to find a place to mark a manual period. The signal
 is the recording as stored, with no ICA and no reference, so it stays put
 while the settings on the left change, and a broad artifact a reference would
@@ -2192,9 +2193,10 @@ here, through the recording there.
 
 | Input | Does |
 | --- | --- |
-| wheel (or Shift+wheel) | zoom time about the pointer; past the signal shown, it reads more (below) |
+| wheel | zoom time about the pointer; past the signal shown, it reads more (below) |
 | Ctrl+wheel (or Ctrl+Shift+wheel) | scale the voltage |
-| drag, ← / → | pan time (the arrows a quarter of the view) |
+| Shift+wheel, Shift+↑ / Shift+↓ | scroll the lanes through the other channels (below) |
+| drag, ← / → | pan time, through the whole recording (below; the arrows a quarter of the view); once the lanes were scrolled, a drag moves them too |
 | Ctrl+← / Ctrl+→ | pan time by a whole view |
 | Shift+← / Shift+→ | zoom time out / in |
 | ↑ / ↓, + / − | scale the voltage up / down |
@@ -2203,7 +2205,7 @@ here, through the recording there.
 | A | auto scale: the voltage at the Scale fit again, the time zoom kept (from *Manual*, *Fit the artifact*) |
 | S, **Shade artifacts** | shading on / off |
 | I | **ICA** flips between *Original (no ICA)* and the ICA view shown before it |
-| R, **Reset view** | show the whole window at the Scale fit |
+| R, **Reset view** | show the whole window at the Scale fit, with the largest channels; after a pan, the artifact on its **Context** again (on a stretch, the stretch in view) |
 | H, **Hide controls** / **Show controls** | fold the controls above the plot away, so that the plot takes their height, and bring them back |
 | Ctrl+drag | move the artifact's onset or offset (below) |
 | drag, click (with **Mark artifacts** on) | mark a manual period; remove the one clicked (below) |
@@ -2211,7 +2213,7 @@ here, through the recording there.
 | drag, click (with **Measure** on) | select a stretch and score it; clear the selection (below) |
 | Esc | turn **Mark artifacts** or **Measure** off (in the Manual periods window too) |
 | right-click a lane | mark its channel bad or not (above) |
-| click the strip under the plot | show the detected artifact clicked, or the recording around that time (*The whole recording*, above) |
+| click the strip under the plot, drag on it | show the detected artifact clicked, or the recording around that time; move the plot along the recording (*The whole recording*, above) |
 
 The voltage scale carries over from one artifact to the next until **Reset
 view** or a new **Scale**; with Manual the voltage keys change **Lanes**.
@@ -2232,8 +2234,25 @@ window: as many seconds as 2^25 samples × channels make, at least 10 s (about
 17 s of 64 channels at 30 kHz, 35 s of 32 channels). The plot keeps a few
 copies of the window (the ICA view, the drawing), about 1.3 GB at the widest,
 and a redraw (a voltage key, the shading) goes over all of it, so a wide window
-redraws more slowly. The pans (drag, ← / →) stay inside the window read, and
-**Reset view** shows all of it.
+redraws more slowly. **Reset view** shows all of the window read.
+
+**Panning past the signal shown** (a drag, ← / →, Ctrl+← / Ctrl+→, the strip)
+reads the next part of the recording, about twice the view, so the plot moves
+through the recording as Visualize does, up to its start and end (for readers
+without random access, the ends of the file holding it; PgDn / PgUp on a
+stretch go on to the next file). The channels and the voltage scale stay as
+they are; **A** fits the voltage to what is shown now. An artifact stays chosen
+while you move away from it: PgDn / PgUp go to the next one, **Reset view**
+goes back to it, and Ctrl+drag moves its bounds only while it is in view. A
+stretch measured with **Measure** is cleared when the plot reads on. When you
+cancel the ICA fit, the pans stay inside the signal shown, as each read would
+start the fit again.
+
+**Scrolling the lanes.** The plot starts with the channels the artifact is
+largest on (**Channels**: how many). Shift+wheel or Shift+↑ / Shift+↓ goes from
+there to neighboring channels, in the order of the lanes, among the shanks
+shown; the line above the plot then says, for example, *lanes 9 to 16 of 64
+channels*. **Reset view** or another artifact shows the largest channels again.
 
 The y-axis label gives the lane spacing in µV and, with **Clip to lanes**
 ticked, says when larger values are clipped. On other tabs the wheel and keys work
@@ -2990,8 +3009,8 @@ touched.
 
 ### Curating in phy
 
-1. **Open in phy** (here, in the Project tab's **Tools** panel, or on the
-   Review tab).
+1. **Open in phy** (here or on the Review tab), or **phy** (in the Project
+   tab's **Tools** panel, or on the Visualize tab).
 2. Label clusters `good`, `mua` or `noise` in phy and save. phy writes
    `cluster_group.tsv`, whose labels win over Kilosort4's `cluster_KSLabel.tsv`
    wherever units are read. A note per unit is a cluster label named `notes`
@@ -4257,6 +4276,7 @@ which are in a row of their own above the plot, under the toolbar.
 | the CSD's lanes | one lane per point, labeled by the point (the channel at its site on the *at the electrode sites* grid). **Shanks** and **Order channels by probe layout** use the points' own shank and depth, so the lanes of an *every N um* CSD are in shank and depth order too. A CSD lane's color always matches its shank's button. **Channels** takes the recording channel under each point on the sites grid, and on any other grid the point's number in the list. Sorted units and detected spikes sit on their channel's lane when the CSD is at the sites; with no channel under the points they are drawn on lanes of their own, and **Draw on** is grayed out |
 | Sorted units | ticks or waveforms, one color per unit (twelve colors, in probe order); *Units*: all but noise / good + MUA / good only, by phy's labels (else Kilosort4's); **Waveforms on every channel of the unit**: with *Waveforms* on *Their channel's lane*, each spike is recolored, in its unit's color, on every channel of the unit's footprint (below), not only on its peak channel |
 | Detected spikes | ticks or waveforms, one color per channel |
+| **phy** (under the Dataset box, right of **Next ○**) | opens the active dataset's sorted output in phy, as the [Sorting](#sorted-output) tab's **Open in phy** does; green once the sort is curated there, with the save time in its tooltip. After you save in phy, press **Reload data** to draw the units as phy left them |
 | Draw on | *Their channel's lane* (a unit on its peak channel) or *Lanes of their own* (a raster lane per unit / channel after the traces). With *None* they always get their own lanes |
 | Events: Draw, Lines | the digital-input events: *Over the traces* (a solid line at each onset, a dotted one at each offset, across the lanes), *Above the traces (TTL)* (each line as a TTL trace in a 16-pixel row of its own above the top lane), *Both* or *Off*; *Lines* picks the lines drawn (at first every line with an event). **Read events** reads them from the recording when nothing else has them, see below |
 | Start, Window, Spacing | the view, which follows every pan and zoom; type to jump. Spacing is the voltage between neighboring lanes (the scale bar at the top right) |
@@ -4568,8 +4588,8 @@ dataset whose name does not match `Project.NamePattern`, is read with
   folder or a `kilosort4` folder (the folder itself, else its `kilosort4`
   subfolder); one that is not among the dataset's sorts is added to
   **Sort** as **other**. **Open folder in explorer**, **Open in phy** (green, **Open in phy (curated)**, for a sort curated in phy).
-- **Phy command** (below them): the command both tabs' **Open in phy**
-  run; preference `PhyCmd`, not part of the config. Blank = the `phy`
+- **Phy command** (below them): the command every **Open in phy** or **phy**
+  button runs; preference `PhyCmd`, not part of the config. Blank = the `phy`
   executable of the `phy` conda env, found in the conda install that holds
   the Sorting tab's Python exe, the one `CONDA_EXE` names, or
   `%LOCALAPPDATA%\miniconda3`, `%USERPROFILE%\miniconda3` or
@@ -5287,7 +5307,7 @@ trip, the unsaved marker, the Diagram of the loaded config and its refresh on ed
 chart of all the steps points at controls that exist and that clicking one opens its tab and marks
 them, the data-flow overview (its boxes and arrows, that no arrow runs through a box or shares a line
 with another source's and at most five cross, the reads a config leaves off, the arrows into a disabled
-step, the View preference and Layout turned off), the Run checklist ↔ tab sync and its Parallel controls, the Dataset boxes' layout (the **<** **>** **Next ○** buttons beside each box, under it on the Artifacts and Visualize tabs), the button icons (1c3: the main buttons of every tab, the white twin on a colored button, a tooltip on every button without text, one icon for every Run and every Browse, Copy selected's stop icon while it reads Cancel copy), scan + selection ticks (the Sorting tab's phy lamp, its green **Open in phy (curated)**, the table's `phy: <n> good units` and the Sorting Dataset box's `✓ ... (curated in phy: 1 good unit)` for a phy-curated sort, the step buttons off with one dataset)
+step, the View preference and Layout turned off), the Run checklist ↔ tab sync and its Parallel controls, the Dataset boxes' layout (the **<** **>** **Next ○** buttons beside each box, under it on the Artifacts and Visualize tabs), the button icons (1c3: the main buttons of every tab, the white twin on a colored button, a tooltip on every button without text, one icon for every Run and every Browse, Copy selected's stop icon while it reads Cancel copy), scan + selection ticks (the Sorting tab's phy lamp, its green **Open in phy (curated)**, the Visualize tab's **phy** green too and starting phy in the sort folder, the table's `phy: <n> good units` and the Sorting Dataset box's `✓ ... (curated in phy: 1 good unit)` for a phy-curated sort, the step buttons off with one dataset)
 (and the ticked datasets in the Dataset menu),
 the active dataset's highlight under the token filters, the Source settings panel (the active dataset's system: Intan's
 note, the Open Ephys and TDT options saved and pushed to the datasets, a TDT gain that is not a number refused, a TDT

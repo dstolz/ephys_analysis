@@ -309,7 +309,8 @@ chans.ColumnWidth = {'fit', 44, 'fit', 60, 'fit', '1x', 'fit', 110, 'fit', 50, '
 uilabel(chans, "Text", "Channels:");
 obj.ArtViewChannelsField = uieditfield(chans, "numeric", "Value", 8, "Limits", [1 Inf], ...
     "RoundFractionalValues", "on", "Tooltip", ...
-    "How many channels to draw: the ones the artifact is largest on (on the chosen shank).", ...
+    "How many channels to draw: the ones the artifact is largest on (on the chosen shank). " + ...
+    "Shift+wheel or Shift+up / down over the plot scrolls through the others.", ...
     "ValueChangedFcn", @(~,~) obj.drawArtifactView());
 uilabel(chans, "Text", "Shanks:", "HorizontalAlignment", "right");
 % A toggle per shank of the probe, in its color (syncArtProbeControls
@@ -438,7 +439,8 @@ obj.ArtViewShadeButton = uibutton(pb, "state", "Text", "Shade artifacts", "Icon"
     "stay drawn as dashed lines.", ...
     "ValueChangedFcn", @(~,~) obj.onArtViewInput("shade", []));
 obj.ArtViewResetButton = uibutton(pb, "Text", "Reset view", "Icon", buttonIcon("fitView"), ...
-    "Tooltip", "Show the whole window at the Scale fit (R over the plot)", ...
+    "Tooltip", "Show the whole window at the Scale fit, with the largest channels (R over the plot). Moved away " + ...
+    "from the artifact, the plot goes back to it.", ...
     "ButtonPushedFcn", @(~,~) obj.onArtViewInput("reset", []));
 uilabel(pb, "Text", "");
 obj.ArtViewHelpButton = uibutton(pb, "Text", "", "Icon", buttonIcon("help"), ...
@@ -451,23 +453,24 @@ obj.ArtControlsButton = plotControlsButton(obj, "artifacts", pb, ctl, 2);
 obj.ArtViewNoteLabel = uilabel(mid, "Text", "", "WordWrap", "on");
 obj.ArtViewNoteLabel.Layout.Row = 2; obj.ArtViewNoteLabel.Layout.Column = 1;
 
-% The wheel zoom is onArtViewInput's (time only), so the axes keep just the
-% drag pan (along time) and data tips of their built-in interactions.
+% The wheel and the drags are onArtViewInput's (they move through the whole
+% recording), so the axes keep only the data tips of their built-in
+% interactions, and a toolbar without the built-in pan and zoom.
 obj.ArtViewAxes = uiaxes(mid);
 obj.ArtViewAxes.Layout.Row = 3; obj.ArtViewAxes.Layout.Column = [1 2];
-obj.ArtViewAxes.Toolbar.Visible = "on";
-obj.ArtViewAxes.Interactions = [panInteraction(Dimensions="x"), dataTipInteraction];
+axtoolbar(obj.ArtViewAxes, {'export', 'datacursor'});
+obj.ArtViewAxes.Interactions = dataTipInteraction;
 obj.ArtViewAxes.ContextMenu = uicontextmenu(obj.Fig, ...
     "ContextMenuOpeningFcn", @(m, ~) laneMenu(obj, m));
 
 % The whole recording, as on the Visualize tab: a click shows that time
-% above. The press reaches onArtViewInput first (routeFigureInput), which
+% above, and a drag moves the plot along. The press reaches onArtViewInput first (routeFigureInput), which
 % leaves a press off the plot alone; then the strip's own ButtonDownFcn.
 obj.ArtOverviewAxes = uiaxes(mid);
 obj.ArtOverviewAxes.Layout.Row = 4; obj.ArtOverviewAxes.Layout.Column = [1 2];
 obj.ArtOverviewAxes.FontSize = 9;
-obj.ArtOverview = EphysTraceOverview(obj.ArtOverviewAxes, Caption="whole recording: click to show it above");
-obj.ArtOverviewAxes.ButtonDownFcn = @(~, evt) overviewClick(obj, evt.IntersectionPoint(1));
+obj.ArtOverview = EphysTraceOverview(obj.ArtOverviewAxes, Caption="whole recording: click or drag to show it above");
+obj.ArtOverviewAxes.ButtonDownFcn = @(~, evt) overviewPress(obj, evt.IntersectionPoint(1));
 addlistener(obj.ArtOverviewAxes, 'ObjectBeingDestroyed', @(~, ~) dropEnvelope(obj));   % its build stops with the app
 obj.drawArtifactView();   % the empty state
 
@@ -533,9 +536,10 @@ s = join([
     "- Digital lines (Events, at the right of that row; Lines picks them), each in a color of its own: over the traces, a solid line at each onset and a dotted one at each offset; above the traces, a TTL row per line, named at the left, high while the line is on."
     ""
     "MOUSE AND KEYS (pointer over the plot; as on the Visualize plot)"
-    "- Wheel zooms time; drag or " + la + " / " + ra + " pans (Ctrl+" + la + " / " + ra + ": a whole view); Shift+" + la + " / " + ra + " zooms time. " + ...
+    "- Wheel zooms time; drag or " + la + " / " + ra + " pans through the recording (Ctrl+" + la + " / " + ra + ": a whole view); Shift+" + la + " / " + ra + " zooms time. " + ...
         "Zooming out past the signal shown reads more of the recording: up to about 17 s of 64 channels at 30 kHz, longer with fewer (10 s at least)."
     "- Ctrl+wheel, " + ua + " / " + da + " or + / " + char(8722) + " scale the voltage (and the heatmap's colors). A fits it again (auto scale), S shades, R resets."
+    "- Shift+wheel or Shift+" + ua + " / " + da + " scrolls the lanes through the other channels; a drag then moves them too. R goes back to the largest ones."
     "- I switches ICA to Original (no ICA) and back to the view shown before."
     "- H hides the controls above the plot, so that the plot takes their height, and shows them again (as the button at the right end of the plot's buttons)."
     "- PgDn / N and PgUp / P: the next and previous artifact (Shift: ten); End and Home: the last and first. " + ...
@@ -546,7 +550,7 @@ s = join([
     "- Right-click a lane to mark its channel bad or not."
     ""
     "The strip under the plot is the whole recording: click it to go there (the detected artifact clicked, " + ...
-        "else the recording around that time). With ICA components... open, the plot follows its ticks and " + ...
+        "else the recording around that time), or drag to move the plot along it. With ICA components... open, the plot follows its ticks and " + ...
         "the component picked there (ICA, Follow component). With an ICA model, lines on the strip show where " + ...
         "ICA is active, the microvolts at full height in its words: dark red, the components removed; teal, the " + ...
         "component picked in ICA components..., whose Go to peak shows where it is largest."
@@ -559,7 +563,7 @@ function stepArtifact(obj, step)
 % stretch of the recording (Go to), the first artifact after its start or
 % the last before it.
 sp = obj.ArtViewSpinner;
-free = obj.ArtView.free;
+free = artStretch(obj);
 if ~isempty(free)
     iv = obj.ArtView.intervals;
     if step > 0
@@ -582,9 +586,18 @@ function gotoTime(obj, t)
 if isempty(t); return; end
 wid = 2;
 if ~isempty(obj.ArtView.free)
-    wid = diff(obj.ArtView.free);
+    wid = diff(artStretch(obj));
 end
 obj.showArtifactView([t, t + wid]);
+end
+
+
+function overviewPress(obj, t)
+% A plain press on the strip at time T (s): what a click there shows
+% (overviewClick), then a drag moves the plot along (onArtViewInput).
+if ~strcmp(obj.Fig.SelectionType, 'normal'); return; end
+overviewClick(obj, t);
+obj.onArtViewInput("strip", []);
 end
 
 
@@ -608,7 +621,7 @@ if ~isempty(iv)
 end
 wid = 2;
 if ~isempty(obj.ArtView.free)
-    wid = diff(obj.ArtView.free);
+    wid = diff(artStretch(obj));
 end
 obj.showArtifactView(t + [-0.5 0.5] * wid);
 end

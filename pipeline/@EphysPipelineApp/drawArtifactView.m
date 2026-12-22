@@ -87,7 +87,11 @@ function drawArtifactView(obj)
 %   A redraw of the same window keeps the time zoom (the axes' XLim); a new
 %   window starts on its whole span, or on the view a zoom out past the
 %   last one asked for when it read this one (ArtView.nextView, used by the
-%   next draw only; onArtViewInput). Long windows are drawn as a min / max
+%   next draw only; onArtViewInput). A pan, a zoom out or a lane scroll keeps
+%   the channels' ranking and the voltage fit of the draw before (ArtView.hold,
+%   held), until another setting that decides them changes. Once the lanes
+%   were scrolled (ArtView.lane) they are neighboring channels in lane order,
+%   as on the Visualize plot, not the ones the artifact is largest on. Long windows are drawn as a min / max
 %   envelope, finer as the zoom narrows (ArtView.drawn). Without a
 %   window it shows why (no preview yet, nothing detected, a read error).
 %   Called on every change to those controls; it never reads data. It also
@@ -205,7 +209,17 @@ if isempty(pool)                             % none of their channels recorded
     pool = 1:nCh;
     onShanks = [];
 end
-[~, ord] = sort(max(abs(Xc(focus, pool)), [], 1) ./ sd(pool), 'descend');
+scale = string(obj.ArtViewScaleDropDown.Value);
+filt = [];
+if w.acfg.Filter; filt = w.acfg.FilterCutoff; end
+heldKey = string(jsonencode({scale, heat, heatOnly, icaNote, filt, pool, comp.k, obj.ArtViewChannelsField.Value}));
+H = V.held;
+hold1 = V.hold && H.key == heldKey;          % moved or scrolled: the ranking and the fit stay
+if hold1
+    ord = H.ord;
+else
+    [~, ord] = sort(max(abs(Xc(focus, pool)), [], 1) ./ sd(pool), 'descend');
+end
 nShow = min(numel(pool), max(1, round(obj.ArtViewChannelsField.Value)));
 if heatOnly
     nShow = numel(pool);                     % the heatmap alone: every channel on the shanks shown
@@ -233,6 +247,21 @@ if byProbe
 else
     ch = sort(ch);
 end
+all_ = sort(pool);                           % every channel the lanes can scroll through
+if byProbe
+    [~, i] = sort(pos(all_));
+    all_ = all_(i);
+end
+lane = 0;
+if V.lane > 0 && ~heatOnly                   % scrolled: neighboring lanes, in lane order
+    nShow = min(numel(all_), max(1, round(obj.ArtViewChannelsField.Value)));
+    if nShow < numel(all_)
+        lane = min(V.lane, numel(all_) - nShow + 1);
+    end
+    ch = all_(max(lane, 1) + (0:nShow - 1));
+    followed = false;
+end
+obj.ArtView.lane = lane;
 Y = Xc(:, ch);
 Yo = [];                                     % the original under it (overlay)
 if ~isempty(Xorig)
@@ -255,10 +284,11 @@ laneColor(isOut, :) = repmat(leftOutColor(), nnz(isOut), 1);
 % --- lanes ---------------------------------------------------------------------
 fitTo = Y;                                   % what the scale is fitted to: the lanes,
 if heatOnly; fitTo = E; end                  % or the heatmap drawn alone
-scale = string(obj.ArtViewScaleDropDown.Value);
 fixed = scale == "manual" && obj.ArtViewLanesField.Value > 0;
 if fixed
     half = obj.ArtViewLanesField.Value / 2.1;   % the spacing set by hand
+elseif hold1 && isfinite(H.fit)
+    half = H.fit;
 elseif scale == "kept"
     % Robust spread of the signal outside every artifact, so leftovers at an
     % artifact's edges (or artifacts a run keeps) are not fitted.
@@ -268,8 +298,10 @@ elseif scale == "kept"
 else
     half = max(abs(fitTo), [], 'all');
 end
+fit = NaN;                                   % none with a spacing set by hand
 if ~fixed
     if ~(half > 0); half = 1; end
+    fit = half;
     half = half / V.gain;
 end
 clipped = false;                             % Clip to lanes: the lanes cut at their edges
@@ -278,6 +310,7 @@ if logical(obj.ArtViewClipCheckBox.Value) && ~heatOnly
     Y = min(max(Y, -half), half);
     Yo = min(max(Yo, -half), half);          % [] stays []
 end
+obj.ArtView.held = struct('key', heldKey, 'ord', ord, 'fit', fit);
 spacing = 2.1 * half;
 obj.ArtViewLanesField.Value = spacing;         % shows the spacing drawn
 offsets = (nShow - 1:-1:0) * spacing;         % first channel on top
@@ -308,7 +341,7 @@ if ~isempty(E)                               % binned as Y is, a bin colored by 
 end
 [t, Y, removed] = envelope(t, Y, removed, maxBins);
 obj.ArtView.drawn = struct('key', key, 'span', span, 'factor', detail, ...
-    'decimated', m > 2 * maxBins, 'ch', ch, 'spacing', spacing, 'heat', heat);
+    'decimated', m > 2 * maxBins, 'ch', ch, 'all', all_, 'spacing', spacing, 'heat', heat);
 
 % Removed samples are drawn one sample wider each side, so the red joins the black.
 wide = removed | [removed(2:end); false] | [false; removed(1:end-1)];
@@ -392,12 +425,10 @@ set(ax, 'XLim', xl, 'YLim', [-0.5 * spacing, S.top], 'TickLabelInterpreter', 'no
     'YTick', [yTick, fliplr(S.y)], 'YTickLabel', [yTickLabel, fliplr(S.names)]);   % the TTL rows above the lanes
 xlabel(ax, "Recording time (s)");
 ax.XAxis.Exponent = 0;                       % whole seconds, not an offset or a power of ten
-if w.k == 0
-    title(ax, sprintf('Recording from %.4f to %.4f s', span(1), span(2)));
-elseif isMoved
+if w.k > 0 && isMoved
     title(ax, sprintf('Artifact %d of %d at %.4f s, %s long (bounds moved by hand)', ...
         w.k, w.n, chosen(1), durationText(diff(chosen))));
-else
+elseif w.k > 0                               % a stretch's title: syncArtPosition
     title(ax, sprintf('Artifact %d of %d at %.4f s, %s long', w.k, w.n, chosen(1), durationText(diff(chosen))));
 end
 where = "";
@@ -406,7 +437,9 @@ if isscalar(onShanks)
 elseif ~isempty(onShanks)
     where = " on shanks " + strjoin(string(onShanks), ", ");
 end
-if followed
+if lane > 0
+    chText = sprintf("lanes %d to %d of %d channels%s", lane, lane + nShow - 1, numel(pool), where);
+elseif followed
     chText = sprintf("the %d channel(s)%s carrying most of ICA component %d", nShow, where, comp.k);
 elseif nShow == numel(pool)
     chText = sprintf("all %d channels%s", nShow, where);
@@ -431,6 +464,7 @@ if heat ~= "off"                             % the microvolts at full color (CLi
     scaleText = scaleText + sprintf(", color %s%.3g uV", char(177), half);
 end
 ylabel(ax, scaleText, 'Interpreter', 'none');
+syncArtPosition(obj);                        % the strip's box, a stretch's title and Go to
 end
 
 

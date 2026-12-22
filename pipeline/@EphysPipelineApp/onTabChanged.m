@@ -10,8 +10,8 @@ revealTab(obj, obj.Tabs.SelectedTab);
 keepActiveTicked(obj);
 obj.syncTabStrip();
 obj.clearFlowHighlight();   % a control marked by a Diagram click stays marked only while its tab is shown
-if obj.Tabs.SelectedTab ~= obj.TabArtifacts && obj.ArtView.mark.on
-    obj.onArtViewInput("stop", []);   % marking and measuring stop on leaving the Artifacts tab
+if obj.Tabs.SelectedTab ~= obj.TabArtifacts && (obj.ArtView.mark.on || ~isempty(obj.ArtView.pan))
+    obj.onArtViewInput("stop", []);   % marking, measuring and a drag stop on leaving the Artifacts tab
 end
 switch obj.Tabs.SelectedTab
     case obj.TabCopy
@@ -62,6 +62,7 @@ switch obj.Tabs.SelectedTab
             obj.onPlotVisualization();      % it sets the status line itself
             return
         end
+        obj.refreshSortingLabel();           % the phy button: phy may have saved since
         if ~isempty(shown)
             obj.refreshVizShading();         % the Artifacts tab's preview may have changed
             obj.updateVizArtStatus();

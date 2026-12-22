@@ -1,12 +1,14 @@
 function refreshSortingLabel(obj)
 %refreshSortingLabel  Describe the active dataset's sorted-output association
-%   and what phy did there (refreshPhyStatus).
+%   and what phy did there (refreshPhyStatus), and style the Sorting and
+%   Visualize tabs' phy buttons by it (stylePhyButton).
 if isempty(obj.SortResultsLabel) || ~isvalid(obj.SortResultsLabel); return; end
 d = obj.currentDataset();
 if isempty(d)
     obj.SortResultsLabel.Text = AppDialog.noProject();
     refreshPhyStatus(obj, "");
     stylePhyButton(obj.SortPhyButton, "");
+    stylePhyButton(obj.VizPhyButton, "", "phy");
     return
 end
 s = d.sortingStruct();
@@ -30,6 +32,7 @@ dir0 = "";
 if s.exists; dir0 = s.results_dir; end
 refreshPhyStatus(obj, dir0);
 stylePhyButton(obj.SortPhyButton, dir0);   % green "Open in phy (curated)" once curated
+stylePhyButton(obj.VizPhyButton, dir0, "phy");   % the same green, its text always "phy"
 end
 
 

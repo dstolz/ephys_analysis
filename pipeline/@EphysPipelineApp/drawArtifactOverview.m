@@ -4,11 +4,12 @@ function drawArtifactOverview(obj)
 %   Visualize tab's overview strip) the active dataset's recording from its
 %   start to its end: its signal, the detected artifacts of the last Detect /
 %   Preview (orange, with the bounds moved by hand) and the manual periods
-%   (purple; artifactColors), and a blue box where the plot above is (the
-%   window drawn: an artifact with its context, or a stretch). A click on
+%   (purple; artifactColors), and a blue box where the plot above is (its
+%   view, which every pan and zoom moves: syncArtPosition). A click on
 %   the strip shows that time in the plot (buildArtifactsTab's
 %   overviewClick): the detected artifact clicked, within three pixels of
-%   it, else the recording around it.
+%   it, else the recording around it; a drag from there moves the plot
+%   along the recording (onArtViewInput).
 %
 %   The signal is the recording as stored (no ICA, no reference), so it
 %   stays put while the settings on the left change, and a broad artifact a
@@ -92,7 +93,12 @@ ov.setShading(struct('intervals', {d.adjustArtifacts(obj.ArtView.intervals), d.M
     'color', {col.auto, col.manual}));
 w = obj.ArtView.win;
 if isstruct(w) && ~isfield(w, 'error') && ~isempty(w.X)
-    ov.setView(w.s0 / w.Fs, (size(w.X, 1) - 1) / w.Fs);   % the window's first to last sample
+    if isequal(obj.ArtView.drawn.key, [w.k, w.s0, size(w.X, 1)])
+        xl = obj.ArtViewAxes.XLim;       % drawn: the view on it
+        ov.setView(xl(1), diff(xl));
+    else
+        ov.setView(w.s0 / w.Fs, (size(w.X, 1) - 1) / w.Fs);   % the window's first to last sample
+    end
 else
     ov.setView([]);
 end
@@ -287,7 +293,7 @@ end
 
 function s = caption(obj, E)
 % The strip's words: what a click does, and how far its signal is.
-s = "whole recording, as stored: click to show it above";
+s = "whole recording, as stored: click or drag to show it above";
 if isempty(E) || ~isvalid(E)
     return
 end

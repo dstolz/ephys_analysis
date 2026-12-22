@@ -18,8 +18,13 @@ function showArtifactView(obj, span)
 %   detection settings say. obj.showArtifactView() reads again what is
 %   shown: the stretch, else the artifact, over ArtView.wide too (the
 %   window a zoom out past it asked for, onArtViewInput). The other two
-%   forms drop ArtView.wide, so a new artifact, or the same one at a new
+%   forms drop ArtView.wide, a pan (below) and the scale held, so a new artifact, or the same one at a new
 %   Context, starts on its Context.
+%
+%   A pan past the window (onArtViewInput) moves it along the recording
+%   (ArtView.panned): with an artifact chosen, ArtView.wide is then the
+%   window itself, no longer joined to the Context, so the artifact may be
+%   out of it; a stretch moves with ArtView.free.
 %
 %   The plot's Filter (ArtViewFilterDropDown, artViewFilter) can draw it
 %   otherwise: As detected (default) is the above; Raw recording has no
@@ -87,9 +92,12 @@ function showArtifactView(obj, span)
 if nargin < 2
     span = obj.ArtView.free;          % what is shown
 else
-    obj.ArtView.wide = [];            % a new window: no zoom out kept
+    obj.ArtView.wide = [];            % a new window: no zoom out kept, nor a pan
+    obj.ArtView.panned = false;
+    obj.ArtView.hold = false;         % its own channels and voltage fit
     if isequal(span, "artifact")
         span = [];
+        obj.ArtView.lane = 0;         % the channels it is largest on
     end
 end
 obj.ArtView.win = [];
@@ -119,7 +127,10 @@ if isempty(span)
     a = max(0, floor((min(on, bounds(1)) - ctxMs / 1e3) * Fs));
     b = ceil((max(off, bounds(2)) + ctxMs / 1e3) * Fs);
     wide = obj.ArtView.wide;              % widened by a zoom out past it (onArtViewInput)
-    if ~isempty(wide)
+    if ~isempty(wide) && obj.ArtView.panned   % moved along the recording by a pan
+        a = max(0, floor(wide(1) * Fs));
+        b = ceil(wide(2) * Fs);
+    elseif ~isempty(wide)
         a = min(a, max(0, floor(wide(1) * Fs)));
         b = max(b, ceil(wide(2) * Fs));
     end

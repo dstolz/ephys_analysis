@@ -240,7 +240,7 @@ end
 t = A.t(i) + A.block / E.Source.Fs / 2;   % the middle of its block
 wid = 2;
 if ~isempty(obj.ArtView.free)
-    wid = diff(obj.ArtView.free);
+    wid = diff(artStretch(obj));
 end
 obj.showArtifactView(t + [-0.5 0.5] * wid);
 end

@@ -392,6 +392,7 @@ classdef EphysPipelineApp < handle
         VizDetectedStyleDropDown matlab.ui.control.DropDown
         VizPlacementDropDown matlab.ui.control.DropDown   % spikes on their channel's lane / lanes of their own
         VizSpikesLabel     matlab.ui.control.Label
+        VizPhyButton       matlab.ui.control.Button       % open the dataset's sorted output in phy (onLaunchPhy)
         VizStartField      matlab.ui.control.NumericEditField
         VizDurField        matlab.ui.control.NumericEditField
         VizSpacingField    matlab.ui.control.NumericEditField
@@ -1097,15 +1098,26 @@ classdef EphysPipelineApp < handle
         % widened it to, joined to its Context ([] = Context's alone);
         % nextView: the view ([t0 t1] s) the next draw of a new window starts
         % on, set by that zoom out ([] = the whole window; onArtViewInput).
+        % panned: a pan moved the window read along the recording (it is then
+        % wide, or free, exactly: a margin around the view; artStretch);
+        % pan: the drag under way over the plot or the strip ([] = none);
+        % reading: a pan's read is under way (another waits for it);
+        % lane: the first lane shown once the lanes were scrolled, in lane
+        % order (0 = the channels the artifact is largest on); hold: the
+        % next draws keep the channels' ranking and the voltage fit of the
+        % last one (held: key, the settings they were worked out with, ord,
+        % fit), so that a pan or a lane scroll does not rescale the plot.
+        % drawn.all: every channel the lanes can scroll through, in order.
         % events: the digital lines drawn (artEventLines): key, the dataset
         % they are of ("" = none looked for yet), E its event lines
         % (EphysTraceViewer.eventLines, E.show: picked in Lines), note
         % where they came from (datasetEventLines).
         ArtView struct = struct('intervals', zeros(0, 2), 'previewed', false, ...
             'settings', struct(), 'summary', [], 'chunk', [], 'win', [], 'free', [], ...
-            'wide', [], 'nextView', [], 'events', struct('key', "", 'E', [], 'note', ""), ...
+            'wide', [], 'nextView', [], 'panned', false, 'pan', [], 'reading', false, ...
+            'lane', 0, 'hold', false, 'held', struct('key', "", 'ord', [], 'fit', 1), 'events', struct('key', "", 'E', [], 'note', ""), ...
             'drawn', struct('key', [], 'span', [0 1], 'factor', 1, 'decimated', false, ...
-                'ch', zeros(1, 0), 'spacing', 1, 'heat', "off"), 'gain', 1, ...
+                'ch', zeros(1, 0), 'all', zeros(1, 0), 'spacing', 1, 'heat', "off"), 'gain', 1, ...
             'layout', [], 'layoutKey', "", 'layoutProbe', "", 'mods', strings(1, 0), ...
             'edit', struct('armed', false, 'bound', "", 'x', NaN, 'pointer', 'arrow', 'interactions', []), ...
             'mark', struct('on', false, 'x0', NaN, 'interactions', [], 'kind', "mark"), 'sel', [])

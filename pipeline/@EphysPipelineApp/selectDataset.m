@@ -102,6 +102,9 @@ obj.ArtView.chunk = [];
 obj.ArtView.win = [];
 obj.ArtView.free = [];
 obj.ArtView.wide = [];
+obj.ArtView.panned = false;
+obj.ArtView.hold = false;
+obj.ArtView.lane = 0;            % the largest channels again, not the lanes scrolled to
 obj.ArtView.events.key = "";     % its digital lines looked for again (the lines picked are kept)
 obj.drawArtifactView();          % stops manual marking: no window is drawn
 obj.SpkPreviewTable.Data = cell(0, 5);

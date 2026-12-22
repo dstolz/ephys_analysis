@@ -143,7 +143,7 @@ allOn.Reference.Mode = "cmr";
 allOn.Spikes.ArtifactMode = "reject";   % the charts below draw the "Reject in Spikes" box (the default is "erase")
 art0 = app.Config.Artifacts;               % the detection settings as opened; the Artifacts tab sections put them back
 ax = app.ArtViewAxes;                      % the Artifacts tab's plot (3a0, 3a0b, 3a0c)
-pan0 = ax.Interactions;                    % its own pan, put back after a drag
+pan0 = ax.Interactions;                    % its data tips, put back after Mark, Measure or Ctrl
 kEvt = @(k, mods) struct('Key', k, 'Modifier', {mods});
 nPts  = @(name) sum(arrayfun(@(h) nnz(~isnan(h.YData)), findobj(ax, 'Type', 'line', 'DisplayName', name)));
 nKept = @() nPts('Kept');                 % one line per lane
@@ -876,7 +876,7 @@ if S.sec("1c3", "Button icons: the tabs' buttons show icons, white on the colore
         app.ArtMeasureButton app.ArtViewShadeButton app.ICAComponentsButton app.RunStepSortingButton app.SortPhyButton ...
         app.RunStepSignalsButton app.RunStepSpikesButton app.SpkPreviewButton app.RunStepExportButton app.RunStepAnalysisButton ...
         app.FlowRefreshButton app.RunValidateButton app.RunPlanButton app.RunDryButton app.RunButton app.RunCancelButton ...
-        app.LoadReviewButton app.ReviewPhyButton app.VizPlotButton app.VizToolbarButtons app.VizHelpButton ...
+        app.LoadReviewButton app.ReviewPhyButton app.VizPhyButton app.VizPlotButton app.VizToolbarButtons app.VizHelpButton ...
         app.SynthPreviewButton app.SynthGenerateButton app.CleanupPreviewButton app.CleanupRunButton app.CleanupSelectButtons(:)'];
     hasIcon = arrayfun(@(b) contains(string(b.Icon), inRoot), must);
     check(all(hasIcon) && all(isfile(paths(mine))), ...
@@ -1295,6 +1295,24 @@ if S.sec("3", "scan, selection, plan")
         'a sort whose labels phy saved: green phy lamp, the labels counted, and "phy: 1 good unit" in the Project table');
     check(app.SortPhyButton.Text == "Open in phy (curated)" && isequal(app.SortPhyButton.BackgroundColor, [0.16 0.52 0.28]), ...
         'and the Sorting tab''s Open in phy turns green, "Open in phy (curated)"');
+    vizNext = app.VizDatasetDropDown.UserData.ToDo;
+    check(app.VizPhyButton.Text == "phy" && isequal(app.VizPhyButton.BackgroundColor, [0.16 0.52 0.28]) ...
+        && startsWith(app.VizPhyButton.Tooltip, "Curated in phy") && app.VizPhyButton.Parent == vizNext.Parent ...
+        && app.VizPhyButton.Layout.Row == vizNext.Layout.Row && app.VizPhyButton.Layout.Column == vizNext.Layout.Column + 1, ...
+        'and so does the Visualize tab''s phy button, right of its Dataset box''s Next ○');
+    fakePhy = fullfile(root, 'fake phy viz.cmd');
+    writelines(["@echo off"; "cd > launched.txt"; "echo %*>> launched.txt"], fakePhy, LineEnding="\r\n");
+    phyCmd0 = app.PhyCmdField.Value;
+    app.PhyCmdField.Value = ['"' fakePhy '"'];
+    app.VizPhyButton.ButtonPushedFcn(app.VizPhyButton, []);
+    app.PhyCmdField.Value = phyCmd0;
+    marker = fullfile(phyDir, 'launched.txt');
+    t0 = tic;
+    while toc(t0) < 15 && ~(isfile(marker) && numel(readlines(marker)) >= 3); pause(0.25); end
+    L = strings(0, 1);
+    if isfile(marker); L = strtrim(readlines(marker)); delete(marker); end
+    check(~isempty(L) && strcmpi(L(1), phyDir) && any(L == "template-gui params.py"), ...
+        'the Visualize tab''s phy button starts phy in the active dataset''s sort folder');
     app.onViewManifest();
     mv = findall(groot, 'Type', 'figure', 'Name', "Manifest - recA_260101_120000_manifest.json");
     mvT = findall(mv, 'Type', 'uitable');
@@ -3167,7 +3185,7 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     kOld = "";
     if built; kOld = Ei.SourceKey; end
     dlg.cancel();
-    check(built && isempty(rateOn()) && app.ArtOverview.Caption == "whole recording, as stored: click to show it above" ...
+    check(built && isempty(rateOn()) && app.ArtOverview.Caption == "whole recording, as stored: click or drag to show it above" ...
         && ~isempty(app.ArtICAEnvelope) && app.ArtICAEnvelope == Ei && Ei.State == "ready", ...
         'the window closed (nothing saved, none removed or picked): no lines; the envelope of the model is kept');
     app.ICAComponentsAutoCheckBox.Value = true;               % another model: as many components as the fit finds
@@ -3601,7 +3619,7 @@ if S.sec("3a0f", "Artifacts tab: the strip of the whole recording under the plot
     waitUntil(@() app.ArtEnvelope.State ~= "building" && strcmp(sig.Visible, 'on'), 60);
     check(app.ArtEnvelope.State == "ready" && isfile(envFile) && strcmp(sig.Visible, 'on') && numel(sig.XData) > 10 ...
         && all(sig.YData >= 0.02 & sig.YData <= 0.98) && max(sig.XData) < dur ...
-        && app.ArtOverview.Caption == "whole recording, as stored: click to show it above", ...
+        && app.ArtOverview.Caption == "whole recording, as stored: click or drag to show it above", ...
         'on the tab, the recording''s envelope is built in the background and the strip draws its signal');
     detected();
     drawnow;
@@ -3643,6 +3661,113 @@ if S.sec("3a0f", "Artifacts tab: the strip of the whole recording under the plot
     shA = shadeOf(colAuto);
     check(strcmp(vbox.Visible, 'off') && isscalar(shA) && all(isnan(shA.XData(:))), ...
         'a dataset change clears the preview from the strip, and its box');
+    app.selectTab(app.TabProject);
+end
+
+if S.sec("3a0f2", "Artifacts tab: the plot pans through the recording, scrolls its lanes and follows a drag")
+    % As on the Visualize plot: a pan past the window drawn reads on (the
+    % artifact still chosen, the lanes and the voltage kept), Shift scrolls
+    % the lanes, a drag moves the content or, on the strip, the view.
+    scanned();
+    app.selectDataset(1, Reset=true);
+    app.selectTab(app.TabArtifacts);
+    detected();
+    app.ArtViewChannelsField.Value = 2;
+    app.ArtViewContextField.Value = 0.5;                     % ms: a window well inside the recording
+    app.ArtView.gain = 1;                                    % an earlier section may have scaled it
+    app.ArtViewSpinner.Value = 1;
+    app.showArtifactView("artifact");
+    drawnow;
+    vbox = findobj(app.ArtOverviewAxes, 'Tag', 'OverviewView');
+    endT = (nSamp - 1) / Fs;
+    pp = getpixelposition(ax, true);
+    box = [pp(1:2) + ax.InnerPosition(1:2) - ax.OuterPosition(1:2), ax.InnerPosition(3:4)];
+    centre = box(1:2) + box(3:4) / 2;
+    app.Fig.CurrentPoint = centre;
+    app.Fig.SelectionType = 'normal';
+    home1 = ax.XLim; wid = diff(home1); y0 = ax.YLim; ch0 = app.ArtView.drawn.ch;
+    fwd = home1(2) + wid / 2 < endT;                         % the way with room
+    keyTo = {'leftarrow', 'rightarrow'};
+    way = 2 * fwd - 1;
+    app.Fig.WindowKeyPressFcn(app.Fig, kEvt(keyTo{1 + fwd}, {}));
+    check(max(abs(ax.XLim - (home1 + way * wid / 4))) <= 1 / Fs && app.ArtView.panned && app.ArtView.win.k == 1 ...
+        && isequal(app.ArtView.drawn.ch, ch0) && max(abs(ax.YLim - y0)) < 1e-9 * diff(y0) ...
+        && abs(vbox.XData(1) + vbox.XData(2) - sum(ax.XLim)) < 1e-9, ...
+        'an arrow past the window reads the recording there: a quarter view on, the artifact chosen, lanes and voltage kept, the strip''s box along');
+    for i = 1:200; app.onArtViewInput("key", kEvt('rightarrow', {'control'})); end
+    atEnd = ax.XLim;
+    for i = 1:200; app.onArtViewInput("key", kEvt('leftarrow', {'control'})); end
+    check(abs(atEnd(2) - endT) <= 1 / Fs && abs(diff(atEnd) - wid) <= 2 / Fs && abs(ax.XLim(1)) <= 1 / Fs ...
+        && isequal(app.ArtView.drawn.ch, ch0) && ~isfield(app.ArtView.win, 'error'), ...
+        'the pans go through to the recording''s end and start, and stop there');
+    app.onArtViewInput("key", kEvt('r', {}));
+    check(max(abs(ax.XLim - home1)) < 1e-9 && ~app.ArtView.panned && isempty(app.ArtView.wide), ...
+        'R goes back to the artifact on its Context');
+
+    % A drag: the content follows the pointer, past the window too; a press alone moves nothing.
+    app.Fig.WindowButtonDownFcn(app.Fig, []);
+    app.Fig.WindowButtonUpFcn(app.Fig, []);
+    still = max(abs(ax.XLim - home1)) < 1e-12 && isempty(app.Fig.WindowButtonMotionFcn);
+    app.Fig.WindowButtonDownFcn(app.Fig, []);
+    app.Fig.CurrentPoint = centre - [way * box(3) / 4, 0];
+    app.Fig.WindowButtonMotionFcn(app.Fig, []);
+    app.Fig.WindowButtonUpFcn(app.Fig, []);
+    check(still && max(abs(ax.XLim - (home1 + way * wid / 4))) <= 1.5 / Fs && isempty(app.ArtView.pan) ...
+        && isempty(app.Fig.WindowButtonMotionFcn) && isequal(app.ArtView.drawn.ch, ch0), ...
+        'a drag pans the plot with the pointer, reading on past the window; a click moves nothing');
+    app.onArtViewInput("key", kEvt('r', {}));
+    app.Fig.CurrentPoint = centre;
+
+    % The lanes: from the two largest to neighbors in lane order.
+    ally = app.ArtView.drawn.all;
+    app.onArtViewInput("key", kEvt('uparrow', {'shift'}));
+    for i = 1:5; app.onArtViewInput("key", kEvt('uparrow', {'shift'})); end
+    top = app.ArtView.drawn.ch;
+    app.ArtView.mods = "shift";
+    app.onArtViewInput("scroll", struct('VerticalScrollCount', 1));
+    app.ArtView.mods = strings(1, 0);
+    check(numel(ally) == numAmp && isequal(top, ally(1:2)) && isequal(app.ArtView.drawn.ch, ally(2:3)) ...
+        && app.ArtView.gain == 1 && max(abs(ax.YLim - y0)) < 1e-9 * diff(y0) ...
+        && contains(join(string(ax.Subtitle.String)), "lanes 2 to 3 of 4 channels"), ...
+        'Shift+up and Shift+wheel scroll the lanes, in lane order, the voltage kept');
+    app.Fig.WindowButtonDownFcn(app.Fig, []);
+    app.Fig.CurrentPoint = centre + [0, box(4) * 0.45];
+    app.Fig.WindowButtonMotionFcn(app.Fig, []);
+    app.Fig.WindowButtonUpFcn(app.Fig, []);
+    check(isequal(app.ArtView.drawn.ch, ally(3:4)), 'once scrolled, a drag moves the lanes too');
+    app.onArtViewInput("reset", []);
+    check(app.ArtView.lane == 0 && isequal(app.ArtView.drawn.ch, ch0), 'Reset view shows the largest channels again');
+
+    % The strip: a press shows the time, a drag moves the view along.
+    sv = app.ArtOverviewAxes;
+    pp = getpixelposition(sv, true);
+    sbox = [pp(1:2) + sv.InnerPosition(1:2) - sv.OuterPosition(1:2), sv.InnerPosition(3:4)];
+    onStrip = @(t) [sbox(1) + t / diff(sv.XLim) * sbox(3), sbox(2) + sbox(4) / 2];
+    app.showArtifactView([0.002 0.004]);
+    app.Fig.CurrentPoint = onStrip(0.005);
+    app.Fig.WindowButtonDownFcn(app.Fig, []);
+    sv.ButtonDownFcn(sv, struct('IntersectionPoint', [0.005 0.5 0]));
+    wid = diff(ax.XLim);
+    app.Fig.CurrentPoint = onStrip(0.012);
+    app.Fig.WindowButtonMotionFcn(app.Fig, []);
+    app.Fig.WindowButtonUpFcn(app.Fig, []);
+    check(abs(mean(ax.XLim) - 0.012) <= 1.5 / Fs && abs(diff(ax.XLim) - wid) <= 2 / Fs ...
+        && isempty(app.Fig.WindowButtonMotionFcn), 'a drag on the strip centers the plot on the pointer''s time');
+    app.showArtifactView([0.002 0.004]);
+    app.Fig.CurrentPoint = centre;
+    app.onArtViewInput("key", kEvt('rightarrow', {}));
+    v1 = ax.XLim;
+    check(app.ArtView.win.k == 0 && abs(v1(1) - 0.0025) <= 1.5 / Fs && abs(app.ArtViewGotoField.Value - v1(1)) < 1e-12 ...
+        && startsWith(ax.Title.String, sprintf("Recording from %.4f", v1(1))), ...
+        'a stretch pans too: Go to (s) and the title follow the view');
+    app.onArtViewInput("key", kEvt('pagedown', {}));
+    check(abs(ax.XLim(1) - v1(2)) <= 1.5 / Fs && abs(diff(ax.XLim) - diff(v1)) <= 2 / Fs, ...
+        'PgDn after a pan pages by the view, not by the margin read around it');
+
+    app.ArtViewChannelsField.Value = 8; app.ArtViewContextField.Value = 0;
+    app.applyArtifactsSection(art0);
+    app.onArtifactControlsChanged();
+    app.selectDataset(1, Reset=true);
     app.selectTab(app.TabProject);
 end
 

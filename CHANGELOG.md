@@ -10,6 +10,14 @@ says how to cut a release.
 
 ### Added
 
+- **The pipeline app's Artifacts plot moves like the Visualize plot.** A drag, the arrow keys and Ctrl+arrows pan
+  through the whole recording: past the signal shown, the plot reads on, with the artifact still chosen and the
+  lanes and the voltage kept (before, a pan stopped at the signal shown). **Shift+wheel** and **Shift+↑ / ↓** scroll
+  the lanes through the other channels, as on Visualize (they zoomed time and scaled the voltage before). A drag on
+  the strip under the plot moves the plot along the recording, and its blue box follows every pan and zoom.
+  **Reset view** goes back to the artifact and its largest channels.
+- **A phy button on the pipeline app's Visualize tab**, right of the Dataset box's **Next ○**: opens the active
+  dataset's sorted output in phy, as the Sorting tab's **Open in phy** does, and is green once the sort is curated there.
 - **R ticks or unticks Remove in the ICA components window.** Click a row, then press **R** to flip its **Remove**
   tick; the row stays selected, so **R** again undoes it. With no row clicked yet, the window says to click one.
 - Dataset browser: the startup window has a **Skip scan** button, as the pipeline app's does, for a slow network

@@ -16,7 +16,8 @@ function buildVisualizeTab(obj)
 %   right of the toolbar an event line's arrows step the view from onset
 %   to onset (onVizEventJump), and the "?" lists the mouse and key
 %   controls (showVizHelp). Save view as SVG writes the view shown as
-%   vectors (onVizSaveSVG). The display options are in the panel on the
+%   vectors (onVizSaveSVG). phy, after the Dataset box's buttons, opens
+%   the dataset's sorted output in phy (onLaunchPhy). The display options are in the panel on the
 %   left, but for the lanes drawn (Channels, Lanes, Shanks, Order channels
 %   by probe layout), in a row of their own between the toolbar and the
 %   plot. Hide controls, at the right end of the toolbar (or H over the
@@ -53,6 +54,14 @@ l = lab(cg, "Dataset:", row);
 l.VerticalAlignment = "top";   % beside the box, its step buttons under it
 [obj.VizDatasetDropDown, dsBox] = obj.datasetPicker(cg, "visualize", Buttons="below");
 dsBox.Layout.Row = row; dsBox.Layout.Column = [2 4];
+% phy, after Next: the Sorting tab's Open in phy, green too once curated
+% (refreshSortingLabel, stylePhyButton).
+dsBox.ColumnWidth = {30, 30, 'fit', 'fit', '1x'};
+obj.VizDatasetDropDown.Layout.Column = [1 5];
+obj.VizPhyButton = uibutton(dsBox, "Text", "phy", "Icon", buttonIcon("phy"), ...
+    "Tooltip", "Opens the sorted output in phy's template-gui.", ...
+    "ButtonPushedFcn", @(~, ~) obj.onLaunchPhy());
+obj.VizPhyButton.Layout.Row = 2; obj.VizPhyButton.Layout.Column = 4;
 
 row = row + 1;
 lab(cg, "Show:", row);

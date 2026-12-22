@@ -90,7 +90,8 @@ tab without real data.
   **Help → Keyboard shortcuts and right-click menus** lists the keys and the
   right-click menus. The Artifacts and Visualize plots take the same keys
   and wheel moves: the wheel zooms time, Ctrl+wheel and the up / down arrows
-  scale the voltage, the left / right arrows pan, **A** fits the voltage,
+  scale the voltage, Shift+wheel scrolls the lanes, a drag and the left / right
+  arrows pan, **A** fits the voltage,
   **S** turns the shading on or off and **R** resets the view.
   To give a plot more room, press **H** over it, or click the button with the
   up arrow at the right end of the controls above it. The controls fold away
@@ -167,7 +168,9 @@ Three ideas make the rest easy:
    **Manual periods...**, turn on **Mark artifacts** in the window that
    opens, and drag over the plot. The strip under the plot shows the whole recording, with the
    artifacts found in orange and your periods in purple. Click it to look at
-   that part. To see more of the recording around an artifact, zoom out with
+   that part, or drag along it. Drag the plot itself, or press the left / right
+   arrows over it, to move through the recording; **Shift** with the wheel
+   scrolls to the other channels, and **R** brings the artifact back. To see more of the recording around an artifact, zoom out with
    the mouse wheel: the plot reads more as you go, up to about 17 s with 64
    channels (longer with fewer). Press **?** above the plot to see what its colors mean and
    which keys move it. With a probe, the colored **Shanks** buttons show or
@@ -645,6 +648,7 @@ any processing.
 | keep a large artifact from covering the channels next to it | Artifacts tab (next to **Lanes**) or Visualize tab (under **Traces**): tick **Clip to lanes**. Each trace is then cut at the edges of its own lane. It is off at first, so you see the whole signal. Only the plot changes. [More](EphysPipelineApp.md#artifacts) |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |
+| open the recording you are looking at in phy | Visualize tab: **phy**, under the **Dataset** box. After you save in phy, press **Reload data** to see the units as you left them. [More](EphysPipelineApp.md#visualize) |
 | see the broadband signal in phy instead of the spike band | Sorting tab: untick **Write the .bin filtered (for Kilosort4 and phy)**. It is on at first: the file the sorter and phy read keeps only the band between **High-pass (Hz)** and **Low-pass (Hz)**, 300 to 6000 Hz. Set **Low-pass (Hz)** to 0 to keep everything above the high-pass. The change takes effect at the next sort. [More](EphysPipelineApp.md#sorting) |
 | see units side by side on their shanks, in a figure of their own | Review tab: select the units in the table (Ctrl+click for more), set Spikes, Mean and the band above the shank plot, then **Plot in new figure** |
 | label datasets (a brain area, a condition) to find them later | [tag them](#tag-your-datasets): Project tab, select rows, **Tags...** |

@@ -5,12 +5,15 @@ function tf = onArtViewInput(obj, kind, evt)
 %   routeFigureInput while the Artifacts tab is showing (key releases on
 %   any tab), on Reset view ("reset"), Shade artifacts ("shade"),
 %   Restore bounds ("restore"), Mark artifacts ("mark", EVT its value) and
-%   Measure ("measure", EVT its value), turns either off ("stop"), and
+%   Measure ("measure", EVT its value), on a press on the strip under the
+%   plot ("strip"), turns Mark or Measure off and ends a drag ("stop"), and
 %   returns whether it took the event. The
 %   wheel and the keys act with the pointer over the plot, as on the
 %   Visualize plot (onVizInput) wherever both plots have the action:
-%     wheel, Shift+wheel ......... zoom time about the pointer
+%     wheel ...................... zoom time about the pointer
 %     Ctrl+wheel ................. scale the voltage (Ctrl+Shift+wheel too)
+%     Shift+wheel ................ scroll the lanes
+%     Shift+up / down arrow ...... scroll the lanes by one
 %     left / right arrow ......... pan time by a quarter of the view
 %     Ctrl+left / right arrow .... pan time by a whole view
 %     Shift+left / right arrow ... zoom time out / in about the view's center
@@ -34,7 +37,11 @@ function tf = onArtViewInput(obj, kind, evt)
 %                                  them again (showPlotControls), with or
 %                                  without a window drawn
 %     escape ..................... Mark artifacts / Measure off (anywhere)
-%   Dragging pans too (the axes' own pan, along time only). The voltage
+%   A plain drag over the plot pans too (startPan), along time and, once the
+%   lanes were scrolled, across them; a drag on the strip moves the view
+%   to the pointer's time. Scrolling the lanes goes from the channels the
+%   artifact is largest on to neighboring channels in lane order
+%   (ArtView.lane), until a reset or another artifact. The voltage
 %   scale is ArtView.gain, a factor on the Scale fit kept from one artifact
 %   to the next until a reset or a new Scale (with Scale: Manual they
 %   change the lane spacing, ArtViewLanesField); the time zoom is the axes'
@@ -42,8 +49,12 @@ function tf = onArtViewInput(obj, kind, evt)
 %   out past the window drawn reads a wider one (widenWindow: about twice
 %   the view, holding the window drawn, inside the recording and no wider
 %   than showArtifactView's widestWindow), the artifact still chosen, and
-%   shows the view asked for on it; the pans stay inside the window. Reset
-%   shows the whole window at the Scale fit. Wheel events carry no
+%   shows the view asked for on it. A pan past the window reads the next
+%   part of the recording (moveWindow: about twice the view, most of it
+%   ahead), the artifact still chosen, and keeps the lanes and the voltage
+%   (ArtView.hold); it stops at the recording's ends (win.reach). Reset
+%   shows the whole window at the Scale fit; after a pan, the artifact on
+%   its Context again, or the stretch in view. Wheel events carry no
 %   modifiers, so the wheel reads ArtView.mods (kept by routeFigureInput).
 %
 %   Moving a bound: while Ctrl is held the pointer over the plot turns into
@@ -61,7 +72,7 @@ function tf = onArtViewInput(obj, kind, evt)
 %   over (a purple band follows the pointer; EphysDataset.addArtifact
 %   merges it with the periods it touches), kept inside the window drawn;
 %   a click (under four pixels of movement) on a manual period removes it.
-%   The axes' own pan gives way to it (the wheel and the arrows still
+%   The drag that pans gives way to it (the wheel and the arrows still
 %   move the view), and Ctrl+drag still moves a bound. The periods go to
 %   the dataset's ManualArtifacts and its manifest (saveManifests), and
 %   the periods table, the plot and a Visualize plot of the dataset follow.
@@ -88,10 +99,13 @@ switch kind
         end
         return
     case "down"
-        tf = startBound(obj) || startMark(obj);
+        tf = startBound(obj) || startMark(obj) || startPan(obj);
         return
     case "up"
-        tf = finishBound(obj) || finishMark(obj);
+        tf = finishBound(obj) || finishMark(obj) || finishPan(obj);
+        return
+    case "strip"
+        tf = startStrip(obj);
         return
     case "mark"
         tf = setMarking(obj, logical(evt), "mark");
@@ -100,6 +114,7 @@ switch kind
         tf = setMarking(obj, logical(evt), "measure");
         return
     case "stop"
+        dropPan(obj);
         tf = setMarking(obj, false);     % whichever drag mode is on
         return
     case "shade"
@@ -127,8 +142,16 @@ w = obj.ArtView.win;
 if isempty(w) || isfield(w, 'error'); return; end   % nothing drawn
 if kind == "reset"
     obj.ArtView.gain = 1;
-    obj.ArtView.drawn.key = [];          % the next draw starts on the whole window
-    obj.drawArtifactView();
+    obj.ArtView.lane = 0;
+    obj.ArtView.hold = false;
+    if obj.ArtView.panned && w.k > 0
+        obj.showArtifactView("artifact");     % back to it
+    elseif obj.ArtView.panned
+        obj.showArtifactView(artStretch(obj));
+    else
+        obj.ArtView.drawn.key = [];      % the next draw starts on the whole window
+        obj.drawArtifactView();
+    end
     tf = true;
     return
 end
@@ -146,6 +169,8 @@ switch kind
         sc = evt.VerticalScrollCount;
         if any(mods == "control" | mods == "command")
             scaleVoltage(obj, 1.25 ^ (-sc));
+        elseif any(mods == "shift")
+            scrollLanes(obj, sign(sc) * max(1, round(numel(obj.ArtView.drawn.ch) / 8)) * ceil(abs(sc)));
         else
             zoomTime(obj, 1.25 ^ sc, ax.CurrentPoint(1, 1));
         end
@@ -157,9 +182,13 @@ switch kind
         if ctrl && ~ismember(key, ["leftarrow" "rightarrow"]); return; end   % Ctrl+arrows pan a view
         shift = any(mods == "shift");
         switch key
-            case {"uparrow", "equal", "add"}
+            case "uparrow"
+                if shift; scrollLanes(obj, -1); else; scaleVoltage(obj, 1.25); end
+            case "downarrow"
+                if shift; scrollLanes(obj, 1); else; scaleVoltage(obj, 1 / 1.25); end
+            case {"equal", "add"}
                 scaleVoltage(obj, 1.25);
-            case {"downarrow", "hyphen", "subtract"}
+            case {"hyphen", "subtract"}
                 scaleVoltage(obj, 1 / 1.25);
             case "rightarrow"
                 if shift; zoomTime(obj, 1 / 1.5, []); elseif ctrl; panTime(obj, 1); else; panTime(obj, 0.25); end
@@ -242,7 +271,7 @@ function pageStretch(obj, step)
 % A stretch of the recording (Go to): the next (STEP 1) or previous (-1)
 % one as wide, or the recording's end (Inf) or start (-Inf);
 % showArtifactView keeps it inside the recording.
-free = obj.ArtView.free;
+free = artStretch(obj);
 wid = diff(free);
 if isinf(step)
     t0 = ifelse(step > 0, Inf, 0);
@@ -273,6 +302,7 @@ if obj.ArtViewScaleDropDown.Value == "manual"
     obj.ArtViewScaleDropDown.Value = 'artifact';
 end
 obj.ArtView.gain = 1;
+obj.ArtView.hold = false;                % fitted to the window shown now
 obj.drawArtifactView();
 end
 
@@ -319,14 +349,56 @@ end
 t0 = mean(view) - wid / 2;
 t0 = min(max(t0, span(2) - wid), span(1));    % holds the window drawn
 t0 = min(max(t0, reach(1)), reach(2) - wid);  % inside the recording (or chunk)
-obj.ArtView.nextView = view;
-if w.k > 0
-    obj.ArtView.wide = [t0, t0 + wid];
-    obj.showArtifactView();
-else
-    obj.showArtifactView([t0, t0 + wid]);
-end
+readWindow(obj, [t0, t0 + wid], view);
 tf = true;
+end
+
+
+function readWindow(obj, win, view)
+% Read WIN (s) and show VIEW on it, the channels and the voltage kept: the
+% artifact stays chosen (ArtView.wide), a stretch becomes WIN.
+obj.ArtView.nextView = view;
+obj.ArtView.hold = true;
+if obj.ArtView.win.k > 0
+    obj.ArtView.wide = win;
+else
+    obj.ArtView.free = win;
+end
+obj.showArtifactView();
+end
+
+
+function moveWindow(obj, view)
+% A pan past the window drawn: read the recording around VIEW (s), about
+% twice as wide (or as wide as the window drawn), three quarters of the
+% margin on the side the pan goes to, inside win.reach. A read asked for
+% during another (a drag's motion) is left out: the next motion, or the
+% release, asks again.
+if obj.ArtView.reading; return; end
+w = obj.ArtView.win;
+have = diff(obj.ArtView.drawn.span);
+wid = min([max(2 * diff(view), have), max(w.widest, have), diff(w.reach)]);
+margin = max(wid - diff(view), 0);
+was = obj.ArtViewAxes.XLim;
+gap = view(1) - was(1);
+behind = 0.5;                            % a jump (the strip): as much on both sides
+if abs(gap) <= diff(view) * (1 + 1e-9)
+    behind = ifelse(gap > 0, 0.25, 0.75);
+end
+t0 = min(max(view(1) - behind * margin, w.reach(1)), w.reach(2) - wid);
+% on the sample grid, a quarter sample in, so that rounding cannot take it
+% to the sample before (another file's, for a reader without random access)
+t0 = (round(t0 * w.Fs) + 0.25) / w.Fs;
+n = round(wid * w.Fs);
+obj.ArtView.reading = true;
+done = onCleanup(@() doneReading(obj));
+obj.ArtView.panned = true;
+readWindow(obj, [t0, t0 + (n - 0.5) / w.Fs], view);
+end
+
+
+function doneReading(obj)
+if isvalid(obj); obj.ArtView.reading = false; end
 end
 
 
@@ -338,14 +410,134 @@ end
 
 
 function setTime(obj, xl)
-% Show XL (s), moved inside the window drawn. A zoom finer than the
-% envelope drawn is redrawn (drawArtifactView keeps the XLim set here).
+% Show XL (s), moved inside the recording (win.reach); past the window drawn,
+% the recording there is read (moveWindow). A zoom finer than the envelope
+% drawn is redrawn (drawArtifactView keeps the XLim set here). The view
+% stays inside the window drawn when the recording's length is not known,
+% and after a canceled ICA fit, which every read would start again.
 D = obj.ArtView.drawn;
+w = obj.ArtView.win;
+reach = w.reach;
+if ~all(isfinite(reach)) || (isstruct(w.ica) && w.ica.why ~= "")
+    reach = D.span;
+end
 wid = min(diff(xl), diff(D.span));
-a = min(max(xl(1), D.span(1)), D.span(2) - wid);
+a = min(max(xl(1), reach(1)), reach(2) - wid);
+if a < D.span(1) - 1 / w.Fs || a + wid > D.span(2) + 1 / w.Fs
+    moveWindow(obj, [a, a + wid]);
+    return
+end
+a = min(max(a, D.span(1)), D.span(2) - wid);
 obj.ArtViewAxes.XLim = [a, a + wid];
+syncArtPosition(obj);
 if D.decimated && 2 ^ ceil(log2(diff(D.span) / wid) - 1e-9) > D.factor
     obj.drawArtifactView();
+end
+end
+
+
+function scrollLanes(obj, n)
+% The lanes N further down (up when negative) through the channels of the
+% shanks shown, in lane order; from the largest ones, starting at the top lane.
+first = obj.ArtView.lane;
+if first == 0
+    first = find(obj.ArtView.drawn.all == obj.ArtView.drawn.ch(1), 1);
+end
+setLane(obj, first + n);
+end
+
+
+function setLane(obj, k)
+% Show the lanes from K on (kept in range), the voltage kept; nothing when
+% every channel has its lane already.
+D = obj.ArtView.drawn;
+last = numel(D.all) - numel(D.ch) + 1;
+k = min(max(round(k), 1), last);
+if last <= 1 || k == obj.ArtView.lane; return; end
+obj.ArtView.lane = k;
+obj.ArtView.hold = true;
+obj.drawArtifactView();
+end
+
+
+%% --- panning by a drag (the plot, the strip under it) ---------------------------
+function tf = startPan(obj)
+% A plain left press over the plot box, with neither Mark artifacts nor
+% Measure on, starts a pan: the content follows the pointer (panMotion).
+tf = false;
+w = obj.ArtView.win;
+if isempty(w) || isfield(w, 'error') || obj.ArtView.mark.on || obj.ArtView.edit.armed ...
+        || ~strcmp(obj.Fig.SelectionType, 'normal')
+    return
+end
+[~, inside] = pointerTime(obj);
+if ~inside; return; end
+ax = obj.ArtViewAxes;
+beginDrag(obj, struct('strip', false, 'p0', obj.Fig.CurrentPoint, 't0', ax.XLim(1), 'lane0', obj.ArtView.lane, ...
+    'secPerPix', diff(ax.XLim) / max(ax.InnerPosition(3), 1), ...
+    'lanesPerPix', numel(obj.ArtView.drawn.ch) / max(ax.InnerPosition(4), 1), 'moved', false));
+tf = true;
+end
+
+
+function tf = startStrip(obj)
+% The strip pressed (its click has shown that time already): a drag from
+% here centers the view on the pointer's time.
+tf = false;
+w = obj.ArtView.win;
+if isempty(w) || isfield(w, 'error'); return; end
+beginDrag(obj, struct('strip', true, 'p0', obj.Fig.CurrentPoint, 'moved', false));
+tf = true;
+end
+
+
+function beginDrag(obj, P)
+obj.ArtView.pan = P;
+obj.Fig.WindowButtonMotionFcn = @(~, ~) panMotion(obj);
+end
+
+
+function panMotion(obj)
+% The view follows the pointer; under three pixels it is still a click.
+P = obj.ArtView.pan;
+w = obj.ArtView.win;
+if isempty(P) || isempty(w) || isfield(w, 'error') || obj.ArtView.reading; return; end
+d = obj.Fig.CurrentPoint - P.p0;
+if ~P.moved
+    if all(abs(d) < 3); return; end
+    obj.ArtView.pan.moved = true;
+end
+wid = diff(obj.ArtViewAxes.XLim);
+if P.strip
+    a = pointerTime(obj, obj.ArtOverviewAxes) - wid / 2;
+else
+    if P.lane0 > 0
+        setLane(obj, P.lane0 + d(2) * P.lanesPerPix);
+    end
+    a = P.t0 - d(1) * P.secPerPix;
+end
+setTime(obj, [a, a + wid]);
+end
+
+
+function tf = finishPan(obj)
+% The button let go: the view where the pointer is now, and the drag over.
+tf = ~isempty(obj.ArtView.pan);
+if ~tf; return; end
+panMotion(obj);
+dropPan(obj);
+end
+
+
+function dropPan(obj)
+% A drag under way ends; the figure's motion goes back to a bound's arrows
+% while Ctrl is held.
+if isempty(obj.ArtView.pan); return; end
+obj.ArtView.pan = [];
+if obj.ArtView.edit.armed
+    obj.Fig.WindowButtonMotionFcn = @(~, ~) hoverBound(obj);
+else
+    obj.Fig.WindowButtonMotionFcn = '';
 end
 end
 
@@ -439,8 +631,8 @@ end
 function [b, x] = nearBound(obj)
 % The chosen artifact's bound nearer the pointer ("on" / "off") and the
 % pointer's time X (s); "" with the pointer off the plot box (over the
-% labels, say), nothing drawn or no artifact chosen (a
-% stretch of the recording).
+% labels, say), nothing drawn, no artifact chosen (a stretch of the
+% recording) or the artifact out of view (panned away from).
 b = "";
 x = NaN;
 w = obj.ArtView.win;
@@ -453,6 +645,11 @@ if ~inside
     return
 end
 c = chosenBounds(obj);
+xl = obj.ArtViewAxes.XLim;
+if c(2) < xl(1) || c(1) > xl(2)
+    x = NaN;
+    return
+end
 if abs(x - c(1)) <= abs(x - c(2))
     b = "on";
 else
@@ -461,12 +658,12 @@ end
 end
 
 
-function [x, inside] = pointerTime(obj)
-% The figure's pointer as a time X (s) on the plot, and whether it is in
-% the plot box. Read from the figure's CurrentPoint through the axes' inner
+function [x, inside] = pointerTime(obj, ax)
+% The figure's pointer as a time X (s) on the plot (or on AX, the strip), and
+% whether it is in the plot box. Read from the figure's CurrentPoint through the axes' inner
 % box (getpixelposition gives the outer one, in the figure), as a uiaxes'
 % own CurrentPoint cannot be set.
-ax = obj.ArtViewAxes;
+if nargin < 2; ax = obj.ArtViewAxes; end
 pp = getpixelposition(ax, true);
 box = [pp(1:2) + ax.InnerPosition(1:2) - ax.OuterPosition(1:2), ax.InnerPosition(3:4)];
 f = (obj.Fig.CurrentPoint - box(1:2)) ./ max(box(3:4), 1);

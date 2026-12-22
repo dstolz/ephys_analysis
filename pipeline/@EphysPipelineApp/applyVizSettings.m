@@ -10,7 +10,8 @@ function applyVizSettings(obj, what)
 %                   when "Order channels by probe layout" is ticked (the
 %                   dataset's probe, else the config's default probe:
 %                   by shank, top of the shank first, a dotted line between
-%                   shanks), colored by shank when asked; the units' and
+%                   shanks), colored by shank when asked, each shank labeled
+%                   once beside its lanes (with a probe); the units' and
 %                   channels' own lanes follow the same shanks and order.
 %                   Both controls fit the probe first (syncVizShanks: kept
 %                   while the probe file is the same, as on the Artifacts plot).
@@ -142,7 +143,8 @@ if every || what == "source" || what == "channels"
         end
         colors = traceColors(string(obj.VizTraceColorDropDown.Value), ...
             string(obj.VizColormapDropDown.Value), ok || ~isempty(src.Geometry), shank, shanks, y);
-        v.setChannels(cols, colors, breaks);
+        % The shanks' labels are in their colors whatever Traces says; a channel on no shank (NaN) has none.
+        v.setChannels(cols, colors, breaks, shank, shankColors(shank, shanks));
     end
     % The spike layers' own lanes in the same order.
     for L = v.Layers

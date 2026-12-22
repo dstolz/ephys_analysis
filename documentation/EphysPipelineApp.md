@@ -2163,7 +2163,10 @@ the config's default probe), *Order channels by probe layout* is ticked by
 default. The lanes are then drawn as
 the channels sit on the probe: shank by shank, from the top of each shank down
 (larger `yc` first, as the Probe tab draws the probe), with a dotted line
-between shanks. The per-channel table follows the same order and gains a Shank
+between shanks. At the plot's left edge a bar in the shank's color spans the
+lanes of each shank, labeled once per shank (*Shank 1*). The bars are there in
+recording order too: a shank whose lanes are apart then has a bar beside each
+group of them, and its label on the largest. The per-channel table follows the same order and gains a Shank
 column. **Color by shank** (on by default) draws each shank's kept signal in
 its own color. **Shanks** has a button per shank of the probe, in that color,
 and stands for a legend: filled while the shank is shown, its color in its text
@@ -4267,7 +4270,7 @@ which are in a row of their own above the plot, under the toolbar.
 | Show | the continuous signal drawn, from the files this dataset has: *Recording* (as every step reads it), *Sorting .bin* (what Kilosort4 sorted: artifact periods filled, the common reference subtracted when one was on, from its JSON sidecar), *LFP* / *MUA* / *SPIKE* / *AUX* / *CSD* (the extract files), or *None (spikes only)*. The line under it says what the signal is (its band, its reference, the periods erased; for the CSD, its unit, method and depths: *CSD: current source density in uA/mm^3, positive = source: spline iCSD at the electrode sites*; on the every-N-um grid it gives the step each column used, *every 10 um* or *every 10 to 20 um (by column)*, and with bad channels *; 3 points estimated at bad channels' sites*). The CSD is listed as *CSD (1000 Hz, 24 points)*: its lanes are points, not channels (see the CSD rows below) The kind shown is kept from one dataset to the next |
 | Channels, Lanes | recording channels to draw (`all`, or e.g. `1:16`, `1 3 5`; for a signal whose columns were kept or reordered, its columns are matched to recording channels through its `importOptions`); lanes shown at once |
 | Shanks | as on the [Artifacts](#artifacts) plot: a toggle per shank of the probe (the dataset's probe, else the config's default probe), filled in its shank's color with *Traces: By shank* (the plot's legend), else dark. A click hides or shows that shank's lanes, and the units and channels of the spikes' own lanes on it (by the unit's peak channel); one shank at least stays shown, and **All** shows every shank again. Channels off the probe (an AUX input) are always drawn. Without a probe the row says *no probe* |
-| Order channels by probe layout | lanes by shank, top of the shank first, with a dotted line between shanks (`channelLayout`); the units' and channels' own lanes follow the same order. Off and grayed out without a probe, on by default with one |
+| Order channels by probe layout | lanes by shank, top of the shank first, with a dotted line between shanks (`channelLayout`); the units' and channels' own lanes follow the same order. Off and grayed out without a probe, on by default with one. In either order, with a probe, a bar in the shank's color at the plot's left edge spans the lanes of each shank, labeled once per shank (*Shank 1*), whatever *Traces* is |
 | Reference | the recording only: *As the pipeline (Artifacts tab)* (the config's common reference, `Reference.Mode`, over its good channels, as every step reads the recording, with the line noise and the dataset's chosen ICA components, when on, taken out in the Artifacts tab's **Denoise order**) / *None (as recorded)* (as stored: no line noise or ICA either) / *Common average (mean)* / *Common median* across the channels shown, taken on the recording as stored, so one reference at most is ever applied. The other signals carry their own |
 | Band | a common EEG band (`SignalFilter.presets`): *Delta* 1-4 Hz, *Theta* 4-8, *Alpha* 8-13, *Beta* 13-30, *Low gamma* 30-60, *High gamma* 60-150, *Ripple* 150-250; or *Spike* 300-6000 (on the recording or the Sorting .bin: an LFP is sampled too slowly). Picking one sets High-pass and Low-pass to its edges; *Raw (no filter)* clears both, for the signal unfiltered. Typing a cut-off shows the band typed, else *Custom*. A cut-off at or above half the signal's sample rate is not applied (an LFP at 1 kHz: up to 500 Hz) |
 | High-pass / Low-pass, Filter order | a display filter on any signal (`filterContinuous`, zero phase); blank = off, both = band-pass. Each window is read with a margin so the filter settles. A new filter or reference rescales the traces |
@@ -4420,7 +4423,8 @@ and lanes shown as vectors, for a figure (`EphysTraceViewer.exportSVG`): the
 traces, one path per lane; each unit's or detected channel's spikes as one path
 of its own, in its color, on top of the traces (ticks or waveforms, as drawn,
 on every footprint lane when that is on); the event lines over the traces and
-the TTL rows above them; the dotted lines between shanks, the scale bar, the
+the TTL rows above them; the dotted lines between shanks, the shanks' bars and
+labels, the scale bar, the
 lane names and the time axis. Every path is cut at the window's edges. The
 shaded artifact periods, the overview strip and the ticks' halo are left out;
 a heatmap is saved as an image. From a script, `fig = v.exportFigure()` draws

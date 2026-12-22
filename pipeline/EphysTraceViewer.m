@@ -55,6 +55,10 @@ classdef EphysTraceViewer < handle
     %   ClipTraces (off by default) each trace is cut at its lane's edges,
     %   half a lane above and below its center (the waveforms recolored on
     %   it too), so it stays in its lane.
+    %   With the lanes' shanks given (setChannels), a colored bar at the
+    %   left edge spans the lanes of each shank, with one "Shank N" label
+    %   per shank, among those shown (drawShankLabels); it stays there as
+    %   the view pans.
     %   Row k of the source is drawn at (k-1)/Fs s and a spike at its time,
     %   so both share the recording's clock. A binned point is drawn at its
     %   bin's first sample.
@@ -142,6 +146,8 @@ classdef EphysTraceViewer < handle
         VisibleLanes (1,1) double {mustBePositive} = 16   % lanes shown at once
         LaneColors = []                        % [numel(Channels) x 3]; [] = TraceColor
         LaneBreaks (1,:) double = double.empty(1,0)  % dotted line below these trace lanes
+        LaneShanks (1,:) double = double.empty(1,0)  % the shank of each of Channels (NaN: none); empty = no shank labels
+        LaneShankColors = []                   % [numel(Channels) x 3] the shank bars' colors; [] = TraceColor
         TraceColor (1,3) double = [0.15 0.15 0.15]
         Mode (1,1) string {mustBeMember(Mode, ["traces" "heatmap"])} = "traces"
         Colormap (1,1) string = "turbo"
@@ -186,6 +192,8 @@ classdef EphysTraceViewer < handle
         ShadePatches = gobjects(0, 1)
         Image = gobjects(0)
         BreakLine = gobjects(0)
+        ShankMarks = gobjects(0, 1)    % the shanks' bars and labels (drawShankLabels)
+        ShankKey = {}                  % what they were drawn for
         SelectPatch = gobjects(0)
         ScaleLine = gobjects(0)
         ScaleText = gobjects(0)
@@ -291,6 +299,8 @@ classdef EphysTraceViewer < handle
                 obj.LaneColors = [];
             end
             if ~same
+                obj.LaneShanks = double.empty(1, 0);   % another source's lanes: setChannels gives theirs
+                obj.LaneShankColors = [];
                 obj.Env = [];
                 obj.Cache = [];
                 obj.AutoPending = true;
@@ -302,19 +312,26 @@ classdef EphysTraceViewer < handle
             obj.updateRate();
         end
 
-        function setChannels(obj, channels, colors, breaks)
+        function setChannels(obj, channels, colors, breaks, shanks, shankColors)
             %setChannels  Lanes: source columns CHANNELS, their COLORS ([] = one color), BREAKS.
+            %   SHANKS: the shank number of each lane (NaN: on none), labeled
+            %   at the left edge in SHANKCOLORS (a row per lane, [] = one
+            %   color); default none, no labels.
             arguments
                 obj (1,1) EphysTraceViewer
                 channels (1,:) double
                 colors = []
                 breaks (1,:) double = double.empty(1,0)
+                shanks (1,:) double = double.empty(1,0)
+                shankColors = []
             end
             if isempty(obj.Source); return; end
             obj.Channels = channels(channels >= 1 & channels <= obj.Source.NumChannels);
             obj.LaneColors = colors;
             if size(colors, 1) ~= numel(obj.Channels); obj.LaneColors = []; end
             obj.LaneBreaks = breaks;
+            obj.LaneShanks = shanks;
+            obj.LaneShankColors = shankColors;
             obj.Drawn = [];
             obj.clampView();
         end
@@ -417,6 +434,7 @@ classdef EphysTraceViewer < handle
                 % Inside what is drawn: move the limits only.
                 obj.Axes.XLim = [obj.TStart, obj.TStart + obj.TWidth];
                 obj.placeScale();
+                EphysTraceViewer.placeShankLabels(obj.ShankMarks, obj.Axes.XLim);
                 obj.updateOverviewView();
                 obj.notifyView();
                 return
@@ -727,8 +745,8 @@ classdef EphysTraceViewer < handle
             %   its ticks or waveforms in its color, as drawn, with
             %   UnitFootprint on every lane of the footprint); the event
             %   lines over the traces and the TTL rows above them; the
-            %   dotted lane breaks, the scale bar, the lane names and the
-            %   time axis. Every line is cut at the window's edges. The
+            %   dotted lane breaks, the shanks' bars and labels, the scale
+            %   bar, the lane names and the time axis. Every line is cut at the window's edges. The
             %   shaded periods (artifacts), a selection being made, the
             %   overview strip and the ticks' halo are left out. Size=
             %   [width height] in pixels (default the plot's on screen).
@@ -800,7 +818,10 @@ classdef EphysTraceViewer < handle
                     line(ex, x, y, 'Color', obj.Palette(p.color, :), 'LineWidth', width, ...
                         'Tag', char(obj.Layers(p.layer).kind + ":" + p.kind), 'DisplayName', p.label);
                 end
-                % The scale bar and its label.
+                % The shanks' bars and labels, the scale bar and its label.
+                for h = obj.ShankMarks(isgraphics(obj.ShankMarks)).'
+                    copyobj(h, ex);
+                end
                 for h = [obj.ScaleLine, obj.ScaleText]
                     if isgraphics(h) && strcmp(h.Visible, 'on'); copyobj(h, ex); end
                 end
@@ -869,6 +890,7 @@ classdef EphysTraceViewer < handle
             ax.YTick = [ticks, fliplr(S.y)];
             ax.YTickLabel = [labels, fliplr([obj.Events(S.idx).name])];
             obj.placeScale();
+            obj.drawShanks(vis);
             obj.updateOverview();
             R.seconds = toc(tic0);
             obj.LastRender = R;
@@ -1113,6 +1135,59 @@ classdef EphysTraceViewer < handle
             hi = yRange(2);
             x = [span(1); reshape([on, on, off, off].', [], 1); span(2)];
             y = [lo; repmat([lo; hi; hi; lo], n, 1); lo];
+        end
+
+        function h = drawShankLabels(ax, shank, y, height, colors, xl)
+            %drawShankLabels  Bars at the left edge that say which lanes are on which shank.
+            %   H = EphysTraceViewer.drawShankLabels(AX, SHANK, Y, HEIGHT,
+            %   COLORS, XL) draws, inside the left edge XL(1) of the time
+            %   limits XL, a bar beside every run of neighboring lanes on one
+            %   shank, and one label per shank, "Shank N", at the middle of
+            %   its longest run (the first of equal ones). SHANK: each lane's
+            %   shank number, top lane first (NaN: on none, no bar); Y: the
+            %   lanes' centers; HEIGHT: a lane's height (the bars stop short of
+            %   its edges, so neighboring shanks' bars do not touch); COLORS: a
+            %   row per lane. H: the bars (rectangles, Tag "shankBar") and
+            %   labels (text, Tag "shankLabel"), for placeShankLabels after a
+            %   pan. The Artifacts plot draws its shanks with it too.
+            h = gobjects(0, 1);
+            if isempty(shank); return; end
+            shank = reshape(shank, 1, []);
+            first = find([true, diff(shank) ~= 0]);      % NaN differs from NaN: runs of one, left out
+            last = [first(2:end) - 1, numel(shank)];
+            on = ~isnan(shank(first));
+            first = first(on);
+            last = last(on);
+            if isempty(first); return; end               % no lane on a shank (no probe)
+            off = {'HitTest', 'off', 'PickableParts', 'none'};
+            for i = 1:numel(first)
+                h(end+1, 1) = rectangle(ax, 'Position', [xl(1), y(last(i)) - 0.42 * height, ...
+                    diff(xl), y(first(i)) - y(last(i)) + 0.84 * height], ...
+                    'FaceColor', colors(first(i), :), 'EdgeColor', 'none', 'Tag', 'shankBar', off{:}); %#ok<AGROW>
+            end
+            for s = unique(shank(first))
+                runs = find(shank(first) == s);
+                [~, k] = max(last(runs) - first(runs));
+                i = runs(k);
+                h(end+1, 1) = text(ax, xl(1), (y(first(i)) + y(last(i))) / 2, "Shank " + s, ...
+                    'Color', colors(first(i), :), 'BackgroundColor', [1 1 1], 'Margin', 1, ...
+                    'FontSize', 11, 'FontWeight', 'bold', 'Interpreter', 'none', 'Clipping', 'on', ...
+                    'HorizontalAlignment', 'left', 'VerticalAlignment', 'middle', 'Tag', 'shankLabel', off{:}); %#ok<AGROW>
+            end
+            EphysTraceViewer.placeShankLabels(h, xl);
+        end
+
+        function placeShankLabels(h, xl)
+            %placeShankLabels  Move drawShankLabels' bars and labels H to the left edge of time limits XL.
+            for g = reshape(h(isgraphics(h)), 1, [])
+                p = g.Position;
+                if strcmp(g.Type, 'rectangle')
+                    p([1 3]) = [xl(1), 0.006 * diff(xl)];
+                else
+                    p(1) = xl(1) + 0.011 * diff(xl);
+                end
+                g.Position = p;
+            end
         end
 
         function h = eventRowHeight(n, rowPixels, plotHeight, laneRange)
@@ -1492,11 +1567,11 @@ classdef EphysTraceViewer < handle
         end
 
         function restack(obj)
-            % Front to back: text, scale, selection, spike waveforms, ticks
+            % Front to back: text, scale, shank labels, selection, spike waveforms, ticks
             % and their halo, event markers, traces, TTL traces, breaks,
             % shading, heatmap.
             ax = obj.Axes;
-            front = [obj.Message; obj.ScaleText; obj.ScaleLine; obj.SelectPatch; obj.SpikeLines(:); ...
+            front = [obj.Message; obj.ScaleText; obj.ScaleLine; flipud(obj.ShankMarks(:)); obj.SelectPatch; obj.SpikeLines(:); ...
                 obj.TickLines(:); obj.TickHalo; obj.EventMarks(:); obj.TraceLines(:); obj.EventTraces(:); ...
                 obj.StripLine; obj.BreakLine; obj.ShadePatches(:); obj.Image];
             front = front(isgraphics(front));
@@ -1804,6 +1879,25 @@ classdef EphysTraceViewer < handle
             XX = repmat([span(1); span(2); NaN], 1, numel(b));
             YY = [y; y; NaN(1, numel(b))];
             set(obj.BreakLine, 'XData', XX(:), 'YData', YY(:), 'Visible', 'on');
+        end
+
+        function drawShanks(obj, vis)
+            % The shanks' bars and labels beside the trace lanes shown
+            % (LaneShanks); made again only when those lanes changed.
+            xl = obj.Axes.XLim;
+            lanes = vis(vis <= numel(obj.Channels));
+            if numel(obj.LaneShanks) ~= numel(obj.Channels); lanes = zeros(1, 0); end
+            colors = repmat(obj.TraceColor, numel(obj.Channels), 1);
+            if size(obj.LaneShankColors, 1) == numel(obj.Channels); colors = obj.LaneShankColors; end
+            key = {lanes, obj.LaneShanks(lanes), colors(lanes, :)};
+            if isequaln(key, obj.ShankKey) && all(isgraphics(obj.ShankMarks))
+                EphysTraceViewer.placeShankLabels(obj.ShankMarks, xl);
+                return
+            end
+            delete(obj.ShankMarks(isgraphics(obj.ShankMarks)));
+            obj.ShankMarks = EphysTraceViewer.drawShankLabels(obj.Axes, key{2}, -(lanes - 1), 1, key{3}, xl);
+            obj.ShankKey = key;
+            obj.restack();
         end
 
         function placeScale(obj)

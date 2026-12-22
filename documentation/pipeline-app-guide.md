@@ -175,6 +175,8 @@ Three ideas make the rest easy:
    channels (longer with fewer). Press **?** above the plot to see what its colors mean and
    which keys move it. With a probe, the colored **Shanks** buttons show or
    hide each shank's channels, in the shank's color; **All** shows them all again.
+   A colored bar at the left edge of the plot, labeled *Shank 1*, *Shank 2* and so on, spans each
+   shank's channels.
    The shanks you hid, and **Order channels by probe layout**, stay as you
    set them when you switch to a dataset on the same probe. A channel in
    **Bad** (on **Bad channels**) is treated as if it had not been recorded:
@@ -644,7 +646,7 @@ any processing.
 | look at one EEG band, such as theta, or the spike band on the Visualize tab | Visualize tab: pick the band in **Band** (*Spike* is 300-6000 Hz). It fills in **High-pass** and **Low-pass** for you. *Raw (no filter)* clears them. Only the plot changes. [More](EphysPipelineApp.md#visualize) |
 | see the digital lines (TTL inputs, such as the stimulus) on the Artifacts plot, to tell an artifact that follows a stimulus | Artifacts tab: set **Events** above the plot to *Above the traces (TTL)*, *Over the traces* or *Both*, as on the Visualize tab. **Lines** picks which lines are drawn. If it says *none*, open it and press **Read events** to read them from the recording; this can take a while, and they are kept for next time. [More](EphysPipelineApp.md#artifacts) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
-| look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button. The shanks you hid stay hidden for every recording on that probe, also the next time you open the app |
+| look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button, and a bar at the left of the plot with the shank's number spans its channels. The shanks you hid stay hidden for every recording on that probe, also the next time you open the app |
 | keep a large artifact from covering the channels next to it | Artifacts tab (next to **Lanes**) or Visualize tab (under **Traces**): tick **Clip to lanes**. Each trace is then cut at the edges of its own lane. It is off at first, so you see the whole signal. Only the plot changes. [More](EphysPipelineApp.md#artifacts) |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
 | check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |

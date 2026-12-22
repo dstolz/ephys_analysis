@@ -33,7 +33,10 @@ function drawArtifactView(obj)
 %   button takes its shank's color as the lanes draw it, filled while on,
 %   so the row is the plot's legend: the plot has none, and its other
 %   colors are told by the "?" beside Reset view and the line above it.
-%   Otherwise the lanes are in recording order.
+%   Otherwise the lanes are in recording order. In either order a bar in the
+%   shank's color at the left edge spans the lanes of each shank, with one
+%   "Shank N" label per shank (EphysTraceViewer.drawShankLabels, as on the
+%   Visualize plot; onArtViewInput keeps it at the edge as the plot pans).
 %
 %   ICA view (a window read with one, showArtifactView: win.ica): ICA
 %   (ArtViewICADropDown) draws the window without ICA ("original"), with
@@ -409,6 +412,9 @@ end
 binW = 1 / w.Fs;                             % the event marks: one per sample, per envelope bin when binned
 if m > 2 * maxBins; binW = diff(span) / maxBins; end
 S = drawEvents(obj, ax, span, -0.5 * spacing, (nShow - 0.5) * spacing, binW);
+if useProbe                                  % which lanes are on which shank, over everything else
+    EphysTraceViewer.drawShankLabels(ax, L.shank(ch), offsets, spacing, shankColors(L.shank(ch), L.shanks), xl);
+end
 hold(ax, 'off');
 % Right-click on a lane offers to mark its channel bad (buildArtifactsTab's
 % menu); the lines and shadings carry the axes' menu, as theirs is their own.

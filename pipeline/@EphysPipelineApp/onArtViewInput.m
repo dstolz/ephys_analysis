@@ -429,6 +429,7 @@ if a < D.span(1) - 1 / w.Fs || a + wid > D.span(2) + 1 / w.Fs
 end
 a = min(max(a, D.span(1)), D.span(2) - wid);
 obj.ArtViewAxes.XLim = [a, a + wid];
+EphysTraceViewer.placeShankLabels(findobj(obj.ArtViewAxes.Children, 'flat', '-regexp', 'Tag', '^shank'), [a, a + wid]);
 syncArtPosition(obj);
 if D.decimated && 2 ^ ceil(log2(diff(D.span) / wid) - 1e-9) > D.factor
     obj.drawArtifactView();

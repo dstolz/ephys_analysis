@@ -528,6 +528,7 @@ la = char(8592); ra = char(8594); ua = char(8593); da = char(8595);
 s = join([
     "COLORS"
     "- Black, or the shank's color (the Shanks buttons): the signal a run keeps. Red: the samples a run removes (replaced)."
+    "- Bars at the left edge: the channels of each shank, in its color, with the shank's number once per shank."
     "- Shading: orange, the detected (automatic) artifacts; purple, the manual periods; blue, the stretch measured."
     "- Dashed lines: the shown artifact's bounds. Dotted gray: where the detector put bounds moved by hand."
     "- Gray lanes: bad or excluded channels; their names end in (bad) or (excluded)."

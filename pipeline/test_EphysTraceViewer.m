@@ -628,6 +628,50 @@ v.Filter = struct('type', "", 'cutoff', [], 'order', 4);
 v.setSource([]);
 check(isempty(v.Envelope), 'no source, no envelope');
 
+fprintf('\n== 6b. shank labels ==\n');
+v.setSource(rec);
+v.setVisibleLanes(8);
+shk = [1 1 1 2 2 NaN 1 2];
+two = [0 0 1; 0 0.5 0];
+shkColors = repmat([0.5 0.5 0.5], 8, 1);
+shkColors(~isnan(shk), :) = two(shk(~isnan(shk)), :);
+v.setChannels(1:8, [], [], shk, shkColors);
+v.setView(1, 0.5);
+lb = flipud(findall(ax, 'Tag', 'shankLabel'));
+br = findall(ax, 'Tag', 'shankBar');
+yB = sortrows(cell2mat(arrayfun(@(h) [h.Position(2), h.Position(2) + h.Position(4)], br, 'UniformOutput', false)), 'descend');
+lbY = arrayfun(@(h) h.Position(2), lb);
+[lbTxt, iL] = sort(string({lb.String}));
+check(isequal(lbTxt, ["Shank 1" "Shank 2"]) && isequal(lbY(iL).', [-1 -3.5]) && isequal(lb(iL(2)).Color, two(2, :)), ...
+    'one label per shank, in its color, at the middle of its longest run of lanes');
+check(isequal(size(yB), [4 2]) && max(abs(yB - [-2.42 0.42; -4.42 -2.58; -6.42 -5.58; -7.42 -6.58]), [], 'all') < 1e-9, ...
+    'a bar spans each run of lanes on one shank; a channel on none has no bar');
+v.setView(1.1, 0.5);                           % inside the margin: limits only
+check(all(arrayfun(@(h) abs(h.Position(1) - 1.1) < 1e-9, br)) && all(arrayfun(@(h) h.Position(1) > 1.1 && h.Position(1) < 1.12, lb)), ...
+    'the bars and labels stay at the left edge as the view pans');
+f2 = v.exportFigure();
+check(numel(findall(f2, 'Tag', 'shankLabel')) == 2 && numel(findall(f2, 'Tag', 'shankBar')) == 4, 'exportFigure draws them too');
+delete(f2);
+v.setVisibleLanes(3);
+v.setFirstLane(4);
+lb = findall(ax, 'Tag', 'shankLabel');
+check(isscalar(lb) && string(lb.String) == "Shank 2" && lb.Position(2) == -3.5, 'scrolled, only the shanks of the lanes shown are labeled');
+none = true;
+for n = [8 1]                                  % as the app gives a dataset without a probe
+    v.setChannels(1:n, [], [], NaN(1, n), repmat([0.5 0.5 0.5], n, 1));
+    v.render();
+    none = none && isempty(findall(ax, '-regexp', 'Tag', '^shank'));
+end
+check(none, 'lanes on no shank (no probe) have no bars or labels');
+v.setChannels(1:8, [], [], shk, shkColors);
+v.render();
+had = ~isempty(findall(ax, 'Tag', 'shankLabel'));
+v.setChannels(1:8);
+v.render();
+check(had && isempty(findall(ax, '-regexp', 'Tag', '^shank')), 'without shanks there are no bars or labels');
+v.setFirstLane(1);
+v.setSource([]);
+
 fprintf('\n== 7. the CSD ==\n');
 % Two 16-channel recordings on a two-shank probe (8 sites a shank), their CSD written by toMat
 % (iCSD: no Python): "sites" in a -v7.3 file beside an LFP, "step" in a -v7 file.

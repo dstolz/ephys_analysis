@@ -10,6 +10,10 @@ says how to cut a release.
 
 ### Added
 
+- **Shank numbers on the pipeline app's Artifacts and Visualize plots.** With a probe, a bar in the shank's color at
+  the left edge spans the lanes of each shank, with one *Shank N* label per shank among the lanes shown; it stays
+  there as the plot pans, and is in the SVG of **Save view as SVG**. `EphysTraceViewer.setChannels` takes the lanes'
+  shanks and their colors (`LaneShanks`, `LaneShankColors`); new statics `drawShankLabels` and `placeShankLabels`.
 - **The pipeline app's Artifacts plot moves like the Visualize plot.** A drag, the arrow keys and Ctrl+arrows pan
   through the whole recording: past the signal shown, the plot reads on, with the artifact still chosen and the
   lanes and the voltage kept (before, a pan stopped at the signal shown). **Shift+wheel** and **Shift+↑ / ↓** scroll

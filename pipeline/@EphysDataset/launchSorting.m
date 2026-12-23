@@ -51,7 +51,13 @@ function result = launchSorting(obj, result, opts)
 %   ends: run_ks4.py removes the old sort's files at its start, Kilosort4
 %   rewrites cluster_group.tsv (which would be phy's) and its cluster ids
 %   start again, so the old labels belong to nothing from then on. A launch
-%   that does not start puts the files back.
+%   that does not start puts the files back, and so does a blocking run
+%   that fails before it touched the earlier sort (a missing Python, conda
+%   env or package): every .npy file, the sorter's own cluster_*.tsv and
+%   params.py are as they were, spike_clusters.npy among them. After any
+%   other failure of a blocking run the files stay in the previous_*
+%   folder, which the warning names; after a background run that fails
+%   they stay there too.
 %
 %   How the run was set up (RESULT.processing, which runKilosort and
 %   runSpikeInterface made) is not in Processing.sorting yet: it goes into
@@ -62,13 +68,16 @@ function result = launchSorting(obj, result, opts)
 %   The record is stamped at launch (LabCapture.launchStamp: its event_id,
 %   started_at, the person who launched it and the code), so the computer
 %   that settles the run records it under that id, for the lab database.
+%   The record file also names this computer (host): only here can the
+%   run's processes be counted (sortRunLive).
 %   The sort lock (RunLock) taken by runKilosort gets the run's status file,
 %   so another session sees the run is going, and is released when a
 %   blocking run ends.
 %
 %   RESULT comes back with command (as run, --device included), status,
 %   wait, background, device, launched (true) and previousDir (the
-%   previous_* folder, "" when there was nothing to move) set.
+%   previous_* folder, "" when there was nothing to move or it all went
+%   back) set.
 %
 %   See also EphysDataset.runKilosort, EphysDataset.runSpikeInterface,
 %   EphysDataset.sortRunState, waitForSortingSlot.
@@ -120,11 +129,12 @@ try
         % records it under them, once (LabCapture.launchStamp).
         result.processing = LabCapture.launchStamp(result.processing);
         writeJsonFile(recordFile, struct('status_file', string(statusFile), 'sorter', sorter, ...
-            'record', result.processing), NonFinite="string");   % Processing.sorting once the run is done
+            'host', LabBridge.host(), 'record', result.processing), NonFinite="string");   % Processing.sorting once the run is done
     end
 
     if opts.Wait
         fprintf('Launching %s (blocking):\n  %s\n', what, command);
+        before = sortOutput(result.resultsDir);
         [status, out] = system(command);
         fid = fopen(result.stdoutLog, 'w');   % tee the output to the log
         if fid >= 0
@@ -132,8 +142,24 @@ try
             fclose(fid);
         end
         if status ~= 0
+            aside = "";
+            if previousDir ~= ""
+                if ~isempty(before) && isequal(before, sortOutput(result.resultsDir))
+                    try   % the earlier sort is as it was: its curation belongs to it
+                        putBackCuration(previousDir, result.resultsDir);
+                    catch
+                        % what could not be moved stays in previousDir, named below
+                    end
+                end
+                if isfolder(previousDir)
+                    aside = ". The earlier sort's curation is in " + previousDir;
+                else
+                    aside = ". The earlier sort is as it was, its curation included";
+                    previousDir = "";
+                end
+            end
             warning('EphysDataset:launchSorting:NonZeroExit', ...
-                '%s exited with status %d. See log: %s', what, status, result.stdoutLog);
+                '%s exited with status %d. See log: %s%s', what, status, result.stdoutLog, aside);
         end
     else
         launcher = fullfile(result.runDir, launcherName);
@@ -179,9 +205,23 @@ end
 end
 
 
+function s = sortOutput(resultsDir)
+%sortOutput  The names, sizes and times of the sort in RESULTSDIR, [] without a spike_clusters.npy.
+%   Equal before and after a run: the run left the earlier sort alone (both
+%   drivers delete that sort's files before they sort).
+L = [dir(fullfile(resultsDir, '*.npy')); dir(fullfile(resultsDir, 'cluster_*.tsv')); ...
+    dir(fullfile(resultsDir, 'params.py'))];
+s = [];
+if any(strcmpi({L.name}, 'spike_clusters.npy'))
+    s = {{L.name}, [L.bytes], [L.datenum]};
+end
+end
+
+
 function putBackCuration(previousDir, resultsDir)
 %putBackCuration  Move the curation setAsideCuration moved to PREVIOUSDIR back into RESULTSDIR.
-%   For a launch that did not start: the earlier sort is as it was.
+%   For a run that did not start, or failed before it touched the earlier
+%   sort: that sort is as it was.
 L = dir(previousDir);
 for k = reshape(L(~ismember({L.name}, {'.', '..'})), 1, [])
     if ~isfile(fullfile(resultsDir, k.name)) && ~isfolder(fullfile(resultsDir, k.name))

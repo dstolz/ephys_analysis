@@ -13,6 +13,9 @@ classdef NotePad < handle
     %   it cannot be written (a read-only share) the text stays in the box
     %   and the line under it says why; closing again then discards it. A
     %   notes file that cannot be read cannot be edited (DatasetNotes.Problem).
+    %   The file is read again when a note is opened in the window, so the
+    %   box starts from the note as it is now, also when it was written in
+    %   another window or on another computer.
     %
     %   Options
     %     Parent    the figure to place the window over, at its top right
@@ -89,6 +92,9 @@ classdef NotePad < handle
             if obj.Opening; return; end   % SavedFcn below may follow the app back here: this call shows ITEM
             if sameItem(obj.Item, item)
                 obj.Item.title = item.title;
+                if ~obj.Dirty && obj.changedElsewhere()
+                    obj.show(item);
+                end
                 obj.showState();
                 return
             end
@@ -168,8 +174,9 @@ classdef NotePad < handle
         end
 
         function show(obj, item)
-            %show  The note of ITEM in the box, as written.
+            %show  The note of ITEM in the box, as written (the file read again).
             obj.Item = item;
+            item.notes.refresh();
             obj.Typed = [];
             obj.Dirty = false;
             obj.CloseAsked = false;
@@ -177,6 +184,13 @@ classdef NotePad < handle
             obj.Area.Editable = matlab.lang.OnOffSwitchState(item.notes.Problem == "");
             obj.SaveButton.Enable = obj.Area.Editable;
             obj.showState();
+        end
+
+        function tf = changedElsewhere(obj)
+            %changedElsewhere  Read the file again: the note is no longer the box's text, or can (no longer) be edited.
+            it = obj.Item;
+            it.notes.refresh();
+            tf = it.notes.note(it.level, it.id) ~= strtrim(obj.Text) || (obj.Area.Editable == "on") ~= (it.notes.Problem == "");
         end
 
         function showState(obj, problem)

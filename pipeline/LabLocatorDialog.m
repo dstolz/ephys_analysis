@@ -90,7 +90,7 @@ classdef LabLocatorDialog < handle
                 obj.say("Select the sessions to open first.");
                 return
             end
-            rows = unique(sel(:, 1)).';
+            rows = unique(sel(:)).';   % SelectionType "row": a vector of rows, along either dimension
             T = obj.Results(rows, :);
             missing = strings(1, 0);
             for k = 1:height(T)

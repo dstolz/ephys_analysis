@@ -169,6 +169,9 @@ S = runScenario(proj, probeFile, 1, fake, fullfile(root, 'out7'), CancelOnWait=t
 check(S.errorId == "EphysPipeline:Canceled", 'runSorting ends with EphysPipeline:Canceled');
 check(numel(S.launched) == 1 && isequal(S.results.Status.', ["launched" "canceled" "canceled"]), ...
     'the running dataset carries on; the other two are canceled');
+sel = S.pipe.selected();
+check(isfile(sel(2).BinFile) && ~isfile(RunLock.file(sel(2), "sort")) && ~isfile(RunLock.file(sel(3), "sort")), ...
+    'the one canceled while it waited for a slot, its files written, gives its sort lock up');
 
 fprintf('\n== 8. blocking runs go one at a time, without the slot wait ==\n');
 tl = fullfile(root, 'timeline8.txt');
@@ -214,7 +217,7 @@ waitForSortingSlot(launched, 1, Period=0.25);
 [maxRun, nEvents] = concurrency(tl);
 check(nEvents == 6 && maxRun == 1 && all(arrayfun(@(r) EphysDataset.sortRunState(r.statusFile) == "done", launched)), ...
     'launchSorting starts them later, one at a time, and they finish');
-check(all(S.pipe.Results.Status == "launched") && all(S.pipe.Results.Message == "started from the queue"), ...
+check(all(S.pipe.Results.Status == "launched") && all(startsWith(S.pipe.Results.Message, "started from the queue")), ...
     'updateResult restates each row');
 check(all([launched.launched]) && all([launched.device] == "cuda:0") && all(contains(string({launched.command}), "--device cuda:0")), ...
     'launchSorting records the device and the command it ran');
@@ -337,6 +340,29 @@ res = d.launchSorting(res, Wait=true);
 check(res.previousDir == "" && isfile(fullfile(ks, 'cluster_group.tsv')), ...
     'Kilosort4''s own cluster_group.tsv (a copy of cluster_KSLabel.tsv) is not curation');
 
+% A blocking run that fails before it touches the earlier sort: the curation goes back.
+dF = EphysDataset(fullfile(proj, 'M1_260101_120000'));
+dF.OutputDir = fullfile(root, 'out14f');
+dF.ProbeFile = probeFile;
+dF.PythonExe = makeFake(root, 'fake14f.cmd', fullfile(root, 'timeline14f.txt'), false, 1);   % exits with 3, writes nothing
+ks = dF.kilosortDir();
+makePhyFixture(ks, Fs);
+EphysDataset.writeUnitNotes(ks, [0; 1], ["clear refractory period"; "two cells?"]);
+curation = ["cluster_group.tsv" "cluster_notes.tsv"];
+ws = warning('off', 'EphysDataset:launchSorting:NonZeroExit');
+res = dF.launchSorting(dF.runKilosort(Launch=false), Wait=true);
+check(res.status ~= 0 && res.previousDir == "" && isempty(dir(fullfile(ks, 'previous_*'))) ...
+    && all(isfile(fullfile(ks, curation))) && EphysDataset.phyCurated(ks), ...
+    'a blocking run that fails at startup: the earlier sort keeps its phy labels and notes');
+% One that deleted the earlier sort's spikes first, as run_ks4.py does: it stays aside.
+dF.PythonExe = string(fullfile(root, 'fake14g.cmd'));
+writelines(["@echo off"; "del ""%~dp1spike_clusters.npy"""; "exit /b 3"], dF.PythonExe, LineEnding="\r\n");
+res = dF.launchSorting(dF.runKilosort(Launch=false), Wait=true);
+warning(ws);
+check(res.status ~= 0 && ~isfile(fullfile(ks, 'spike_clusters.npy')) && res.previousDir ~= "" ...
+    && all(isfile(fullfile(res.previousDir, curation))) && ~any(isfile(fullfile(ks, curation))), ...
+    'one that fails after it deleted the earlier sort''s spikes: the curation stays in previous_*');
+
 fprintf('\n== 15. runs at once on one GPU: checkRun warns ==\n');
 cfg = EphysPipelineConfig();
 cfg.Project.Root = proj;
@@ -425,6 +451,8 @@ d17.PythonExe = makeFake(root, 'fake17b.cmd', fullfile(root, 'timeline17b.txt'),
 res = d17.runKilosort(Wait=false);
 check(isfile(recordFile) && isfile(lkFile) && isempty(d17.Processing.sorting) && RunLock.read(d17, "sort").status_file == string(res.statusFile), ...
     'a background run: its record waits in the run folder, the sort lock names its status file');
+rec17 = readJsonFile(recordFile);
+check(isfield(rec17, 'host') && string(rec17.host) == LabBridge.host(), 'the record names the computer the run was launched on');
 waitForSortingSlot(res, 1, Period=0.25);
 waitForExits(res);
 d17.writeManifest();
@@ -444,10 +472,23 @@ mkdir(deadDir);
 deadStatus = string(fullfile(deadDir, 'ks4_status.json'));
 check(sortRunLive(deadStatus) == "running" && EphysDataset.sortRunState(deadStatus) == "running", ...
     'a run with no status and no exit marker reads "running" at first');
+% Two more, whose records say where they were launched: another computer, this one.
+hostDirs = [string(fullfile(root, 'run_elsewhere')), string(fullfile(root, 'run_here'))];
+hostStatus = fullfile(hostDirs, "ks4_status.json");
+hosts = ["OTHERHOST", LabBridge.host()];
+for j = 1:2
+    mkdir(hostDirs(j));
+    writeJsonFile(fullfile(hostDirs(j), EphysDataset.SortRecordFile), ...
+        struct('status_file', hostStatus(j), 'sorter', "kilosort4", 'host', hosts(j), 'record', struct('x', 1)));
+end
+sortRunLive(hostStatus);   % first seen
 pause(31);   % sortRunLive counts the processes of such a run once it has been seen for 30 s
 check(sortRunLive(deadStatus) == "error" && isfile(fullfile(deadDir, EphysDataset.SortExitMarker)) ...
     && EphysDataset.sortRunState(deadStatus) == "error", ...
     'with no process left it is an error, and its exit marker is written for every other reader');
+check(isequal(sortRunLive(hostStatus), ["running" "error"]) ...
+    && isequal(isfile(fullfile(hostDirs, EphysDataset.SortExitMarker)), [false true]), ...
+    'a run launched on another computer has no process here: it stays "running", and no exit marker is written');
 [free, ~, nRun] = sortingSlot(struct('statusFile', char(deadStatus), 'device', ""), 1);
 check(free && nRun == 0, 'sortingSlot no longer counts it as running');
 
@@ -504,6 +545,8 @@ st = @(step, k) R.Status(R.Step == step & R.Dataset == O.names(k));
 check(O.canceled && isscalar(O.launched) && st("sorting", 1) == "launched" && st("sorting", 2) == "canceled" ...
     && st("sorting", 3) == "canceled" && st("artifacts", 3) == "canceled", ...
     'a cancel while a run is held: the run going carries on, the held one and the datasets after it are canceled');
+sel = O.pipe.selected();
+check(isfile(sel(2).BinFile) && ~isfile(RunLock.file(sel(2), "sort")), 'the held run that never started gives its sort lock up');
 
 fprintf('\n== 20. the .bin written apart (writeSortBin, BinWritten), on the process pool ==\n');
 d20 = EphysDataset(fullfile(proj, 'M2_260101_120000'));

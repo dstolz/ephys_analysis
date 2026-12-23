@@ -293,6 +293,31 @@ classdef test_RippleStrf < matlab.unittest.TestCase
                     tc.verifyTrue(any(C.Role == "image"), "view " + v + ": an image");
                 end
             end
+            % stacked sets share one set of axes only on one grid: the same x and y values, not merely as many
+            two = F;
+            S = R.sets([1 1]);
+            S(2).label = "other";
+            [S.crh] = deal(ones(2, 4));
+            [S.crhRate] = deal(ones(2, 4));
+            [S.crhOmegaEdges] = deal([0 0.25 0.5]);
+            [S.crhFmEdges] = deal(0:25:100);
+            sp = spec;
+            sp.panels(1).options.stack = "groups";
+            for v = ["strf" "rtf" "crh"]
+                sp.panels(1).options.view = v;
+                for moved = [false true]
+                    Sm = S;
+                    if moved
+                        Sm(2).freq = 2 * Sm(2).freq;              % another lowest carrier (strf)
+                        Sm(2).rtfFm = 2 * Sm(2).rtfFm;            % other modulation rates (rtf)
+                        Sm(2).crhFmEdges = 2 * Sm(2).crhFmEdges;  % another stimulus's range (crh)
+                    end
+                    two.panels(1).layers(1).R.sets = Sm;
+                    h = renderFigure(two, sp, fig, UserAesthetics=false);
+                    tc.verifyNumElements(findall(h.panels(1).axes, 'Type', 'image'), 2 - moved, ...
+                        "view " + v + ", sets on different grids " + string(moved));
+                end
+            end
             % a log that does not match: the layer is skipped with the reason
             fg.panels(1).options.stim.file = writeLog(tc.Root, "log_short", recs(1:end - 1), on(1:end - 1) - on(1), ...
                 ones(n - 1, 1), ones(n - 1, 1));

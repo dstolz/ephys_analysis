@@ -2495,7 +2495,9 @@ function applyOptionsToAll(obj, section)
 %   other panel (not the label texts). The status bar names each panel that
 %   changed, with its options and sides, and the panels that kept their
 %   baseline, stack or Y limits mode because their type does not take the
-%   value (a fixed mode: they have no limits of their own); nothing changes
+%   value (a fixed mode: they have no limits of their own), and the trial
+%   distributions that kept their series (their categories are that
+%   grouping already); nothing changes
 %   when the others have the values already. Each is one named edit, "Apply
 %   Analysis to all panels", and the three in turn are what the one button
 %   did before them.
@@ -2511,11 +2513,13 @@ went = strings(1, 0);
 kept = strings(1, 0);
 keptStack = strings(1, 0);
 keptY = strings(1, 0);
+keptSeries = strings(1, 0);
 for c = changed
     if ~isempty(c.fields); went(end+1) = c.id + " (" + strjoin(c.fields, ", ") + ")"; end %#ok<AGROW>
     if ismember("baseline", c.kept); kept(end+1) = c.id; end %#ok<AGROW>
     if ismember("stack", c.kept); keptStack(end+1) = c.id; end %#ok<AGROW>
     if ismember("yLimMode", c.kept); keptY(end+1) = c.id; end %#ok<AGROW>
+    if ismember("series", c.kept); keptSeries(end+1) = c.id; end %#ok<AGROW>
 end
 msg = p.id + "'s " + what + " settings went to " + strjoin(went, ", ");
 if isempty(went); msg = "The other panels have " + p.id + "'s " + what + " settings already"; end
@@ -2530,6 +2534,9 @@ end
 if ~isempty(keptY)
     msg = msg + "; " + strjoin(keptY, ", ") + " kept their own Y limits mode (fixed limits are in each type's units: " + ...
         "they have none of their own)";
+end
+if ~isempty(keptSeries)
+    msg = msg + "; " + strjoin(keptSeries, ", ") + " kept their own series (their categories are that grouping already)";
 end
 if isempty(went)
     obj.setStatus(msg + ".");

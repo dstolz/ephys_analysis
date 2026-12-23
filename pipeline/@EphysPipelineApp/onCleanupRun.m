@@ -4,8 +4,9 @@ function onCleanupRun(obj)
 %   moved to the folder given), lists what goes, by kind and step, and what
 %   stays, warns when phy curation or unit notes go with a sorting, and
 %   says how many ticked files the table's filters hide. Nothing is
-%   removed while the pipeline, a copy or a Kilosort4 run is under way,
-%   since any of them may be using the files. A Visualize envelope being
+%   removed while the pipeline, a copy (of sessions, or of a Run's
+%   outputs: Transfers) or a Kilosort4 run is under way, since any of
+%   them may be using the files. A Visualize envelope being
 %   built does not hold it up: the preview keeps its partial file, and an
 %   envelope the tab shows whose file goes is built again when the tab
 %   next draws (EphysTraceEnvelope.isReady). A move needs a folder
@@ -30,9 +31,11 @@ elseif ~isempty(obj.KSRuns) && ~all([obj.KSRuns.done])
     busy = "A sorting run is under way.";
 elseif ~isempty(obj.KSQueue)
     busy = "Sorting runs are queued (Run tab, Stop queue drops them).";
+elseif any(arrayfun(@(X) ~X.Done, obj.Transfers))
+    busy = "Outputs are still being copied (the last row of the Run tab; Stop copying... there stops it).";
 end
 if busy ~= ""
-    uialert(obj.Fig, busy + " Clean up once it has finished.", "Clean up");
+    AppDialog.alert(obj.Fig, busy + " Clean up once it has finished.", "Clean up");
     return
 end
 method = string(obj.CleanupMethodDropDown.Value);
@@ -106,7 +109,7 @@ kindTicked = kindTicked([obj.CleanupRawCheckBox.Value, obj.CleanupSorterCopyChec
 group = "step:" + rm.Step;
 own = ismember(rm.Category, kindTicked);
 group(own) = rm.Category(own);
-words = ["raw" "Raw recording files (a copy of the same size is at the source)"
+words = ["raw" "Raw recording files (a copy of the same size and modified time is at the source)"
     "sorter_copy" "Kilosort4's filtered copy of the recording"
     "bin" "Sorting input .bin files"
     "envelope" "Visualize's envelopes (display caches, built again when a signal is next shown)"

@@ -9,7 +9,8 @@ classdef test_DetectedGroups < matlab.unittest.TestCase
     %   site and a site far away are not, a pair too sparse to test is left
     %   alone, the copies of Coincidence "tag" are left out, a file without
     %   Coincidence is refused, and selectUnits' merge option (units, labels,
-    %   nSites / sites, the filters on the unit's own channel).
+    %   nSites / sites, the filters on the unit's own channel), and a figure
+    %   drawn for a joined unit (figureCompute: every spike of the group).
     %
     %   The fixture is 600 s at 25 kHz on four sites at y = 0, 20, 40 and 500 um
     %   (x = 0): neuron X (about 11 Hz, 3 ms refractory) lands on site 1 (60%,
@@ -166,6 +167,29 @@ classdef test_DetectedGroups < matlab.unittest.TestCase
             tc.verifyEqual(m1.channel, 1);
             tc.verifyError(@() selectUnits(src, setfield(usel, 'channels', 2)), 'selectUnits:NoneLeft', ...
                 "channel 2 is part of the unit named for channel 1, not a unit of its own");
+        end
+
+        function aFigureDrawsEverySpikeOfAJoinedUnit(tc)
+            src = loadAnalysisSource(tc.spikesFolder());
+            cfg = EphysAnalysisConfig();
+            cfg = cfg.addFigure("waveforms", Id="w");
+            cfg.Figures(1).observe.data = "detected";
+            cfg.Figures(1).observe.units.merge.enabled = true;
+            cfg.Figures(1).panels(1).layers(1).source = "detected";
+            cfg.Figures(1).panels(1).layers(1).binding = "observation";
+            spec = cfg.figureFor("w");
+            T = figureObservations(src, spec);
+            tc.assertEqual(height(T), 3, "three units: the joined one and the two others");
+            n = numel(tc.Spikes.ts{1}) + numel(tc.Spikes.ts{2});
+            F = figureCompute(src, spec, Observation=T(T.unitId == 1, :));
+            m = F.panels(1).layers(1).R.meta;
+            tc.verifyEqual(m.nSpikes, n, "the layer that follows the joined unit reads the spikes of both its channels");
+            tc.verifyEqual(m.label, "A-000+1");
+            cfg.Figures(1).observe.units.merge.enabled = false;
+            spec = cfg.figureFor("w");
+            T = figureObservations(src, spec);
+            F = figureCompute(src, spec, Observation=T(T.unitId == 1, :));
+            tc.verifyEqual(F.panels(1).layers(1).R.meta.nSpikes, numel(tc.Spikes.ts{1}), "not joined: channel 1's own");
         end
     end
 

@@ -411,10 +411,10 @@ if S.sec("1", "build, open the project, scan")
         'under -batch the app starts without the splash window: built hidden, each tab, the scan and the first dataset a step, then shown');
     hiddenIn = @(t) all(string({t.Children.Visible}) == "off");
     check(~hiddenIn(app.TabData) && hiddenIn(app.TabAlign) && hiddenIn(app.TabFigures) && hiddenIn(app.TabExport) ...
-        && hiddenIn(app.TabLog) && startsWith(app.AlignSummaryLabel.Text, "Scan and pick"), ...
+        && hiddenIn(app.TabLog) && startsWith(app.AlignSummaryLabel.Text, "On the Data tab"), ...
         'the window shows with the Data tab''s contents alone; the other tabs'' wait, and so does the Alignment tab''s epoch count');
     app.selectTab(app.TabAlign);
-    alignShown = ~hiddenIn(app.TabAlign) && ~startsWith(app.AlignSummaryLabel.Text, "Scan and pick");
+    alignShown = ~hiddenIn(app.TabAlign) && ~startsWith(app.AlignSummaryLabel.Text, "On the Data tab");
     app.selectTab(app.TabFigures);
     check(alignShown && ~hiddenIn(app.TabFigures) && hiddenIn(app.TabExport), ...
         'a tab''s contents show when it is first shown (revealTab), the Alignment tab''s epoch count drawn then');
@@ -913,6 +913,15 @@ if S.sec("1e", "Data tab: Variables (a column, the dialog on a cell and on the s
     check(isa(v, 'ManifestViewerApp') && height(v.VariablesTable.Data) == 1 && v.VariablesTable.Data.Value == "1500" ...
         && height(v.VariableHistoryTable.Data) == 2, 'View manifest: the variable''s latest value and when it changed');
     delete(v);
+    writeManifestVariables(mf(k), Name="cohort", Value="A");   % recorded by another window since the source was loaded
+    dlg = app.onEditVariables(k);
+    namesV1e = [dlg.Defs.name];
+    dlg.setValue(1, "probeDepth", "1600");
+    dlg.ok();
+    nowV1e = DatasetVariables.values(outputVariables(r.Outputs(k)));
+    src = r.Sources(char(r.Keys(k)));
+    check(isequal(namesV1e, "probeDepth") && isequal(nowV1e, struct('probeDepth', 1600, 'cohort', "A")) && isequal(src.variables, nowV1e), ...
+        'OK keeps a variable recorded elsewhere since the dataset was loaded, and the loaded source takes it');
     for j = 1:numel(mf)
         writeJsonFile(mf(j), txt0(j), Text=true);
         r.Outputs(j).clearCache();
@@ -977,6 +986,20 @@ if S.sec("1f", "Data tab: Downsample... (the Signals row, the dialog on the conf
     check(contains(app.DownsampleLabel.Text, "MUA 500 Hz") && isequal(b.BackgroundColor, amber) ...
         && isequal(app.gatherConfig().Source.Downsample.MUA, 500) && ~contains(app.ScanLabel.Text, "source changed"), ...
         'a config holding a rate shows it in the Signals row and keeps it through a gather; no scan asked for');
+    % a rate of more digits than the notes show is not rounded by OK
+    want = none; want.LFP = 195.3125; want.SPIKE = 97.65625;
+    c2.Source.Downsample = want;
+    app.applyConfig(c2);
+    dlg = app.onDownsample();
+    fullText = string(dlg.Ctl.Rate(kL).Value) == "195.3125" && string(dlg.Ctl.Rate(dlg.Signals == "SPIKE").Value) == "97.65625";
+    dlg.ok();
+    kept = isequal(app.Config.Source.Downsample, want);
+    dlg = app.onDownsample();
+    dlg.setRate("AUX", 100);
+    dlg.ok();
+    want.AUX = 100;
+    check(fullText && kept && isequal(app.Config.Source.Downsample, want), ...
+        'the rate fields show every digit: OK with nothing typed changes no rate, and a rate changed leaves the others exact');
     app.applyConfig(cfg0);
 end
 
@@ -1207,6 +1230,26 @@ if S.sec("1h", "a run's datasets and config: a source changed since the scan sto
         && height(Rw) == 1 && Rw.Status == "done" && any(contains(app.IssuesTable.Data.Message, "pages get the same file names")) ...
         && contains(logW, "Run: warning: ") && contains(string(app.StatusBar.Text), "warning(s)"), ...
         'a config whose datasets'' pages would get the same file names: Run says the first dataset''s are written and the others'' not (an alert, the issues table, the Log, the status bar) and runs');
+    % a run that stops (its report folder is under a file) leaves Open report and Open figure folder off, not on the
+    % earlier run's files
+    reportFolder1h = app.ReportControls.Folder.Value;
+    app.LastReportFiles = string(fullfile(root, 'earlier_report.html'));
+    app.LastExportFolder = string(root);
+    set([app.OpenReportButton app.OpenFolderButton], 'Enable', 'on');
+    set([app.ToolbarReportTool app.ToolbarFolderTool], 'Enable', 'on');
+    blocker1h = fullfile(root, 'report_blocker');
+    writelines("a file, not a folder", blocker1h);
+    app.ReportControls.Folder.Value = fullfile(blocker1h, 'sub');
+    app.onConfigChanged("export");
+    AppDialog.captured(Clear=true);
+    app.onRunExport(Figures=idH, SessionFigures=string.empty(1, 0), Datasets=kF1, Export=false, Report=true);
+    As1h = AppDialog.captured(Clear=true);
+    check(any(contains(string({As1h.Message}), "finish the run")) && startsWith(app.RunLabel.Text, "Results of the run that stopped") ...
+        && isempty(app.LastReportFiles) && app.LastExportFolder == "" && app.OpenReportButton.Enable == "off" ...
+        && app.OpenFolderButton.Enable == "off" && app.ToolbarReportTool.Enable == "off" && app.ToolbarFolderTool.Enable == "off", ...
+        'a run that stops without a report: Open report and Open figure folder (and the toolbar''s) are off, not on an earlier run''s files');
+    app.ReportControls.Folder.Value = reportFolder1h;
+    app.onConfigChanged("export");
     % a config opened while its root is not there keeps its own selection, not the ticks of the config shown before
     T1h = app.DatasetsTable.Data;
     T1h.Run = T1h.Idx == kF1;
@@ -1650,6 +1693,47 @@ if S.sec("4", "gather / apply, save / reopen, a version-1 config, script")
     check(app.Config.Name == string(projLeaf) + " quick look" && isempty(app.Config.Figures) && app.Config.File == "" ...
         && ~startsWith(app.Fig.Name, "*") && contains(app.StatusBar.Text, "could not be read"), ...
         'a last config that cannot be read: a quick look config instead, and the status bar says why');
+    AppPrefs.setpref(g, 'LastConfigFile', cfgFile);
+    app.openConfigFile(cfgFile);
+    % opened on a folder, the last config's signal rates and filters come with it, as its figures do
+    cFi = EphysAnalysisConfig.load(cfgFile);
+    cFi.Source.Downsample.LFP = 200;
+    cFi.Source.SignalFilter.LFP = SignalFilter.preset("notch60");
+    fileFi = fullfile(root, 'filtered_analysis.json');
+    cFi.save(fileFi);
+    AppPrefs.setpref(g, 'LastConfigFile', fileFi);
+    app.openSource(F.folders(1));
+    check(app.Config.File == string(fileFi) && app.Config.Source.Mode == "folders" ...
+        && isequal(app.Config.Source.Downsample, cFi.Source.Downsample) && isequal(app.Config.Source.SignalFilter, cFi.Source.SignalFilter) ...
+        && contains(app.DownsampleLabel.Text, "LFP 200 Hz") && contains(app.SignalFilterLabel.Text, "60 Hz line noise"), ...
+        'opened on a folder, the last config keeps its Downsample... rates and Filter... filters');
+    % a folder listed twice is taken once: it would be two sessions of one recording
+    app.FoldersArea.Value = cellstr([F.folders(1); F.folders(2); F.folders(1) + "/"]);
+    app.onConfigChanged("source");
+    app.onScan();
+    check(isequal(app.gatherConfig().Source.Folders, F.folders([1 2])) && isequal(app.Runner.Keys, F.folders([1 2])), ...
+        'a folder listed twice (with and without a closing separator) is one folder of the config and one dataset of the scan');
+    % a value a control cannot show (Export.Dpi 2500): an alert, the config kept; opened on a folder, a quick look
+    AppPrefs.setpref(g, 'LastConfigFile', cfgFile);
+    app.openConfigFile(cfgFile);
+    wasCapture4 = AppDialog.capture(true);
+    captureBack4 = onCleanup(@() AppDialog.capture(wasCapture4)); %#ok<NASGU> the test reads the alert, none is shown
+    AppDialog.captured(Clear=true);
+    cHi = EphysAnalysisConfig.load(cfgFile);
+    cHi.Export.Dpi = 2500;
+    fileHi = fullfile(root, 'dpi_too_high.json');
+    cHi.save(fileHi);
+    before4 = app.Config;
+    ok = app.openConfigFile(fileHi);
+    A4 = AppDialog.captured(Clear=true);
+    check(~ok && numel(A4) == 1 && A4(1).Title == "Open config" && contains(A4(1).Message, "dpi_too_high") ...
+        && app.Config.isequalConfig(before4) && app.ExportControls.Dpi.Value == before4.Export.Dpi && ~any(app.RecentConfigs == string(fileHi)), ...
+        'a config with a value a control cannot show is not opened: an alert names it, the window keeps the config it had');
+    AppPrefs.setpref(g, 'LastConfigFile', fileHi);
+    app.openSource(F.proj);
+    check(app.Config.Name == string(projLeaf) + " quick look" && app.Config.File == "" && contains(app.StatusBar.Text, "cannot be shown"), ...
+        'a last config with such a value: opened on a folder, a quick look config instead, and the status bar says why');
+    AppDialog.capture(wasCapture4);
     AppPrefs.setpref(g, 'LastConfigFile', cfgFile);
     app.openConfigFile(cfgFile);
     app.Tabs.SelectedTab = tab0;
@@ -2347,6 +2431,36 @@ if S.sec("5d.filter", "a tightened unit filter, one nothing passes, a listing er
     app.refreshFigureObservations(Force=true);
     app.refreshFigurePreview(Force=true);
     check(height(app.FigureObservations) == n0 && app.FigurePreviewState == "drawn", 'listed again, the figure draws');
+    % a list typed: brackets, semicolons and steps are read; text not understood keeps the list the row had
+    FE.obsUnitChannels.Value = '1:2:7';
+    app.onConfigChanged("figure", FE.obsUnitChannels);
+    step5d = isequal(app.Config.Figures(1).observe.units.channels, [1 3 5 7]);
+    FE.obsUnitChannels.Value = '[1 2 3]';
+    app.onConfigChanged("figure", FE.obsUnitChannels);
+    check(step5d && isequal(app.Config.Figures(1).observe.units.channels, 1:3), ...
+        'On channels typed as 1:2:7 and as [1 2 3]: the channels typed, all of them');
+    for bad5d = ["1-16" "16:1" "2 x"]
+        FE.obsUnitChannels.Value = char(bad5d);
+        app.onConfigChanged("figure", FE.obsUnitChannels);
+        said = string(app.StatusBar.Text);
+        check(isequal(app.Config.Figures(1).observe.units.channels, 1:3) && string(FE.obsUnitChannels.Value) == "1:3" ...
+            && startsWith(said, "On channels: ") && contains(said, "back to 1:3"), ...
+            sprintf('On channels typed as "%s": the channels stay 1:3, the row shows them again and the status bar says why ("%s")', bad5d, said));
+    end
+    FE.obsUnitChannels.Value = 'all';
+    app.onConfigChanged("figure", FE.obsUnitChannels);
+    allTyped = isempty(app.Config.Figures(1).observe.units.channels);
+    FE.obsUnitChannels.Value = '';
+    app.onConfigChanged("figure", FE.obsUnitChannels);
+    FE.obsMaxUnits.Value = '1';
+    app.onConfigChanged("figure", FE.obsMaxUnits);
+    FE.obsMaxUnits.Value = 'two';
+    app.onConfigChanged("figure", FE.obsMaxUnits);
+    check(allTyped && app.Config.Figures(1).observe.units.maxUnits == 1 && string(FE.obsMaxUnits.Value) == "1" ...
+        && startsWith(string(app.StatusBar.Text), "Max units: "), 'the word all is every channel; a Max units that is no number keeps the number it had');
+    FE.obsMaxUnits.Value = 'Inf';
+    app.onConfigChanged("figure", FE.obsMaxUnits);
+    app.refreshFigurePreview(Force=true);
 end
 
 if S.sec("5d.pergroup", "Per trial group: the picker lists every unit and group, the preview draws one group")
@@ -2679,6 +2793,20 @@ if S.sec("5d.applyall", "Apply to all panels in the Analysis, Display and Axes h
     app.applyConfig(cfgAll);
     app.onPanelSelected(2);
     check(numel(app.Config.Figures(1).panels) == 3 && FE.optApplyAll.Enable == "on", 'the figure as the section found it');
+    % a trial distribution keeps its series when the grouping offered is what its categories are already: the status bar says so
+    app.onAddFigure("trialDist");
+    app.onNewPanel(Type="trialHist", Where="right");
+    cfgS = app.Config;
+    cfgS.Figures(end).panels(2).options.series = "groups";   % the distribution's categories ("groups")
+    app.changeFigures(cfgS, "Histogram series by group");
+    app.onPanelSelected(2);
+    idD = app.Config.Figures(end).panels(1).id;
+    FE.optApplyAll.ButtonPushedFcn(FE.optApplyAll, []);
+    check(app.Config.Figures(end).panels(1).options.series == "layer" && contains(string(app.StatusBar.Text), idD + " kept their own series"), ...
+        sprintf('Analysis > Apply to all panels names the trial distribution that kept its series (%s)', string(app.StatusBar.Text)));
+    app.onRemoveFigure();
+    app.onFigureSelected(1);
+    app.onPanelSelected(2);
     app.onFigureSectionToggled("palign");
     app.onFigureSectionToggled("analysis");
     app.onKeyPress(pressed('5', {'control'}));
@@ -3699,6 +3827,11 @@ if S.sec("5d.psth", "a PSTH's Stack row, auROC rows, Display and Y limits mode; 
     if isscalar(imH2); vH2 = imH2.CData(isfinite(imH2.CData)); end
     check(isequal(oH2.cLim, "0 50%max") && ~isempty(vH2) && max(vH2) > 0 && isequal(clim(ancestor(imH2, 'axes')), [0 0.5 * max(vH2)]), ...
         'Color limits typed as text naming the data ("0 50% OF MAX"): kept tidied ("0 50%max"), the preview''s scale from the unit''s rows');
+    FE.cLim.Value = 'low high';
+    app.onConfigChanged("figure", FE.cLim);
+    check(isequal(app.Config.Figures(1).panels(2).options.cLim, "0 50%max") && string(FE.cLim.Value) == "0 50%max" ...
+        && contains(string(app.StatusBar.Text), "back to 0 50%max"), ...
+        'Color limits not understood ("low high") keep the ones the panel had, shown again, and the status bar says so');
     FE.psthDisplay.Value = "trace";
     FE.panelColormap.Value = "auto";
     FE.colorbarLoc.Value = "auto";
@@ -3721,6 +3854,28 @@ if S.sec("5d.psth", "a PSTH's Stack row, auROC rows, Display and Y limits mode; 
     axY = findPanelAxes(app.FigurePreviewPanel, app.Config.Figures(1).panels(2).id);
     check(yOff && yOn && oY.yLimMode == "fixed" && isequal(oY.yLim, [0 40]) && app.FigurePreviewState == "drawn" && isequal(ylim(axY), [0 40]), ...
         'Y limits: Auto by default (the lo-hi field grayed out); Fixed opens it, and the limits reach the options and the preview''s axis');
+    FE.yLim.Value = '[0 50]';
+    app.onConfigChanged("figure", FE.yLim);
+    yBracket = isequal(app.Config.Figures(1).panels(2).options.yLim, [0 50]);
+    FE.yLim.Value = '50 0';
+    app.onConfigChanged("figure", FE.yLim);
+    check(yBracket && isequal(app.Config.Figures(1).panels(2).options.yLim, [0 50]) && string(FE.yLim.Value) == "0 50" ...
+        && startsWith(string(app.StatusBar.Text), "Y limits: "), ...
+        'Y limits typed as [0 50] are read; typed high to low they keep the limits the panel had, shown again, and the status bar says why');
+    % numbers of many digits are shown in full: an edit of another row does not store them rounded
+    exactY = [0.123456 100/3];
+    FE.yLim.Value = sprintf('%.17g %.17g', exactY);
+    app.onConfigChanged("figure", FE.yLim);
+    app.applyFigureEditor();   % as when the figure is opened again
+    textY = string(FE.yLim.Value);
+    widthY = FE.lineWidth.Value;
+    FE.lineWidth.Value = 3;
+    app.onConfigChanged("figure", FE.lineWidth);
+    check(startsWith(textY, "0.123456 33.33333333") && app.Config.Figures(1).style.LineWidth == 3 ...
+        && isequal(app.Config.Figures(1).panels(2).options.yLim, exactY), ...
+        "Y limits of many digits are shown in full (" + textY + ") and stay exact when the line width is edited");
+    FE.lineWidth.Value = widthY;
+    app.onConfigChanged("figure", FE.lineWidth);
     FE.yLimMode.Value = "batch";
     app.onConfigChanged("figure");
     app.refreshFigurePreview(Force=true);
@@ -4207,6 +4362,26 @@ if S.sec("5f", "Generate a figure; figures on the Export tab")
         && contains(string(app.StatusBar.Text), fid + " is off, so it was switched on for this run only") ...
         && endsWith(string(figureNode(app.FiguresTree, kG).Text), "(off)") && ~app.Runner.Config.Figures(kG).enabled, ...
         'Generate on a figure that is off draws it (not skipped), says so, and the config keeps it off');
+    % another ticked figure's error does not stop Generate of the selected one
+    app.onAddFigure("psth");
+    app.onFigureSelected(kG);   % the figure broken next is not the one shown
+    cfgGood = app.Config;
+    cfgBad = cfgGood;
+    cfgBad.Figures(end).panels(1).options.yLimMode = "fixed";   % with no yLim: an error of that figure
+    app.changeFigures(cfgBad, "Break the second figure");
+    bad5f = app.Config.validate();
+    wasCapture5f = AppDialog.capture(true);   % the run's warnings alert (the other figure's problem) is kept, not shown
+    R = app.onGenerateFigure();
+    AppDialog.capture(wasCapture5f);
+    AppDialog.captured(Clear=true);
+    check(any(bad5f.Severity == "error" & endsWith(bad5f.Field, ".options.yLim")) && istable(R) && height(R) == numel(gIdx) ...
+        && all(R.Plot == fid) && all(R.Status == "done") && app.Config.Figures(end).enabled, ...
+        'Generate draws the selected figure while another ticked figure has an error, and leaves that figure ticked');
+    app.changeFigures(cfgGood, "Mend the second figure");
+    app.onFigureSelected(numel(app.Config.Figures));
+    app.onRemoveFigure();
+    app.selectTab(app.TabFigures);
+    app.onFigureSelected(kG);
     % Test report: every enabled figure (and the selected one, though off) for the unit picked, an HTML report in a
     % temporary folder; a channel figure draws the unit's channel, a figure of the dataset draws the dataset; in the
     % report's Order, here by unit (the Export tab's drop-down)
@@ -5257,6 +5432,17 @@ if S.sec("5h.arrange", "Arrange: a box per panel over the preview; snapping and 
         posP = findPanelAxes(P, "psth_1").Position;
         lr = O.legendRect;
         cur = [0.65 0.3 0.3 0.4];
+        nUndoL = numel(app.FigureHistory.Undo);
+        nPanelsL = numel(app.Config.Figures(k5).panels);
+        wob = lr + [1 / O.axes.Position(3), 0, 0, 0];   % 1 px: a click that wobbled
+        app.onArrangeMoving(":legend", roiMove(lr, wob));
+        app.onArrangeMoved(":legend", roiMove(lr, wob));
+        wobbled = numel(app.Config.Figures(k5).panels) == nPanelsL && rectIs(wL.Position, lr) && contains(app.StatusBar.Text, "The legend is where it was");
+        app.onArrangeMoving(":legend", roiMove(lr, cur));   % dragged away and back
+        app.onArrangeMoving(":legend", roiMove(cur, lr));
+        app.onArrangeMoved(":legend", roiMove(cur, lr));
+        check(wobbled && numel(app.Config.Figures(k5).panels) == nPanelsL && numel(app.FigureHistory.Undo) == nUndoL && rectIs(wL.Position, lr), ...
+            'a click that wobbles on the legend''s box, or a drag back to where it started, adds no legend panel and no undo step');
         app.onArrangeMoving(":legend", roiMove(lr, cur));
         app.onArrangeMoved(":legend", roiMove(lr, cur));
         f5 = app.Config.Figures(k5);
@@ -5737,6 +5923,19 @@ if S.sec("5j", "notes: the notepad on datasets, units and channels; the ✎ mark
     app.onFigureObservationStep(1);
     check(notes1.note("unit", u1) == "quiet" && pad.Item.id == u2 && pad.Text == "bursty", ...
         '> writes the note typed and moves the notepad back to the next unit, its note in the box');
+    had = app.Favorites(kF1).isStarred("unit", u2);
+    app.Favorites(kF1).star("unit", u2);
+    app.refreshFavorites();
+    FE.obsStarred.Value = true;   % Starred only: the other dataset (no star) lists no unit
+    app.onConfigChanged("figure");
+    app.selectDataset(kF2);
+    check(isempty(app.FigureObservations) && pad.Item.notes == notes1 && pad.Item.level == "unit" && pad.Item.id == u2, ...
+        'a dataset whose figure lists no unit: the notepad stays on the note it showed, not on that unit number of the new dataset');
+    app.selectDataset(kF1);
+    FE.obsStarred.Value = false;
+    app.onConfigChanged("figure");
+    app.Favorites(kF1).star("unit", u2, had);
+    app.refreshFavorites();
     FE.observe.Value = "LFP";
     app.onConfigChanged("figure");
     TLn = app.FigureObservations;
@@ -7017,6 +7216,33 @@ if S.sec("5v", "a figure on the probe: the Probe layout section's rows wired to 
         && startsWith(R5v.Message, nTilesPF + " tile") && isscalar(files5v) && isfile(files5v) && endsWith(files5v, ".png") ...
         && startsWith(string(app.StatusBar.Text), sprintf("Generated %s: 1 page (%d tiles) on 1 dataset(s), 1 file(s)", pid, nTilesPF)), ...
         sprintf('Generate writes one page for the dataset (%s); the status bar counts the page and its tiles', files5v(1)));
+    % Starred only: another unit starred while another figure shows, as many tiles as before: the kept preview is out of date
+    fav5v = app.Favorites(app.ActiveIdx);
+    was5v = fav5v.UnitIds;
+    if ~isempty(was5v); fav5v.star("unit", was5v, false); end
+    fav5v.star("unit", T5v.unitId(1));
+    app.refreshFavorites();
+    FE.obsStarred.Value = true;
+    app.onConfigChanged("figure", FE.obsStarred);
+    app.refreshFigurePreview(Force=true);
+    label5v = string(app.FigureObservations.label);
+    drawn5v = app.FigurePreviewState == "drawn" && isequal(app.FigurePreviewResult.nTiles, 1);
+    app.onAddFigure("rasterPsth");
+    app.onFigureSelected(kP);
+    kept5v = app.FigurePreviewState == "drawn";   % nothing changed: its preview is still current
+    app.onFigureSelected(kP + 1);
+    fav5v.star("unit", T5v.unitId(1), false);
+    fav5v.star("unit", T5v.unitId(2));
+    app.refreshFavorites();
+    app.onFigureSelected(kP);
+    check(drawn5v && kept5v && isequal(string(app.FigureObservations.label), label5v) && app.FigurePreviewState == "stale", ...
+        sprintf('a probe figure with Starred only, another unit starred instead ("%s" as before): its kept preview is Out of date (%s)', ...
+        strjoin(label5v, ", "), app.FigurePreviewState));
+    fav5v.star("unit", T5v.unitId(2), false);
+    if ~isempty(was5v); fav5v.star("unit", was5v); end
+    app.refreshFavorites();
+    app.onFigureSelected(kP + 1);
+    app.onRemoveFigure();
     app.onRemoveFigure();
     app.onSaveConfig();
     app.Tabs.SelectedTab = app.TabData;
@@ -7785,6 +8011,11 @@ if S.sec("5z", "the command line (app.Plots): figures, panels and parts as objec
     warning(warn5z);
     other5z = isscalar(app.Config.Figures(2).aesthetics) && app.Config.Figures(2).aesthetics.value == "off" && app.SelectedFigure == 1 ...
         && f2.Index == 2;
+    % a figure that is off: validate only warns about it, the console refuses its invalid setting all the same
+    f2.Settings.enabled = false;
+    off5z = errorId5z(@() subsasgn(f2.Panel(1), substruct('.', 'Settings', '.', 'xSide'), "middle"));
+    check(strcmp(off5z, 'PlotConsole:Invalid') && ~app.Config.Figures(2).enabled && app.Config.Figures(2).panels(1).xSide == "bottom", ...
+        'a setting the config''s validate refuses is refused for a figure that is off too, and nothing changes');
     app.onFigureSelected(2);
     app.onRemoveFigure();
     check(other5z && strcmp(errorId5z(@() f2.Id), 'PlotConsole:Gone') && strcmp(errorId5z(@() f2.Panel(1)), 'PlotConsole:Gone') ...

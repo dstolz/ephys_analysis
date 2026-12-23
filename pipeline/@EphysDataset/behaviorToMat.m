@@ -31,7 +31,9 @@ function out = behaviorToMat(obj, opts)
 %     Pairing     [] (default) or a pairTrials result to add to the trials
 %                 (and the derived events of TrialConfig.DerivedEvents)
 %     UpdateExtract  true (default): when the extract exists, bring the
-%                 derived events in its events up to date
+%                 derived events in its events up to date, in every
+%                 extract file of the dataset, also one the Signals step
+%                 wrote with another suffix or folder
 %                 (writeExtractEvents: those marked InDataset, without
 %                 deriving the signals again); only with File the default
 %

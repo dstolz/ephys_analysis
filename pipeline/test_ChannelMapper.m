@@ -3,7 +3,8 @@ function test_ChannelMapper()
 %   Covers ChannelMap (parsing vendor rows, mating connector faces,
 %   resolving a probe -> package -> headstage -> recording-row chain, text
 %   and Kilosort4 export), HardwareBank (the shipped pipeline/hardware
-%   bank, saving entries, saved mappings) and ChannelMapperApp, headless.
+%   bank, saving entries, saved mappings) and ChannelMapperApp, headless,
+%   and the name and notes ProbeDesignerApp gives a second probe.
 %   The golden checks: NeuroNexus H32 + Intan RHD2132 reproduces
 %   probeinterface's H32>RHD2132 pathway (G1), H64LP + RHD2164 reproduces
 %   H64LP_4x16lin_probemap.json (G2), and H16 + the 16-channel RHD2132
@@ -239,6 +240,42 @@ R7b = ChannelMap.resolve(c7);
 check(any(contains(R7b.Problems, "share hardware channels")) && any(contains(R7b.Problems, "all land on")), ...
     "without an offset the shared channels are reported");
 
+% recorded channels no headstage has
+c8 = makeChain(bank, "generic/linear32", "neuronexus/H32", "intan/RHD2132-32ch");
+c8.channelNumbers = 1:32;
+p8 = ChannelMap.resolve(c8).Problems;
+check(isscalar(p8) && contains(p8, "no headstage here has (32)") && contains(p8, "some they have (0)"), ...
+    "a list numbered from 1 is a problem: it has channel 32 and lacks channel 0");
+c8.channelNumbers = 1:31;
+p8 = ChannelMap.resolve(c8).Problems;
+c8.channelNumbers = 0:63;
+check(isempty(p8) && isempty(ChannelMap.resolve(c8).Problems), ...
+    "a channel switched off, or a second probe's channels in the recording, are not");
+
+% two ports with a channel switched off (A-010): the reader numbers by position, 0..62
+fullA = compose("A-%03d", 0:31);
+fullB = compose("B-%03d", 0:31);
+portGap = [fullA([1:10 12:32]), fullB];
+[nums, why] = ChannelMap.portNumbers(0:62, portGap, 0:31, [0 32]);
+c7.headstages(2).ChannelOffset = 32;
+c7.channelNumbers = nums;
+Rp = ChannelMap.resolve(c7);
+check(why == "" && isequal(nums, [0:9 11:63]) && isempty(Rp.Problems) && ...
+    Rp.Table.RecordingRow0(Rp.Table.HardwareChannel == 11) == 10 && ...
+    Rp.Table.RecordingRow0(Rp.Table.HardwareChannel == 63) == 62 && ...
+    isnan(Rp.Table.RecordingRow0(Rp.Table.HardwareChannel == 10)), ...
+    "portNumbers: two ports, A-010 off: hardware 11 is row 10 and 10 is not recorded");
+c7.channelNumbers = [];
+check(isequal(ChannelMap.portNumbers(0:62, [fullA, fullB([1:10 12:32])], 0:31, 0), [0:41 43:63]), ...
+    "with one headstage chosen, a port after a whole one counts on from it");
+[nums, why] = ChannelMap.portNumbers(0:62, portGap, 0:31, 0);
+check(isempty(nums) && contains(why, "How many to 2"), "but not after a port with a channel off: refused, with the reason");
+check(isequal(ChannelMap.portNumbers(0:63, [fullA, fullB], 0:31, [0 32]), 0:63) && ...
+    isequal(ChannelMap.portNumbers(0:63, [fullA, fullB], 0:31, 0), 0:63) && ...
+    isequal(ChannelMap.portNumbers([0:9 11:31], fullA([1:10 12:32]), 0:31, 0), [0:9 11:31]) && ...
+    isequal(ChannelMap.portNumbers(100:162, portGap, 0:31, [0 32]), 100:162), ...
+    "whole ports, one port and numbers the recording gives itself stay as they are");
+
 %% ---- 8. export ---------------------------------------------------------------------
 fprintf('\n== 8. exportKS4 ==\n');
 check(isempty(probeMapProblems(pf)), "the exported probe passes probeMapProblems");
@@ -396,6 +433,8 @@ check(isfile(fileM) && m.MappingName == "gui_test" && m.Bank.has("gui_test"), "s
 m.selectPackage("neuronexus/H16");
 check(m.HeadstageId == "intan/RHD2132-16ch" && isequal(m.Result.Table.HardwareChannel', G3), ...
     "choosing H16 brings the 16-channel RHD2132 (G3)");
+check(m.MappingName == "" && contains(string(m.Fig.Name), "(unsaved)"), ...
+    "another package is an unsaved mapping: Save mapping asks for a name and leaves gui_test alone");
 m.loadMapping("gui_test");
 check(m.PackageId == "neuronexus/H32" && m.ProbeId == "neuronexus/A1x32-6mm-50-177" && ...
     isequal(m.Result.Table.HardwareChannel', G1), "loadMapping brings the chain back");
@@ -493,12 +532,117 @@ m.editorGenerate();
 m.onEditorSave();
 check(m.Bank.has("acme/dot4") && m.ProbeId == "acme/dot4", "a generated probe design saves and is selected");
 m.loadMapping("gui_kc");
+m.setRows("custom", [0:9 11:31]);
 close(m.Fig);
 check(~isvalid(m) && AppPrefs.ispref(g, 'LastChain') && AppPrefs.ispref(g, 'BankFolder'), "closing the window deletes it and saves the preferences");
 m2 = ChannelMapperApp();
 check(m2.Bank.Folder == string(gb) && m2.PackageId == "neuronexus/H32" && m2.ProbeId == "neuronexus/A1x32-6mm-50-177" && ...
     isequal(m2.Result.Table.KCoord, wK.kcoords(:)), "reopened, it comes back on the same bank and chain, kcoords too");
+check(m2.RowsMode == "custom" && isequal(m2.ChannelNumbers, [0:9 11:31]) && m2.MappingName == "gui_kc" && ...
+    m2.Result.Table.RecordingRow0(m2.Result.Table.HardwareChannel == 11) == 10, "and with its recording rows");
 delete(m2);
+last = AppPrefs.getpref(g, 'LastChain');
+AppPrefs.setpref(g, 'LastChain', rmfield(last, {'rowsMode', 'channelNumbers', 'dataset'}));
+m3 = ChannelMapperApp();
+check(m3.PackageId == "neuronexus/H32" && m3.RowsMode == "in-order" && m3.MappingName == "", ...
+    "a chain remembered without its rows comes back as an unsaved mapping, rows in order");
+delete(m3);
+
+%% ---- 12. ChannelMapperApp: datasets, notes, banks, verified pins ----------------------
+fprintf('\n== 12. Datasets, notes, banks, verified pins ==\n');
+gb4 = fullfile(root, 'bank4');
+copyfile(hwFolder, gb4);
+m = ChannelMapperApp(BankFolder=gb4);
+m.selectProbe("neuronexus/A1x32-6mm-50-177");
+m.setRows("in-order");
+m.saveMapping("noted", Notes="left cortex");
+m.setRows("custom", [0:9 11:31]);
+m.saveMapping("noted", Overwrite=true);
+e = m.Bank.get("noted");
+check(m.MappingName == "noted" && e.Notes == "left cortex" && isequal(e.Mapping.ChannelNumbers', [0:9 11:31]), ...
+    "saving an opened mapping again keeps its notes");
+m.saveMapping("noted", Overwrite=true, Notes="");
+check(m.Bank.get("noted").Notes == "", "Notes="""" clears them");
+
+m.selectPackage("neuronexus/H64LP");
+m.selectHeadstage("intan/RHD2132-32ch", 2);
+dPorts = struct('Name', "two ports", 'ChannelNumbers', 0:62, 'NativeNames', portGap);
+ok = m.useDataset(dPorts);
+T = m.Result.Table;
+check(ok && m.RowsMode == "dataset" && m.DatasetName == "two ports" && T.RecordingRow0(T.HardwareChannel == 11) == 10 && ...
+    T.Flag(T.HardwareChannel == 10) == "not recorded", "a two-port dataset with a channel off gives the right rows");
+m.selectHeadstage("intan/RHD2164-64ch", 1);
+m.setRows("in-order");
+ok = m.useDataset(dPorts);
+check(~ok && m.RowsMode == "in-order" && contains(string(m.StatusLabel.Text), "How many"), ...
+    "with one headstage it is refused, the rows stay and the status says why");
+
+notBank = fullfile(root, 'notbank');
+mkdir(fullfile(notBank, 'probes'));
+copyfile(fullfile(refDir, 'H64LP_4x16lin_probemap.json'), fullfile(notBank, 'probes'));
+ok = m.useBank(notBank);
+check(~ok && m.Bank.Folder == string(gb4) && contains(string(m.StatusLabel.Text), "No hardware files"), ...
+    "a folder without hardware files is refused, the bank stays");
+check(m.useBank(mb) && m.Bank.Folder == string(mb) && ~isempty(m.Result), "another bank is taken");
+m.useBank(gb4);
+
+m.selectProbe("neuronexus/A1x32-6mm-50-177");
+check(m.PackageId == "neuronexus/H32" && m.Result.Trust == "verified", "H32 on RHD2132 is verified");
+m.onEditEntry("package");
+raw = m.editorEntry();
+check(isequal(raw.verifiedHeadstages, {'intan/RHD2132-32ch'}), "the editor keeps verifiedHeadstages while the pins are unchanged");
+ed = m.Editor;
+ed.RowsArea.Value = strrep(ed.RowsArea.Value, 'REF1 18 27', 'REF1 27 18');
+m.editorRefresh();
+raw = m.editorEntry();
+check(m.Editor.Faces(1).Cells(1, 3) == "27" && isempty(raw.verifiedHeadstages), "two pins swapped: it is no longer verified");
+m.saveBankEntry(raw, true);
+m.selectPackage("neuronexus/H32");
+check(m.Result.Trust == "rule-derived", "nor is the chain once it is saved");
+m.selectPackage("neuronexus/H64LP");
+check(m.HeadstageId == "intan/RHD2164-64ch" && m.Result.Trust == "verified", "H64LP on RHD2164 is verified");
+m.onEditEntry("headstage");
+m.saveBankEntry(m.editorEntry(), true);
+kept = isequal(m.Bank.get("neuronexus/H64LP").VerifiedHeadstages, "intan/RHD2164-64ch");
+ed = m.Editor;
+ed.RowsArea.Value = strrep(ed.RowsArea.Value, 'GND 46 44', 'GND 44 46');
+m.editorRefresh();
+m.saveBankEntry(m.editorEntry(), true);
+m.selectHeadstage("intan/RHD2164-64ch", 1);
+check(kept && isempty(m.Bank.get("neuronexus/H64LP").VerifiedHeadstages) && m.Result.Trust == "rule-derived", ...
+    "a headstage saved with other pins is taken out of the packages it was verified with");
+delete(m);
+
+%% ---- 13. ProbeDesignerApp: a second probe's name and notes ----------------------------
+fprintf('\n== 13. ProbeDesignerApp ==\n');
+stub = struct('runProbeTool', @fakeProbeTool, 'ProbeFolderField', struct('Value', root), ...
+    'defaultProbeFolder', @() root, 'refreshProbeList', @() []);
+pd = ProbeDesignerApp(stub, 4);
+press = @(b) b.ButtonPushedFcn(b, []);
+pd.ManufacturerDrop.Items = {'neuronexus'};
+pd.ProbeDrop.Items = {'A4x8', 'Poly3', 'broken'};
+pd.ProbeDrop.Value = 'A4x8';
+press(pd.FetchButton);
+check(string(pd.NameField.Value) == "A4x8" && string(pd.NotesField.Value) == "neuronexus A4x8" && pd.SaveButton.Enable == "on", ...
+    "Fetch fills the name and the notes");
+pd.ProbeDrop.Value = 'Poly3';
+press(pd.FetchButton);
+check(isequal(pd.Built.xc, [0 50 100 50]) && string(pd.NameField.Value) == "Poly3" && ...
+    string(pd.NotesField.Value) == "neuronexus Poly3", "a second Fetch replaces both with the new probe's");
+press(pd.BuildButton);
+check(string(pd.NameField.Value) == "linear16" && string(pd.NotesField.Value) == "", "so does a Build");
+pd.NameField.Value = 'mine';
+pd.ProbeDrop.Value = 'A4x8';
+press(pd.FetchButton);
+check(string(pd.NameField.Value) == "mine" && string(pd.NotesField.Value) == "neuronexus A4x8", "a name typed by hand stays");
+pd.ProbeDrop.Value = 'broken';
+press(pd.FetchButton);
+check(pd.SaveButton.Enable == "off" && contains(string(pd.StatusLabel.Text), "no such probe"), ...
+    "a failed Fetch turns Save off: the probe shown is not the one asked for");
+pd.ProbeDrop.Value = 'A4x8';
+press(pd.FetchButton);
+check(pd.SaveButton.Enable == "on", "the next one that works turns it on");
+delete(pd.Fig);
 
 %% ---- geometry templates --------------------------------------------------------------
 fprintf('\n== Templates ==\n');
@@ -581,6 +725,28 @@ for k = 1:numel(m.FaceDraw)
         n(end + 1) = c; %#ok<AGROW>
     end
 end
+end
+
+
+function out = fakeProbeTool(varargin)
+%fakeProbeTool  Stands in for EphysPipelineApp.runProbeTool: writes a four-site probe, no Python.
+xc = zeros(1, 4);
+if varargin{1} == "get-library"
+    name = varargin{3};
+    if name == "broken"
+        error('fakeProbeTool:NotFound', 'no such probe');
+    end
+    if name == "Poly3"
+        xc = [0 50 100 50];
+    end
+    notes = char("neuronexus " + name);
+    file = varargin{4};
+else
+    notes = char(readJsonFile(varargin{2}).notes);   % as probe_tool.py: the notes it is given
+    file = varargin{3};
+end
+writeJsonFile(file, struct('notes', notes, 'chanMap', 0:3, 'xc', xc, 'yc', 0:50:150, 'kcoords', zeros(1, 4), 'n_chan', 4));
+out = [];
 end
 
 

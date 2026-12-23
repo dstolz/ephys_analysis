@@ -73,7 +73,10 @@ function [R, T] = epochMatrix(source, S, opts)
 %   double); groups are matched across datasets and ordered by
 %   S.selection.groupOrder ("ascending", "descending" reverses it,
 %   "appearance": as first met, dataset by dataset):
-%     one parameter    matched by label. Numbers stay numbers when every
+%     one parameter    matched by label (numbers to 10 significant digits,
+%                      "%.10g", as selectTrials groups them: a computed
+%                      0.1*3 and a typed 0.3 are one group, labeled with the
+%                      value met first). Numbers stay numbers when every
 %                      dataset's are (ascending: up, NaN last; NaN is one
 %                      label); otherwise every label is text, string(value)
 %                      for a number ("3", "0.5", "NaN"), so a dataset whose
@@ -228,9 +231,11 @@ function [R, T] = epochMatrix(source, S, opts)
 %
 %   Errors: epochMatrix:NoData (no dataset gave rows; the message lists
 %   why), epochMatrix:TimeBase (the datasets' t differ, e.g. different bins
-%   or signal rates; named), epochMatrix:Canceled (the finished parts stay
-%   in Runs), epochMatrix:UnknownDataset, epochMatrix:BadSource,
-%   epochMatrix:BadPart, and epochMatrixSettings' (SeveralData: S.data
+%   or signal rates; named; signals of different rates: set
+%   signal.downsample to one rate for all), epochMatrix:Canceled (the
+%   finished parts stay in Runs), epochMatrix:UnknownDataset,
+%   epochMatrix:BadSource, epochMatrix:BadPart (also a part with two groups
+%   of one label), and epochMatrixSettings' (SeveralData: S.data
 %   holds several kinds; compute each with epochMatrixSettings(S, Kind=K),
 %   as EphysDatasetBrowser does).
 %
@@ -581,9 +586,14 @@ for j = use(2:end)
     end
 end
 if ~isempty(differ)
-    error('epochMatrix:TimeBase', ['The datasets'' time bases differ (different bins or signal rates); ' ...
-        'there is no resampling. %s has %d times, %g to %g s; these differ: %s.'], ...
-        T.name(use(1)), numel(t), t(1), t(end), strjoin(differ, "; "));
+    remedy = "";
+    if ~isSpikes(S.data)
+        remedy = sprintf([' Set Downsample for %s (signal.downsample.%s) to one rate, at or below every dataset''s ' ...
+            'rate on file, and compute again.'], S.data, S.data);
+    end
+    error('epochMatrix:TimeBase', ['The datasets'' time bases differ (different bins or signal rates). ' ...
+        '%s has %d times, %g to %g s; these differ: %s.%s'], ...
+        T.name(use(1)), numel(t), t(1), t(end), strjoin(differ, "; "), remedy);
 end
 
 % the groups: by their values of several groupBy parameters, else by label
@@ -597,6 +607,11 @@ if any(multi)
 else
     labs = cellfun(@(p) reshape(p.labels, [], 1), values(use), 'UniformOutput', false);
     [groupLabels, cols] = unionLabels(labs, S.selection.groupOrder);
+end
+for i = 1:numel(use)
+    if numel(unique(cols{i})) < numel(cols{i})   % one would overwrite the other in R.data
+        error('epochMatrix:BadPart', '%s: two of its groups have the same label.', T.name(use(i)));
+    end
 end
 
 % the rows
@@ -692,7 +707,8 @@ end
 
 function [labels, cols] = unionLabels(labs, order)
 %unionLabels  Every part's group labels, once each (NaN one label), in ORDER; COLS{i} each part's place in them.
-%   Numbers stay numbers when every part's are; otherwise every label is
+%   Numbers stay numbers when every part's are, matched by numberKey (the
+%   label is the value met first); otherwise every label is
 %   text (asText: string(value)). Text sorts alphabetically, as
 %   selectTrials sorts a text parameter; when numbers and text are mixed,
 %   the labels that read as numbers come first, by value (orderText).
@@ -715,6 +731,8 @@ if anyText
         if order == "descending"; labels = flipud(labels); end
     end
 else
+    [~, first] = unique(numberKey(pooled), 'stable');
+    pooled = pooled(first);   % one value per key, the first met
     isN = isnan(pooled);
     hasNaN = any(isN);
     if order == "appearance"
@@ -744,11 +762,22 @@ for i = 1:numel(labs)
     if anyText
         [~, c] = ismember(x, labels);
     else
-        [~, c] = ismember(x, labels);
-        c(isnan(x)) = find(isnan(labels), 1);
+        [~, c] = ismember(numberKey(x), numberKey(labels));   % NaN's key is "NaN"
     end
     cols{i} = reshape(c, 1, []);
 end
+end
+
+
+function k = numberKey(v)
+%numberKey  The text numbers are matched by across datasets: "%.10g", selectTrials' key within one.
+%   So 0.3 and 0.1*3 are one value. From 1e10 up, where 10 digits would
+%   merge whole numbers (an id, a date and time), every digit counts.
+v = reshape(v, [], 1) + 0;   % -0 would print as "-0"
+if isempty(v); k = strings(0, 1); return; end
+k = compose("%.10g", v);
+big = abs(v) >= 1e10 & isfinite(v);
+if any(big); k(big) = compose("%.17g", v(big)); end
 end
 
 
@@ -769,7 +798,7 @@ function [labels, cols] = unionGroups(vals, order)
 %unionGroups  Groups of several parameters, matched across parts by their values and ordered as selectTrials orders them.
 %   VALS{i} is part i's groupValues (one row per group, one column per
 %   groupBy parameter). A parameter whose values are numbers in every
-%   part is matched by value (NaN one value) and sorts by value, NaN
+%   part is matched by value (numberKey; NaN one value) and sorts by value, NaN
 %   last; otherwise its values are text (asText) and sort alphabetically,
 %   or, when numbers and text are mixed, those that read as numbers first
 %   by value (orderText). The groups sort by the first parameter, then the
@@ -801,7 +830,9 @@ for j = 1:nP
     end
     pooled{j} = vertcat(col{:});
     if isNum(j)
-        keyText(:, j) = compose("%.17g", pooled{j});   % NaN gives "NaN": one value
+        keyText(:, j) = numberKey(pooled{j});   % NaN gives "NaN": one value
+        [~, f1, at] = unique(keyText(:, j), 'stable');
+        pooled{j} = pooled{j}(f1(at));   % each key's value is the first met
     else
         keyText(:, j) = pooled{j};
     end

@@ -32,7 +32,7 @@ function fig = gatherFigureEditor(obj)
 %   in ms written only when it differs from what applyFigureEditor showed).
 %   Its probe block is the Probe layout rows': the shanks and channels as
 %   the Observations section's lists, the depth range two ascending
-%   values ("lo hi"; anything else, blank, is [] = all), the tile's width
+%   values ("lo hi"; blank is [] = all), the tile's width
 %   and height only when their spinners differ from what
 %   applyFigureEditor showed.
 %   The figure's Pages row (Observations) sets sessions.enabled (across
@@ -45,6 +45,10 @@ function fig = gatherFigureEditor(obj)
 %   the panel's rows still show the previous panel) the rows are filled
 %   first (finishPendingSelect), so the previous panel's values are not
 %   read into the one selected.
+%   Text typed in a list, limits or number field that is not understood
+%   ("1-16", "16:1", "0 to 10") never counts as blank (all, automatic): the
+%   value the field had is kept and shown again, and the status bar says
+%   what was not understood (typedValue).
 finishPendingSelect(obj, "");
 E = obj.FigureEditor;
 fig = obj.Config.Figures(obj.SelectedFigure);
@@ -67,8 +71,8 @@ o = fig.observe;
 o.data = string(E.observe.Value);
 u = o.units;
 u.classes = ticked(E.obsClasses);
-u.ids = parseList(E.obsIds.Value);
-u.maxUnits = parseScalar(E.obsMaxUnits.Value, Inf);
+u.ids = numberList(obj, E.obsIds, "Unit ids", u.ids, listText(u.ids));
+u.maxUnits = maxUnits(obj, E.obsMaxUnits, u.maxUnits);
 u.quality.enabled = logical(E.obsQuality.Value);
 u.response.enabled = logical(E.obsResponse.Value);
 u.response.test = string(E.obsRespTest.Value);
@@ -79,10 +83,10 @@ u.response.param = strtrim(string(E.obsRespParam.Value));
 u.response.correction = string(E.obsRespCorrection.Value);
 u.response.alpha = E.obsRespAlpha.Value;
 u.response.auroc = aurocFrom(E, "obsRa", u.response.auroc);
-u.shanks = parseList(E.obsShanks.Value);
-u.channels = parseList(E.obsUnitChannels.Value);
+u.shanks = numberList(obj, E.obsShanks, "Shanks", u.shanks, numbersText(u.shanks));
+u.channels = numberList(obj, E.obsUnitChannels, "On channels", u.channels, numbersText(u.channels));
 o.units = u;
-o.channels = parseList(E.obsChannels.Value);
+o.channels = numberList(obj, E.obsChannels, "Signal channels", o.channels, numbersText(o.channels));
 o.starred = logical(E.obsStarred.Value);
 o.perGroup = logical(E.obsPerGroup.Value);
 fig.observe = o;
@@ -108,9 +112,9 @@ pr.enabled = string(E.pages.Value) == "probe";
 pr.layout = string(E.prbLayout.Value);
 pr.overlap = string(E.prbOverlap.Value);
 pr.lanes = max(1, round(E.prbLanes.Value));
-pr.shanks = parseList(E.prbShanks.Value);
-pr.channels = parseList(E.prbChannels.Value);
-pr.depthRange = limits(E.prbDepth.Value);
+pr.shanks = numberList(obj, E.prbShanks, "Shanks", pr.shanks, numbersText(pr.shanks));
+pr.channels = numberList(obj, E.prbChannels, "Channels", pr.channels, numbersText(pr.channels));
+pr.depthRange = limits(obj, E.prbDepth, "Depth range", pr.depthRange);
 pr.maxTiles = max(1, round(E.prbMaxTiles.Value));
 pr.maxPerSite = max(1, round(E.prbPerSite.Value));
 if E.prbTileWidth.Value ~= shownIn(pr.tileWidth, E.prbTileWidth.Limits); pr.tileWidth = E.prbTileWidth.Value; end
@@ -221,12 +225,12 @@ if j >= 1 && j <= numel(fig.panels)
     if own(1); p.ref = pref; else; p.ref = "default"; end
     if own(2); p.window = pwin; else; p.window = "default"; end
     if ownSel; p.selection = psel; else; p.selection = "default"; end
-    p.options = gatherOptions(E, p);
+    p.options = gatherOptions(obj, E, p);
     i = obj.SelectedLayer;
     if i >= 1 && i <= numel(p.layers)
         rows = "items";
         if isfield(p.options, 'rows'); rows = p.options.rows; end
-        p.layers(i) = gatherLayer(E, p.layers(i), p.type, rows, fig.observe.data);
+        p.layers(i) = gatherLayer(obj, E, p.layers(i), p.type, rows, fig.observe.data);
     end
     p.note = gatherNote(E, p.note);
     p.overlays = overlayGather(E);   % the list's, the one picked read from its rows
@@ -243,7 +247,7 @@ s = v / 1000;
 end
 
 
-function op = gatherOptions(E, p)
+function op = gatherOptions(obj, E, p)
 %gatherOptions  The panel's options as the Analysis, Display and Axes rows (and Trial group drawn) show them; fields of other types are not there.
 op = p.options;
 own = @(f) isfield(op, f);
@@ -351,9 +355,9 @@ if isfield(op, 'metric')
     op.fisherZ = logical(E.fisherZ.Value);
     op.detrend = logical(E.detrend.Value);
 end
-if isfield(op, 'yLim'); op.yLim = limits(E.yLim.Value); end
+if isfield(op, 'yLim'); op.yLim = limits(obj, E.yLim, "Y limits", op.yLim); end
 if isfield(op, 'yLimMode'); op.yLimMode = string(E.yLimMode.Value); end
-if isfield(op, 'cLim'); op.cLim = colorLimitsText(E.cLim.Value); end
+if isfield(op, 'cLim'); op.cLim = typedValue(obj, E.cLim, op.cLim, listText(op.cLim), @readColorLimits); end
 if isfield(op, 'colorbar'); op.colorbar = string(E.colorbarLoc.Value); end
 if isfield(op, 'taperMode')   % a spectral panel's Chronux rows
     op.taperMode = string(E.spTaperMode.Value);
@@ -400,8 +404,8 @@ if p.type == "eventTrace"
     op.baselineWidth = E.etBaseWidth.Value;
     op.rowSpacing = E.etRowSpacing.Value;
 end
-if ismember(p.type, EphysAnalysisConfig.TrialPanelTypes); op = gatherTrial(E, op, p.type); end
-if p.type == "strf"; op = gatherStrf(E, op); end
+if ismember(p.type, EphysAnalysisConfig.TrialPanelTypes); op = gatherTrial(obj, E, op, p.type); end
+if p.type == "strf"; op = gatherStrf(obj, E, op); end
 if own('waveform')
     wv = op.waveform;
     wv.mode = string(E.waveMode.Value);
@@ -424,7 +428,7 @@ end
 end
 
 
-function op = gatherStrf(E, op)
+function op = gatherStrf(obj, E, op)
 %gatherStrf  An STRF panel's options as its rows show them (ms in the fields, s in the options; a blank Skip is NaN: automatic).
 st = op.stim;
 st.source = string(E.strfSource.Value);
@@ -436,8 +440,10 @@ op.stim = st;
 op.split = string(E.strfSplit.Value);
 op.rate = E.strfRate.Value;
 op.maxLag = E.strfMaxLag.Value / 1000;
-sk = parseScalar(E.strfSkip.Value, NaN);
-op.skip = sk / 1000;   % (NaN stays NaN: automatic)
+shown = "";   % (as applyFigureEditor shows it: blank for NaN, automatic)
+if ~isnan(op.skip); shown = string(sprintf('%.15g', 1000 * op.skip)); end
+op.skip = typedValue(obj, E.strfSkip, op.skip, shown, @(t) readScalar(t, "Skip") / 1000);
+if isempty(op.skip); op.skip = NaN; end
 op.sigAlpha = E.strfAlpha.Value;
 op.rtfPad = E.strfPad.Value;
 op.crhBins = [E.strfCrhFm.Value E.strfCrhOmega.Value];
@@ -450,19 +456,19 @@ op.stats = logical(E.strfStats.Value);
 end
 
 
-function op = gatherTrial(E, op, type)
+function op = gatherTrial(obj, E, op, type)
 %gatherTrial  A trial distribution's, histogram's or scatter's options OP (of TYPE) as its Analysis, Display and Axes rows show them (the fields it has).
 %   Its error and y limits are the Error and Y limits rows' (gatherOptions);
 %   a parameter's bins are a list ("" = [], "5" = 5 bins, "0 100 200" =
-%   edges), the x limits two ascending values else [] (automatic).
+%   edges), the x limits two ascending values, blank [] (automatic).
 if isfield(op, 'categories')
     op.categories = string(E.trCategories.Value);
     op.categoryParam = strtrim(string(E.trCategoryParam.Value));
-    op.categoryBins = parseList(E.trCategoryBins.Value);
+    op.categoryBins = numberList(obj, E.trCategoryBins, "Category bins", op.categoryBins, listText(op.categoryBins));
 end
 op.series = string(E.trSeries.Value);
 op.seriesParam = strtrim(string(E.trSeriesParam.Value));
-op.seriesBins = parseList(E.trSeriesBins.Value);
+op.seriesBins = numberList(obj, E.trSeriesBins, "Series bins", op.seriesBins, listText(op.seriesBins));
 op.summary = string(E.trSummary.Value);
 op.test = string(E.trTest.Value);
 op.testPairs = string(E.trPairs.Value);
@@ -489,7 +495,7 @@ switch type
         op.alpha = E.trOpacity.Value;
         op.showSummary = logical(E.trShowSummary.Value);
         op.xScale = string(E.trXScale.Value);
-        op.xLim = limits(E.trXLim.Value);
+        op.xLim = limits(obj, E.trXLim, "X limits", op.xLim);
     case "trialScatter"
         op.fit = string(E.trFit.Value);
         op.fitBand = logical(E.trFitBand.Value);
@@ -501,7 +507,7 @@ switch type
         op.alpha = E.trOpacity.Value;
         op.xScale = string(E.trXScale.Value);
         op.yScale = string(E.trYScale.Value);
-        op.xLim = limits(E.trXLim.Value);
+        op.xLim = limits(obj, E.trXLim, "X limits", op.xLim);
 end
 end
 
@@ -542,7 +548,7 @@ nt.interpreter = string(E.annInterp.Value);
 end
 
 
-function L = gatherLayer(E, L, type, rows, observed)
+function L = gatherLayer(obj, E, L, type, rows, observed)
 %gatherLayer  Layer L of a panel of TYPE (a heat map's options.rows ROWS) in a figure observing OBSERVED, as the Layers rows show it.
 L.name = strtrim(string(E.layerName.Value));
 L.enabled = logical(E.layerEnabled.Value);
@@ -552,14 +558,14 @@ ch = figureEditorChoices(type, L.source, rows, Observed=observed);
 if ~ch.Bindable; L.binding = "fixed"; end   % events, AUX under units, and the types that draw fixed layers
 u = L.units;
 u.classes = ticked(E.layerClasses);
-u.ids = parseList(E.layerIds.Value);
+u.ids = numberList(obj, E.layerIds, "Unit ids", u.ids, listText(u.ids));
 u.quality.enabled = logical(E.layerQuality.Value);
 u.response.enabled = logical(E.layerResponse.Value);
-u.maxUnits = parseScalar(E.layerMaxUnits.Value, Inf);
-u.shanks = parseList(E.layerShanks.Value);
-u.channels = parseList(E.layerUnitChannels.Value);
+u.maxUnits = maxUnits(obj, E.layerMaxUnits, u.maxUnits);
+u.shanks = numberList(obj, E.layerShanks, "Shanks", u.shanks, numbersText(u.shanks));
+u.channels = numberList(obj, E.layerUnitChannels, "On channels", u.channels, numbersText(u.channels));
 L.units = u;
-L.channels = parseList(E.layerChannels.Value);
+L.channels = numberList(obj, E.layerChannels, "Signal channels", L.channels, numbersText(L.channels));
 L.aggregate = string(E.layerAggregate.Value);
 if ~ismember(L.aggregate, ch.Aggregates) || (L.aggregate == "magnitude" && L.binding ~= "fixed")
     L.aggregate = "each";   % only what the type offers the source; a magnitude makes fixed channels one
@@ -665,46 +671,106 @@ a.modulatedOnly = logical(E.(pre + "ModOnly").Value);
 end
 
 
-function v = limits(t)
-%limits  Two ascending values, else [] (automatic).
-v = parseList(t);
-if numel(v) ~= 2 || v(2) <= v(1); v = []; end
+function v = numberList(obj, h, name, stored, shown)
+%numberList  Field H (row NAME) as a list: "3 5 8:12", "3, 5", "[3 5]" -> [3 5 ...]; blank -> [] (typedValue: text not understood keeps STORED).
+v = typedValue(obj, h, stored, shown, @(t) readList(t, name));
 end
 
 
-function v = colorLimitsText(t)
-%colorLimitsText  Color limits as typed: [lo hi], text whose ends name the data ("0 max": colorLimits), else [] (automatic).
-[v, msg] = colorLimits(t);
-if msg ~= ""; v = []; end
+function v = limits(obj, h, name, stored)
+%limits  Field H (row NAME) as two ascending values; blank -> [] (automatic, or all) (typedValue: anything else keeps STORED).
+v = typedValue(obj, h, stored, listText(stored), @(t) readLimits(t, name));
 end
 
 
-function v = parseList(t)
-%parseList  "3 5 8:12" / "3, 5" -> [3 5 8 9 10 11 12]; blank -> [].
-t = strtrim(string(t));
+function v = typedValue(obj, h, stored, shown, read)
+%typedValue  What is typed in field H, as READ reads it; a blank field, or its placeholder's word (all, each, auto), is [].
+%   Text READ refuses never counts as blank, which would mean all or
+%   automatic: V is STORED, the value the field had, H shows it again
+%   (SHOWN, as applyFigureEditor writes it) and the status bar says what
+%   was not understood. A field that still shows the stored value gives
+%   STORED itself, bit for bit (an STRF's Skip is shown in ms, stored in
+%   s), also one READ would refuse (a config's, for Validate to report).
 v = [];
-if t == ""; return; end
-parts = split(replace(t, ",", " "));
-parts = parts(parts ~= "");
-for s = parts.'
-    if contains(s, ":")
-        ab = str2double(split(s, ":"));
-        if numel(ab) == 2 && all(isfinite(ab)); v = [v ab(1):ab(2)]; end %#ok<AGROW>
-    else
-        x = str2double(s);
-        if isfinite(x); v(end+1) = x; end %#ok<AGROW>
+t = strtrim(string(h.Value));
+if ismember(lower(t), ["" "all" "each" "auto" "automatic"]); return; end
+shown = strtrim(string(shown));
+if t == shown; v = stored; return; end
+try
+    v = read(t);
+catch ME
+    v = stored;
+    h.Value = char(shown);
+    if shown == ""; shown = "blank"; end
+    msg = char(string(ME.message) + " Not applied: the row is back to " + shown + ".");
+    if ~isempty(obj.StatusBar) && isvalid(obj.StatusBar)   % (not setStatus: its drawnow could run another edit's callback inside this one)
+        obj.StatusBar.Text = msg;
+        obj.StatusBar.Tooltip = msg;
     end
 end
 end
 
 
-function x = parseScalar(t, default)
-t = lower(strtrim(string(t)));
-if t == "" || t == "inf"
-    x = default;
-    if t == "inf"; x = Inf; end
+function v = readList(t, name)
+%readList  Text T as a row of finite numbers (parseNumbers), [] for none; else an error that says what can be typed.
+try
+    v = parseNumbers(t, name);
+catch ME
+    error('EphysFigGenApp:BadValue', '%s Type numbers or ranges, e.g. 1 3 5 or 1:16.', ME.message);
+end
+if any(isinf(v)); error('EphysFigGenApp:BadValue', '%s: "%s" is not a list of finite numbers.', name, t); end
+if isempty(v); v = []; end
+end
+
+
+function v = readLimits(t, name)
+%readLimits  Text T as two ascending numbers, else an error.
+v = readList(t, name);
+if isempty(v); return; end
+if numel(v) ~= 2 || v(2) <= v(1)
+    error('EphysFigGenApp:BadValue', '%s: "%s" is not two numbers, the lower one first, e.g. 0 10.', name, t);
+end
+end
+
+
+function v = readColorLimits(t)
+%readColorLimits  Color limits as typed: [lo hi], or text whose ends name the data ("0 max": colorLimits), else an error.
+[v, msg] = colorLimits(t);
+if msg ~= ""; error('EphysFigGenApp:BadValue', '%s', msg); end
+end
+
+
+function x = readScalar(t, name)
+%readScalar  Text T as one number ("inf" is Inf), else an error.
+x = str2double(t);
+if contains(t, ","); x = NaN; end   % str2double drops commas: "1,5" would be 15
+if isnan(x) || ~isreal(x); error('EphysFigGenApp:BadValue', '%s: "%s" is not a number.', name, t); end
+end
+
+
+function x = maxUnits(obj, h, stored)
+%maxUnits  A Max units field: its number; blank is Inf (every unit).
+x = typedValue(obj, h, stored, string(stored), @(t) readScalar(t, "Max units"));
+if isempty(x); x = Inf; end
+end
+
+
+function t = listText(v)
+%listText  A list as applyFigureEditor shows ids, bins and limits: "3 5 8", "" for [].
+%   The same text as applyFigureEditor's listText, digit for digit (each
+%   number with the digits it takes to read back exactly), so a field put
+%   back after text that was refused holds the stored value, not a rounded one.
+t = "";
+if isempty(v); return; end
+if ~isnumeric(v)
+    t = strjoin(string(v), " ");
     return
 end
-x = str2double(t);
-if isnan(x); x = default; end
+v = reshape(double(v), 1, []);
+s = compose("%.15g", v);
+for d = 16:17   % more digits only where 15 do not give the number back
+    short = str2double(s) ~= v;
+    if any(short); s(short) = compose("%." + d + "g", v(short)); end
+end
+t = strjoin(s, " ");
 end

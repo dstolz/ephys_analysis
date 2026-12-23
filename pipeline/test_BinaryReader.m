@@ -5,8 +5,9 @@ classdef test_BinaryReader < matlab.unittest.TestCase
     %   unnamed lines, a line high across a read window, the descriptor's
     %   events map, a missing dig_in_file) without reading the samples;
     %   readData's samples, KeepChannels / Precision and a data file shorter than
-    %   n_samples; Files lists dig_in_file, so the local clean-up counts it as
-    %   the recording's own; streamPlan leaves no short last chunk.
+    %   n_samples (the warning, the counts and times); byte_order; Files lists
+    %   dig_in_file, so the local clean-up counts it as the recording's own;
+    %   streamPlan leaves no short last chunk.
     %
     %   This suite is a matlab.unittest.TestCase, the form for new suites and
     %   for converting a function-style one: the fixtures the checks share
@@ -118,6 +119,35 @@ classdef test_BinaryReader < matlab.unittest.TestCase
             X = 0.195 * double(tc.A.');
             tc.verifyTrue(isequal(dsh.amplifier, X) && Es.nSamples == tc.NSamples, ...
                 'a data file shorter than n_samples: the rows it holds');
+        end
+
+        function cutDataFileWarnsAndCountsItsRows(tc)
+            % the file holds NSamples whole rows and 3 bytes of the next one
+            n = tc.NSamples;
+            fc = writeRec(fullfile(tc.Root, 'cut'), tc.A, [], tc.Fs, 'n_samples', n + 500);
+            fid = fopen(fullfile(fc, 'rec.bin'), 'a'); fwrite(fid, uint8([1 2 3]), 'uint8'); fclose(fid);
+            rc = BinaryReader(fc);
+            tc.verifyWarning(@() rc.refreshMetadata(), 'BinaryReader:ShortDataFile', 'a data file cut short warns');
+            tc.verifyTrue(rc.Duration == n / tc.Fs && rc.PerFile.numAmplifierSamples == n && sum([rc.streamPlan().nSamples]) == n, ...
+                'the duration, sample count and chunks are those of the rows in the file');
+            d = rc.readData();
+            tc.verifyTrue(isequal(d.amplifier, 0.195 * double(tc.A.')) && numel(d.t) == n && d.fileSampleCounts == n ...
+                && rc.readDigitalEvents().nSamples == n, ...
+                'readData: no padded last row, and a time for each row');
+            % n_samples no more than the file holds is taken as it is, without a warning
+            fp = writeRec(fullfile(tc.Root, 'part'), tc.A, [], tc.Fs, 'n_samples', n - 100);
+            rp = BinaryReader(fp);
+            tc.verifyWarningFree(@() rp.refreshMetadata(), 'an n_samples the file covers does not warn');
+            tc.verifyTrue(rp.PerFile.numAmplifierSamples == n - 100, 'and is the sample count');
+        end
+
+        function byteOrderIsCheckedAndUsed(tc)
+            fb = writeRec(fullfile(tc.Root, 'bigend'), swapbytes(tc.A), [], tc.Fs, 'byte_order', "Big-Endian");
+            tc.verifyTrue(isequal(BinaryReader(fb).readData().amplifier, 0.195 * double(tc.A.')), ...
+                'a big-endian file reads as written (the case of byte_order is ignored)');
+            fw = writeRec(fullfile(tc.Root, 'badorder'), tc.A, [], tc.Fs, 'byte_order', "big");
+            tc.verifyError(@() BinaryReader.readDescriptor(fullfile(fw, 'recording.json')), 'BinaryReader:BadDescriptor', ...
+                'any other byte_order is refused, not read as little-endian');
         end
 
         % ---- 3. Files: the recording's own files -------------------------------------

@@ -11,7 +11,10 @@ function file = writePdfReport(report, file, opts)
 %   no figure is drawn again. The pages are joined in that order with the
 %   Apache PDFBox library MATLAB ships (PDFMergerUtility, on its Java class
 %   path); no Report Generator is needed. Figures that failed are listed on
-%   their dataset's summary page. A starred dataset (its starred field:
+%   their dataset's summary page. A title or summary page's text that does
+%   not fit its page goes on over as many pages as it needs (headed
+%   "(continued)"), and a line too long for the page is wrapped: nothing is
+%   cut off. A starred dataset (its starred field:
 %   DatasetFavorites) is named "<name> (starred)" on the title page and its
 %   summary page. A report started for HTML only keeps no pages: start it
 %   with Format "pdf" or "both".
@@ -75,7 +78,10 @@ perSheet = 1;
 if isfield(report.options, 'FiguresPerPage'); perSheet = max(1, round(report.options.FiguresPerPage)); end
 nPages = numel(report.datasets) + 1;   % the title page and a summary page per dataset; joining them is the last step
 say(0, sprintf("Writing the report: page 1/%d", nPages));
-parts = page(lines, report.title, 0);
+[fig, ax, perPage, nChars] = textPage();
+closer = onCleanup(@() close(fig));
+parts = writePages(ax, textPages(lines, report.title, perPage, nChars), report.title, 0);
+delete(closer);
 
 for d = 1:numel(report.datasets)
     say(d, sprintf("Writing the report: page %d/%d", d + 1, nPages));
@@ -104,7 +110,7 @@ for d = 1:numel(report.datasets)
                 'Figure %s of %s holds no PDF pages: start the report with Format "pdf" or "both".', e.plot, D.name);
         end
     end
-    at = numel(parts) + 1;   % this section's summary page; its figures' pages (or sheets) follow
+    at = numel(parts) + 1;   % this section's first summary page; its figures' pages (or sheets) follow the last
     figPages = strings(0, 1);
     counts = zeros(1, 0);   % the pages of each block: an observation's (by unit), a figure's
     rest = find(status == "done");
@@ -126,17 +132,29 @@ for d = 1:numel(report.datasets)
         counts(end+1) = numel(D.entries(k).pages); %#ok<AGROW>
     end
     sheets = reportSheets(counts, perSheet);
-    sheetOf = zeros(numel(figPages), 1);   % each figure page's page of the section, after its summary page
+    sheetOf = zeros(numel(figPages), 1);   % each figure page's page of the section, after its summary pages
     for j = 1:numel(sheets); sheetOf(sheets{j}) = j; end
-    if ~isempty(G); L(end+1) = "Pages by observation:"; end
-    last = 0;
-    for g = 1:numel(G)
-        span = last + (1:counts(g));
-        last = last + counts(g);
-        if isempty(span); continue; end
-        L(end+1) = sprintf("  %s: %s (%s)", G(g).label, pageRange(at + sheetOf(span(1)), at + sheetOf(span(end))), ...
-            strjoin(string({D.entries(G(g).entry).plot}), ", ")); %#ok<AGROW>
+    [fig, ax, perPage, nChars] = textPage();
+    closer = onCleanup(@() close(fig));
+    nSummary = 1;   % the summary's pages: the page numbers it lists count them
+    while true
+        body = L;
+        if ~isempty(G); body(end+1) = "Pages by observation:"; end %#ok<AGROW>
+        before = at + nSummary - 1;   % the report's pages before this section's figures
+        last = 0;
+        for g = 1:numel(G)
+            span = last + (1:counts(g));
+            last = last + counts(g);
+            if isempty(span); continue; end
+            body(end+1) = sprintf("  %s: %s (%s)", G(g).label, pageRange(before + sheetOf(span(1)), before + sheetOf(span(end))), ...
+                strjoin(string({D.entries(G(g).entry).plot}), ", ")); %#ok<AGROW>
+        end
+        txt = textPages(body, D.name + starWord(D), perPage, nChars);
+        if numel(txt) <= nSummary; break; end
+        nSummary = numel(txt);
     end
+    summaryFiles = writePages(ax, txt, D.name + starWord(D), d);
+    delete(closer);
     if perSheet > 1
         tiled = strings(numel(sheets), 1);
         for j = 1:numel(sheets)
@@ -144,7 +162,7 @@ for d = 1:numel(report.datasets)
         end
         figPages = tiled;
     end
-    parts = [parts; page(L, D.name + starWord(D), d); figPages]; %#ok<AGROW>
+    parts = [parts; summaryFiles; figPages]; %#ok<AGROW>
 end
 say(nPages, sprintf("Writing the report: joining %d page file(s)", numel(parts)));
 mergePages(parts, file);
@@ -156,19 +174,78 @@ mergePages(parts, file);
         end
     end
 
-    function f = page(txt, heading, k)
-        %page  One page of text, drawn and written as a one-page PDF.
+    function [fig, ax, perPage, nChars] = textPage()
+        %textPage  A figure of the export size to write text pages from, and the lines and characters its page holds.
         fig = newExportFigure(report.export);
-        c = onCleanup(@() close(fig));
         ax = axes(fig, 'Position', [0.06 0.05 0.9 0.9], 'Visible', 'off');
-        text(ax, 0, 1, heading, 'FontSize', 14, 'FontWeight', 'bold', 'VerticalAlignment', 'top', 'Interpreter', 'none');
-        body = txt;
-        if ~isempty(body) && body(1) == heading; body = body(2:end); end
-        text(ax, 0, 0.92, strjoin(body, newline), 'FontName', 'FixedWidth', 'FontSize', 7, ...
-            'VerticalAlignment', 'top', 'Interpreter', 'none');
         xlim(ax, [0 1]); ylim(ax, [0 1]);
-        f = exportFigure(fig, fullfile(tmp, "page" + k), Format="pdf");
+        % The size of a character and a line in axes units: as measured, and never
+        % under what 7 pt fixed-width text takes (0.6 em wide, 1.2 em a line).
+        probe = [bodyText(ax, strjoin(repmat("0g", 20, 1), newline)), bodyText(ax, string(repmat('0', 1, 100)))];
+        ax.Units = 'points';
+        sizePt = ax.Position(3:4);
+        ax.Units = 'normalized';
+        tall = probe(1).Extent;
+        wide = probe(2).Extent;
+        lineH = max(tall(4) / 20, 1.2 * 7 / sizePt(2));
+        charW = max(wide(3) / 100, 0.6 * 7 / sizePt(1));
+        delete(probe);
+        perPage = max(1, floor((0.92 + 0.04) / lineH));   % from the text's top to just above the page's bottom edge
+        nChars = max(20, floor(1.02 / charW));            % to just inside its right edge
     end
+
+    function files = writePages(ax, pages, heading, k)
+        %writePages  Each cell of PAGES, under HEADING, drawn and written as a one-page PDF.
+        files = strings(numel(pages), 1);
+        for p = 1:numel(pages)
+            top = heading;
+            name = "page" + k;
+            if p > 1
+                top = heading + " (continued)";
+                name = name + "_" + p;
+            end
+            h = [text(ax, 0, 1, top, 'FontSize', 14, 'FontWeight', 'bold', 'VerticalAlignment', 'top', ...
+                'Interpreter', 'none'), bodyText(ax, strjoin(pages{p}, newline))];
+            files(p) = exportFigure(ancestor(ax, 'figure'), fullfile(tmp, name), Format="pdf");
+            delete(h);
+        end
+    end
+end
+
+
+function h = bodyText(ax, str)
+%bodyText  A text page's body: STR in 7 pt fixed width, under the heading.
+h = text(ax, 0, 0.92, str, 'FontName', 'FixedWidth', 'FontSize', 7, 'VerticalAlignment', 'top', 'Interpreter', 'none');
+end
+
+
+function pages = textPages(txt, heading, perPage, nChars)
+%textPages  The lines TXT as pages of at most PERPAGE lines of at most NCHARS characters (a cell, a page each).
+%   A first line that repeats HEADING is left out; a longer line goes on,
+%   indented, on the next ones. One page at least.
+body = txt(:);
+if ~isempty(body) && body(1) == heading; body = body(2:end); end
+body = splitlines(strjoin(body, newline));   % (an error message can hold several lines)
+wrapped = strings(0, 1);
+for s = reshape(body, 1, [])
+    c = deblank(char(s));   % (a table's text is padded to its widest row: blanks past the edge are no text to wrap)
+    while numel(c) > nChars
+        cut = find(c(1:nChars + 1) == ' ', 1, 'last');   % at a space, unless that leaves half the line empty
+        if isempty(cut) || cut <= nChars / 2; cut = nChars + 1; end
+        wrapped(end+1, 1) = string(deblank(c(1:cut - 1))); %#ok<AGROW>
+        c = ['    ' strtrim(c(cut:end))];
+    end
+    wrapped(end+1, 1) = string(c); %#ok<AGROW>
+end
+pages = cell(1, 0);
+while numel(wrapped) > perPage
+    pages{end+1} = wrapped(1:perPage); %#ok<AGROW>
+    wrapped = wrapped(perPage + 1:end);
+    first = find(strtrim(wrapped) ~= "", 1);
+    if isempty(first); first = numel(wrapped) + 1; end   % only blank lines left: no page for them
+    wrapped = wrapped(first:end);
+end
+if ~isempty(wrapped) || isempty(pages); pages{end+1} = wrapped; end
 end
 
 

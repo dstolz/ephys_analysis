@@ -14,7 +14,8 @@ classdef TDTReader < EphysReader
     %
     %   The files are read directly (no TDT SDK); the parsing follows TDT's
     %   own readers (TDTbin2mat / SEV2mat, tdt.read_block), and the epocs come
-    %   out as they return them.
+    %   out as they return them (except an iCon input already high at the
+    %   block start, see private/tdtEpocs).
     %
     %   The block folder is the dataset. The default name pattern for
     %   Synapse's block names ("Subject-yymmdd-hhmmss") is DefaultNamePattern.
@@ -181,7 +182,13 @@ classdef TDTReader < EphysReader
                 'numAmplifierSamples', s.nSamples, 'recordTime', s.nSamples / s.fs, ...
                 'numAmplifierChannels', numel(s.chans), 'numBoardDigIn', numel(obj.DigInNames), ...
                 'headerBytes', NaN, 'datenum', dn, 'partialBlock', false, ...
-                'dataPresent', s.nSamples > 0, 'store', string(s.name), 'storage', string(s.storage));
+                'dataPresent', s.nSamples > 0, 'store', string(s.name), 'storage', string(s.storage), ...
+                'numGaps', size(s.gaps, 1));
+            g = struct('file', {}, 'row', {}, 'samples', {});
+            for k = 1:size(s.gaps, 1)
+                g(k) = struct('file', obj.Name, 'row', s.gaps(k, 1), 'samples', s.gaps(k, 2));
+            end
+            obj.Gaps = g;
         end
 
         function plan = streamPlan(obj, opts)
@@ -520,7 +527,9 @@ classdef TDTReader < EphysReader
             if nChunks > 1
                 expect = s.t0 + (0:nChunks-1).' * npts / s.fs;
                 dev = (ts(1:nChunks) - expect) * s.fs;
-                jump = find(abs(diff(dev)) > 0.5);
+                lost = diff(dev);                        % samples between chunks beyond the stored ones
+                jump = find(abs(lost) > 0.5);
+                s.gaps = [jump * npts + 1, round(lost(jump))];
                 if ~isempty(jump)
                     warning('TDTReader:Gaps', ...
                         ['%s: stream %s has %d gap(s) between its chunks (after rows %s); rows are the ' ...
@@ -755,7 +764,8 @@ classdef TDTReader < EphysReader
         function s = streamProto()
             s = struct('name', '', 'code', NaN, 'fs', NaN, 'fmt', '', 'itemSize', NaN, 'storage', "", ...
                 'chans', [], 'nSamples', 0, 'npts', NaN, 't0', 0, 'ts', zeros(0, 1), 'cols', [], ...
-                'allChans', [], 'allCounts', [], 'files', {{}}, 'counts', [], 'integer', false);
+                'allChans', [], 'allCounts', [], 'files', {{}}, 'counts', [], 'integer', false, ...
+                'gaps', zeros(0, 2));    % [first row after the jump, samples missing] per jump between chunks
         end
 
         function t = fromPosix(sec)

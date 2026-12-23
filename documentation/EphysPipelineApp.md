@@ -104,7 +104,10 @@ project on a computer is the slow one.
 
 **New config**, **Open config...**, **Open recent**, **Create synthetic test
 project...** and closing the window ask first when the config has unsaved
-changes (**Save** / **Discard** / **Cancel**). Closing also asks before it
+changes (**Save** / **Discard** / **Cancel**). While a field holds text that
+cannot be read (**Max workers**, a Kilosort4 or Spikes number), none of these
+goes on: an alert names the field, so that no change is lost unseen; correct
+it, then try again. Closing also asks before it
 leaves a copy running (**Close anyway** / **Stay open**): the copy finishes on
 its own, but nothing is left to verify it or write its `session_manifest.json`;
 **Copy selected** again later completes and checks it. It asks the same when
@@ -208,7 +211,7 @@ Synthetic | Clean up.
 | Color | State | When |
 | --- | --- | --- |
 | gray | disabled | Artifacts, Sorting, Signals, Spikes, Export, Analysis: the step is switched off. The Artifacts tab still turns amber or red for the common reference's (`Reference` section's) and ICA denoising's (`ICA` section's) problems, since every step reads them |
-| green | ready | the step is enabled and its settings raise no issue. Project: datasets are scanned. Trials: every selected pairing is approved. Probe: every selected dataset has a probe, its own or the default |
+| green | ready | the step is enabled and its settings raise no issue. Project: datasets are scanned. Trials: every selected pairing is approved. Probe: every selected dataset has a probe: its own, a probe rule's or the default |
 | amber | needs attention | config warnings for the tab. Project: no datasets scanned. Trials: some selected pairings are not approved. Probe: selected datasets without a probe, or whose probe file is not there |
 | red | error | config errors for the tab; a run refuses to start |
 | blue | busy | Run while the pipeline runs; Copy while a copy runs in the background |
@@ -373,6 +376,12 @@ one does not parse, the working config keeps its last good values, the status
 bar says why (`EphysPipelineApp:SortingNumber`), and **Run**, **Save**,
 **Save as**, **Export copy**, **Validate** and **Generate script** refuse.
 
+Write a typed number with a decimal point and no thousands separator: `4.5`,
+`1200`. In the Spikes tab's number fields, the Kilosort4 fields that take one
+number and the good-unit criteria, text with a comma is refused, never read as
+another number. **Preview** and **Neighbors...** on the Spikes tab then say why
+and do nothing else.
+
 While a run is under way, config edits are not pushed onto the datasets it is
 processing (they are when it ends), **Scan** and **Refresh metadata** are
 off, and the edits that change the datasets are refused: probe, exclusions,
@@ -421,10 +430,10 @@ that recording again by its folder.
 
 | Action | Target |
 | --- | --- |
-| Trials: every control but Prefetch ticked; Probe: Exclude channels, the channel-count check; Artifacts: Detect / Preview, Manual periods...; Sorting: Use folder / Use auto / Open in phy, Optimize for probe (the default probe when the dataset has none); Spikes: Preview; Analysis: Open report / Open figures folder (the active dataset's first); Visualize (its **phy** button too); Review; Project: Associate file / Clear, the Tools panel set to **Active dataset** | the **active dataset** |
-| Run pipeline, Dry run, Run this step, Plan, Signals / Export / Analysis target tables; Project: Find sessions for selected, the Tools panel set to **Ticked datasets**; Clean up: Preview and the files it lists | the rows **ticked** in the Project table (`Project.Selection = "list"`), or **all** datasets when none are ticked (`"all"`) |
+| Trials: every control but Prefetch ticked; Probe: Exclude channels, the channel-count check; Artifacts: Detect / Preview, Manual periods...; Sorting: Use folder / Use auto / Open in phy, Optimize for probe (a probe rule's probe, else the default probe, when the dataset has none); Spikes: Preview; Analysis: Open report / Open figures folder (the active dataset's first); Visualize (its **phy** button too); Review; Project: Associate file / Clear, the Tools panel set to **Active dataset** | the **active dataset** |
+| Run pipeline, Dry run, Run this step, Plan, Signals / Export / Analysis target tables; Project: Match behavior for ticked, the Tools panel set to **Ticked datasets**; Clean up: Preview and the files it lists | the rows **ticked** in the Project table (`Project.Selection = "list"`), or **all** datasets when none are ticked (`"all"`) |
 | Trials: Prefetch ticked; Probe and Artifacts: Apply to ticked datasets | the rows **ticked** in the Project table; with none ticked it asks you to tick some |
-| Probe: Assign to selected datasets | the rows **ticked** in the Project table, or the **active dataset** when none are ticked |
+| Probe: Assign to ticked datasets | the rows **ticked** in the Project table, or the **active dataset** when none are ticked |
 | Project: Tags... (and Dataset → Tags...) | the rows **selected** (highlighted) in the Project table, ticked or not, or the **active dataset** when none is selected |
 | Project: a click on a Tags cell | that row's dataset (it becomes the active one) |
 | Probe: Assign to all datasets | every dataset |
@@ -617,12 +626,12 @@ only with `IncludeUnpaired=true`, never copies an ambiguous row, and with
 | Min duration (min) | default 2. A recording shorter than this is never paired; see below. 0 pairs every recording |
 | Find sessions | pair by name, using the **Duration** of each recording (from its headers: Intan `.rhd` headers and `.dat` sizes, the Open Ephys sample counts of every recording in the session) for the minimum; then read the **Trials** (elements of the ePsych file's `Data`) of the listed sessions. A header that cannot be read is logged and leaves the cell blank. **Format** says which reader reads the folder (Intan, Open Ephys, Binary; blank when none does). **Cancel** in its progress window stops the search at the next subject, folder or header, and leaves the table as it was |
 | Verify | checked once a session has been copied. `size`: every copy has its source's size and modified time (to 2 s): robocopy gives a file its full size as soon as it starts it and the source's time only once it has finished it, so the size alone would pass a file stopped part way; `hash`: also a SHA-256 checksum of the source and the copy (reads every file twice more, in the engine), not read again for a session whose manifest already records matching checksums |
-| If it exists | a destination folder that exists, is not empty and does not match the source (by size and time): `resume` (default) completes it, copying only the files that are missing or differ; `skip` leaves it alone; `error` reports it as `failed`. One that already matches is reported `already_present`. A file that is not in the source is never touched. A row whose session folder already holds another behavior file (the other pairing's: stitched against not stitched) fails whatever this says: remove that file by hand to copy the row |
+| If it exists | a destination folder that exists, is not empty and does not match the source (by size and time): `resume` (default) completes it, copying only the files that are missing or differ, also over a file here that is newer than its source (so keep a changed file elsewhere first; the Preview says so); `skip` leaves it alone; `error` reports it as `failed`. One that already matches is reported `already_present`. A file that is not in the source is never touched. A row whose session folder already holds another behavior file (the other pairing's: stitched against not stitched) fails whatever this says: remove that file by hand to copy the row. So does a row whose session folder would be its own recording folder, or lie inside it: choose another **Destination** |
 | Stitch selected rows | merges the selected rows (click, then Ctrl- or Shift-click) into one `stitched` session: they must hold exactly one recording folder and at least two ePsych files. See [Stitching](#stitching-epsych-files) |
 | Unstitch | puts the selected stitched rows back as Find sessions paired them |
 | Preview (dry run) | reports what a copy would do, including a free-space check, how much of a partial copy is already there and how much is left to copy; writes nothing |
 | Copy selected | copies the ticked rows **in the background**: the app stays usable, a progress panel opens above the table and the table's **Result** column tracks each row (see [Watching a copy](#watching-a-copy)). The button becomes **Cancel copy**, which stops at once: robocopy is ended, or the SHA-256 being taken stops part way, and the row becomes `canceled`. The file being copied or checksummed is left part way; what has been copied is kept, and **Copy selected** (`resume`) completes it later. With steps ticked on the [Precompute for curation](#precompute-for-curation) panel, the copied sessions are then precomputed in the background |
-| After copying, open the copied sessions as the project | after a batch in which no session failed, sets the Project root to the folder holding the copied (and already present) sessions, scans it and makes the first copied session the active dataset (for an Open Ephys session split into one dataset per recording, its first part folder) |
+| After copying, open the copied sessions as the project | after a batch in which no session failed, sets the Project root to the folder holding the copied (and already present) sessions, scans it and makes the first copied session the active dataset (for an Open Ephys session split into one dataset per recording, its first part folder). When the copy ends while a pipeline run is under way, the project stays as it is, and the status bar and the tab's log say which folder to set as the Project root and scan once the run has finished |
 
 The table lists one row per recording, and one per ePsych file that has no
 recording, one subject after another, each by time. The line above it counts
@@ -720,7 +729,9 @@ timestamp. With `If it exists = resume` a destination that holds part of a
 session is therefore completed rather than refused: the missing files are
 copied, the short or mismatched ones finished, and the rest left untouched. A
 file robocopy was stopped in has its full size but not the source's time, so
-it is copied again. This
+it is copied again. So is a file whose SHA-256 differed from its source's
+(`hash`): `session_manifest.json` records it, and the next copy replaces it
+whatever **Verify** says. This
 is what makes a canceled copy, a full disk or a dropped network share
 recoverable — press **Copy selected** again. `skip` and `error` keep the old
 behavior and never write into such a folder.
@@ -947,7 +958,7 @@ there ([Open Ephys sessions](#open-ephys-sessions)). Because
 `session_manifest.json` records where each file came from and its size, the
 [Clean up](#clean-up) tab can later remove the local raw recording of a
 preprocessed session while the source still holds every file with the same
-size, and the clean-up record says where to copy it back from. Copying it
+size and modified time, and the clean-up record says where to copy it back from. Copying it
 again with **If it exists** = `resume` copies only the missing files.
 
 The tab's settings (the subjects, roots, pairing and copy options and the
@@ -967,7 +978,7 @@ with its Epsych2 session.
 | --- | --- |
 | Config name, Description | `cfg.Name`, `cfg.Description`. The name is in the title bar and in the name of the script a run saves |
 | Project root + Browse... + Recursive + **Scan** | `Project.Root`, `Project.Recursive` (on by default: every subfolder of the root is searched; off: only the root and the folders directly in it, for a flat project or to keep deeper folders out). **Scan** finds the recordings and reads them ([What Scan does](#what-scan-does)). Off while a run is under way |
-| Refresh metadata | re-parse all headers: every recording file is opened again, also those a scan leaves closed as unchanged ([What Scan does](#what-scan-does)). For a file that was written again in place (off while a run is under way) |
+| Refresh metadata | re-parse all headers: every recording file is opened again, also those a scan leaves closed as unchanged ([What Scan does](#what-scan-does)). For a file that was written again in place (off while a run is under way). Datasets that cannot be read keep what was read before and are named in an alert; **Cancel** on the progress dialog stops before the next dataset |
 | Save the pipeline script on each run | `Project.SaveScript` (default on): each run, not a dry run, saves the config's standalone script as `<project root>\pipeline_<config name>.m`, replacing the one the previous run saved; a file of that name that no run saved is left as it is ([details](EphysPipeline.md#run)) |
 | Output root + Browse... | `Project.OutputRoot`: each dataset writes to `<root>/<Name>`, its **output folder**; blank = next to the recording, in the recording folder |
 | Tag new datasets + Choose... | (under **Scan**) `Project.AutoTag` and `Project.NewDatasetTags`: each dataset a scan finds for the first time gets these tags ([Tags for new datasets](#tags-for-new-datasets)) |
@@ -986,7 +997,8 @@ with its Epsych2 session.
 Until a project is scanned, the Project tab shows a card in place of the
 table, "No project is loaded yet.", with **Choose project root...** (browse,
 then scan), **Scan** (the project root already set above) and **Try with made-up data** (File → Create synthetic test
-project). A scan with no project root, or with a folder that is not there,
+project). After a scan that finds nothing, the card reads "No recordings
+found under *folder*" and says what to try. A scan with no project root, or with a folder that is not there,
 says so by the one "No project is loaded" message. While the app starts, the
 startup window has a **Skip scan** button for a slow network share: pressed,
 the scan stops at the next dataset and the project stays unscanned (press
@@ -1038,10 +1050,18 @@ the scan stops at the next dataset and the project stays unscanned (press
    dataset that had no manifest is new: with **Tag new datasets** on it first
    takes those tags ([Tags for new datasets](#tags-for-new-datasets)).
 
-A progress dialog with **Cancel** follows the scan. A dataset whose headers
+A progress dialog with **Cancel** follows the scan. **Cancel** stops at the
+next dataset and leaves the project as it was listed before the scan; press
+**Scan** again to read the folders. A dataset whose headers
 cannot be read stays in the table with `NaN` metadata, and an alert lists the
 datasets whose headers or manifest could not be read (a manifest that cannot
 be read is left as it is).
+
+When the config ticks datasets that the scan does not find (their folders were
+renamed or moved, or the project root is another one), an alert names them and
+they are no longer ticked, so the Run tab counts what the table shows. With
+none left ticked, a run takes all datasets. The config file keeps its list
+until you save it.
 
 ### Open Ephys sessions
 
@@ -1061,7 +1081,10 @@ Ephys dataset is active:
   recording's own start time); or refused, reported per dataset (**single
   recording only**). `Acquisition.OpenEphys.Recordings`.
 - **Record node**: the Record Node id to read (`101`); blank = the only one,
-  or the lowest id when there are several. `Acquisition.OpenEphys.RecordNode`.
+  or the lowest id when there are several. With **one dataset per recording**,
+  choosing another node after a scan lists new datasets ending in
+  `_node<id>`; those of the first node keep their folders and outputs.
+  `Acquisition.OpenEphys.RecordNode`.
 - **Stream**: the continuous stream to read, by name (`Rhythm Data`); blank =
   the stream with the most headstage channels. `Acquisition.OpenEphys.Stream`.
 - **Event stream**: the stream whose TTL events to use when they are recorded
@@ -1119,7 +1142,8 @@ stores, since folder names need not be unique), Acq date, Ch, Fs (Hz),
 Dur (min), Format (`traditional`, `one-file-per-signal`,
 `one-file-per-channel`, `openephys-binary`, `openephys-legacy`,
 `openephys-nwb`, `tdt` or `binary`), Probe
-(`default: <file>` when the dataset has none of its own and the config's
+(`rule: <file>` when the dataset has none of its own and a
+[probe rule](#probe) gives it one, `default: <file>` when the config's
 default probe applies), Exclude,
 **Sorting** (the good units of the sort: `auto: 12 good units` while the
 sorter's labels stand, `phy: 9 good units` once phy saved a label, merge or
@@ -1231,7 +1255,15 @@ dataset and a column per variable:
   **Name** follows it (`probeDepth`, the name data structures use) until you
   type one of your own (clear it to get the suggestion back). **Units** and
   **Description** are optional; **Type** is *Automatic* (a number when every
-  value reads as one), *Number* or *Text*.
+  value reads as one), *Number* or *Text*. A value with a comma (`1,5`) is
+  never a number: *Automatic* keeps it as text, *Number* refuses it.
+- When the datasets hold a variable in different units, the heading lists
+  them (*Probe Depth (µm, mm)*) and a note under the definition says which
+  dataset is saved in which. A value left alone keeps its own units, whatever
+  **Units** says; one typed or filled takes **Units**. Nothing is converted.
+- When the datasets' labels or descriptions of a variable differ, the fields
+  show the first dataset's and the note says so. Each dataset keeps its own
+  until you edit that field; then **OK** gives every dataset what you typed.
 - Type each dataset's value in its cell; an empty cell means the dataset
   does not have the variable. **Same value for all** + **Fill column** fills
   every row, **Clear column** empties it, **Remove variable** takes the
@@ -1307,8 +1339,8 @@ Nothing is plotted here.
 | search folders + **Add folder...** | `Behavior.SearchDirs`: folders searched recursively for Epsych2 `.mat` files, separated by `;` |
 | Match | `Behavior.Match`: `prefix, then time` (default), `prefix only` or `time only` (below) |
 | offset (min) | `Behavior.MaxStartOffsetMin` (default 30): the largest start-time difference the time rule accepts |
-| **Find sessions for selected** | runs the behavior step now on the ticked datasets (all when none are ticked) |
-| Associate file... / Clear | picks a session `.mat` for the active dataset by hand, or removes its association |
+| **Match behavior for ticked** | runs the behavior step now on the ticked datasets (all when none are ticked) |
+| Associate file... / Clear | picks a session `.mat` for the active dataset by hand, or removes its association. A `<Name>_behavior.mat` written for the session before stays on disk (the status bar says so); the NWB export does not use it until the behavior step is run again. The [Trials](#trials) tab is emptied, since the pairing it shows was made for the session before (cuts not yet approved go too): press **Load** there to pair the new session |
 | Write behavior .mat | `Behavior.WriteFile` (default on): the step saves each associated session once as `<Name>_behavior.mat` in the dataset's output folder |
 | Re-match existing | `Behavior.Overwrite`: the step also matches the datasets that already have a session |
 
@@ -1316,6 +1348,7 @@ The match rules ([`matchEpsychSession`](EphysPipeline.md#epsych2-sessions)):
 **prefix**: the recording folder name, or one of its file names, starts with
 the session file's name, which is how Epsych2 names Intan RHX recordings when
 it controls the recorder; the longest name wins, and a tie is ambiguous.
+A short name such as `M1.mat` does not match a recording of `M12`.
 **time**: the session whose start is nearest the recording's, within the
 offset, among the sessions of the recording's subject (a session whose
 subject is not in the recording's name or file names is skipped: two animals
@@ -1344,7 +1377,7 @@ and writes only the sessions already associated (by hand, or the one session
 file in the recording folder that a scan associates), and reports a dataset
 without one as `no session`. The search folders, match rule, offset and
 **Re-match existing** are grayed out, and the step button reads **Write
-behavior for selected**.
+behavior for ticked**.
 
 ## Trials
 
@@ -1373,10 +1406,10 @@ behavior .mat**.
 
 | Control | What it does |
 | --- | --- |
-| Dataset + **Load** | the active dataset. Load reads its digital lines (`digitalEvents`: cached on disk after the first read, kept in memory while it stays active) and pairs the trials in order, reusing the cuts recorded in the manifest when they still match. Choosing another dataset clears the pairing shown, including cuts not yet approved |
+| Dataset + **Load** | the active dataset. Load reads its digital lines (`digitalEvents`: cached on disk after the first read, kept in memory while it stays active) and pairs the trials in order, reusing the cuts recorded in the manifest when they still match. Choosing another dataset, or another Epsych2 session for this one (by hand on the Project tab, or by a run with **Re-match existing**), clears the pairing shown, including cuts not yet approved |
 | **Prefetch ticked** | reads and caches the digital lines of every ticked dataset that has a trial source ([Prefetching many datasets](#prefetching-many-datasets)) |
 | **Reset cuts** | shows the pairing without cuts: every trial with every interval in order. It writes nothing: the recorded cuts stay in the manifest until **Approve pairing** or **Mark unreviewed** |
-| **Approve pairing** / **Mark unreviewed** | `setTrialPairing(P, "approved" / "unreviewed")`: saves the shown cuts in the manifest, and rewrites an existing `<Name>_behavior.mat` with them (the status bar says so). Without that file, run the behavior step or press **Write behavior .mat** |
+| **Approve pairing** / **Mark unreviewed** | `setTrialPairing(P, "approved" / "unreviewed")`: saves the shown cuts in the manifest, and rewrites an existing `<Name>_behavior.mat` with them (the status bar says so). Without that file, run the behavior step or press **Write behavior .mat**. When the manifest cannot be written, an alert says why and the pairing stays *not recorded* here: fix the manifest, then press it again |
 | **Approve, next** | approves like **Approve pairing**, then makes active the next dataset in the Dataset box (the ticked datasets, or all when none is ticked) that has a trial source and no approved pairing (the next one marked ○, as the box's **Next ○** finds it), and loads it. The search starts after the approved dataset and wraps around; when none is left, the approved dataset stays shown and the status bar says so |
 | **Write behavior .mat** | `behaviorToMat(Pairing=P)` now, without running the step |
 | **Trial source to workspace** | loads the trial source into the base workspace: the associated Epsych2 session file as saved (`Data`, `Info`) as `epsych_<Name>`, or a TDT block's epoc stores (`TDTReader.readEpocs`, one element per store) as `epocs_<Name>`; an alert and the status bar give the variable's name. A variable of that name is replaced |
@@ -1468,7 +1501,8 @@ approve; approving by hand replaces the automatic mark.
 Equal counts do not prove the pairing right: a missing trial at one end and a
 spurious pulse at the other also give equal counts. The timestamp check
 catches that when the session has computer timestamps, and then the pairing
-is left for you; leave the box off to look at every dataset.
+is left for you. When it has none, the summary says *timing not checked*, and
+only the counts vouch for the pairing. Leave the box off to look at every dataset.
 
 ### Derived events
 
@@ -1603,8 +1637,14 @@ A probe map is a Kilosort4 probe `.json`
 - **Probe info** shows the file, `n_chan`, `chanMap` length, shank count,
   whether the probe has a Kilosort4 parameter file
   ([Optimize for probe](#optimize-for-probe)), and a channel-count check
-  (`OK` / `MISMATCH`) against the active dataset. When Kilosort4 could not
-  read the probe (`probeMapProblems`: no `kcoords`, an extra list, ...), the
+  (`OK` / `MISMATCH`) against the active dataset. It is the run's check:
+  `MISMATCH` only when the probe has more sites than the recording has
+  channels. Fewer sites than channels is `OK`, and so is a recording with
+  channels switched off during recording: its sites are matched by channel
+  number, and the line says how many were not recorded. The number *sorted*
+  counts the recording's sites less the excluded channels. When Kilosort4 could not
+  read the probe (`probeMapProblems`: no `kcoords`, an extra list, a `chanMap`
+  counted from 1 instead of 0, ...), the
   check line says why in red instead; `runKilosort` refuses the probe with the
   same reasons.
 - The **preview plot** draws the probe as the ICA and Local reference windows
@@ -1637,11 +1677,14 @@ A probe map is a Kilosort4 probe `.json`
 
 ### Assigning probes
 
-- **Assign to selected datasets** (the ticked rows, else the active dataset)
+- **Assign to ticked datasets** (the ticked rows, else the active dataset)
   / **Assign to all datasets** set `ProbeFile` (and, for all, the Exclude
-  field) and write the manifests at once, so the assignments survive a rescan
+  field) and write the manifests at once (**Assign to all datasets** first
+  asks, **Replace** or **Cancel**, when a dataset would lose another probe of
+  its own or its excluded channels would change), so the assignments survive a rescan
   and apply to scripts that run the same recordings. A channel-count mismatch
-  is reported but never blocks.
+  (a probe with more sites than the recording has channels, checked as a run
+  checks it: fewer sites than channels is none) is reported but never blocks.
 - **Default probe** (`Probe.DefaultProbeFile`) + **Use selected probe**: the
   probe used for every dataset that has none of its own (the probe check,
   sorting, the derived signals' bad-channel geometry, the Artifacts viewer's
@@ -1680,7 +1723,15 @@ channel count are dropped, and the status bar says so. **Apply to ticked
 datasets** gives every dataset ticked in the Project table the field's list,
 in place of its own, and writes their manifests; with none ticked it asks you
 to tick some. A click on it commits the field first, so the active dataset
-takes the list too. How exclusions reach each step:
+takes the list too. The channels are matched by hardware channel number, not
+by row: when recordings had different channels disabled at acquisition, each
+one excludes the same electrodes at its own rows. A channel that a recording
+did not record is not excluded there, and the status bar names it. **Assign
+to all datasets** matches the list the same way. A recording whose hardware
+numbers are not known, or repeat (an Intan recording from two or more ports),
+is matched by row: when it has a channel disabled at acquisition, check its
+list by hand. How exclusions reach each
+step:
 
 | Step | Excluded channels |
 | --- | --- |
@@ -1762,8 +1813,8 @@ channels whose noise floor lies outside the *Good noise* band on the
 | Control | Maps to |
 | --- | --- |
 | **Find bad channels automatically** | `Artifacts.ExcludeBadChannels` (off): a run or preview marks as bad, on a dataset whose list was never set, the channels outside the *Good noise* band, whatever the reference. Ticked or not, the channels on a dataset's Bad list are left out of every step |
-| Bad, **Suggest** | the active dataset's `BadChannels` (written to its manifest). **Suggest** measures each channel's noise floor on a sample of the recording as it is and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). Channels excluded on the Probe tab are not counted |
-| **Apply to ticked datasets** | gives every dataset ticked in the Project table the Bad field's list, in place of its own, set by hand, and writes their manifests; with none ticked it asks you to tick some. A click on it commits the field first, so the active dataset takes the list too |
+| Bad, **Suggest** | the active dataset's `BadChannels` (written to its manifest). **Suggest** measures each channel's noise floor on a sample of the recording as it is and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). Channels excluded on the Probe tab are not counted. When the list was set by hand and the suggestion differs, a question shows both lists first: **Use the suggestion** or **Keep my list** |
+| **Apply to ticked datasets** | gives every dataset ticked in the Project table the Bad field's list, in place of its own, set by hand, and writes their manifests; with none ticked it asks you to tick some. A click on it commits the field first, so the active dataset takes the list too. The channels are matched by hardware channel number, not by row: when recordings had different channels disabled at acquisition, each one marks the same electrodes at its own rows. A channel that a recording did not record is not marked there, and the status bar names it |
 | right-click a lane of the viewer's plot | **Mark ch *N* as bad** / **Unmark ch *N* as bad** adds the lane's channel to the Bad list or takes it off (set by hand, as typing it) |
 
 The viewer draws the bad channels' lanes light gray, with *(bad)* after their
@@ -1871,7 +1922,7 @@ referenced signal. The Signals tab picks which derived signals take it.
 | **Local reference...** | opens the [Local reference window](#local-reference) on the active dataset's probe |
 | Reference: *None (as recorded)* / *CAR: common average* / *CMR: common median* | `Reference.Mode` (`"none"` / `"car"` / `"cmr"`), a setting for the whole pipeline: subtract, sample by sample, the mean or median of the good channels from every channel, once, as each step reads the recording - artifact detection, the noise level of the fill, the sorting `.bin` (Kilosort4's own `do_CAR`, or a SpikeInterface sorter's own common reference, is then turned off, so it is not referenced twice), spike detection, the derived signals ticked on the Signals tab (MUA and SPIKE by default, not the LFP), and the Visualize tab's *As the pipeline*. The preview and the viewer show the referenced signal. A config saved with the adaptive weighted CAR (`"wcar"`, since removed) keeps the reference shown and says so when it is opened. See [Common reference](EphysDataset.md#common-reference-car--cmr) |
 | Good noise (x median): *low* to *high* | `Reference.BadLow`, `BadHigh` (0.3 and 2, Ludwig et al. 2009): a channel whose noise floor lies outside this band, relative to the median across channels, is suggested to stay out of the reference, and is marked bad while *Find bad channels automatically* is ticked |
-| Left out, **Suggest** | the active dataset's `ReferenceExclude` (written to its manifest): channels kept out of the average, though still referenced. **Suggest** measures each channel's noise floor on a sample of the recording and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). A dataset whose list was never set gets the suggestion on its first referenced run or preview. Channels excluded on the Probe tab, and the bad channels, stay out of the reference too |
+| Left out, **Suggest** | the active dataset's `ReferenceExclude` (written to its manifest): channels kept out of the average, though still referenced. **Suggest** measures each channel's noise floor on a sample of the recording and fills the field (each channel's ratio goes to the log); typing a list marks it set by hand. A list that does not parse changes nothing (an alert says why). A dataset whose list was never set gets the suggestion on its first referenced run or preview. Channels excluded on the Probe tab, and the bad channels, stay out of the reference too. As for the bad channels, **Suggest** asks before it replaces a different list set by hand |
 
 The **Detection** tab is the config's `Artifacts` section, after its bad
 channels; the rows after *Order channels by probe layout* are the controls
@@ -1881,11 +1932,11 @@ outside the tabs.
 | --- | --- |
 | **Enable automatic detection** | `Artifacts.Enabled`: run automatic detection (manual periods always apply) |
 | Method, Threshold, RMS window, Stitch gap, Pad, Min channels | `Artifacts.Method`, `Threshold`, `RmsWindowMs`, `MergeGapMs`, `PadMs`, `MinChannels` |
-| High-pass before detecting, High-pass (Hz) | `Artifacts.Filter`, and `FilterCutoff`: a high-pass filter's cut-off, or a band-pass filter's lower edge. `FilterType`, `FilterOrder` and a band's upper edge have no control and keep the config's values; with a low-pass filter (a config written by hand or by a script) the field is off. They apply to runs as well as the preview |
+| High-pass before detecting, High-pass (Hz) | `Artifacts.Filter`, and `FilterCutoff`: a high-pass filter's cut-off, or a band-pass filter's lower edge. `FilterType`, `FilterOrder` and a band's upper edge have no control and keep the config's values; with a low-pass filter (a config written by hand or by a script) the field is off. They apply to runs as well as the preview. 0 Hz is not a cut-off: typing it puts the cut-off in force back and the status bar says so (untick the box for no filter) |
 | Erase with: *Gaussian noise (recording level)* / *Zeros* | `Artifacts.Fill` (`"noise"` / `"zero"`): what replaces the artifact samples, manual periods included. Noise by default - Kilosort4 reads a block of zeros across every channel as a signal discontinuity. Each period becomes a straight line between the signal's levels on either side plus that noise; its level is measured on up to 16 chunks spread over the recording, above `Artifacts.NoiseBandHz` (300 Hz), and `Artifacts.NoiseSeed` makes a rerun repeat; neither has a control here |
 | Erase in sorting (in the .bin the selected sorter sorts) / Apply in spike detection (reject or erase: Spikes tab) / Erase in the signals (LFP / MUA / SPIKE / CSD, before filtering) | `Artifacts.ApplyToSorting`, `ApplyToSpikes`, `ApplyToSignals`: whether the detected artifacts reach those steps (manual periods always do). The signals take any periods only while the Signals tab's *Erase the artifact periods first* is ticked, and spike detection only while the Spikes tab's *Artifact periods* does not ignore them |
 | Cache intervals | `Artifacts.CacheIntervals` (`<Name>_artifacts.json`) |
-| Order channels by probe layout | display only, not saved: the viewer's lanes and the per-channel table in probe order (below). Needs a probe (the dataset's, else the config's default probe), and is ticked by default when there is one |
+| Order channels by probe layout | display only, not saved: the viewer's lanes and the per-channel table in probe order (below). Needs a probe (the dataset's, else a probe rule's or the config's default probe), and is ticked by default when there is one |
 | Dataset (above the tabs) | the active dataset, the same choice as the Dataset menu and the other tabs' Dataset boxes |
 | **Detect / Preview** | `analyzeArtifacts` over the active dataset (streamed, read-only; on the process pool when the Run tab's **Parallel** box is ticked): summary + per-channel table, and the detected artifacts in the viewer. With ICA on and placed before **Detection** in the **Denoise order** (the default), the model is worked out first, and with its components not chosen (*By hand*) an alert says so and nothing is previewed; if the fit replaces the model an open **ICA components...** window shows (an ICA setting changed), the window is closed, its unsaved ticks dropped, and the status bar says so. With **Detection** before **ICA**, the detection reads without ICA: nothing of ICA is fitted or asked, so the periods can be found before the components are chosen, and **ICA components...** then fits the model without them, taking the periods found here (it does not detect again while the detection settings and the dataset's channels are unchanged; nor does **Fit ticked**, the Spikes tab's **Preview** or the plot's ICA). Showing a detection the precompute kept counts the same |
 | Detected artifacts: **<** / number / **>**, Go to (s), Context (ms), Channels, **Shanks** (with **All**), Color by shank, **Filter** with High-pass (Hz) and Low-pass (Hz), Scale; then the plot's buttons in a row of their own: **Measure**, **Shade artifacts**, **Reset view**, **?**, **Hide controls** | the artifact viewer (display only, below). **Hide controls** (or H over the plot) folds every row above the plot away, so that the plot takes their height; **Show controls**, then at the right of the note above the plot, brings them back. Not saved |
@@ -1974,7 +2025,9 @@ off to show the signal under it; the dashed bounds stay. What counts as removed 
 manual periods always, and detected artifacts only when **Enable automatic
 detection** is ticked together with *Erase in sorting*, *Apply in spike detection* or *Erase in the
 signals*. The line above the plot says which of them apply, and it warns when a detection setting has changed
-since the preview. The plot has no legend and no text under it, so it takes
+since the preview, or when what the detection read has: the dataset's bad or
+excluded channels, its reference channels or its ICA components. Press
+**Detect / Preview** again then. The plot has no legend and no text under it, so it takes
 the full height: **?** (at the right end of the row of buttons above the plot) says what each color means and
 lists the mouse and keys (below), and the **Shanks** buttons name the shanks'
 colors (*Probe layout*, below). **Scale** fits the lanes to the whole window, or to the
@@ -2182,8 +2235,8 @@ treat every channel alike, so the order only changes the display. When the
 active dataset changes to one on the same probe file, the checkbox keeps its
 value and the **Shanks** buttons their selection (with the same shanks). A
 different probe (another dataset's, one assigned to the dataset, or, for a
-dataset without one, a change of the default probe: an edit, or an opened
-config) resets the checkbox to its default, and its **Shanks** buttons show
+dataset without one, a change of the default probe or the probe rules: an
+edit, or an opened config) resets the checkbox to its default, and its **Shanks** buttons show
 every shank but those last hidden on that probe. The shanks hidden are
 remembered for each probe, by the probe file's name, across sessions (the
 `HiddenShanks` [preference](#preferences)), apart from the Visualize tab's.
@@ -2204,7 +2257,7 @@ here, through the recording there.
 | Shift+← / Shift+→ | zoom time out / in |
 | ↑ / ↓, + / − | scale the voltage up / down |
 | PgDn or N, PgUp or P | next / previous artifact (with Shift, ten on); on a stretch, the next / previous stretch |
-| End, Home | last / first artifact; on a stretch, the recording's end / start |
+| End, Home | last / first artifact; on a stretch, the recording's end / start, as wide |
 | A | auto scale: the voltage at the Scale fit again, the time zoom kept (from *Manual*, *Fit the artifact*) |
 | S, **Shade artifacts** | shading on / off |
 | I | **ICA** flips between *Original (no ICA)* and the ICA view shown before it |
@@ -2411,6 +2464,14 @@ A reference on its own shank is all zeros after the subtraction, so every step
 leaves it out: the common reference, artifact detection, the sorter's chanMap,
 spike detection and the derived signals (`EphysDataset.localReferenceZeroed`,
 counted as a bad channel). The other channels of the shank are kept.
+The ICA fit leaves it out too, so with **ICA** before **Reference** in the
+**Denoise order** (the default), ICA does not clean it, and what ICA removes from
+the shank's other channels comes back, inverted, when the reference is
+subtracted. When you use both, pick an order with **Reference** before **ICA**,
+then press **Fit again** in the ICA components window and pick the components
+again. For a dataset set up the other way, the plan (**Show plan**) says so in
+the **Note** of the rows that take both, and MATLAB's Command Window shows a
+warning during a run. Neither stops the run.
 A map saved earlier that does not follow the shanks (from a script, say) is
 shown as it is (*mixed* in the table) and kept until a shank is set again.
 
@@ -2622,7 +2683,7 @@ recording before and after.
 | --- | --- |
 | **Suggest** | ticks the components the suggestion rules pick (the **Suggested** column), in place of the ticks there are. Off while there are no rules to apply |
 | **Clear** | unticks every component: remove nothing |
-| **Fit again** | fits the model again, from the same evenly spaced stretches of the recording. With the same settings, channels and recording files it gives the same model, and the ticks are kept (*Fitted again: the same settings, channels and recording give the same model, so the ticks are kept.*). If the ICA settings, the channels fitted or the recording changed, it gives a new model, which replaces this one at once, **even if you then press Cancel**; the ticks are cleared, since component numbers do not carry over to a new model, and a choice saved on the old model no longer applies. While it works, a progress dialog says *Fitting the components again on the recording's evenly spaced fit stretches...*, then shows the fit as above; its **Cancel** stops the fit and keeps the model shown (*Fit again was canceled, so the model shown is kept.*). Closing the window during the fit (or the app closing it: another dataset picked, a config loaded) stops the fit the same way, and nothing is kept |
+| **Fit again** | fits the model again, from the same evenly spaced stretches of the recording. With the same settings, channels and recording files it gives the same model, and the ticks are kept (*Fitted again: the same settings, channels and recording give the same model, so the ticks are kept.*). If the ICA settings, the channels fitted or the recording changed, it gives a new model, which replaces this one at once, **even if you then press Cancel**; the ticks are cleared, since component numbers do not carry over to a new model, and a choice saved on the old model no longer applies. With the components picked *Automatically (suggestion rules)* and none chosen by hand, the new model comes with new suggestions: the window ticks them, since every step removes them, **even if you then press Cancel**, until you save another choice (*The components ticked now are the choice the dataset holds for this model...*). While it works, a progress dialog says *Fitting the components again on the recording's evenly spaced fit stretches...*, then shows the fit as above; its **Cancel** stops the fit and keeps the model shown (*Fit again was canceled, so the model shown is kept.*). Closing the window during the fit (or the app closing it: another dataset picked, a config loaded) stops the fit the same way, and nothing is kept |
 | **Go to peak** | on while a component is picked: the Artifacts plot shows the stretch of the recording where that component is largest (as wide as the stretch shown, or 2 s), so you can see what it takes out at its most. It uses the activity read for the strip under the plot; until that is read, the window says so (*Go to peak: the components' activity over the recording is still being read (40%): try again when the strip under the Artifacts plot shows its lines*). It works while the Artifacts tab is showing |
 | **Cancel** | closes the window and saves nothing (so does closing it) |
 | **Save** | keeps the ticked components as this dataset's choice, in its manifest, as reviewed (*by hand*, also when they came from **Suggest**), with the model they were chosen on, and closes. Every step then removes them. Saving none is a choice too: the dataset counts as reviewed, with nothing removed. It is off while a problem is listed in red. The status bar says *<name>: ICA component(s) 1, 4 removed (saved).* Save and **Fit again** are refused while a run is under way. Save is also refused, in red beside the buttons, when the dataset's model was fitted again since the window opened (*... was fitted again since this window opened, so these component numbers belong to a model it no longer has.*): close the window and press **ICA components...** again |
@@ -2793,7 +2854,7 @@ executable to be sorted.
 | Write the .bin filtered (for Kilosort4 and phy), High-pass (Hz), Low-pass (Hz) | `Sorting.BinFilter` (on by default), `BinHighpassHz` (300 Hz by default, Kilosort4's own `highpass_cutoff`), `BinLowpassHz` (6000 Hz by default, below half the sample rate; 0 = none, a high-pass only): the `.bin` is written band-pass filtered (a zero-phase 4th-order Butterworth, each chunk filtered with its neighbors in view, so no chunk boundary leaves a transient). The cut-offs can be edited only while the box is ticked. phy reads the `.bin`, so its trace and waveform views show the spike band the sorter sorted rather than the broadband signal. The sorter still filters as it always does, which changes little. The `.bin`'s sidecar records the filter (`filter`). Off: the `.bin` is the broadband recording. Changing either writes the `.bin` again at the next sort, and a sort made with the filter off reads as stale while it is on |
 | note about artifact periods | read-only: the periods set on the Artifacts tab are erased in the `.bin` Kilosort4 sorts |
 | Kilosort4 parameters (five groups, from `EphysPipelineConfig.kilosortParamSpec`), Extra settings (JSON), Kilosort4 parameter docs link | `Sorting.KS4`, `KS4ExtraJSON` ([Kilosort4 parameters](#kilosort4-parameters)) |
-| **Optimize for probe** | loads the Kilosort4 parameters saved for the active dataset's probe (else the default probe) from `<probe>.ks4.json` next to the probe map; without that file, offers to generate it from the current parameters or from the probe layout ([details](#optimize-for-probe)) |
+| **Optimize for probe** | loads the Kilosort4 parameters saved for the active dataset's probe (else the probe a probe rule gives it, else the default probe) from `<probe>.ks4.json` next to the probe map; without that file, offers to generate it from the current parameters or from the probe layout ([details](#optimize-for-probe)) |
 | **Reset to defaults** | every `Sorting.KS4` parameter back to its `kilosortParamSpec` default and `KS4ExtraJSON` cleared; the Python and execution settings stay |
 | a SpikeInterface sorter's parameters (JSON), their descriptions, **Reset to defaults**, SpikeInterface sorter docs link | in place of the Kilosort4 parameters when a SpikeInterface sorter is chosen: `Sorting.SIParams.<sorter>` ([SpikeInterface sorters](#spikeinterface-sorters)) |
 | a Kilosort4 parameter's name (a link) | opens a window of that parameter's definition, function, impact, tuning and defaults ([Parameter details](#parameter-details)) |
@@ -2983,7 +3044,10 @@ Kilosort4: F of T finished (R running, W waiting to start)*, where *waiting*
 counts the datasets the run has not started yet for want of a free slot. How
 many runs go at once, the GPUs they share and whether waiting runs are queued
 are set on the [Run](#run) tab. The
-timer stops when every tracked run has finished and none is waiting. A re-sort
+timer stops when every tracked run has finished and none is waiting. The status
+bar then says how many runs are complete or, when any failed (a queued run that
+did not start included) or was stopped, how many were done, failed and stopped;
+the Run tab's results and the log say why. A re-sort
 moves the earlier sort's curation aside first
 (`previous_<yyyyMMdd_HHmmss>` in the results folder, see
 [launchSorting](EphysDataset.md#result--launchsortingresult-wait-device)), and
@@ -3220,7 +3284,9 @@ are on only while it is ([Processing](#processing)).
     recording channels, like keep channels, those not kept being ignored /
     *Auto*: channels whose |z-score of the LFP's RMS| exceeds **Auto
     threshold**, default 3), channel remap (the final column order, 1-based
-    into the kept channels: `32-1` reverses 32 channels),
+    into the kept channels: `32-1` reverses 32 channels; a dataset with a bad
+    channel keeps fewer, and a remap that lists more than it keeps stops its
+    Signals step with an error before the recording is read),
     **Manifest exclusions** (what to do with the dataset's channels excluded
     on the Probe tab: *ignore* (`none`), *drop* them from the kept channels,
     or *interpolate* them as bad channels). Lists keep order and repeats;
@@ -3311,7 +3377,7 @@ The **CSD** tab has, from the top:
 | Before deriving | **Common reference** (`CSD_Reference`, off) and **ICA denoising** (`CSD_ICA`, on), as the other signals' |
 | Potentials: rate and filters | `CSD_Fs` (1000 Hz), **High-pass** (`CSD_HighpassOn`, `CSD_HighpassHz` 1), **Low-pass** (`CSD_LowpassOn`, `CSD_LowpassHz` 300), **Notch** (`CSD_NotchOn`, `CSD_NotchHz` `"60"`, `CSD_NotchBW` 2): as the LFP's, 4th-order Butterworth and 2nd-order band-stop, zero-phase |
 | Estimate | **Method** (`CSD_Method`): *iCSD spline* `spline` (default), *iCSD delta source* `delta`, *iCSD step* `step`, *iCSD standard (second difference)* `standard`, or *kCSD* `kcsd`. **Layout** (`CSD_Layout`): *a depth profile per column* `1d` (default) or *(x, depth) over each shank* `2d` (kCSD only). **Shank columns** (`CSD_Columns`): *automatic* `auto` (one column per shank when no two of its sites share a depth, as on a staggered design, else one per x position), *one column per x position* `separate` or *one column per shank* `merged` (a depth profile only). **Depths** (`CSD_Grid`) with N (`CSD_StepUm`, 20): *at the electrode sites* `sites` (default), a point per site, or *every N um* `step`, a point every N µm from each column's top site down; N is at least 5 and at most the column's own spacing of sites (a larger N is that spacing) |
-| Tissue and smoothing (iCSD) | **Conductivity (S/m)** (`CSD_Cond`, 0.3; kCSD too), **Above (S/m)** (`CSD_CondTop`: the medium above the surface; blank = the tissue's; the step method takes one medium only), **Diameter (mm)** (`CSD_DiamMm`, 0.5; delta, step, spline), **Smoothing (mm)** (`CSD_SmoothMm`, 0.1, the Gaussian smoothing of spline and step; 0 = none), **3-point smoothing** (`CSD_ThreePoint`, on; delta and standard), **Vaknin end channels** (`CSD_Vaknin`, on: standard duplicates the end sites so it has a value at every site; off = the inner sites only), **Surface depth (mm)** (`CSD_SurfaceMm`: the top site's depth below the surface; blank = one spacing of the sites) |
+| Tissue and smoothing (iCSD) | **Conductivity (S/m)** (`CSD_Cond`, 0.3; kCSD too), **Above (S/m)** (`CSD_CondTop`: the medium above the surface; blank = the tissue's; the step method takes one medium only), **Diameter (mm)** (`CSD_DiamMm`, 0.5; delta, step, spline), **Smoothing (mm)** (`CSD_SmoothMm`, 0.1, the Gaussian smoothing of spline and step; 0 = none), **3-point smoothing** (`CSD_ThreePoint`, on; delta and standard), **Vaknin end channels** (`CSD_Vaknin`, on: standard duplicates the end sites so it has a value at every site; off = the inner sites only), **Surface depth (mm)** (`CSD_SurfaceMm`: the top site's depth below the surface; blank = one spacing of the sites). In **Above** and **Surface depth**, write decimals with a point: text that is not one number (`0,2`, `0.2 mm`) is removed from the field, which is then blank, and the status bar says so |
 | kCSD | **R and lambda** (`CSD_KSelect`): *cross-validate on a sample* `cv` (default), *L-curve on a sample* `lcurve` or *fixed values* `fixed`. **R (mm)** (`CSD_KR`, 0.23) and **Lambda** (`CSD_KLambda`, 0) for fixed values. **R values (mm)** (`CSD_KRs`) and **Lambda values** (`CSD_KLambdas`): the lists tried, e.g. `0.1, 0.2, 0.4`; blank = 1, 2, 3, 4 and 6 times each column's spacing of sites, and kCSD's own lambdas. **Sample size** (`CSD_KSampleN`, 2000). **Thickness (mm)** (`CSD_KH`, 1), **Sources** (`CSD_KNSources`, 1000), **Source type** (`CSD_KSrcType`: `gauss`, `step`, `gauss_lim`) and **Extend (mm)** (`CSD_KExtMm`, 0: how far the estimate runs past the end sites, for *every N um*) |
 | kCSD-python on this computer | **kCSD folder** and **Python**, each with a Browse button: not in the config |
 
@@ -3518,7 +3584,9 @@ detection boundaries, so no event is lost or counted twice at a join.
   **Events**, **Rate (Hz)** and **Copies** (coincident copies removed, or
   tagged and still counted in Events), to tune the threshold before a run. It writes
   nothing, and neither rejects nor erases the artifact periods, whatever
-  *Artifact periods* says. The preview's thresholds are always its window's own; with *the
+  *Artifact periods* says (unless that is *Ignore them*, the preview's label
+  says so: a large artifact in the window raises the preview's thresholds and
+  is counted as events). The preview's thresholds are always its window's own; with *the
   whole recording* its label says so. With [ICA denoising](#ica-components)
   on, it reads the recording with the dataset's chosen components taken
   out, as the step does. A model missing for the ICA settings in force is
@@ -3530,6 +3598,17 @@ detection boundaries, so no event is lost or counted twice at a join.
   the label says *Not previewed*, and nothing is previewed. An open ICA
   components window on the model this fit replaced is closed, its unsaved
   ticks dropped, and the status line says so.
+- **Threshold over time...** draws, for the active dataset, each channel's
+  threshold (µV), noise (µV) and event rate (Hz) in each chunk of the
+  recording, from the spikes file the step wrote
+  ([`plotThresholdStability`](EphysDataset.md#whole-recording-mode)), in a
+  figure of its own. A channel whose threshold's range ((max − min) / median)
+  is above 50% is flagged: drawn thick and, with more than 7 channels, in color
+  over the gray rest. The lines at the top say how many are flagged, and count
+  the channels without a usable threshold. With *the whole recording* or
+  `absolute` the threshold is one value, so only the rate can show a change.
+  The button is off until the dataset has a spikes file (at the tab's output
+  folder and suffix) that holds the thresholds per chunk; its tooltip says why.
 - **Run this step** runs `EphysPipeline.runSpikeDetection`.
 
 ## Export
@@ -3950,14 +4029,19 @@ files)** under them, then **Run pipeline** with **Cancel** beside it.
 | **Show plan** | fills the results table with `pipe.plan()`: what each step would do for each selected dataset ([The plan](#the-plan)). Nothing is run and nothing is written |
 | **Run pipeline** | validates, plans, asks "Run *steps* on *n* datasets?" (**Run**, **Show plan**, **Cancel**; its *Don't ask again* box is the preference `ConfirmRun`, and **Run → Ask before running** turns the question back on; `confirmRun`), then runs every enabled step in order over the selected datasets (`EphysPipeline.run`) |
 | **Rehearse (no files)** | not a plan: the steps do run, with `DryRun`, and write nothing; each reports what it would do in `dry run` rows. Sorting still writes its `settings.json` and `run_ks4.py` (into `kilosort4\dryrun`) and does not sort. No question is asked first |
-| **Cancel** | stops the run after the current dataset: the pipeline looks for the request at each progress report ([Progress and results](#progress-and-results)). The status line says "Canceling after the current dataset..." |
+| **Cancel** | stops the run at the next progress report, which can be in the middle of a dataset: that dataset is left unfinished and marked `canceled`. A blocking sort finishes first ([Progress and results](#progress-and-results)). The status line says "Canceling: the dataset in progress may be left unfinished (marked canceled)..." |
 
 A red banner at the top of the Steps panel says "Sorting is in dry-run mode"
 while the Sorting tab's **Dry run** box (`Sorting.DryRun`) is ticked: that box
 stays ticked from run to run, and a run with it ticked only writes the
 sorting run files. Closing the app during a run asks "A run is in progress
-(*step i/n*). Closing cancels it after the current dataset." (**Keep
+(*step i/n*). Closing cancels it: the dataset in progress may be left
+unfinished (marked canceled)." (**Keep
 running** or **Cancel run and close**).
+
+When a run ends, the Run tab and the status bar say **Finished**, **Canceled**
+or **Stopped by an error** (with the error's message: the run did not reach
+its end).
 
 A run that ends with datasets that failed shows "*k* of *n* datasets failed:"
 with each one's step and message, and **Show results** / **Show log** buttons
@@ -4001,7 +4085,7 @@ was recorded, added by the app), **Key**, **Output** (the file or folder the ste
 
 | Status | Meaning |
 | --- | --- |
-| `ready` | will run; the note may say more, such as `cache present (reused when the settings match)` |
+| `ready` | will run; the note may say more, such as `cache present (reused when the settings match)`, that a dataset's trial pairing is not approved yet (Export), or that ICA comes before a local reference it does not clean ([Local reference](#local-reference)) |
 | `ok`, `associated` | nothing to do: the probe fits; the Epsych2 session is already associated |
 | `exists: skip`, `exists: overwrite` | the output exists; the step's **Overwrite** decides |
 | `exists: skip (SkipExisting)`, `exists: will re-sort` | sorted output exists; **Skip datasets already sorted** decides |
@@ -4064,8 +4148,8 @@ The probe and behavior rows carry their own statuses: `ok`, `no probe`,
 (behavior:pairing; `auto-approved`: approved just now by
 [auto approval](#auto-approval)).
 
-**Cancel** takes effect at the next progress boundary. The dataset in hand
-is marked `canceled`, and nothing is written for it: every output is
+**Cancel** takes effect at the next progress boundary. A dataset it stops
+in is marked `canceled`, and no half-written file is left: every output is
 written to a temporary file and renamed only when complete. The rest of that
 step's datasets are marked `canceled` (`not run`), and the later steps do not
 run. Canceling does not stop the background sorting runs already
@@ -4079,6 +4163,17 @@ The label under the log counts them, as in
 where waiting to start means queued, or still in the Run's sorting step.
 The label names the runs' sorter (`Background sorting: ...` when they are
 by different sorters; the Sorting tab's sorter while none is followed).
+
+**Needs attention.** When a Run ends without being canceled, the last lines
+of the **Log** list what needs you, one line per dataset with the tab where it
+is done, such as
+`M1_260101_120000 - behavior:pairing: review the trial pairing (Trials tab)`.
+The list shows at most 10 datasets and 3 things each and counts the rest; no
+list means no row needs you. The results table has every row.
+
+A sorting row whose `.bin` had values beyond its integer limits says how many
+were clipped (`clipping: 5 of 8000 .bin values ...`), and the dataset is in
+the list: large spikes may be distorted. The row's status does not change.
 
 ### Queued sorting runs
 
@@ -4269,10 +4364,10 @@ which are in a row of their own above the plot, under the toolbar.
 | --- | --- |
 | Show | the continuous signal drawn, from the files this dataset has: *Recording* (as every step reads it), *Sorting .bin* (what Kilosort4 sorted: artifact periods filled, the common reference subtracted when one was on, from its JSON sidecar), *LFP* / *MUA* / *SPIKE* / *AUX* / *CSD* (the extract files), or *None (spikes only)*. The line under it says what the signal is (its band, its reference, the periods erased; for the CSD, its unit, method and depths: *CSD: current source density in uA/mm^3, positive = source: spline iCSD at the electrode sites*; on the every-N-um grid it gives the step each column used, *every 10 um* or *every 10 to 20 um (by column)*, and with bad channels *; 3 points estimated at bad channels' sites*). The CSD is listed as *CSD (1000 Hz, 24 points)*: its lanes are points, not channels (see the CSD rows below) The kind shown is kept from one dataset to the next |
 | Channels, Lanes | recording channels to draw (`all`, or e.g. `1:16`, `1 3 5`; for a signal whose columns were kept or reordered, its columns are matched to recording channels through its `importOptions`); lanes shown at once |
-| Shanks | as on the [Artifacts](#artifacts) plot: a toggle per shank of the probe (the dataset's probe, else the config's default probe), filled in its shank's color with *Traces: By shank* (the plot's legend), else dark. A click hides or shows that shank's lanes, and the units and channels of the spikes' own lanes on it (by the unit's peak channel); one shank at least stays shown, and **All** shows every shank again. Channels off the probe (an AUX input) are always drawn. Without a probe the row says *no probe* |
+| Shanks | as on the [Artifacts](#artifacts) plot: a toggle per shank of the probe (the dataset's probe, else a probe rule's or the config's default probe), filled in its shank's color with *Traces: By shank* (the plot's legend), else dark. A click hides or shows that shank's lanes, and the units and channels of the spikes' own lanes on it (by the unit's peak channel); one shank at least stays shown, and **All** shows every shank again. Channels off the probe (an AUX input) are always drawn. Without a probe the row says *no probe* |
 | Order channels by probe layout | lanes by shank, top of the shank first, with a dotted line between shanks (`channelLayout`); the units' and channels' own lanes follow the same order. Off and grayed out without a probe, on by default with one. In either order, with a probe, a bar in the shank's color at the plot's left edge spans the lanes of each shank, labeled once per shank (*Shank 1*), whatever *Traces* is |
 | Reference | the recording only: *As the pipeline (Artifacts tab)* (the config's common reference, `Reference.Mode`, over its good channels, as every step reads the recording, with the line noise and the dataset's chosen ICA components, when on, taken out in the Artifacts tab's **Denoise order**) / *None (as recorded)* (as stored: no line noise or ICA either) / *Common average (mean)* / *Common median* across the channels shown, taken on the recording as stored, so one reference at most is ever applied. The other signals carry their own |
-| Band | a common EEG band (`SignalFilter.presets`): *Delta* 1-4 Hz, *Theta* 4-8, *Alpha* 8-13, *Beta* 13-30, *Low gamma* 30-60, *High gamma* 60-150, *Ripple* 150-250; or *Spike* 300-6000 (on the recording or the Sorting .bin: an LFP is sampled too slowly). Picking one sets High-pass and Low-pass to its edges; *Raw (no filter)* clears both, for the signal unfiltered. Typing a cut-off shows the band typed, else *Custom*. A cut-off at or above half the signal's sample rate is not applied (an LFP at 1 kHz: up to 500 Hz) |
+| Band | a common EEG band (`SignalFilter.presets`): *Delta* 1-4 Hz, *Theta* 4-8, *Alpha* 8-13, *Beta* 13-30, *Low gamma* 30-60, *High gamma* 60-150, *Ripple* 150-250; or *Spike* 300-6000 (on the recording or the Sorting .bin: an LFP is sampled too slowly). Picking one sets High-pass and Low-pass to its edges; *Raw (no filter)* clears both, for the signal unfiltered. Typing a cut-off shows the band typed, else *Custom*. A cut-off at or above half the signal's sample rate is not applied (an LFP at 1 kHz: up to 500 Hz), nor is a High-pass at or above the Low-pass; the line under **Show** then says so in amber |
 | High-pass / Low-pass, Filter order | a display filter on any signal (`filterContinuous`, zero phase); blank = off, both = band-pass. Each window is read with a margin so the filter settles. A new filter or reference rescales the traces |
 | Remove offset | center each lane on its median in the window drawn |
 | Spacing | the signal between neighboring lanes, in the signal's unit: the label reads *Spacing (µV)*, *Spacing (V)* for AUX, *Spacing (uA/mm^3)* for the CSD, and the scale bar says it |
@@ -4338,7 +4433,7 @@ signal's envelope (below).
 every channel over blocks of samples, at block sizes growing 4 times level by
 level, down to a level of at most 4096 blocks. It is cached next to the
 dataset's outputs, one file per signal (`<Name>_envelope_<what>.dat`: the
-recording as stored, with the common reference or with ICA denoising, the `.bin`, each derived
+recording as stored, with the line noise removed, with the common reference or with ICA denoising, the `.bin`, each derived
 signal; [file-formats.md](file-formats.md#signal-envelope-name_envelope_whatdat)),
 and built the first time the tab shows the signal, in the background: a span of
 the recording or `.bin` at a time on a thread of MATLAB's `backgroundPool`, a
@@ -4364,9 +4459,14 @@ fingerprint matches: the files read (sizes and modified times), the rows,
 channels and rate, the reference and its channels, the ICA components taken out
 *As the pipeline* (the choice, the ICA settings that decide the model, the
 **Distance taper** and the channels fitted; not **Fit on**, **Max iterations** or, once components are
-chosen, the suggestion rules, which keep the model and the choice), the
+chosen, the suggestion rules, which keep the model and the choice), the line
+noise's settings while it is removed, the TDT gain and stream and the Open Ephys
+Record Node and stream while they are set, the
 `.bin`'s scale, and the block sizes ([format](file-formats.md#signal-envelope-name_envelope_whatdat)). A `.bin` or extract written again is noticed within a second and
-its envelope built again; a stale file is never shown. For 2 h of 64 channels at
+its envelope built again; a stale file is never shown. When the file cannot be
+written (the output folder is on a drive that is not connected, or is
+read-only), the traces are still drawn, up to one full-rate read wide, and the
+status line says why the envelope could not be built. For 2 h of 64 channels at
 30 kHz the file is about 140 MB (level 1: blocks of 1,024 samples; 2^24 blocks ×
 channels at most, so no file passes about 170 MB), and its build reads the
 recording once. The files are display caches: the [Clean up](#clean-up) tab
@@ -4484,8 +4584,8 @@ the window keeping its width. The status line then says which onset it is
 
 **Artifact overlays**: orange = the Artifacts tab's **Detect / Preview**
 intervals of the plotted dataset (the detector a run uses, over the whole
-recording), while its detection settings are still the ones the preview ran
-with; otherwise the automatic detection the last run used
+recording), while its detection settings, bad channels, reference channels and ICA
+components are still the ones the preview ran with; otherwise the automatic detection the last run used
 (`<Name>_artifacts.json`, read with the plot: what was erased from the
 processed files), and the status line says which. For the last run's periods
 it also says whether the current settings would detect the same ones
@@ -4632,7 +4732,7 @@ dataset whose name does not match `Project.NamePattern`, is read with
   shank again. The Summary still counts every unit. A focused unit on a
   shank you hide is let go. The row keeps its selection when the next sort
   shown has the same shanks and its dataset the same probe file (its own,
-  else the config's default probe); a different probe shows every shank
+  else a probe rule's or the config's default probe); a different probe shows every shank
   again.
 - **Good-unit criteria** (above the table): ISI ratio <, Presence >, Cutoff <,
   SNR >, Drift <, Rate > (blank = not applied), the config's
@@ -4642,14 +4742,19 @@ dataset whose name does not match `Project.NamePattern`, is read with
 - **QC report**: writes the loaded sort's unit-quality page,
   `quality_report.html` in the results folder ([`writeUnitQualityReport`](EphysDataset.md#unit-quality-metrics):
   the criteria, a histogram per metric, a row per unit with its failed
-  metrics marked, the good units first, each good unit's mean waveform),
-  and opens it in the browser. Click a column header on the page to sort
+  metrics marked, the good units first, each good unit's mean waveform with
+  its firing rate over the recording under it), and opens it in the browser.
+  In the firing-rate strip, shaded stretches hold no spikes: look there for a
+  unit that fades in or drops out. Click a column header on the page to sort
   the table by it.
 - **Notes**: the one editable column. Typing a note saves it at once to
   `cluster_notes.tsv` next to the sort (`EphysDataset.writeUnitNotes`), the
   file phy uses for a `notes` label, so the `notes` of the units
   `readSortedUnits` returns and `unitTable` carry it. A note that
-  cannot be saved is put back, with an alert.
+  cannot be saved is put back, with an alert. So is a note typed while a sort
+  of the shown folder is running, or after its `spike_clusters.npy` changed
+  since the sort was loaded (sorted again, or saved in phy): a unit number may
+  then mean another unit. Press **Refresh** and type it again.
 - **Plots**: the selected unit's inter-spike interval histogram (intervals up
   to 50 ms in 0.5 ms bins; those under the 1.5 ms refractory period in red,
   and the subtitle gives their share of all intervals) and autocorrelogram
@@ -4831,7 +4936,8 @@ confirms the folder and the size, and writes
 `<Subject>_<yyyy-MM-dd>_<HH-mm-ss>`), named from the recording's start, two
 minutes ago. A folder that already holds a synthetic dataset is replaced only
 after a second confirmation; another non-empty one is refused. A dataset
-written under the project root is scanned in at once and made active. Every
+written under the project root is scanned in at once and made active; during a
+run it is not, so scan the project once the run has finished. Every
 dataset also holds `<Name>_synthetic.json`: the seed, the scenario and the
 design.
 
@@ -4893,7 +4999,7 @@ R = runLocalCleanup(T, Method="move", Destination="E:\removed", IfExists="versio
 
 | Kind | Files | Condition |
 | --- | --- | --- |
-| Raw recording files | the recording files the Copy tab copied into the session folder (for Open Ephys, everything under its Record Nodes), as listed in its `session_manifest.json` | each file's source, as recorded there, still exists **with the same size**. A recording not copied by the Copy tab has no known source and is always kept, as are the session files of an Open Ephys dataset that is one part folder of several |
+| Raw recording files | the recording files the Copy tab copied into the session folder (for Open Ephys, everything under its Record Nodes), as listed in its `session_manifest.json` | each file's source, as recorded there, is another file than the local one and still exists **with the same size and modified time** (to 2 s). A file changed here since it was copied, such as the labels of a sort that came with the recording and was curated here in phy, is kept. A recording not copied by the Copy tab has no known source and is always kept, as are the session files of an Open Ephys dataset that is one part folder of several |
 | Kilosort4's filtered copy of the recording | `temp_wh.dat` under the dataset's `kilosort4` folder or its sorted-output folder | none; the sorted units do not need it, phy's trace view does |
 | Sorting input .bin | the dataset's `BinFile` (`<Name>.bin`, or `<Name>_ks4.bin` beside a binary-format recording's own `<Name>.bin`) + its `.json` in the output folder (or in the Sorting tab's **Bin folder**, `Sorting.BinDir`, when one is set; only these two files are listed there, not the folder), written by `toBin` for Kilosort4 to sort | never the data file of a binary-format recording |
 | Visualize's envelopes | `<Name>_envelope_<what>.dat` in the output folder: the min / max of each signal the [Visualize](#visualize) tab has shown ([Signal envelope](file-formats.md#signal-envelope-name_envelope_whatdat)), and a build's leftover `<Name>_envelope_<what>.dat.<token>.partial` | none for a finished one: a display cache, built again when the tab next shows the signal. A partial file goes only once it is an hour old (a build MATLAB left); a newer one may be being written, by this app or another MATLAB, and is kept |
@@ -5004,12 +5110,13 @@ checks it once more as it starts (`cleanupMoveTargets`).
   raw files are among them, that those datasets cannot be run,
   viewed or scanned until they are copied back. Changing a tick box or the
   dataset selection discards the preview, so the button waits for a new
-  Preview. It refuses while the pipeline, a copy or a Kilosort4 run is under
+  Preview. It refuses while the pipeline, a copy (of sessions, or of a Run's
+  outputs) or a Kilosort4 run is under
   way. A progress dialog follows the files; its **Cancel** leaves the files
   not yet handled in place.
 - Each file is checked again just before it is removed: it must still have
-  the size the preview saw, and a raw file's source must still have it too; a
-  file that fails is **skipped** and left in place.
+  the size the preview saw, and a raw file's source must still have that size
+  and the file's modified time; a file that fails is **skipped** and left in place.
 - Folders that the removal leaves empty go too, up to the dataset's recording
   or output folder, so removing the Sorting step's output leaves no
   `kilosort4` folder behind.
@@ -5268,7 +5375,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `onViewImpedance.m`; `pipeline/ImpedanceViewer.m`, `readImpedance.m`, `impedanceFiles.m` | Dataset menu → View impedance... and the Tools panel's Impedance (`onOpenTool`), and the viewer they open |
 | `syncNotesPanel.m`, `onNotesEdited.m` | the Project tab's Notes panel: the active dataset's note read with `DatasetNotes` (the dataset and the text read kept in the box's `UserData`, text not saved yet saved first), an edit written with `DatasetNotes.setNote("dataset", ...)` |
 | `toolTargets.m`, `syncToolsPanel.m`, `onOpenTool.m`, `onOpenOutputFolder.m`, `onCopyManifests.m` | the Project tab's Tools panel: which datasets it opens, its label and buttons, the dispatch to `onViewManifest` / `onOpenAnalysisApp` / `onLaunchPhy`, the output folders, the manifests onto the clipboard (`copyFilesToClipboard.m`: the file list through Windows PowerShell, `-STA`, read back; tests pass a stand-in `Clipboard` function so a run leaves the clipboard alone) |
-| `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab; the Probe info plot is the analysis app's `ProbePicker` (`analysis/ProbePicker.m`: its `Labels`, `paintGroups` colors and `crossOut`), drawn by `onProbeSelected` |
+| `refreshProbeList.m`, `onProbeSelected.m`, `onImportProbe.m`, `onDesignProbe.m`, `runProbeTool.m`, `onAssignProbe.m`, `onApplyExclude.m`, `private/channelsByHardware.m`, `onUseSelectedProbeAsDefault.m`, `probe_tool.py` | Probe tab; the Probe info plot is the analysis app's `ProbePicker` (`analysis/ProbePicker.m`: its `Labels`, `paintGroups` colors and `crossOut`), drawn by `onProbeSelected` |
 | `syncArtSettingsTabs.m`, `private/stateGlyph.m` | Artifacts tab: the signs on its settings tabs (Bad channels, Line noise, ICA, Reference, Detection), from the config's issues about each tab's fields and the tab's red lines; the sign after a tab's name, shared with the tab strip (`stateGlyph`) |
 | `onDetectArtifacts.m`, `showArtifactView.m`, `drawArtifactView.m`, `drawArtifactOverview.m`, `onArtViewInput.m`, `syncArtProbeControls.m`, `refreshArtChannelTable.m`, `onManualArtifacts.m`, `refreshManualArtifactsTable.m`, `onClearManualArtifacts.m`, `private/closeManualArtifactsDialog.m`, `private/artifactColors.m`, `private/artViewFilter.m`, `showArtResults.m` | Artifacts tab: the detector's preview and the viewer, where detected artifacts are reviewed and manual periods marked (`onArtViewInput`), drawn with the plot's **Filter** (`artViewFilter`) from the Manual periods window (`onManualArtifacts`: built when first opened, its controls the app's `ArtManual*` and `ArtMarkButton`; closed by `closeManualArtifactsDialog`); the strip of the whole recording under it and its envelope (`drawArtifactOverview`, an `EphysTraceOverview`; its click is `buildArtifactsTab`'s); the orange / purple of the two kinds, shared with Visualize (`artifactColors`); the right column shown or hidden (`showArtResults`) |
 | `refreshLineNoisePanel.m`, `gatherLineNoiseSection.m`, `applyLineNoiseSection.m`, `gatherDenoiseSection.m`, `applyDenoiseSection.m`, `private/orderDenoiseTabs.m` | Artifacts tab: the Line noise tab (its enable states and the status line, which asks `removeLineNoise` for the active dataset's rate) and the **Denoise order** (the config's `Denoise.Order`; `orderDenoiseTabs` puts the Line noise, ICA and Reference tabs in that order) |
@@ -5278,7 +5385,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `onOptimizeKS4ForProbe.m`, `onResetKS4Params.m`, `onUseSortingFolder.m`, `onUseAutoSorting.m`, `refreshSortingLabel.m`, `pollKSRuns.m`, `onLaunchPhy.m`, `launchPhy.m` | Sorting tab and phy |
 | `queueKSRun.m`, `onStopKSQueue.m`, `onStopKSRuns.m`, `stopKSRuns.m`, `markKSResult.m` | background sorting runs: the queue the monitor starts from, Stop queue, Stop runs..., restating a run's result row |
 | `keepKSRuns.m`, `followKeptKSRuns.m`, `offerKeptKSQueue.m`, `restoreKSQueue.m`, `private/keptSortingQueue.m`, `private/keptSortingRuns.m` | the background runs kept at Close: storing them, following the runs going again at launch, offering a kept queue back after its root's scan and putting it back in the queue (or dropping it), reading the two preferences |
-| `onSpikesPreview.m`, `syncSpikesEnableStates.m` | Spikes tab |
+| `onSpikesPreview.m`, `onSpikesStability.m`, `syncSpikesEnableStates.m`; `pipeline/plotThresholdStability.m`, `thresholdStability.m` | Spikes tab: the preview, and Threshold over time... (its enable state follows the active dataset's spikes file: `buildSpikesTab` listens to `SelectedDatasetIdx` and `TabState`) |
 | `onBrowseExportOutput.m` | Export tab (output folder) |
 | `buildAnalysisTab.m`, `gatherAnalysisSection.m`, `applyAnalysisSection.m`, `onAnalysisControlsChanged.m`, `onBrowseAnalysisConfig.m`, `onOpenAnalysisConfig.m`, `refreshAnalysisSummary.m`, `onOpenAnalysisOutput.m` | Analysis tab (the analysis config, its summary, Open in the analysis app, Open report / figures folder) |
 | `onPlotVisualization.m`, `applyVizSettings.m`, `onVizControlsChanged.m`, `onVizViewChanged.m`, `onVizInput.m`, `onVizButtonDown/Up.m`, `refreshVizShading.m`, `vizDetectedIntervals.m`, `updateVizArtStatus.m`, `syncVizDataset.m`, `loadVizEvents.m`, `onVizReadEvents.m`, `onVizSaveSVG.m`, `showVizHelp.m`; `pipeline/EphysTraceViewer.m`, `pipeline/EphysTraceOverview.m`, `pipeline/EphysTraceSource.m`, `pipeline/EphysTraceEnvelope.m`, `pipeline/private/setupTraceAxes.m`, `pipeline/private/plotPixels.m` | Visualize tab: loading the active dataset's signals and spikes, the controls, the wheel / keys / drags, the shading (`vizDetectedIntervals`: the Artifacts preview's intervals the plot shades, or why none; `updateVizArtStatus`: their counts, and whether the last run's match the current settings); the digital-input events and Read events; Save view as SVG; the "?" window of mouse and key controls; the viewer, its overview strip (`EphysTraceOverview`, also under the Artifacts plot), the windowed sources behind it and their envelopes (min / max cached on disk, built in the background) |
@@ -5422,7 +5529,8 @@ destination is skipped, reported as an error or already present; a partial
 copy is completed by `resume` (the short file finished, the missing one
 copied, the rest left alone); a copy stopped part way (its full size, the
 wrong time) is completed, never taken as present; a truncated copy fails; a
-same-size corruption fails the SHA-256 checksum; robocopy ended from outside
+same-size corruption fails the SHA-256 checksum, and the next copy replaces
+that file; a session is never copied onto itself; robocopy ended from outside
 fails the session; a heartbeat that looks stale after the computer slept is
 not a dead engine; the free-space check counts only what is left to copy;
 one missing source does not stop the batch; unpaired rows copy only on
@@ -5456,7 +5564,8 @@ the Copy tab. Copy tests need Windows (robocopy, Task Scheduler).
 [`test_LocalCleanup.m`](../pipeline/test_LocalCleanup.m) (a `matlab.unittest`
 class) copies a synthetic recording into a session folder as the Copy tab
 would and checks what `planLocalCleanup` removes and keeps (planning changes
-nothing; a raw file whose source is missing or a different size stays, as
+nothing; a raw file whose source is missing, a different size, another
+modified time or the file itself stays, as
 does a recording without a copy record, the data file of a binary-format
 recording, which is raw and not `.bin` output, and what another recording
 with the same name wrote into the shared output folder; an Open Ephys
@@ -5507,6 +5616,7 @@ from onset to onset; and the
 envelope: block sizes, one cache file per signal, every level's min / max equal
 to those of the full-rate samples block by block, a `.bin` written again never
 shown from its old envelope and built again, builds on a thread, on a timer and
-canceled, a removed cache file noticed (as after Clean up), a whole-recording view drawn from it without a full-rate read (with
+canceled, a removed or replaced cache file noticed (as after Clean up), a
+folder that cannot be made, a whole-recording view drawn from it without a full-rate read (with
 the recording's file moved away), the overview's signal, and a display filter
 keeping the view within one read.

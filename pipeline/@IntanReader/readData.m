@@ -46,8 +46,10 @@ function data = readData(obj, opts)
 %   channel switched off or on during the recording is left out
 %   (DroppedChannels).
 %
-%   Digital events follow intan2matlab: the dig-in channel count is fixed from
-%   the FIRST file (later extra lines are ignored), contiguous high runs are
+%   Digital events follow intan2matlab: the dig-in lines are those of the
+%   FIRST file read, from its header, so a first file without data counts too.
+%   Each later file's lines are matched to them by native name (its extra
+%   lines are ignored, a line it lacks is low), contiguous high runs are
 %   found file by file and joined across file boundaries (EphysReader.highRuns
 %   / joinRuns), and times are reported in seconds on the original Fs grid.
 %
@@ -115,13 +117,14 @@ if ~isempty(opts.KeepChannels) && max(opts.KeepChannels) <= numel(nativeNames)
     channelNames = channelNames(opts.KeepChannels);
     nativeNames  = nativeNames(opts.KeepChannels);
 end
-digInNames   = string.empty(1,0);
-digInNative  = string.empty(1,0);
-Fs    = NaN;
+hdr1  = obj.rhdHeader(fileList(1));   % the first file's header holds these even when it has no data
+Fs    = hdr1.sampleRate;
+digInNames   = hdr1.digInNames;
+digInNative  = hdr1.digInNativeNames;
 auxFs = NaN;
 auxNames  = string.empty(1,0);
 auxNative = string.empty(1,0);
-ndid  = 0;  % dig-in line count fixed from first file (intan2matlab policy)
+ndid  = numel(digInNative);  % dig-in lines fixed from first file (intan2matlab policy)
 prevName  = "";  % the file with data read last, and the notch state it ended in
 prevNotch = [];
 
@@ -170,27 +173,11 @@ for i = 1:nFiles
     AMP{i} = X;
     fileSampleCounts(i) = size(X, 1);
 
-    if i == 1
-        Fs = S.frequency_parameters.amplifier_sample_rate;
-        if isfield(S, 'board_dig_in_data') && ~isempty(S.board_dig_in_data)
-            ndid = size(S.board_dig_in_data, 1);
-            digInNames = string({S.board_dig_in_channels.custom_channel_name});
-            digInNames = digInNames(1:ndid);
-            digInNative = string({S.board_dig_in_channels.native_channel_name});
-            digInNative = digInNative(1:ndid);
-        end
-        if opts.IncludeAux && isfield(S, 'aux_input_data') && ~isempty(S.aux_input_data)
-            auxFs = S.frequency_parameters.aux_input_sample_rate;
-            auxNames  = string({S.aux_input_channels.custom_channel_name});
-            auxNative = string({S.aux_input_channels.native_channel_name});
-        end
-    end
-
-    % Dig-in (use first-file line count only), as logical
+    % Dig-in (the first file's lines, found in this one by native name), as logical
+    digCell{i} = false(size(X, 1), ndid);                   % [nSamples x ndid]
     if ndid > 0 && isfield(S, 'board_dig_in_data') && ~isempty(S.board_dig_in_data)
-        digCell{i} = S.board_dig_in_data(1:ndid, :).' > 0;  % [nSamples x ndid]
-    else
-        digCell{i} = false(size(X, 1), ndid);
+        [~, at] = ismember(digInNative, string({S.board_dig_in_channels.native_channel_name}));
+        digCell{i}(:, at > 0) = S.board_dig_in_data(at(at > 0), :).' > 0;
     end
 
     if opts.IncludeADC && isfield(S, 'board_adc_data') && ~isempty(S.board_adc_data)
@@ -198,6 +185,11 @@ for i = 1:nFiles
     end
     if opts.IncludeAux && isfield(S, 'aux_input_data') && ~isempty(S.aux_input_data)
         AUX{i} = S.aux_input_data.';
+        if isnan(auxFs)                                     % the first file that has aux data
+            auxFs = S.frequency_parameters.aux_input_sample_rate;
+            auxNames  = string({S.aux_input_channels.custom_channel_name});
+            auxNative = string({S.aux_input_channels.native_channel_name});
+        end
     end
 end
 

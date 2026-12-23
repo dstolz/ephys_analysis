@@ -2,6 +2,9 @@ function restoreLastChain(obj)
 %restoreLastChain  Reopen the chain the window showed when it last closed.
 %   Falls back to the bank's first saved mapping, then to its first
 %   package, when there is no remembered chain or its hardware is gone.
+%   A chain remembered before the recording rows were kept with it comes
+%   back with the rows in order and as an unsaved mapping, so saving it
+%   cannot replace the mapping's own rows unasked.
 g = obj.PrefGroup;
 if AppPrefs.ispref(g, 'LastChain')
     try
@@ -23,6 +26,16 @@ if AppPrefs.ispref(g, 'LastChain')
             end
             obj.Mates = mates;
             obj.MappingName = string(L.mapping);
+            obj.RowsMode = "in-order";
+            obj.ChannelNumbers = double.empty(1, 0);
+            obj.DatasetName = "";
+            if ~isfield(L, 'rowsMode')
+                obj.MappingName = "";
+            elseif any(string(L.rowsMode) == ["dataset" "custom"]) && ~isempty(L.channelNumbers)
+                obj.RowsMode = string(L.rowsMode);
+                obj.ChannelNumbers = double(L.channelNumbers(:)');
+                obj.DatasetName = string(L.dataset);
+            end
             obj.KCoords = zeros(0, 1);
             obj.KCoordsFor = "";
             if ~isempty(L.kcoords) && obj.ProbeId ~= ""

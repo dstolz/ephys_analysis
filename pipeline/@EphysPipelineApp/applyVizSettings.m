@@ -21,7 +21,11 @@ function applyVizSettings(obj, what)
 %                   a CSD on the "step" grid has shanks and depth order too.
 %                   Its Channels list takes the recording channel under each
 %                   point (the "sites" grid), else the point's number
-%     "processing"  Reference, High-pass / Low-pass / Filter order, Remove offset
+%     "processing"  Reference, High-pass / Low-pass / Filter order, Remove
+%                   offset. A cut-off that cannot be applied (not below half
+%                   the signal's sample rate, or a High-pass not below the
+%                   Low-pass) is left out, and the line under Show says so in
+%                   amber (sourceNote)
 %     "spikes"      the Sorted units / Detected spikes layers: shown or
 %                   not, ticks or waveforms, where they are drawn (always
 %                   on lanes of their own over a CSD with no recording
@@ -62,11 +66,6 @@ if every || what == "source"
         obj.VizTraceColorDropDown], 'Enable', matlab.lang.OnOffSwitchState(~isempty(src)));
     sourceUnitsShown(obj, src);
     % (Shanks and probe order also order the spikes' own lanes: syncVizShanks, on the probe)
-    if isempty(src)
-        obj.VizSourceNoteLabel.Text = "Spikes only: one lane per unit or channel.";
-    else
-        obj.VizSourceNoteLabel.Text = sprintf("%s: %s, %.1f s.", src.Name, src.Note, src.Duration);
-    end
 end
 
 if every
@@ -97,7 +96,9 @@ if every || what == "source" || what == "processing"
     if ~isequal(items, obj.VizRefDropDown.Items)
         obj.VizRefDropDown.Items = items;   % the same ItemsData: the value stays
     end
-    v.Filter = displayFilter(obj, src);
+    [f, why] = displayFilter(obj, src);
+    v.Filter = f;
+    sourceNote(obj, src, why);
     v.RemoveOffset = logical(obj.VizOffsetCheckBox.Value);
     if what == "processing" && ~isequal(before, {v.Filter, v.Reference})
         v.autoScale();              % a filter changes the scale of the signal
@@ -340,21 +341,60 @@ end
 end
 
 
-function f = displayFilter(obj, src)
-% The display filter from High-pass / Low-pass (blank = off), below Nyquist.
+function sourceNote(obj, src, why)
+% The line under Show: what the signal is, and in amber WHY a cut-off typed is
+% not applied ("" when they all are).
+if isempty(src)
+    txt = "Spikes only: one lane per unit or channel.";
+else
+    txt = sprintf("%s: %s, %.1f s.", src.Name, src.Note, src.Duration);
+end
+color = [0.4 0.4 0.4];
+if why ~= ""
+    txt = txt + " " + why;
+    color = [0.75 0.4 0];
+end
+obj.VizSourceNoteLabel.Text = txt;
+obj.VizSourceNoteLabel.FontColor = color;
+end
+
+
+function [f, why] = displayFilter(obj, src)
+% The display filter from High-pass / Low-pass (blank or 0 = off), below
+% Nyquist. WHY says which cut-off is left out, and why ("" = none).
+why = "";
 f = struct('type', "", 'cutoff', [], 'order', obj.VizOrderField.Value);
 if isempty(src); return; end
-hp = firstNumber(obj.VizHighpassField.Value);
-lp = firstNumber(obj.VizLowpassField.Value);
-nyq = src.Fs / 2;
-if ~isempty(hp) && ~(hp > 0 && hp < nyq); hp = []; end
-if ~isempty(lp) && ~(lp > 0 && lp < nyq); lp = []; end
+[hp, whyHp] = usableCutoff("High-pass", obj.VizHighpassField.Value, src.Fs / 2);
+[lp, whyLp] = usableCutoff("Low-pass", obj.VizLowpassField.Value, src.Fs / 2);
+why = [whyHp, whyLp];
+if ~isempty(hp) && ~isempty(lp) && hp >= lp   % the low-pass alone (below)
+    why(end+1) = sprintf("High-pass %g Hz is not applied: it must be below the Low-pass (%g Hz).", hp, lp);
+end
+why = strjoin(why(why ~= ""), " ");
 if ~isempty(hp) && ~isempty(lp) && hp < lp
     f.type = "bandpass"; f.cutoff = [hp lp];
 elseif ~isempty(lp)
     f.type = "lowpass"; f.cutoff = lp;
 elseif ~isempty(hp)
     f.type = "highpass"; f.cutoff = hp;
+end
+end
+
+
+function [c, why] = usableCutoff(name, txt, nyq)
+% The cut-off TXT typed in field NAME, [] when it is off or cannot be applied
+% (WHY then says so; "" for off).
+why = "";
+c = firstNumber(txt);
+if isempty(c) || c == 0
+    if isempty(c) && strtrim(string(txt)) ~= ""
+        why = name + " is not applied: it is not a number.";
+    end
+    c = [];
+elseif ~(c > 0 && c < nyq)
+    why = sprintf("%s %g Hz is not applied: it must be above 0 and below half this signal's sample rate (%g Hz).", name, c, nyq);
+    c = [];
 end
 end
 

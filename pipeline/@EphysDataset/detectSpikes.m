@@ -215,12 +215,17 @@ function [ts, wf, info] = detectSpikes(obj, X, opts)
 %                      found, so an artifact never claims a real spike on a
 %                      neighboring site as its copy. Counted in
 %                      INFO.nRejectedArtifact. spikesToMat(ArtifactMode=
-%                      "reject") passes them
+%                      "reject") passes them. With Files that do not start at
+%                      the recording's first file, see ArtifactIntervals
 %     ArtifactIntervals (:,2) double  artifact periods erased before
 %                      detection (default none): [tStart tEnd) seconds on the
 %                      clock of the returned timestamps (the recording's,
 %                      TimeOffset aside), as EphysDataset.artifactIntervals
-%                      gives them. The samples they cover
+%                      gives them. With Files that do not start at the
+%                      recording's first file, the timestamps count from the
+%                      first sample read, while artifactIntervals counts from
+%                      the recording's start: subtract the start of the first
+%                      file read, in seconds, from its periods. The samples they cover
 %                      (EphysDataset.artifactSamples, those the .bin and
 %                      spike rejection take) are set to NaN in every chunk
 %                      read, context included, so they stay out of the noise

@@ -55,8 +55,12 @@ without listing the recordings; press **Scan** when you want them.
 ## The window
 
 - **Top row:** the project folder (**Project root**), the dataset name
-  **Pattern**, and **Scan** to list the recordings again.
-- **Left:** the filter, and the table of recordings. Tick **Use** for each
+  **Pattern**, and **Scan** to list the recordings again. For another project,
+  change the folder and press **Scan**: the project's own pattern, ticks and
+  result come back, unless you type another pattern. A folder that cannot be
+  found changes nothing.
+- **Left:** the filter, and the table of recordings. The window calls each
+  processed recording a dataset. Tick **Use** for each
   recording to include. **Tick shown only** ticks what the filter shows;
   **Untick all** clears the ticks. The **Cached** column says which
   recordings are already computed with these settings (green), computed
@@ -78,7 +82,9 @@ without listing the recordings; press **Scan** when you want them.
   - **Channels**: which shanks or channels to keep, picked on the probe. For
     `CSD`, a channel keeps the CSD point at its site, and a shank keeps every
     point on it; a point between sites (a CSD estimated every N µm) has no
-    channel, so leave **Channels** blank to keep those.
+    channel, so leave **Channels** blank to keep those. If the note under the
+    fields says *The picks differ*, the spikes and the signals you ticked would
+    be computed with different channels: edit the fields to give them one pick.
   - **Measure**: firing rate, count or auROC, the bin size, and an optional
     normalization against the baseline. For sorted `units`, **Unit
     classes** picks which units count: tick **su** for single units only.
@@ -95,20 +101,26 @@ without listing the recordings; press **Scan** when you want them.
 1. **Filter and tick.** Type a subject or a tag in the filter, press **Tick
    shown only**, and check the count above the table.
 2. **Choose the data and the event.** On the right, tick **units** in
-   **Data**, set the **Event** (the stimulus onset, say, 0.5 s before to 1 s
-   after), and on **Trials** group by the parameter you care about.
-3. **Check the trials.** **Epochs per group** shows how many trials each
-   recording has in each group. Too few in a group? Change the filter or the
-   grouping before you compute.
-4. **Compute.** The line under the button sums up the result: *812 units ×
-   200 bins × 5 groups from 32 of 34 recordings*. If some recordings gave
+   **Data**, set the **Event** (the stimulus onset, say; set **Pre (s)** to -0.5
+   and **Post (s)** to 1: 0.5 s before the event to 1 s after), and on
+   **Trials** group by the parameter you care about.
+3. **Check the trials.** **Epochs per group** shows the trials in each group
+   for one recording (the row you clicked, else the first ticked). Click other
+   rows to check them; the window follows. A group with fewer than 5 epochs
+   is marked in red: change the filter or the grouping before you compute. **Copy table**
+   copies the numbers, to paste into a spreadsheet or your methods notes.
+4. **Compute.** The text at the bottom of the **Settings** panel, below
+   **Post-processing script**, sums up the result: *812 units × 200 bins × 5
+   groups from 32 of 34 datasets*. When it starts with *Out of date:*, the
+   settings, the ticks or (after a **Scan**) the recordings' files changed since:
+   press **Compute** again. If some recordings gave
    nothing, the line at the very bottom names them and why (*2 not computed:
    recA (no sorted units), recB (error: ...)*) and **Details...** lists
    them all.
 5. **Use the result.** Pick a script in the **Post-processing script** list
    (start with `S_EphysDatasetBrowserBasicOutput`, which sorts the units and the
    groups and draws a summary), and press **Run now**; or tick **Run it after
-   each Compute or Load** to run it every time.
+   each Compute or Raw Data** to run it every time.
 6. **Save the settings** (**File → Save settings**) to compute the same thing
    again later, or on other recordings.
 
@@ -177,7 +189,7 @@ you need to:
   recordings in this MATLAB, so they stay in memory for the next **Compute**.
 - **Clear loaded data** gives the memory back now. Closing the window does too.
 - **Forget all computed results** makes the next **Compute** start from
-  scratch.
+  scratch. It asks first: **Forget** or **Cancel**.
 
 The grayed line in the menu shows how much memory the loaded data take now.
 **Scan** keeps them for the recordings whose files did not change.
@@ -237,6 +249,10 @@ See [Lab database](database.md) for the details.
   ticked lack CSD (skipped)*.
   *Error* means something failed: the reason says what; fix it and press
   **Compute** again (only the failed recordings are computed again).
+- **Compute stops, saying the time bases differ.** The recordings' signals
+  were saved at different rates. Press **Downsample...** beside **Data**, type
+  one rate for that signal, no higher than the lowest rate among them, and
+  press **Compute** again.
 - **An edit is undone at once.** The setting does not fit the others; the
   status line at the bottom says why.
 - **A script fails.** The status line names the script and the line; the

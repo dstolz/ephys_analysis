@@ -18,7 +18,9 @@ classdef test_DatasetRuns < matlab.unittest.TestCase
     %   what it holds, and that a file's size or time changes it. MaxIds:
     %   the entries of earlier ids kept (going back computes nothing), the
     %   one used least recently dropped, a lower MaxIds trimming at once,
-    %   and a changed stamp dropping every id's entry. Workers:
+    %   and a changed stamp dropping every id's entry. A runner's kept
+    %   source and loaded data (also in a DatasetCache) are read again when
+    %   the stamp changed, and kept while it holds. Workers:
     %   one dataset to compute is computed here; LocalFcn keeps datasets
     %   here (no pool asked for, ReleaseFcn here); on process workers (Slow)
     %   the statuses and values equal those computed here, and a cancel
@@ -440,6 +442,56 @@ classdef test_DatasetRuns < matlab.unittest.TestCase
             tc.verifyFalse(contains(s4, "sorting "), s4);
         end
 
+        function changedOutputsAreReadAgain(tc)
+            % a runner, its data held in a DatasetCache: phy curation after a run changes the stamp, and the
+            % data loaded before it are not computed from (nor filed under the new stamp)
+            tmp = tc.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            d = string(fullfile(tmp.Folder, "subj1_day1"));
+            mkdir(d);
+            writeText(fullfile(d, "subj1_day1_manifest.json"), "{}");
+            writeText(fullfile(d, "params.py"), "dat_path = 'x.bin'");
+            cg = fullfile(d, "cluster_group.tsv");
+            writeText(cg, "good");
+            r = foldersRunner(d);
+            C = DatasetCache();
+            tc.addTeardown(@() C.clear());
+            runs = DatasetRuns();
+            args = {'Name', "x", 'StampFcn', @(k) outputsStamp(r.Outputs(r.index(k))), 'ReleaseFcn', @(src) C.release(src)};
+            fn = @(src) src.outputs.remember("sorting", "group", @() string(fileread(cg)));   % kept as selectUnits keeps the sort
+            [v, T] = runs.run(r, r.Keys, fn, args{:}, Id=1);
+            tc.verifyEqual(v, {"good"});
+            tc.verifyEqual(T.status, "done");
+            tc.verifyTrue(C.holds(r.Keys(1)));
+            writeText(cg, "noise, curated");   % another size: another stamp
+            [v, T] = runs.run(r, r.Keys, fn, args{:}, Id=1);
+            tc.verifyEqual(T.status, "done");
+            tc.verifyEqual(v, {"noise, curated"}, 'Computed from the files as they are now.');
+            tc.verifyTrue(C.holds(r.Keys(1)), 'The data read again are held.');
+            % the same outputs, another id: the held data are used (the probe kept in the cache is still there)
+            r.Outputs(1).remember("sorting", "probe", @() 1);
+            [~, T] = runs.run(r, r.Keys, fn, args{:}, Id=2);
+            tc.verifyEqual(T.status, "done");
+            tc.verifyEqual(r.Outputs(1).remember("sorting", "probe", @() 2), 1, 'While the stamp holds nothing is dropped.');
+        end
+
+        function sortedSinceIsNotSkipped(tc)
+            % the runner's source says "no sorted units"; the dataset is sorted, and the next run sees it
+            tmp = tc.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            d = string(fullfile(tmp.Folder, "subj1_day1"));
+            mkdir(d);
+            writeText(fullfile(d, "subj1_day1_manifest.json"), "{}");
+            r = foldersRunner(d);
+            runs = DatasetRuns();
+            args = {'Name', "x", 'Id', 1, 'SkipIds', "selectUnits:NoUnits", ...
+                'StampFcn', @(k) outputsStamp(r.Outputs(r.index(k)))};
+            [~, T] = runs.run(r, r.Keys, @needUnits, args{:});
+            tc.verifyEqual(T.status, "skipped");
+            writeText(fullfile(d, "params.py"), "dat_path = 'x.bin'");
+            [v, T] = runs.run(r, r.Keys, @needUnits, args{:});
+            tc.verifyEqual(T.status, "done");
+            tc.verifyEqual(v, {true});
+        end
+
         function workersComputeOneHere(tc)
             runs = DatasetRuns();
             [v, T] = runs.run(@(k) tc.source(k), "a", @(src) src.n, Name="one", Id=1, Workers=4);
@@ -555,6 +607,21 @@ function writeText(file, text)
 fid = fopen(file, 'w');
 fwrite(fid, char(text));
 fclose(fid);
+end
+
+
+function r = foldersRunner(folder)
+%foldersRunner  An EphysAnalysisRunner over one folder of outputs.
+cfg = EphysAnalysisConfig();
+cfg.Source.Mode = "folders";
+cfg.Source.Folders = folder;
+r = EphysAnalysisRunner(cfg, LogFcn=[]);
+end
+
+
+function tf = needUnits(src)
+if ~src.hasUnits; error('selectUnits:NoUnits', '%s has no sorted units.', src.name); end
+tf = src.hasUnits;
 end
 
 

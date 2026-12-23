@@ -7,9 +7,13 @@ function onApplyExclude(obj, scope)
 %                         tick some and changes nothing
 %   scope = "all"      -> every dataset in the project
 %
-%   The field holds 1-based channels to drop from Kilosort4 sorting (e.g.
-%   "1,5,32-40"). Channels are validated against each dataset's NumChannels;
-%   out-of-range entries are dropped with a warning in the status label. The
+%   The field holds 1-based channels of the active dataset to drop from
+%   Kilosort4 sorting (e.g. "1,5,32-40"); entries past its NumChannels are
+%   dropped with a warning in the status label. The other datasets take the
+%   same channels at their own rows, matched by hardware channel number
+%   (channelsByHardware), so recordings with different channels disabled at
+%   acquisition exclude the same electrodes; the status label names the
+%   channels a dataset did not record. The
 %   exclusions live on EphysDataset.ExcludeChannels and are applied as a derived
 %   probe at run time (see EphysDataset.runKilosort); nothing on disk changes here.
 %   Text that does not parse (EphysPipelineConfig.parseOrderedList) changes
@@ -55,15 +59,9 @@ switch scope
         return
 end
 
-nTrim = 0;
+[lists, nTrim, note] = channelsByHardware(obj.currentDataset(), ch, targets, "excluded");
 for k = 1:numel(targets)
-    t = targets(k);
-    keep = ch;
-    if ~isnan(t.NumChannels)
-        keep = ch(ch <= t.NumChannels);
-        nTrim = nTrim + (numel(ch) - numel(keep));
-    end
-    t.ExcludeChannels = keep;
+    targets(k).ExcludeChannels = lists{k};
 end
 obj.saveManifests(targets);   % persist the updated exclusions
 
@@ -83,6 +81,7 @@ end
 if nTrim > 0
     msg = msg + sprintf(" (%d out-of-range entr(y/ies) ignored.)", nTrim);
 end
+msg = msg + note;
 obj.ScanStatusLabel.Text = msg;
 obj.setStatus(msg);
 end

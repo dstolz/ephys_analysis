@@ -1,7 +1,7 @@
 function syncArtProbeControls(obj)
 %syncArtProbeControls  Fit the Artifacts tab's probe controls to the active
-%   dataset's probe: its ProbeFile, else the config's default probe (as
-%   EphysPipeline.probeFor). When the dataset or that probe changed since
+%   dataset's probe: its ProbeFile, else its probe rule's, else the
+%   config's default probe (activeProbeFile, as EphysPipeline.probeFor). When the dataset or that probe changed since
 %   the last call (ArtView.layoutKey) this reads the dataset's channelLayout
 %   into ArtView.layout, ticks "Order channels by probe layout" when there
 %   is a probe (unticked and disabled without one: that is its default, so

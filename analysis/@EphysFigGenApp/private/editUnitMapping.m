@@ -26,7 +26,7 @@ end
 d = uifigure('Name', char("Unit mapping: " + base + ext), 'Position', pos, 'WindowStyle', 'modal');
 g = uigridlayout(d, [4 1], 'RowHeight', {'fit', '1x', 30, 36}, 'Padding', [12 12 12 12]);
 hint = "A row per cell: its name, then under each dataset the unit id (the PSTH's unit number) the cell has there. " + ...
-    """3 7"" is two units, averaged. Leave a field empty where the cell was not found. Saved to " + file + ".";
+    """3 7"" is two units: the figure draws the first of them in probe order. Leave a field empty where the cell was not found. Saved to " + file + ".";
 if nKept > 0
     hint = hint + sprintf(" The file's %d column(s) of other datasets are kept for the cells that keep their names.", nKept);
 end

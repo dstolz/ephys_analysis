@@ -22,7 +22,9 @@ function R = onRunExport(obj, opts)
 %   starts; Export or Report warnings only when the run writes figure
 %   files or a report. A run that throws still
 %   fills the results table with the rows it finished and says which
-%   dataset it was on (AppDialog.failure). Figures= and Datasets= narrow the run (the
+%   dataset it was on (AppDialog.failure); Open report then opens only a
+%   report that run wrote before it stopped (off when none), and Open
+%   figure folder is off, so neither shows an earlier run's files. Figures= and Datasets= narrow the run (the
 %   tests use them); by default every enabled figure on every ticked
 %   dataset, then every enabled session figure across them.
 %   SessionFigures=, Export= and Report= are run's
@@ -128,6 +130,9 @@ catch ME
     if ~windowOpen(obj) || obj.CloseWhenRunEnds; return; end   % Close was asked meanwhile: nothing is shown, the window closes
     obj.ResultsTable.Data = withSubjectDate(obj, addRemedy(R));
     obj.RunLabel.Text = "Results of the run that stopped: " + height(R) + " row(s)";
+    obj.LastReportFiles = r.ReportFiles;   % this run's own (run empties it at its start), not an earlier run's beside these rows
+    obj.LastExportFolder = "";
+    showOpenButtons(obj);
     clear cleanup   % the strip goes before the alert
     stopAction(obj, "Run", AppDialog.failure("finish the run", lastDataset(R), string(ME.message), ...
         Try="look at the rows in the Results table, fix the cause, and run again", Details="Log tab"), ...
@@ -144,10 +149,7 @@ if doExport   % the run's config (CFG), not r.Config: an edit made while it went
 end
 sids = EphysAnalysisRunner.idList(opts.SessionFigures, @() cfg.enabledSessionFigures());
 obj.OpenFolderButton.Tooltip = openFolderTip(obj, cfg, idx, sids);   % the run's config, as the folder above
-obj.OpenReportButton.Enable = matlab.lang.OnOffSwitchState(~isempty(obj.LastReportFiles));
-obj.OpenFolderButton.Enable = matlab.lang.OnOffSwitchState(obj.LastExportFolder ~= "" && isfolder(obj.LastExportFolder));
-obj.ToolbarReportTool.Enable = obj.OpenReportButton.Enable;
-obj.ToolbarFolderTool.Enable = obj.OpenFolderButton.Enable;
+showOpenButtons(obj);
 counts = arrayfun(@(s) nnz(R.Status == s), ["done" "skipped" "error" "canceled"]);
 obj.RunLabel.Text = sprintf("Results: %d done, %d skipped, %d failed, %d canceled (%.0f s)", counts, toc(t0));
 obj.RunLabel.FontColor = ternary(counts(3) > 0, [0.75 0.1 0.1], [0 0 0]);   % a failed row shows red; its message is in the table
@@ -160,11 +162,23 @@ end
 end
 
 
+function showOpenButtons(obj)
+%showOpenButtons  Open report and Open figure folder (and the toolbar's): on while the last run has that to open.
+obj.OpenReportButton.Enable = matlab.lang.OnOffSwitchState(~isempty(obj.LastReportFiles));
+obj.OpenFolderButton.Enable = matlab.lang.OnOffSwitchState(obj.LastExportFolder ~= "" && isfolder(obj.LastExportFolder));
+obj.ToolbarReportTool.Enable = obj.OpenReportButton.Enable;
+obj.ToolbarFolderTool.Enable = obj.OpenFolderButton.Enable;
+end
+
+
 function W = runWarnings(issues, doExport, doReport)
 %runWarnings  The config's warnings that bear on this run: an Export one only when it writes figure files, a Report one
 %   only when it writes a report; those about where the files go (Export, Report) first, then the others, in order.
+%   A problem of a figure that is off (validate: "(this figure is off: it is not drawn)") is not this run's: Validate
+%   lists it, the run says nothing of it. That also holds for the figures Generate selected figure leaves out.
 W = issues(issues.Severity == "warning", :);
 W = W(~(W.Section == "Export" & ~doExport) & ~(W.Section == "Report" & ~doReport), :);
+W = W(~endsWith(W.Message, "(this figure is off: it is not drawn)"), :);
 [~, o] = sort(double(~ismember(W.Section, ["Export" "Report"])));   % a stable sort: each part keeps validate's order
 W = W(o, :);
 end

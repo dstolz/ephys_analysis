@@ -6,7 +6,8 @@ classdef test_OutputTransfer < matlab.unittest.TestCase
     %   folders decided once per dataset, "overwrite", "skip"), a move that
     %   removes only once closed and keeps Keep= files, OnMoved, SHA-256
     %   checks, a batch waiting for a background sort's status file (an
-    %   earlier run's status ignored, a failed sort skipped), cancel, a file
+    %   earlier run's status ignored, a failed sort skipped, one still queued
+    %   waited for and skipped once it is dropped), cancel, a file
     %   changed after its batch was copied, progress, and its refusals.
     %   Then the pipeline: the Transfer section (defaults, round trip,
     %   validation), plan rows, run() copying each output after its step or
@@ -130,7 +131,47 @@ classdef test_OutputTransfer < matlab.unittest.TestCase
             tc.verifyFalse(isfolder(fullfile(tc.Dest, "S1", "rec1_v2")));
         end
 
+        function skipCopiesItsOwnFileAgainWhenItChanges(tc)
+            % "skip" leaves what was there before this transfer; a file it
+            % copied itself and that changed since is brought up to date.
+            tc.assumeTrue(ispc, "robocopy needs Windows");
+            folder = fullfile(tc.Dest, "S1", "rec1");
+            mkdir(folder);
+            writeBytes(fullfile(folder, "rec1_extract_LFP.mat"), 10);   % there before
+            X = tc.transfer(IfExists="skip");
+            X.add("S1/rec1", [fullfile(tc.Src, "rec1_spikes.mat") fullfile(tc.Src, "rec1_extract_LFP.mat")], Base=tc.Src);
+            X.wait(LogEvery=Inf, Timeout=120);
+            tc.verifyEqual(dir(fullfile(folder, "rec1_spikes.mat")).bytes, 1000);
+            writeBytes(fullfile(tc.Src, "rec1_spikes.mat"), 1234);         % a later step rewrites both
+            writeBytes(fullfile(tc.Src, "rec1_extract_LFP.mat"), 2345);
+            X.close();
+            X.wait(LogEvery=Inf, Timeout=120);
+            tc.verifyEqual(numel(X.Batches), 2);
+            tc.verifyEqual(X.Batches(2).Files.State, "copied", 'only the file the transfer had copied, and copied again');
+            tc.verifyEqual(dir(fullfile(folder, "rec1_spikes.mat")).bytes, 1234, 'the destination has the last version');
+            tc.verifyEqual(dir(fullfile(folder, "rec1_extract_LFP.mat")).bytes, 10, 'the file that was there before stays');
+        end
+
         % ---------------------------------------------------------------- move
+        function aFileInUseIsNotCountedAsMoved(tc)
+            % delete only warns about a file another program has open: it is
+            % still here, so it is not reported as removed.
+            tc.assumeTrue(ispc, "robocopy needs Windows");
+            src = fullfile(tc.Src, "rec1_spikes.mat");
+            X = tc.transfer(Method="move");
+            X.add("S1/rec1", src, Base=tc.Src);
+            X.wait(LogEvery=Inf, Timeout=120);
+            tc.verifyEqual(X.Batches(1).State, "copied");
+            lock = System.IO.File.Open(char(src), System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read);
+            tc.addTeardown(@() lock.Dispose());
+            X.close();
+            X.wait(LogEvery=Inf, Timeout=120);
+            tc.verifyTrue(isfile(src), 'a file in use cannot be deleted');
+            tc.verifyEqual(X.Batches(1).State, "done");
+            tc.verifyEqual(X.Batches(1).Files.State, "copied", 'not "removed"');
+            tc.verifySubstring(X.Batches(1).Message, "(0 removed here); 1 not removed here");
+        end
+
         function moveRemovesOnceClosed(tc)
             tc.assumeTrue(ispc, "robocopy needs Windows");
             keep = fullfile(tc.Root, "rec1_manifest.json");
@@ -189,6 +230,30 @@ classdef test_OutputTransfer < matlab.unittest.TestCase
             X.wait(LogEvery=Inf, Timeout=120);
             tc.verifyEqual(X.Batches(1).State, "skipped");
             tc.verifySubstring(X.Batches(1).Message, "out of memory");
+        end
+
+        function aDroppedQueuedSortIsSkipped(tc)
+            % A queued sort that is canceled before it starts leaves no
+            % status file: closing the transfer skips its batch.
+            tc.assumeTrue(ispc, "robocopy needs Windows");
+            [cfg, ~] = tc.project();
+            cfg.Transfer.Destination = tc.Dest;
+            pipe = EphysPipeline(cfg);
+            pipe.LogFcn = @(m) [];
+            pipe.TransferTimeout = 60;
+            d = pipe.selected();
+            ks = string(d.kilosortDir());
+            mkdir(ks);
+            writeBytes(fullfile(ks, "settings.json"), 30);
+            pipe.addResult("sorting", d.Name, "queued", "waiting for a free slot", ks);   % as a held run is recorded
+            X = pipe.transferOutputs(Close=false, Wait=false);
+            tc.verifyEqual(X.Batches(1).State, "waiting");
+            pipe.updateResult("sorting", d.Name, ks, "canceled", "canceled before launch");
+            pipe.transferOutputs(Rows=zeros(1, 0));
+            tc.verifyTrue(X.Done);
+            tc.verifyEqual(X.Batches(1).State, "skipped");
+            tc.verifySubstring(X.Batches(1).Message, "the sort was stopped (canceled before launch)");
+            tc.verifyFalse(isfile(fullfile(ks, EphysDataset.SortExitMarker)));
         end
 
         % ---------------------------------------------------------------- cancel
@@ -408,6 +473,32 @@ classdef test_OutputTransfer < matlab.unittest.TestCase
             m = readJsonFile(d.manifestFile());
             tc.verifyEqual(string(m.sorting.results_dir), moved, 'and the manifest says so');
             tc.verifyTrue(d.hasKilosortResults());
+        end
+    end
+
+    methods (Test, TestTags = {'Slow'})
+        function aQueuedSortIsWaitedForUntilItStarts(tc)
+            % A sort waiting for a slot has no process, like one that was
+            % killed: only the one that was launched (its record is in the
+            % run folder) is taken as ended.
+            tc.assumeTrue(ispc, "robocopy needs Windows");
+            ks = fullfile(tc.Src, "kilosort4");
+            dead = fullfile(tc.Src, "dead_run");
+            mkdir(dead);
+            deadStatus = fullfile(dead, "ks4_status.json");
+            writeJsonFile(fullfile(dead, EphysDataset.SortRecordFile), struct('status_file', deadStatus));
+            X = tc.transfer();
+            X.add("S1/rec1", ks, Base=tc.Src, Label="queued", WaitFor=fullfile(ks, "ks4_status.json"));
+            X.add("S1/rec1", dead, Base=tc.Src, Label="killed", WaitFor=deadStatus);
+            X.poll();
+            tc.verifyEqual([X.Batches.State], ["waiting" "waiting"]);
+            pause(31);   % sortRunLive counts the processes of a run once it has been seen for 30 s
+            X.poll();
+            tc.verifyEqual([X.Batches.State], ["waiting" "skipped"]);
+            tc.verifyFalse(isfile(fullfile(ks, EphysDataset.SortExitMarker)), 'nothing says that the queued run has ended');
+            X.skipSort(ks, "the queue was stopped");
+            tc.verifyEqual(X.Batches(1).State, "skipped");
+            tc.verifySubstring(X.Batches(1).Message, "the queue was stopped");
         end
     end
 

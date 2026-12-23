@@ -11,7 +11,9 @@ function R = onGenerateFigure(obj, opts)
 %   toolbar's Cancel (onCancelRun) stop it between observations, only one
 %   run goes at a time and the previews compute nothing meanwhile. Its
 %   files go where a run's go: the Export tab's folder and file names, one
-%   file set per observation (figureOutputName). A figure that is off is
+%   file set per observation (figureOutputName). The config run holds this
+%   figure alone switched on, so only its errors (and those of the rest of
+%   the config) stop it, not another figure's. A figure that is off is
 %   switched on for this run only (the config keeps it off) and the status
 %   bar says so. R is the run's results, which the Export tab's results
 %   table shows (Kind "figure"); its Open figure folder comes on as after
@@ -52,7 +54,7 @@ cfg = obj.gatherConfig();
 if ~isempty(obj.Runner) && ~scanIsCurrent(obj, cfg.Source, Action="Generate", Again="generate the figure"); return; end   % the datasets listed must be the source's
 id = cfg.Figures(k).id;
 wasOff = ~cfg.Figures(k).enabled;
-cfg.Figures(k).enabled = true;   % for this run only: obj.Config keeps it as it is
+for i = 1:numel(cfg.Figures); cfg.Figures(i).enabled = i == k; end   % for this run only (obj.Config keeps them): another figure's error must not stop this one
 cfg.Export.Enabled = true;       % the figure files are written: validated as such
 obj.setStatus("Generating " + id + " ...");
 across = cfg.Figures(k).sessions.enabled;   % a session figure: drawn once across the datasets, into the sessions folder

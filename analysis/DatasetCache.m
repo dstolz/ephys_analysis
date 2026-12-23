@@ -11,6 +11,10 @@ classdef DatasetCache < handle
     %     R1 = epochMatrix(runner, S1, Runs=runs, ReleaseFcn=@(src) C.release(src));
     %     R2 = epochMatrix(runner, S2, Runs=runs, ReleaseFcn=@(src) C.release(src));   % no file read
     %
+    %   With a runner and a StampFcn (epochMatrix's default) a dataset whose
+    %   outputs changed since (a new sort, phy curation) is read again: its
+    %   held data are dropped first (DatasetRuns.run).
+    %
     %   The dataset used least recently goes first once the data held pass
     %   LimitMB (a dataset larger than the limit is not kept). Sizes are
     %   whos' counts of what the cache holds (DatasetOutputs.cacheBytes).

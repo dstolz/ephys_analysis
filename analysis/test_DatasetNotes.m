@@ -11,7 +11,8 @@ function test_DatasetNotes()
 %   note; a file that cannot be read (no note, Problem says why, nothing
 %   written over it); a read-only folder and a folder gone (nothing changes,
 %   DatasetNotes:CannotWrite); the three kinds of target; bad levels and
-%   ids. Then the notepad, hidden: its text written on save and before
+%   ids; two readers of one file, each write keeping what the other wrote.
+%   Then the notepad, hidden: its text written on save and before
 %   another note opens in it, SavedFcn, blank text removing the note, a
 %   note that cannot be written staying in the box (open refused, the
 %   first close refused), a file that cannot be read not editable. Then
@@ -190,6 +191,35 @@ check(errorId(@() DatasetNotes(42)) == "DatasetNotes:BadTarget" ...
     && errorId(@() na.setNote("channel", 2.5, "x")) == "DatasetNotes:BadId" && errorId(@() na.setNote("channel", [1 2], "x")) == "DatasetNotes:BadId", ...
     'a bad target, level or id is an error');
 
+fprintf('\n== 7b. two readers of one file: a write changes its own note only ==\n');
+G = fullfile(root, "subjG_day1");
+mkdir(G);
+g1 = DatasetNotes(G);
+g1.setNote("channel", 2, "first");
+g2 = DatasetNotes(G);
+g2.setNote("dataset", [], "from elsewhere");
+g1.setNote("channel", 7, "later");   % g1 read the file before g2 wrote it
+gf = DatasetNotes(G);
+check(gf.note("dataset") == "from elsewhere" && gf.note("channel", 2) == "first" && gf.note("channel", 7) == "later" ...
+    && g1.note("dataset") == "from elsewhere", 'a note written elsewhere since the file was read is kept, and seen');
+g2.setNote("channel", 2, "");
+gf = DatasetNotes(G);
+check(~gf.hasNote("channel", 2) && gf.hasNote("channel", 7) && gf.hasNote("dataset"), 'removing a note keeps the notes written elsewhere since');
+writeBytes(g1.File, uint8('{not json'));
+check(errorId(@() g1.setNote("channel", 1, "x")) == "DatasetNotes:Unreadable" && string(fileread(g1.File)) == "{not json" ...
+    && g1.note("channel", 7) == "later" && ~g1.hasNote("channel", 1), ...
+    'a file gone bad since it was read is not written over, and the notes read stay');
+H = fullfile(root, "subjH_day1");
+mkdir(fullfile(H, "kilosort4"));
+writeBytes(fullfile(H, "kilosort4", "params.py"), uint8('dat_path = ''x.bin'''));
+writeBytes(fullfile(H, "kilosort4", "spike_times.npy"), zeros(1, 800, 'uint8'));
+nH = DatasetNotes(H);
+had = nH.Sort.spikeTimesBytes;
+writeBytes(fullfile(H, "kilosort4", "spike_times.npy"), zeros(1, 1600, 'uint8'));   % sorted again while the notes are open
+nH.setNote("unit", 12, "of the sort read");
+check(had == 800 && nH.Notes.spikeTimesBytes == 800 && ~DatasetNotes(H).hasNote("unit", 12), ...
+    'a unit''s note stays with the sort it was read with, though the file is read again');
+
 fprintf('\n== 8. the notepad ==\n');
 E = fullfile(root, "subjE_day1");
 mkdir(E);
@@ -221,6 +251,18 @@ check(~nE.hasNote("channel", 9) && p.Text == "channel 9 is dead", 'blank text is
 p.setText("written on close");
 p.close();
 check(~isvalid(p) && nE.note("dataset") == "written on close", 'closing writes the text in the box');
+K = fullfile(root, "subjK_day1");
+mkdir(K);
+itK = struct('notes', DatasetNotes(K), 'level', "dataset", 'id', NaN, 'title', "subjK_day1");
+pK = NotePad(itK, Visible=false);
+other = DatasetNotes(K);
+other.setNote("dataset", [], "by another window");
+pK.open(itK);
+sameNote = pK.Text == "by another window" && ~pK.Dirty;
+other.setNote("channel", 4, "four");
+pK.open(struct('notes', itK.notes, 'level', "channel", 'id', 4, 'title', "subjK_day1 · channel 4"));
+check(sameNote && pK.Text == "four" && ~pK.Dirty, 'opening a note reads the file again: the box holds what was written elsewhere since');
+delete(pK);
 F = fullfile(root, "subjF_day1");
 mkdir(F);
 nF = DatasetNotes(F);

@@ -392,8 +392,10 @@ classdef EphysDataset < handle
         ReaderSearched (1,1) logical = false
 
         % The manifest as this object last read or wrote it: stamp (the
-        % file's "updated" value and size, manifestStamp) and state (the
-        % editable properties then, editableState). writeManifest compares
+        % file's "updated" value and size, manifestStamp), state (the
+        % editable properties then, editableState) and links (the probe,
+        % sorting folder and behavior file it held then, manifestLinks: a
+        % link that is gone since was cleared). writeManifest compares
         % the file's stamp with it to see that another session has saved
         % since, and keeps that session's edits (mergeManifest). [] until
         % the object has read or written the file.
@@ -493,7 +495,7 @@ classdef EphysDataset < handle
         [src, store] = behaviorSource(obj)
         b      = behaviorStruct(obj, opts)
         out    = behaviorToMat(obj, opts)
-        D      = readDerivedEvents(obj, opts)
+        [D, other] = readDerivedEvents(obj, opts)
         files  = writeExtractEvents(obj, D)
         tf     = associateFolderBehavior(obj)
         E      = digitalEvents(obj, opts)
@@ -514,7 +516,7 @@ classdef EphysDataset < handle
         X      = applyICA(obj, X)
         X      = applyDenoise(obj, X, opts)
         r      = icaRecord(obj)
-        p      = icaProblems(obj)
+        [p, notes] = icaProblems(obj)
         ch     = referenceChannels(obj, opts)
         [ch, bad] = excludedChannels(obj)
         X      = blankArtifacts(obj, X, mask, opts)
@@ -2120,7 +2122,10 @@ classdef EphysDataset < handle
             %   every editable property this object changed since it last
             %   read or wrote the file (EditableProperties) is put back, a
             %   record of Processing by record: the other session's edits
-            %   stay unless this object changed the same thing.
+            %   stay unless this object changed the same thing. A probe,
+            %   sorting folder or behavior file the other session cleared
+            %   (applyManifest only sets them) is cleared here too; one the
+            %   file never held (given to the constructor) stays.
             %   An object that has never read or written the file keeps its
             %   state, but takes the custom block when it has none.
             seen = obj.ManifestSeen;
@@ -2137,6 +2142,10 @@ classdef EphysDataset < handle
             if manifestStamp(f, m) == seen.stamp; return; end
             mine = editableState(obj);
             obj.applyManifest();
+            links = manifestLinks(m);
+            for name = intersect(string(fieldnames(links)), string(fieldnames(seen.links))).'
+                if links.(name) == "" && seen.links.(name) ~= ""; obj.(name) = ""; end
+            end
             for name = string(fieldnames(mine)).'
                 if name == "Processing"
                     for k = string(fieldnames(mine.Processing)).'
@@ -2220,7 +2229,62 @@ classdef EphysDataset < handle
 
         function noteManifest(obj, f, m)
             %noteManifest  Note the manifest FILE (decoded or written as M) as this object has it.
-            obj.ManifestSeen = struct('stamp', manifestStamp(f, m), 'state', editableState(obj));
+            obj.ManifestSeen = struct('stamp', manifestStamp(f, m), 'state', editableState(obj), 'links', manifestLinks(m));
+        end
+
+        function [session, known] = associatedSession(obj)
+            %associatedSession  The Epsych2 session this dataset names ("" = none).
+            %   SESSION is BehaviorFile. An object that has not read or
+            %   written its manifest may have none only because nobody told
+            %   it: SESSION is then what the manifest on disk records, and
+            %   KNOWN is false when there is no manifest to say.
+            session = obj.BehaviorFile;
+            known = true;
+            if session ~= "" || ~isempty(obj.ManifestSeen); return; end
+            [m, why] = EphysDataset.readManifest(obj.manifestFile());
+            known = why == "";
+            f = fieldOrEmpty(fieldOrEmpty(m, 'behavior'), 'file');
+            if (ischar(f) || isstring(f)) && isscalar(string(f)); session = string(f); end
+        end
+
+        function why = otherSession(obj, b)
+            %otherSession  Why a behavior struct is not of the session the dataset names now ("" = it is).
+            %   WHY = obj.otherSession(B) compares B.file, the session the
+            %   behavior file was made from ("": a TDT block's epocs), with
+            %   associatedSession. The same file name in another folder is
+            %   the same session, copied or moved, unless both start times
+            %   are known and differ. "" too when it cannot be told (B
+            %   names no file, or the dataset has no manifest and no
+            %   BehaviorFile). WHY = obj.otherSession([]), for a dataset
+            %   without a behavior file, says when it has no trials at all.
+            why = "";
+            [session, known] = obj.associatedSession();
+            if ~known; return; end
+            if isempty(b)
+                if session == "" && obj.behaviorSource() == ""; why = "no session is associated with the dataset"; end
+                return
+            end
+            if ~isstruct(b) || ~isscalar(b) || ~isfield(b, 'file') || ~isscalar(string(b.file)); return; end
+            made = string(b.file);
+            if ismissing(made) || made == session; return; end
+            if session == ""
+                why = "it was made from the session " + made + ", and no session is associated with the dataset now" + ...
+                    " (a script that set BehaviorFile itself saves it with writeManifest)";
+                return
+            elseif made == ""
+                why = "it was made from the recording's own epocs, and the dataset is associated with " + session + " now";
+                return
+            end
+            leaf = @(p) lower(regexp(p, '[^\\/]+$', 'match', 'once'));
+            if leaf(made) == leaf(session)
+                t = "";
+                if isfield(b, 'startTime') && isdatetime(b.startTime) && isscalar(b.startTime) && ~isnat(b.startTime)
+                    t = string(datetime(b.startTime, 'Format', 'yyyy-MM-dd HH:mm:ss'));
+                end
+                current = obj.behaviorManifest().start_time;   % "" without BehaviorFile's file
+                if t == "" || current == "" || t == current; return; end
+            end
+            why = "it was made from the session " + made + ", and the dataset is associated with " + session + " now";
         end
     end
 
@@ -3833,6 +3897,23 @@ for name = ["ProbeFile" "ExcludeChannels" "Tags" "ReferenceExclude" "ReferenceEx
         "ICARemove" "ICARemoveSource" "ICAModelKey" "ManualArtifacts" "ArtifactAdjustments" "SortingDir" ...
         "BehaviorFile" "TrialPairing" "Processing" "Custom" "Variables" "VariableHistory"]
     s.(name) = obj.(name);
+end
+end
+
+
+function s = manifestLinks(m)
+%manifestLinks  The probe, sorting folder and behavior file a manifest M records ("" = none).
+%   A struct with the fields ProbeFile, SortingDir (only one picked by hand,
+%   source "manual") and BehaviorFile; one whose block M does not have is
+%   left out. M is the manifest decoded or written.
+s = struct();
+links = ["ProbeFile" "probe" "file"; "SortingDir" "sorting" "results_dir"; "BehaviorFile" "behavior" "file"];
+for k = 1:height(links)
+    b = fieldOrEmpty(m, links(k, 2));
+    v = fieldOrEmpty(b, links(k, 3));
+    if ~(ischar(v) || isstring(v)) || ~isscalar(string(v)); continue; end
+    s.(links(k, 1)) = string(v);
+    if links(k, 1) == "SortingDir" && ~isequal(string(fieldOrEmpty(b, 'source')), "manual"); s.SortingDir = ""; end
 end
 end
 

@@ -3,6 +3,10 @@ function onSpikesPreview(obj)
 %   Uses the Spikes-tab settings on a single in-memory block (no streaming
 %   options), and lists per-channel thresholds, counts, rates and the
 %   coincident copies found (on the dataset's probe, EphysPipeline.resolveProbe).
+%   Artifact periods are neither erased nor rejected here; unless the step
+%   ignores them (ArtifactMode "none") the label says so. A Spikes field
+%   that does not read as a number (gatherSpikesSection) previews nothing,
+%   and the label says why.
 %
 %   With ICA denoising on, the block is read denoised, as the step reads
 %   it, and the ICA model is worked out before the read, never fitted
@@ -30,7 +34,12 @@ if ~isempty(p)
     stopOnICA(obj, d, p, "");
     return
 end
-K = obj.gatherSpikesSection();
+try
+    K = obj.gatherSpikesSection();
+catch ME   % a mistyped number
+    obj.SpkPreviewLabel.Text = "Preview failed: " + string(ME.message);
+    return
+end
 secs = obj.SpkPreviewSecondsField.Value;
 nWant = max(1, round(secs * d.Fs));
 obj.SpkPreviewButton.Enable = "off";
@@ -112,6 +121,10 @@ try
     txt = txt + probeNote;
     if K.ThresholdScope == "recording" && K.ThresholdMethod ~= "absolute"
         txt = txt + " Thresholds from this window; the step measures the whole recording.";
+    end
+    switch K.ArtifactMode
+        case "erase";  txt = txt + " Artifact periods are not applied in this preview (the step erases them before detection).";
+        case "reject"; txt = txt + " Artifact periods are not applied in this preview (the step drops the events inside them).";
     end
     obj.SpkPreviewLabel.Text = txt;
     if closedNote ~= ""

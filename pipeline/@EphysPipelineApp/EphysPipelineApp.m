@@ -166,7 +166,6 @@ classdef EphysPipelineApp < handle
         TabList       matlab.ui.container.Tab        % tabs in strip order
         TabButtons    matlab.ui.control.Button       % colored status strip (one per tab)
         TabMarks      matlab.ui.container.Panel      % selected-tab underline (one per tab)
-        TabState      (1,:) string = string.empty(1, 0)   % each tab's status: off / ok / warn / error / busy / neutral (syncTabStrip)
         TabReason     (1,:) string = string.empty(1, 0)   % why, one text per tab (showTabReason says the selected one's)
 
         % --- Menu bar ---
@@ -854,6 +853,7 @@ classdef EphysPipelineApp < handle
         SpkPreviewSecondsField matlab.ui.control.NumericEditField
         SpkPreviewLabel      matlab.ui.control.Label
         SpkPreviewTable      matlab.ui.control.Table
+        SpkStabilityButton   matlab.ui.control.Button             % Threshold over time... (its UserData: the spikes file, syncSpikesEnableStates)
         SpkNeighborsDialog = []                                   % the open SpikeNeighborsDialog ([] when none)
         RunStepSpikesButton  matlab.ui.control.Button
 
@@ -971,12 +971,19 @@ classdef EphysPipelineApp < handle
         RunMonitorNote       matlab.ui.control.Label
     end
 
-    properties
-        Project EphysProject = EphysProject.empty
+    properties (SetObservable)
+        % Watched by the Spikes tab (buildSpikesTab): each time one is set
+        % while that tab is shown, the tab's Threshold over time... button
+        % looks for the active dataset's spikes file again.
+        TabState (1,:) string = string.empty(1, 0)   % each tab's status: off / ok / warn / error / busy / neutral (syncTabStrip)
         % The active dataset (index into Project.Datasets, 0 = none): what the
         % single-dataset controls on every tab work on. Set by selectDataset,
         % and by onScan, which finds the same recording in the new project.
         SelectedDatasetIdx (1,1) double = 0
+    end
+
+    properties
+        Project EphysProject = EphysProject.empty
         % The dataset the running pipeline is on (index into Project.Datasets,
         % 0 = none): its Project-table row is marked and scrolled to
         % (onPipelineProgress, highlightDatasetRow).
@@ -1114,7 +1121,7 @@ classdef EphysPipelineApp < handle
         % (EphysTraceViewer.eventLines, E.show: picked in Lines), note
         % where they came from (datasetEventLines).
         ArtView struct = struct('intervals', zeros(0, 2), 'previewed', false, ...
-            'settings', struct(), 'summary', [], 'chunk', [], 'win', [], 'free', [], ...
+            'settings', struct(), 'fingerprint', "", 'summary', [], 'chunk', [], 'win', [], 'free', [], ...
             'wide', [], 'nextView', [], 'panned', false, 'pan', [], 'pressed', false, 'reading', false, ...
             'lane', 0, 'hold', false, 'held', struct('key', "", 'ord', [], 'fit', 1), 'events', struct('key', "", 'E', [], 'note', ""), ...
             'drawn', struct('key', [], 'span', [0 1], 'factor', 1, 'decimated', false, ...
@@ -1624,6 +1631,7 @@ classdef EphysPipelineApp < handle
         onSpikesControlsChanged(obj)
         onSpikesPreview(obj)
         onSpikesNeighbors(obj)
+        fig = onSpikesStability(obj)
         onBrowseSpikesOutput(obj)
         onBrowseExportOutput(obj)
 

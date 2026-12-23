@@ -39,9 +39,10 @@ classdef ProbePicker < handle
     %
     %   P.ShankPick = "channels" is for a pick that has channels only (a
     %   signal's columns): a click on a shank then picks every channel of
-    %   its sites into CH, or drops them all when CH holds every one of
-    %   them already; SH stays as it is (blank). The default, "shanks",
-    %   toggles the shank in SH.
+    %   the sites on it (BodyChannels, whatever their kcoords) into CH, or
+    %   drops them all when CH holds every one of them already; SH stays
+    %   as it is (blank). P.click("shank", K) takes the sites of kcoords
+    %   group K. The default, "shanks", toggles the shank in SH.
     %
     %   P.OnClick = @(KIND, VALUE) ... takes the clicks instead, for an
     %   owner with picks of its own (LocalReferenceDialog): a click on a
@@ -236,10 +237,14 @@ classdef ProbePicker < handle
         end
 
         function clickBody(P, b)
-            %clickBody  What a click on body B (a physical shank, left to right) does: OnClick("body", B), else toggle its shank.
+            %clickBody  What a click on body B (a physical shank, left to right) does: OnClick("body", B), else toggle its shank (ShankPick "channels": the channels of the sites on it).
             if P.Enable == "off" || b < 1 || b > numel(P.BodyShank); return; end
             if ~isempty(P.OnClick)
                 P.OnClick("body", b);
+            elseif P.ShankPick == "channels"   % the shank clicked, whatever its sites' kcoords
+                P.Channels = ProbePicker.toggleAll(P.Channels, P.BodyChannels{b});
+                P.paint();
+                if ~isempty(P.OnPick); P.OnPick(P.Channels, P.Shanks); end
             else
                 P.click("shank", P.BodyShank(b));
             end
@@ -340,7 +345,7 @@ classdef ProbePicker < handle
                 k = P.BodyShank(c);
                 picked = ~isempty(P.Shanks) && ismember(k, P.Shanks);
                 if P.ShankPick == "channels"   % a shank whose every site is picked
-                    picked = ~isempty(P.Channels) && any(S.shank == k) && all(ismember(S.channel(S.shank == k), P.Channels));
+                    picked = ~isempty(P.Channels) && all(ismember(P.BodyChannels{c}, P.Channels));
                 end
                 if picked
                     set(P.Bodies(c), "FaceColor", 0.80 + 0.20 * P.Pick, "EdgeColor", P.Pick);

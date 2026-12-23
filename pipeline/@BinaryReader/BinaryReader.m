@@ -11,8 +11,9 @@ classdef BinaryReader < EphysReader
     %       "dtype":         "int16",                   int16|uint16|int32|single|float32|double
     %       "n_chan":        64,
     %       "fs":            30000,
-    %       "n_samples":     18000000,                  (optional; else from the file size)
-    %       "byte_order":    "little-endian",           (optional; default)
+    %       "n_samples":     18000000,                  (optional; else from the file size. More than
+    %                                                   the file holds: a warning, and the file's count)
+    %       "byte_order":    "little-endian",           (optional; default) or "big-endian"
     %       "gain_to_uV":    0.195,                     microvolts = (raw - offset) * gain_to_uV
     %       "offset":        0,                         raw units subtracted before the gain
     %       "channel_names": ["ch1", ...],              (optional; default "ch1".."chN")
@@ -137,6 +138,12 @@ classdef BinaryReader < EphysReader
             obj.DigInNames = BinaryReader.stringList(d, 'dig_in_names', 0, "din");
             obj.DigInNativeNames = obj.DigInNames;
             nSamp = obj.sampleCount();
+            if nSamp < obj.declaredSamples()
+                warning('BinaryReader:ShortDataFile', ...
+                    ['%s holds %.0f samples, fewer than the %.0f that n_samples in %s gives (an incomplete ' ...
+                     'copy?). The recording is read as the %.0f samples in the file.'], ...
+                    obj.DataFile, nSamp, obj.declaredSamples(), BinaryReader.DescriptorName, nSamp);
+            end
             obj.PerFile = struct( ...
                 'name',                 string(d.data_file), ...
                 'bytesPerBlock',        NaN, ...
@@ -289,7 +296,8 @@ classdef BinaryReader < EphysReader
             end
             clear W
             if got < nSamp
-                X = X(1:got, :);
+                nSamp = got;                                        % t and the events cover the rows read
+                X = X(1:nSamp, :);
             end
 
             [events, digNames] = obj.readEvents(nSamp);
@@ -336,13 +344,6 @@ classdef BinaryReader < EphysReader
             end
             nSamp = obj.sampleCount();
             [events, names] = obj.readEvents(nSamp);
-            % readData returns the rows the data file holds (fewer when it is
-            % shorter than n_samples says)
-            [~, bytes] = BinaryReader.precisionFor(string(obj.Descriptor.dtype));
-            s = dir(obj.DataFile);
-            if ~isempty(s)
-                nSamp = min(nSamp, ceil(s.bytes / (bytes * obj.NumChannels)));
-            end
             E = struct('events', events, 'Fs', obj.Fs, 'nSamples', nSamp, ...
                 'digInNames', names, 'digInNativeNames', names);
         end
@@ -350,17 +351,25 @@ classdef BinaryReader < EphysReader
 
     methods (Access = private)
         function n = sampleCount(obj)
+            %sampleCount  Samples of the recording: n_samples, no more than the data file holds.
             d = obj.Descriptor;
-            if isfield(d, 'n_samples') && ~isempty(d.n_samples) && isfinite(double(d.n_samples))
-                n = double(d.n_samples);
-                return
-            end
+            declared = obj.declaredSamples();
             s = dir(obj.DataFile);
             if isempty(s)
+                if ~isnan(declared); n = declared; return; end
                 error('BinaryReader:NoDataFile', 'Data file not found: %s', obj.DataFile);
             end
             [~, bytes] = BinaryReader.precisionFor(string(d.dtype));
-            n = floor(s.bytes / (bytes * double(d.n_chan)));
+            n = min(declared, floor(s.bytes / (bytes * double(d.n_chan))));   % (min ignores NaN)
+        end
+
+        function n = declaredSamples(obj)
+            %declaredSamples  The descriptor's n_samples (NaN when it gives none).
+            n = NaN;
+            d = obj.Descriptor;
+            if isfield(d, 'n_samples') && ~isempty(d.n_samples) && isfinite(double(d.n_samples))
+                n = double(d.n_samples);
+            end
         end
 
         function bo = byteOrder(obj)
@@ -480,6 +489,13 @@ classdef BinaryReader < EphysReader
             BinaryReader.precisionFor(string(d.dtype));   % validates dtype
             if ~(double(d.n_chan) >= 1) || ~(double(d.fs) > 0)
                 error('BinaryReader:BadDescriptor', '%s: n_chan must be >= 1 and fs > 0.', file);
+            end
+            if isfield(d, 'byte_order') && ~isempty(d.byte_order)
+                bo = string(d.byte_order);
+                if ~isscalar(bo) || ~ismember(lower(bo), ["little-endian" "big-endian"])
+                    error('BinaryReader:BadDescriptor', ...
+                        '%s: byte_order is "%s"; it must be "little-endian" or "big-endian".', file, strjoin(bo, ", "));
+                end
             end
         end
 

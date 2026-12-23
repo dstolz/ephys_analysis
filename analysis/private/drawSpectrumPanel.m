@@ -33,7 +33,9 @@ function hk = drawSpectrumPanel(ax, P, look)
 %   "<groups' parameters> (<height> dB per row)". A log axis holds no
 %   offset rows: scale "log" draws log10 of the power in a stack.
 %   Skipped layers are noted (figLayerNotes). The legend offers the groups
-%   (from a one-item layer), then the items when there are several.
+%   (from a one-item layer; with none and not stacked, as gray lines in
+%   their line styles, "<group> (line style)"), then the items when there
+%   are several.
 %
 %   See also renderFigure, renderChronux, computeSpectrumPanel, figurePanelRegistry.
 style = look.style;
@@ -116,7 +118,9 @@ for i = 1:nI
     names(i) = itemName(P.layers(j), R, c);
     multi = nC > 1;   % a layer of several items: a colormap over them, the groups by line style
     if multi
-        cm = designColormap(style, "sequential", "parula", max(nC, 2));
+        n = max(nC, 2);
+        if nC > 3; n = 256; end   % of only nC colors the 0.85 below would take one twice (4: 1 2 3 3)
+        cm = designColormap(style, "sequential", "parula", n);
         cm = cm(round(linspace(1, size(cm, 1) * 0.85, nC)), :);
     end
     for g = 1:nG
@@ -154,6 +158,17 @@ for i = 1:nI
     end
 end
 hold(ax, 'off');
+if ~stacked && nGmax > 1 && firstSingle(items, P) == 0   % no one-item layer offers the groups: gray, by line style
+    R = P.layers(items(1, 1)).R;
+    styles = ["-" "--" ":" "-."];
+    for g = 1:size(R.S, 3)
+        gl = string(R.groups.label(g));
+        hk.legendHandles(end+1) = tagPart(line(ax, NaN, NaN, 'Color', [0.4 0.4 0.4], 'LineStyle', styles(mod(g - 1, 4) + 1), ...
+            'LineWidth', style.LineWidth), "channelTrace", gl);
+        hk.legendLabels(end+1) = gl + " (line style)";   % (not the bare label: that entry is the group's color in other panels)
+        hk.legendGroup(end+1) = false;
+    end
+end
 if nI > 1   % the items, by their color and line style
     for i = 1:nI
         role = "trace";

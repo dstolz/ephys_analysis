@@ -97,7 +97,7 @@ but **Keep data loaded by Raw Data**:
 | **Compute here while the data fit (not on workers)** | with [Workers](#workers), **Compute** and **Raw Data** read the datasets here until the memory is full, so the data stay for the next run | `Here` |
 | **Loaded: 1.2 GB in 12 datasets** | (grayed) what the loaded data take now | |
 | **Clear loaded data** | frees that memory; the next run reads from disk (`B.clearLoadedData()`) | |
-| **Forget all computed results** | drops every dataset's kept results, for every setting (`B.forget()`) | |
+| **Forget all computed results** | after a question (**Forget** or **Cancel**, the default), drops every dataset's kept results, for every setting (`B.forget()` does it without asking) | |
 
 The **Help** menu:
 
@@ -113,7 +113,11 @@ The rows:
 1. **Project root** (a field and **Browse...**) and **Pattern**, with **Scan**.
    **Scan** lists the root's datasets. It reads each one's outputs and tags
    but loads no dataset. The **Root** of a new scan takes that root's own
-   result file, when the result file follows the root. **Keep on top**
+   result file, when the result file follows the root; the root before is
+   saved to its own first (the **Raw Data** sessions are not kept). A root
+   that cannot be reached is refused, and what is listed stays. The new root's
+   name pattern comes from its result file too, unless you typed another in
+   **Pattern**. **Keep on top**
    (`B.OnTop`, preference `OnTop`) holds the window above the other windows.
 2. On the left, the filter, the count and the datasets table. On the right,
    the **Settings** panel.
@@ -144,10 +148,12 @@ The line above the table reads *showing 12 of 34 (3 ticked hidden) · 9 ticked*.
 
 Click a header to sort; the sort is remembered (preference `Sort`). The
 right-click menu has **Open manifest viewer**, **Edit tags...**, **Edit tags
-(ticked)...**, **Clear sort**, **Forget cached (ticked)** and **Details of the
-last run...** (a one-line hint under the table says so). Clicking a row makes
-it the dataset the form's lists are read from; clicking its **Tags** cell
-edits its tags ([Editing tags](#editing-tags)).
+(ticked)...**, **Edit variables...**, **Edit variables (ticked)...**, **Clear
+sort**, **Forget cached (ticked)** and **Details of the last run...** (a
+one-line hint under the table points to it). Clicking a row makes it the
+dataset the form's lists are read from; clicking its **Tags** cell edits its
+tags ([Editing tags](#editing-tags)), and clicking its **Variables** cell its
+variables ([Editing variables](#editing-variables)).
 **Open manifest viewer** (also **File → Open manifest viewer**) shows that
 dataset's manifest in a `ManifestViewerApp` window; `B.viewManifest(KEY)` does
 the same for the dataset with that key and returns the viewer. A dataset
@@ -159,6 +165,7 @@ without a manifest on disk is named in the status line.
 | **Name**, **Key** | the dataset's name and its project key |
 | **Subject**, **Date** | from `subjectAndDate`, the same function and inputs `epochMatrix` uses, so the table and `R.rows` agree: the subject from the name pattern; the date is the acquisition date (the day the recording started) when known, else the date in the name |
 | **Tags** | the manifest's tags; click the cell to edit them |
+| **Variables** | the manifest's [variables](#editing-variables) (a probe depth, a dose); click the cell to edit them |
 | **Units**, **Detected**, **Behavior** | a check mark when the sorting, the spikes file or the behavior file exists |
 | **Signals** | the derived signals the dataset has (`LFP`, `MUA`, `SPIKE`, `AUX`, `CSD`) |
 | **Cached** | the dataset's part for the current **Data** and settings: `✓ 62 units` (kept and current; the units, or for signals the channels, the dataset adds to the result: one matrix row each, so `✓ 8 channels` for signals), `skipped: no sorted units` (nothing to compute, with the reason; kept so), `error` (the last **Compute** failed on it with these settings and outputs: tried again next time), `old` (kept, but either the settings or the stamp of the dataset's output files differ: computed again next time), or blank. A `skipped` or `error` cell is in red text; **Details...** has the whole message. With several kinds of **Data** ticked: `✓ 62 units, 32 LFP` once every kind is kept and current (a kind the dataset lacks reads `AUX skipped`), `old` when one kind is, `skipped: <reason>` when all are, else blank. The whole row is tinted to match: pale green (cached), pale yellow (`old`), pale red (`skipped` or `error`), none (blank) |
@@ -222,7 +229,10 @@ variables (ticked)...**. The window has a row per dataset and a column per
 variable (see the [pipeline app](EphysPipelineApp.md#dataset-variables));
 **OK** writes each changed dataset's set to its manifest
 (`writeManifestVariables`), the table and the sources loaded follow, and the
-status line says what changed. Only the latest values are kept; the
+status line says what changed. Only the variables you changed in the window
+are written: those added, changed or removed elsewhere since the last **Scan**
+(in the pipeline app, say) stay as they are. A variable changed in both places
+takes this window's value and units. Only the latest values are kept; the
 manifest notes when each variable changed. Every row of `R.rows` carries its
 dataset's values, a `var_<name>` column each.
 
@@ -305,7 +315,17 @@ epochs, and trials, each depth gives. Top to bottom:
 - a table, a row per bar: **Trials** (the trials the selection keeps in the
   group), **Epochs** (the epochs they give, the ones **Compute** averages)
   and, with the excluded shown, **Pairing excludes** and **Artifacts
-  exclude**.
+  exclude**;
+- **Copy table**: the table with a header row, on the clipboard as
+  tab-separated text to paste into a spreadsheet (in the selection's group
+  order, however the table is sorted); also `TXT = B.CountsWindow.copyTable()`.
+
+A group with fewer than 5 kept epochs, or none, is marked: its count in red,
+a dashed line at the minimum, its row shaded, and the count line says how
+many groups are below the minimum. This is a screening aid, not a statistical
+test: no count changes and no group is left out.
+`B.CountsWindow.setMinEpochs(N)` changes the minimum for that window while it
+is open (0 marks none).
 
 The window stays above the browser, follows every settings edit and row
 click, and closes with the browser. What it drew is on the window object
@@ -421,10 +441,10 @@ more). Mind a band-passed signal: a `SPIKE` signal of 300–5000 Hz needs
 The rate is part of that signal's cache identity, and only that signal's: a
 new `MUA` rate keeps the cached `LFP` parts, and a signal with no rate keeps
 the parts computed before. The summary names a signal result's rate (*LFP: 16
-channels × 176 samples (250 Hz) × 3 groups ...*), and every dataset's parts
-are at the same rate when their rates on file are the same (datasets at
-different rates on file stop the assembly with `epochMatrix:TimeBase`, as
-they would without downsampling).
+channels × 176 samples (250 Hz) × 3 groups ...*). Datasets whose signal was
+saved at different rates (1000 Hz and 1250 Hz, say) cannot be put in one
+matrix as they are: **Compute** stops with `epochMatrix:TimeBase`. Set one rate
+here, at or below every dataset's rate on file, and compute again.
 
 ### Shanks and channels
 
@@ -434,7 +454,10 @@ fields are the settings of the **Data** chosen: for `units` and `detected`,
 `signal.shanks` and `signal.channels`. Each kind keeps its own picks, so
 switching **Data** shows the other kind's. With spikes and a probe signal
 ticked together, the fields are one pick for both: an edit sets `units.*` and
-`signal.*` alike (they show the first probe kind's). `AUX` ticked with other
+`signal.*` alike (they show the first probe kind's). Picks made before the
+second kind was ticked can differ; each kind is then computed with its own, and
+the note under the fields says *The picks differ* and lists both, until you
+edit them. `AUX` ticked with other
 kinds keeps all its columns (`epochMatrixSettings(S, Kind="AUX")` clears
 `signal.channels` and `signal.shanks` for it).
 
@@ -444,6 +467,8 @@ kinds keeps all its columns (`epochMatrixSettings(S, Kind="AUX")` clears
   which has no probe, they are the AUX columns, and **Shanks** and the probe
   are off. For `CSD` they pick points: see [The CSD](#the-csd).
 - **All** clears both fields: every shank and every channel.
+- Text that is not a list, or a range typed backwards (`32:17`), is not
+  applied: the field goes back and the status line says why.
 
 A site is computed with when both fields hold it (blank = all). This is how
 `selectUnits` and `epochMatrix` select: a unit by its own channel and shank, a
@@ -506,11 +531,14 @@ state.
 ### Compute
 
 **Compute** computes the ticked datasets with these settings, once per kind
-of **Data** ticked. The summary under the button reads *812 units × 200 bins
+of **Data** ticked. The summary at the bottom of the **Settings** panel reads *812 units × 200 bins
 × 5 groups from 32 of 34 datasets; 1 computed, 33 reused* (a line per kind,
 each starting with its kind, when several are ticked). When the settings or
-ticks changed since the result, it begins *Out of date:* and says what
-differs.
+ticks changed since the result, or a **Scan** found that the outputs of one of
+its datasets changed (a new sort, phy curation, a tag edit), it begins *Out of
+date:* and says what differs. (The outputs are not compared for a result
+restored without its kept parts, **Save computed results in the result file**
+off.)
 
 ### Raw Data
 
@@ -610,7 +638,7 @@ plots) are in the workspace as soon as a compute finishes:
 | **+** | adds a `.m` file picked in a dialog to the list and picks it (`B.addScript()`, or `B.addScript(file)`) |
 | **−** | takes the script shown off the list; the file stays (`B.removeScript()`) |
 | **Edit** | opens the script in the MATLAB editor (`B.editScript()`) |
-| **Run it after each Compute or Load** | **Compute** and **Raw Data** run the script once the data are in (`B.ScriptAfterCompute`) |
+| **Run it after each Compute or Raw Data** | **Compute**, **Raw Data** and **Trials Only** run the script once the data are in (`B.ScriptAfterCompute`) |
 | **Run now** | runs the script on the result or the sessions as they are (`B.runScript()`); off before either |
 
 The script runs in the base workspace, as `run` runs it, with the browser put
@@ -683,10 +711,16 @@ dataset it processed (`B.noteInManifest`, below): the field
 `browser_neuroglm`, `browser_mtrf`, `browser_icsd`, `browser_kcsd` -- holds
 the time, whether the epochs or the whole sessions were converted, and the
 script's settings: everything in its `opts` struct. The neuroGLM script adds
-the file it wrote and the number of units fitted. A second run
+the kind of spikes, the file it wrote and the number of units fitted (one value
+for each kind when a dataset was loaded with both units and detected). A second run
 replaces the field. Because the manifest counts in a dataset's cache stamp
 ([The cache](#the-cache-and-the-result-file)), the next **Compute** works those
 datasets out again.
+
+With `opts.outDir` set, the scripts save a file per dataset. When whole
+sessions of several kinds of data are loaded, the FieldTrip, Chronux, mTRF and
+neuroGLM scripts save one per kind, with the kind in the name
+(`<dataset>_units_chronux.mat`, `<dataset>_LFP_chronux.mat`).
 
 From a script, `B.compute(RunScript=true)` computes and then runs `B.Script`;
 `B.compute()` runs none. `B.loadSessions(RunScript=true)` likewise.
@@ -791,7 +825,7 @@ R = B.Result;
 To use other datasets or settings, change them in the window, press
 **Compute** and run the script again: it finds the same window and reads the
 new result. `B.ResultCurrent` is false while the window's settings or ticks
-differ from the result's. The options are only for a new browser; an open
+differ from the result's, or the last **Scan** found changed outputs. The options are only for a new browser; an open
 one keeps its own. A root of `""` takes any open window, and a hidden browser
 (`Visible=false`) is never returned. The script's variables do not matter: a
 `clear` leaves the window, and its browser, open.
@@ -843,7 +877,7 @@ The properties: `Settings` (the whole struct; assigning checks it with
 `Shown` (the rows shown, and their keys), `Datasets` (every dataset found),
 `Result` (the first kind's), `Results` (a result per kind of data, by
 kind), `Sessions`, `ResultCurrent` (the results were computed with these
-settings on these ticks), `Computed` (when the result was computed, a `datetime`: the
+settings on these ticks, from the outputs the last **Scan** saw), `Computed` (when the result was computed, a `datetime`: the
 last Compute, or the one the result file holds; `NaT` before a result; a
 change of `Normalize` alone does not move it), `ResultName` (read-only: the
 result's default name, `R.name`; `""` before a result), `Definitions` (read-only: the [event & trial definitions](#event--trial-definitions)), `ResultFile`, `Workers` ([Workers](#workers)), `Runs` (the `DatasetRuns` with the kept parts),
@@ -999,7 +1033,11 @@ Notes on the fields:
   `selection.groupOrder`: `"ascending"`, `"descending"` (reverses it) or
   `"appearance"` (as first met, dataset by dataset).
   - With one `groupBy` parameter, groups are matched by label, and the label
-    is the bare value. It is numeric only when every dataset's values are
+    is the bare value. Numbers are matched to 10 significant digits, as the
+    trials of one dataset are grouped, so a level computed as `0.1*3` in one
+    dataset and typed as `0.3` in another is one group (its label is the value
+    met first); whole numbers of more digits, such as an ID, are matched
+    exactly. It is numeric only when every dataset's values are
     numeric (ascending: up, NaN last). Otherwise every label is text,
     `string(value)` for a number (`"3"`, `"0.5"`, `"NaN"`), so a dataset
     whose Depth is numeric and one whose Depth is text line up. Text sorts
@@ -1013,7 +1051,8 @@ Notes on the fields:
   signal, no epochs, no modulated unit) and its `message` says why; any other
   error is `"error"`.
 - A time base that differs between datasets (different bins or signal rates)
-  raises `epochMatrix:TimeBase`, naming the datasets.
+  raises `epochMatrix:TimeBase`, naming the datasets. For signals saved at
+  different rates, set `signal.downsample` to one rate for all.
 
 ### Each epoch (`R.epochs`)
 
@@ -1134,7 +1173,10 @@ group its own).
 - Where `b` is 0 (ratio, percent), the SD is 0 (zscore), the trace is flat
   (minmax) or no baseline value is finite, the row is NaN in that group (with
   scope `"row"`, in every group) and `R.normalization.undefined` marks it.
-  The browser's summary counts these rows.
+  The browser's summary counts these rows. "0" is to rounding: at most 1e-10
+  times the row's largest absolute value (with scope `"group"`, the row's in
+  that group). So a signal whose **Baseline** was already subtracted has no
+  ratio or percent against that same span: its mean there is 0.
 - A result of measure `"auroc"` is not normalized: `R.normalization.method`
   is `"none"`, while `R.settings.normalize` keeps what was asked.
 - `R.raw` holds the values before normalization, so normalizing again never
@@ -1159,16 +1201,16 @@ is a column.
 | --- | --- | --- |
 | `value` | the axis or color-bar label of `R.data`. For signals, "Rectified " or " magnitude" is added when those options are on | "Firing rate (spikes/s)", "Spike count (spikes/bin)", "auROC vs. baseline", "LFP, mean over epochs (uV)" |
 | `measure` | the quantity without its unit, for titles | "Firing rate", "auROC", "LFP mean" |
-| `time` | the label of `R.t`, from the event the epochs are aligned to (`eventRef.alignStep`) | "Time from Stim onset (s)" |
-| `aligned` | that event alone | "Stim onset" |
-| `event` | the whole event reference (`eventRefLabel`) | "Stim onset then Platform offset (aligned to Stim onset)" |
+| `time` | the label of `R.t`, from the event the epochs are aligned to (`eventRef.alignStep`), with its **Offset** and **Shift by** when they move time 0 off the event | "Time from Stim onset (s)", "Time from Stim onset +0.5 s (s)" |
+| `aligned` | that event alone, without its shifts | "Stim onset" |
+| `event` | the whole event reference (`eventRefLabel` with `Detail=true`: which of the events, and its shifts) | "Stim onset then Platform offset (aligned to Stim onset)", "last Stim onset +0.5 s" |
 | `group` | the `groupBy` parameters ("" without `groupBy`) | "Depth", "Depth, Level" |
 | `groups` | a label per group of `R.groupLabels`, in its order | "Depth 3" for one parameter; the label itself ("Depth = 3, Level = 2") for several; "All trials" without `groupBy` |
 | `rows` | what a row of `R.data` is, plural | "units", "detected channels", "LFP channels" |
 | `trials` | the trials kept | "Hit trials", "Hit or Miss trials where Depth > 0", "all trials" |
 | `window` | the epoch window | "-1 to 1 s" |
 | `bins` | the bin width (spikes; "" for signals) | "10 ms bins" |
-| `baseline` | the auROC's baseline, or the signal's subtracted one ("" without one) | "baseline -0.5 to 0 s", "baseline -0.2 to 0 s subtracted" |
+| `baseline` | the auROC's baseline, or the signal's subtracted one ("" without one). When a subtracted or normalization baseline reaches outside the window, the part inside, which is what was used, comes first: "-0.2 to 0 s (of -0.5 to 0 s asked)" | "baseline -0.5 to 0 s", "baseline -0.2 to 0 s subtracted" |
 | `normalization` | the [normalization](#normalization) in words, with ", per group" for scope `"group"` ("" without one). `value` then names it too: "Firing rate (z-score vs. baseline)", "Firing rate - baseline (spikes/s)", "Firing rate / baseline", "Firing rate (% change from baseline)", "Firing rate (min-max normalized)" | "z-scored against the baseline -0.5 to 0 s", "scaled 0 to 1 over the window" |
 | `description` | one line of the above, for a subtitle or a caption | "Firing rate of units in 10 ms bins, -1 to 1 s from Stim onset; Hit trials by Depth (descending)" |
 
@@ -1269,7 +1311,11 @@ stamp are unchanged. If either differs, the **Cached** column shows `old` and
 the dataset is computed again (a "skipped" one is tried again).
 
 **The browser takes the stamps at Scan.** Press **Scan** again after
-re-sorting or phy curation, or the browser does not see the change. The
+re-sorting or phy curation, or the browser does not see the change. (In a
+script, `epochMatrix` with a runner looks at the sorting folder on every call:
+a dataset sorted or curated since the last one is read and computed again.
+For a new signal, spikes or behavior file, make the runner again or call
+`r.datasets()`.) The
 stamp does not see a file rewritten with the same size and modification
 time, or a file outside the outputs, such as a probe `.json` edited in place
 (processing the dataset again with a new map rewrites the manifest, which is
@@ -1445,7 +1491,7 @@ before the class was renamed, so your settings carry over:
 | `Workers` | the process workers **Compute** and `forEach` use |
 | `OnTop` | **Keep on top** |
 | `Scripts`, `Script` | the [post-processing scripts](#the-post-processing-script) listed and the one picked (the scripts of `analysis/browser_scripts`, always, then those added with **+**) |
-| `ScriptAfterCompute` | **Run it after each Compute or Load** |
+| `ScriptAfterCompute` | **Run it after each Compute or Raw Data** |
 | `ScriptFolder` | the folder of the last script added (where **+** opens) |
 | `Caching` | the **Cache** menu: what is kept between runs ([Caching](#caching)) |
 
@@ -1520,4 +1566,4 @@ out).
 | [`test_DatasetOutputs.m`](../pipeline/test_DatasetOutputs.m) | among the rest, what `CacheData` keeps: by kind (`cacheBytes`, `clearCache(KINDS)`), taken by a new object (`adoptCache`), detached and put back |
 | [`test_EpochMatrix.m`](../analysis/test_EpochMatrix.m) | `epochMatrixSettings` and `epochMatrix`: the parts against the per-dataset calls, assembly, groups, the result fields, the labels, the normalization (`epochMatrixNormalize`), `signal.downsample` (its checks and cache identity, a downsampled LFP against `resampleSignal` and `evokedPotential` by hand, `sessionData` at the new rate) |
 | [`test_MTRFExport.m`](../pipeline/test_MTRFExport.m) | `resampleSignal` under `mTRFExport.resample`: the rate reached, t = 0 kept, single kept, the passband and an alias removed |
-| [`test_EphysDatasetBrowser.m`](../analysis/test_EphysDatasetBrowser.m) | the browser, headless and with its window: scan, filter, ticks, the form, compute, `forEach`, progress and cancel, the result file, the trial rasters (`raster`, `epochMatrixRaster`, the window), the exported script (`exportScript`), the whole sessions (`loadSessions`, `sessionData`), the Channels tab (`ProbePicker`: clicks and fields yoked), the event & trial definitions, `noteInManifest` (the `custom.browser_<tool>` field written, replaced and left off other datasets, a bad key warning), tags (`setTags`: Add, Remove and Set written to the manifests with nothing else changed, the table and the tag filter following, the refusals writing nothing, a loaded source's tags and `R.rows`; the tag window from a Tags cell, the selected rows and the ticked ones, OK, Cancel and closing the browser), variables (`setVariables` written with nothing else changed, an unchanged value not written, a loaded source and `R.rows`' `var_` column following; the window from a Variables cell and the selected rows, closing the browser), **Downsample...** (`DownsampleDialog`: the rates on file, a bad rate refused, OK, Cancel, **Rates on file**; the rates reaching **Compute** and **Raw Data**, a new MUA rate keeping the LFP parts), the **Epochs per group** window (`EpochGroupCounts`: its groups, epochs and trials against `epochTable`, the excluded epochs, a settings edit and a row click redraw it), the **Cache** menu (`Caching`, `DatasetCache`: another window and trial order computed from memory with the spikes files away, earlier settings' results reused, each menu item's effect, a new scan keeping the loaded data, the preference, closing freeing the data) |
+| [`test_EphysDatasetBrowser.m`](../analysis/test_EphysDatasetBrowser.m) | the browser, headless and with its window: scan, filter, ticks, the form, compute, `forEach`, progress and cancel, the result file, the trial rasters (`raster`, `epochMatrixRaster`, the window), the exported script (`exportScript`), the whole sessions (`loadSessions`, `sessionData`), the Channels tab (`ProbePicker`: clicks and fields yoked), the event & trial definitions, `noteInManifest` (the `custom.browser_<tool>` field written, replaced and left off other datasets, a bad key warning), tags (`setTags`: Add, Remove and Set written to the manifests with nothing else changed, the table and the tag filter following, the refusals writing nothing, a loaded source's tags and `R.rows`; the tag window from a Tags cell, the selected rows and the ticked ones, OK, Cancel and closing the browser), variables (`setVariables` written with nothing else changed, an unchanged value not written, a loaded source and `R.rows`' `var_` column following; the window from a Variables cell and the selected rows, closing the browser), **Downsample...** (`DownsampleDialog`: the rates on file, a bad rate refused, OK, Cancel, **Rates on file**; the rates reaching **Compute** and **Raw Data**, a new MUA rate keeping the LFP parts), the **Epochs per group** window (`EpochGroupCounts`: its groups, epochs and trials against `epochTable`, the excluded epochs, the few-epochs marking, **Copy table**, a settings edit and a row click redraw it), the **Cache** menu (`Caching`, `DatasetCache`: another window and trial order computed from memory with the spikes files away, earlier settings' results reused, each menu item's effect, a new scan keeping the loaded data, the preference, closing freeing the data) |

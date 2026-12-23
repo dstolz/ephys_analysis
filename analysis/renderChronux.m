@@ -173,7 +173,9 @@ else
     [idx, nr, nc] = pageItems(nG, page, d.maxTiles);
     [tl, ax0] = renderLayout(target, nr, nc, style);
     if ~isempty(ax0); idx = idx(1:min(1, end)); end
-    chColors = designColormap(style, "sequential", "parula", max(nC, 2));
+    nMap = max(nC, 2);
+    if nC > 3; nMap = 256; end   % of only nC colors the 0.85 below would take one twice (4: 1 2 3 3)
+    chColors = designColormap(style, "sequential", "parula", nMap);
     chColors = chColors(round(linspace(1, size(chColors, 1) * 0.85, nC)), :);
     axs = gobjects(1, numel(idx));
     for j = 1:numel(idx)
@@ -302,7 +304,9 @@ if byPair; n = nP; else; n = nG; end
 if ~isempty(ax0); idx = idx(1:min(1, end)); end
 withPhase = d.showPhase && isempty(ax0);
 if ~byPair
-    pairColors = designColormap(style, "sequential", "parula", max(nP, 2));
+    nMap = max(nP, 2);
+    if nP > 3; nMap = 256; end   % of only nP colors the 0.85 below would take one twice (4: 1 2 3 3)
+    pairColors = designColormap(style, "sequential", "parula", nMap);
     pairColors = pairColors(round(linspace(1, size(pairColors, 1) * 0.85, nP)), :);
 end
 phaseStyle = style;

@@ -4,8 +4,10 @@ function [iv, why, source] = vizDetectedIntervals(obj)
 %   (recording-relative seconds) is, when the plot shows the active dataset,
 %     SOURCE "preview"  the Artifacts tab's preview (Detect / Preview: the
 %                       detector a run uses, over the whole recording)
-%                       while the detection settings are still the ones it
-%                       ran with: what a run with these settings detects
+%                       while the detection settings, and the dataset's bad
+%                       channels, reference channels and ICA components, are
+%                       still the ones it ran with: what a run with these
+%                       settings detects
 %     SOURCE "run"      else the automatic detection the last run used,
 %                       from <Name>_artifacts.json (loaded with the plot):
 %                       what was erased from the processed files shown
@@ -26,6 +28,9 @@ elseif ~V.previewed
     why = "Detect / Preview on the Artifacts tab to see detected periods.";
 elseif ~isequaln(rmfield(detectionSettings(obj), 'Enabled'), rmfield(V.settings, 'Enabled'))
     why = "The detection settings changed since the last Detect / Preview: preview again on the Artifacts tab to see detected periods.";
+elseif d.detectionFingerprint(V.settings) ~= V.fingerprint   % what the detection read of the dataset itself
+    why = "The bad channels, the reference channels or the ICA components changed since the last Detect / Preview: " + ...
+        "preview again on the Artifacts tab to see detected periods.";
 else
     iv = d.adjustArtifacts(V.intervals);
     why = "";

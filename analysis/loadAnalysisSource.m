@@ -222,6 +222,13 @@ src.startTime = NaT;
 if out.has("behavior")
     B = out.Behavior;
     src.hasBehavior = true;
+    why = otherSessionWhy(out, m, B);
+    if why ~= ""
+        warning('loadAnalysisSource:OtherSession', ...
+            ['%s: the behavior file may be of another session than the dataset''s: %s. Its trials and derived events ' ...
+             'are used here as they are; if they are not this recording''s, run the pipeline''s Behavior step again ' ...
+             'or delete the file.'], src.name, why);
+    end
     T = textToString(B.trials);
     src.trials = T;
     src.nTrials = height(T);
@@ -341,6 +348,52 @@ if isfield(s, f) && ~isempty(s.(f))
     if isstring(x) || ischar(x); x = str2double(x); end
     if isnumeric(x) && isscalar(x); v = double(x); end
 end
+end
+
+
+function why = otherSessionWhy(out, m, B)
+%otherSessionWhy  Why <Name>_behavior.mat (B) is not of the session the dataset names now; "" when it is, or cannot be told.
+%   EphysDataset.otherSession's rule, by which exportNWB and
+%   readDerivedEvents leave such trials out: B.file is the Epsych2 session
+%   the file was made from ("": a TDT block's epocs); the dataset's is its
+%   BehaviorFile, else the manifest M's behavior.file. The same file name
+%   in another folder is the same session, unless both start times are
+%   known and differ. A behavior file of another name is taken as given.
+why = "";
+[~, stem, ext] = fileparts(string(out.BehaviorFile));
+if ~strcmpi(stem + ext, out.Name + "_behavior.mat") || ~isfield(B, 'file') || ~isscalar(string(B.file)); return; end
+made = string(B.file);
+if ismissing(made); return; end
+recorded = "";
+started = "";
+if isfield(m, 'behavior') && isstruct(m.behavior)
+    if isfield(m.behavior, 'file') && isscalar(string(m.behavior.file)); recorded = string(m.behavior.file); end
+    if isfield(m.behavior, 'start_time') && isscalar(string(m.behavior.start_time)); started = string(m.behavior.start_time); end
+end
+session = "";
+if ~isempty(out.Dataset); session = string(out.Dataset.BehaviorFile); end
+if session == ""
+    if isempty(fieldnames(m)); return; end   % no manifest to say
+    session = recorded;
+end
+if made == session; return; end
+if session == ""
+    why = "it was made from the session " + made + ", and no session is associated with the dataset now" + ...
+        " (a script that set BehaviorFile itself saves it with writeManifest)";
+    return
+elseif made == ""
+    why = "it was made from the recording's own epocs, and the dataset is associated with " + session + " now";
+    return
+end
+leaf = @(p) lower(regexp(p, '[^\\/]+$', 'match', 'once'));
+if leaf(made) == leaf(session)
+    t = "";
+    if isfield(B, 'startTime') && isdatetime(B.startTime) && isscalar(B.startTime) && ~isnat(B.startTime)
+        t = string(datetime(B.startTime, 'Format', 'yyyy-MM-dd HH:mm:ss'));
+    end
+    if t == "" || recorded ~= session || started == "" || t == started; return; end
+end
+why = "it was made from the session " + made + ", and the dataset is associated with " + session + " now";
 end
 
 

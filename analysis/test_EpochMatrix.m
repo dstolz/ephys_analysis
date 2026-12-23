@@ -712,6 +712,14 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             tc.verifyEqual(L.description, "Firing rate of units in 10 ms bins, -1 to 1 s from Stim onset then Platform offset " + ...
                 "(aligned to Stim onset); Hit trials by Depth (descending)");
 
+            % t = 0 shifted off the event: the time label and the event say so; aligned stays the event alone
+            Sx = epochMatrixSettings(S, ref=eventRef(line="Stim", which="last", offsetSec=0.5));
+            L = epochMatrix(parts, Sx).labels;
+            tc.verifyEqual([L.time L.aligned L.event], ["Time from Stim onset +0.5 s (s)" "Stim onset" "last Stim onset +0.5 s"]);
+            tc.verifySubstring(L.description, "-1 to 1 s from last Stim onset +0.5 s; Hit trials");
+            Sx = epochMatrixSettings(S, ref=eventRef(line="Trial", sequence=struct('line', "Stim"), offsetParam="RespLatency"));
+            tc.verifyEqual(epochMatrix(parts, Sx).labels.time, "Time from Stim onset + RespLatency (ms) (s)");
+
             % auROC: its baseline; no groupBy: one "All trials" group
             p = makePart("A", "all", 1); p.valueUnits = "auROC";
             S = epochMatrixSettings([], ref=eventRef(line="Stim"), measure="auroc", baseline=[-0.5 0], ...
@@ -728,6 +736,12 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             L = epochMatrix(p, S).labels;
             tc.verifyEqual([L.value L.measure L.rows L.bins L.baseline], ["Rectified MUA, median over epochs (uV)" ...
                 "Rectified MUA median" "MUA channels" "" "baseline -0.2 to 0 s subtracted"]);
+            % a baseline reaching outside the window: the part used, and what was asked
+            S = epochMatrixSettings(S, window=epochWindow(pre=-0.2, post=0.5), signal=struct('baseline', [-0.5 0]), ...
+                normalize=struct('method', "zscore", 'baseline', [-0.5 0.1]));
+            L = epochMatrix(p, S).labels;
+            tc.verifyEqual([L.baseline L.normalization], ["baseline -0.2 to 0 s (of -0.5 to 0 s asked) subtracted" ...
+                "z-scored against the baseline -0.2 to 0.1 s (of -0.5 to 0.1 s asked)"]);
         end
 
         % --- normalization ------------------------------------------------------------------------
@@ -810,6 +824,33 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             tc.verifyEqual(R.settings.normalize.method, "zscore");
             tc.verifyEqual(R.valueUnits, "auROC");
             tc.verifyEmpty(R.raw);
+        end
+
+        function normalizeRoundingBaselineIsUndefined(tc)
+            % a baseline subtracted before leaves a mean of rounding dust (0.1 + 0.2 - 0.3 is not 0): undefined, not 1e16
+            A = makePart("A", 1, 2);
+            A.values(:, 1) = [0.1; 0.2; -0.3; 5];      % row 1: mean 2e-17 over t 0 to 0.2
+            A.values(:, 2) = [1; 2; 3; 4] * 1e-6;      % row 2: small, but not against its own values
+            tc.assertNotEqual(mean([0.1 0.2 -0.3], 2), 0);
+            for scope = ["row" "group"]
+                for m = ["ratio" "percent"]
+                    R = epochMatrix(A, epochMatrixSettings([], normalize=struct('method', m, 'baseline', [0 0.2], 'scope', scope)));
+                    what = m + " " + scope;
+                    tc.verifyTrue(all(isnan(R.data(1, :))), what);
+                    tc.verifyTrue(all(isfinite(R.data(2, :))), what);
+                    tc.verifyEqual(R.normalization.undefined, [true; false], what);
+                end
+                R = epochMatrix(A, epochMatrixSettings([], normalize=struct('method', "subtract", 'baseline', [0 0.2], 'scope', scope)));
+                tc.verifyFalse(any(R.normalization.undefined), 'subtract divides by nothing.');
+                tc.verifyEqual(R.data(1, :), A.values(:, 1).', 'AbsTol', 1e-12);
+            end
+            % a flat trace up to rounding: no SD, no range
+            A.values(:, 1) = [0.3; 0.1 * 3; 0.3; 0.1 * 3];
+            for m = ["zscore" "minmax"]
+                R = epochMatrix(A, epochMatrixSettings([], normalize=struct('method', m, 'baseline', [0 0.2])));
+                tc.verifyTrue(all(isnan(R.data(1, :))), m);
+                tc.verifyEqual(R.normalization.undefined, [true; false], m);
+            end
         end
 
         function normalizeLabels(tc)
@@ -927,6 +968,7 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             tc.verifyEqual(D.variableInfo, src.variableInfo, 'sessionData: variableInfo');
             ft = sessionDataFieldTrip(D);
             tc.verifyEqual(ft{1}.cfg.variables.probeDepth, 1200, 'sessionDataFieldTrip: cfg.variables');
+            tc.verifyEqual(string(ft{1}.cfg.data), string(D.data), 'sessionDataFieldTrip: cfg.data, the kind of data');
             tc.verifyEqual(r.source(2).variables, struct(), 'no variables: struct()');
             tc.verifyEqual(height(r.source(2).variableInfo), 0);
         end
@@ -982,6 +1024,36 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             C = makePart("C", ["low"; "high"], 1);
             R = epochMatrix(C, []);
             tc.verifyEqual(R.groupLabels, ["high"; "low"]);
+        end
+
+        function roundedLabelsLineUp(tc)
+            % a computed 0.1 * 3 in one dataset and a typed 0.3 in another are one level, as within a dataset
+            A = makePart("A", [0.1 * 3; 1], 2);
+            B = makePart("B", [0.3; 2], 1);
+            tc.assertNotEqual(A.labels(1), B.labels(1));
+            wants = {[0.1 * 3; 1; 2], [2; 1; 0.1 * 3], [0.1 * 3; 1; 2]};
+            orders = ["ascending" "descending" "appearance"];
+            for o = 1:3
+                R = epochMatrix([A B], epochMatrixSettings([], selection=struct('groupOrder', orders(o))));
+                tc.verifyEqual(R.groupLabels, wants{o}, orders(o));
+                g = find(R.groupLabels == 0.1 * 3);
+                tc.verifyEqual(R.data(1:2, :, g), A.values(:, :, 1).', orders(o));
+                tc.verifyEqual(R.data(3, :, g), B.values(:, :, 1).', orders(o));
+            end
+            % several parameters: matched the same, and ordered by the next one within the level
+            A.groupValues = table([0.1 * 3; 1], ["a"; "a"], 'VariableNames', {'Level', 'Side'});
+            B.groupValues = table([0.3; 0.3], ["b"; "a"], 'VariableNames', {'Level', 'Side'});
+            R = epochMatrix([A B], epochMatrixSettings([], selection=struct('groupOrder', "ascending")));
+            tc.verifyEqual(R.groupLabels, ["Level = 0.3, Side = a"; "Level = 0.3, Side = b"; "Level = 1, Side = a"]);
+            tc.verifyEqual(R.data(3, :, 1), B.values(:, :, 2).');
+            tc.verifyEqual(R.data(1:2, :, 1), A.values(:, :, 1).');
+            % whole numbers of more than 10 digits (an id) stay apart
+            C = makePart("C", 20260105123, 1);
+            D = makePart("D", 20260105124, 1);
+            tc.verifyEqual(epochMatrix([C D], []).groupLabels, [20260105123; 20260105124]);
+            % one part with a level twice: an error, not one group written over the other
+            E = makePart("E", [0.3; 0.1 * 3], 1);
+            tc.verifyError(@() epochMatrix(E, []), 'epochMatrix:BadPart');
         end
 
         function twoParametersOrderByValue(tc)
@@ -1044,6 +1116,14 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             catch ME
                 tc.verifyEqual(ME.identifier, 'epochMatrix:TimeBase');
                 tc.verifyTrue(contains(ME.message, "B"), 'The message names the dataset.');
+                tc.verifyFalse(contains(ME.message, "Downsample"), 'Spikes: no rate to set.');
+            end
+            try
+                epochMatrix([A B], epochMatrixSettings([], data="LFP"));
+                tc.verifyFail('Different signal rates must raise epochMatrix:TimeBase.');
+            catch ME
+                tc.verifyEqual(ME.identifier, 'epochMatrix:TimeBase');
+                tc.verifySubstring(ME.message, 'Set Downsample for LFP (signal.downsample.LFP) to one rate');
             end
             C = makePart("C", [1; 2], 2);
             C.values = C.values(:, 1, :);   % does not fit its rows

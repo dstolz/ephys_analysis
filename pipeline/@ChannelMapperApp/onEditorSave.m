@@ -26,7 +26,7 @@ if obj.Bank.has(id)
     overwrite = true;
 end
 try
-    file = obj.Bank.saveEntry(raw, Overwrite=overwrite);
+    file = obj.saveBankEntry(raw, overwrite);
 catch ME
     E.Status.Text = char("Not saved: " + ME.message);
     return

@@ -35,7 +35,8 @@ if ~exist('B', 'var') || ~isa(B, 'EphysDatasetBrowser')
 end
 opts = struct();                    % the settings, noted whole in each dataset's manifest
 opts.mtrfPath = 'c:\src\mTRF-Toolbox\mtrf';   % added (with its subfolders) when the toolbox is not on the path
-opts.outDir = "";                % a folder to save <dataset>_mtrf_*.mat in; "" keeps them in the workspace only
+opts.outDir = "";                % a folder to save <dataset>_mtrf_*.mat in; "" keeps them in the workspace only (whole
+                                 % sessions of several kinds of data: <dataset>_<data>_mtrf_*.mat, a file per kind)
 opts.fs = 128;                   % Hz, the rate the models are fit at (the toolbox's examples use 64-128)
 opts.stimulus = "";              % the stimulus of the whole sessions: "" = the browser's event line (an impulse on each
                                  % onset); or line names and numeric trial columns, e.g. ["Stim" "Depth"]; see sessionDataMTRF
@@ -96,7 +97,11 @@ end
 if opts.outDir ~= ""
     for m = [mtEpochs; mtSessions; mtTrials].'
         M = m{1};
-        save(fullfile(opts.outDir, M.cfg.name + "_mtrf_" + packageKind(M) + ".mat"), '-struct', 'M', '-v7.3');
+        base = string(M.cfg.name);
+        if packageKind(M) ~= "epochs" && nnz(cellfun(@(q) string(q.cfg.dataset) == M.cfg.dataset, mtSessions)) > 1
+            base = base + "_" + M.cfg.data;   % a file per kind of data
+        end
+        save(fullfile(opts.outDir, base + "_mtrf_" + packageKind(M) + ".mat"), '-struct', 'M', '-v7.3');
     end
 end
 
@@ -145,20 +150,31 @@ train = ~test;
 cvF = mTRFcrossval(M.stim(train), M.resp(train), M.fs, 1, opts.tmin, opts.tmax, opts.lambda, 'verbose', 0);
 rF = squeeze(mean(cvF.r, 1, 'omitnan'));         % [nLambda x nChannels] mean over the folds scored
 if isvector(rF); rF = reshape(rF, numel(opts.lambda), []); end
-[~, iF] = max(mean(rF, 2));                      % the ridge best on average over the channels
+scored = any(isfinite(rF), 1);                   % r is NaN for a channel that is constant (a silent unit, a flat channel)
+if ~any(scored)
+    error('%s: no channel of %s could be scored (each is constant, or the stimulus is, in every fold): there is no ridge to pick.', ...
+        M.cfg.name, M.cfg.data);
+end
+if ~all(scored)
+    fprintf('%d of %d channels are constant and cannot be scored, so they do not count in the choice of lambda: %s\n', ...
+        nnz(~scored), M.nChannels, strjoin(string(M.respLabels(~scored)), ', '));
+end
+rFmean = mean(rF, 2, 'omitnan');                 % [nLambda x 1], over the channels scored
+[~, iF] = max(rFmean);                           % the ridge best on average over the channels
 trf = mTRFtrain(M.stim(train), M.resp(train), M.fs, 1, opts.tmin, opts.tmax, opts.lambda(iF), 'verbose', 0);
 trf.label = M.respLabels; trf.pos = M.pos; trf.featureLabels = M.stimLabels;   % names for the plots
 fprintf('Forward model (%s -> %s): lambda = %g, CV r = %.3f (mean over %d channels)\n', ...
-    strjoin(M.stimLabels, '+'), M.cfg.data, opts.lambda(iF), max(mean(rF, 2)), M.nChannels);
+    strjoin(M.stimLabels, '+'), M.cfg.data, opts.lambda(iF), max(rFmean), nnz(scored));
 
 % backward (decoding) model: the stimulus from every channel at once
 cvB = mTRFcrossval(M.stim(train), M.resp(train), M.fs, -1, opts.tmin, opts.tmax, opts.lambda, 'verbose', 0);
 rB = squeeze(mean(cvB.r, 1, 'omitnan'));
 if isvector(rB); rB = reshape(rB, numel(opts.lambda), []); end
-[~, iB] = max(mean(rB, 2));
+rBmean = mean(rB, 2, 'omitnan');                 % over the stimulus features scored
+[~, iB] = max(rBmean);
 decoder = mTRFtrain(M.stim(train), M.resp(train), M.fs, -1, opts.tmin, opts.tmax, opts.lambda(iB), 'verbose', 0);
 fprintf('Backward model (%s -> %s): lambda = %g, CV r = %.3f\n', ...
-    M.cfg.data, strjoin(M.stimLabels, '+'), opts.lambda(iB), max(mean(rB, 2)));
+    M.cfg.data, strjoin(M.stimLabels, '+'), opts.lambda(iB), max(rBmean));
 
 % the held-out trial: the prediction of each model against the data
 if any(test)
@@ -201,9 +217,9 @@ title(ax, 'Global field power'); xlabel(ax, 'Lag (ms)'); ylabel(ax, 'GFP');
 
 % the cross-validation: r against lambda, both directions
 ax = nexttile(tl);
-hF = semilogx(ax, opts.lambda, mean(rF, 2), '-o');
+hF = semilogx(ax, opts.lambda, rFmean, '-o');
 hold(ax, 'on');
-hB = semilogx(ax, opts.lambda, mean(rB, 2), '-s');
+hB = semilogx(ax, opts.lambda, rBmean, '-s');
 xline(ax, opts.lambda(iF), ':', 'HandleVisibility', 'off'); xline(ax, opts.lambda(iB), ':', 'HandleVisibility', 'off');
 hold(ax, 'off'); grid(ax, 'on');
 legend(ax, [hF hB], {'forward (mean over channels)', 'backward'}, 'Location', 'best');

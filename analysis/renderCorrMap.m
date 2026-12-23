@@ -14,7 +14,10 @@ function h = renderCorrMap(R, target, opts)
 %   top of the probe first; neither = as listed) and labeled with their
 %   shank / depth when Style.LabelShank / Style.LabelDepth say so: on the
 %   outer tiles only, as every tile shares one order. The x and y labels
-%   and the color bar are the tiled layout's, once for every tile.
+%   and the color bar are the tiled layout's, once for every tile. Tick
+%   labels name the units of a map of up to 40; every image carries them as
+%   RowLabels (appdata), so a data tip names both units of a cell on a map
+%   of any size.
 %
 %   H: layout (tiled layout or []), axes, colorbar.
 %
@@ -57,7 +60,8 @@ for j = 1:numel(idx)
     if ~isempty(ax0); ax = ax0; else; ax = nexttile(tl, j); end
     if useZ; M = R.z(order, order, g); else; M = R.r(order, order, g); end
     tagPart(ax, "axes", "", R.groups.label(g));
-    tagPart(imagesc(ax, 1:nU, 1:nU, M, 'AlphaData', double(isfinite(M))), "image", R.groups.label(g));
+    hIm = tagPart(imagesc(ax, 1:nU, 1:nU, M, 'AlphaData', double(isfinite(M))), "image", R.groups.label(g));
+    setappdata(hIm, 'RowLabels', labels);   % its rows' units (its columns' too), for the data tips
     set(ax, 'YDir', 'reverse', 'Color', [0.85 0.85 0.85]);
     colormap(ax, cmap);
     clim(ax, clim0);

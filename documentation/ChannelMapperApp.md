@@ -77,7 +77,15 @@ With no mapping given it reopens the chain it showed when it last closed.
    - **From a dataset** takes a dataset's `ChannelNumbers`: the project's
      datasets when opened from the app, a recording folder when standalone. A
      channel the dataset did not record is flagged *not recorded*, and later
-     rows shift.
+     rows shift. An Intan recording from two ports repeats its numbers
+     (`A-000`, `B-000`): choose the headstages first, one per port, and the
+     mapper gives port A the lowest channel offset, port B the next. When a
+     channel was switched off and the ports do not fit the headstages chosen,
+     the dataset is not used and the status line says why: choose the ports'
+     headstage, set **How many** to the number of ports and give the headstage
+     the probe is on its port's channel offset. After choosing another
+     headstage or number of headstages, choose the dataset again. In
+     a script, `m.useDataset(d)` does the same.
    - **Custom channel list** takes 0-based hardware numbers in recording
      order, such as `0-31, 32-63`.
 5. **Read the result**.
@@ -96,7 +104,11 @@ With no mapping given it reopens the chain it showed when it last closed.
      A GND or REF pin shows the pin it meets.
    - The line under the path lists the chain's **problems**: GND meeting a
      signal, a site on a reference, a site not mated, two sites on one
-     channel, a rotated one-way connector. It is green when there are none.
+     channel, a rotated one-way connector, recorded channels that no
+     headstage here has while at least as many of the headstages' own are
+     missing (a list numbered from 1, or a wrong channel offset; another
+     port's channels beside a channel switched off here are not a problem).
+     It is green when there are none.
    - **Label sites by** and **Sort** change the picture and the table order.
      The copied text follows the table order.
 6. **Kilosort4 site groups (kcoords)**. Kilosort4 places its templates per
@@ -122,6 +134,11 @@ With no mapping given it reopens the chain it showed when it last closed.
    the bank's `mappings/` folder. **Load mapping...** reopens a saved mapping,
    or the chain recorded in an exported probe's `.chanmap.json`. A saved
    mapping is for the mapper; the pipeline reads the probe map of step 9.
+   With a mapping open (its name is in the title), **Save mapping...** saves
+   your changes to its offsets, mates, rows and groups under that name, and
+   keeps its notes. Once you choose another probe design, package, headstage
+   or number of headstages, the title says *(unsaved)* and **Save mapping...**
+   asks for a name, so the mapping you opened stays as it was.
 9. **Save to probe folder** (also *File → Save to probe folder*) writes the
    probe map for the pipeline app, with no file dialog:
    - it asks the file's name (it offers `<design>_<package>_<headstage>`)
@@ -137,7 +154,7 @@ With no mapping given it reopens the chain it showed when it last closed.
 
    With problems it asks first, and sites that reach no recorded channel are
    left out and named in the notes. The probe is not assigned to datasets:
-   on the Probe tab, press **Assign to selected datasets**, **Assign to all
+   on the Probe tab, press **Assign to ticked datasets**, **Assign to all
    datasets** or **Use selected probe**.
    **Export Kilosort4 probe .json...** writes the same files where you
    choose. Its file dialog starts in the same folder; when the file is in the
@@ -186,6 +203,12 @@ The **Bank** menu (or **New entry...**) opens the entry editor:
 - The checks run on every change. **Save to bank** is refused while there are
   problems, and asks before replacing an entry. Saving under another name adds
   a copy (*Bank → Edit or copy the selected ...*).
+- Changing a package's or a headstage's pins takes away its *verified* label:
+  it was checked with the pins it had.
+
+**Browse...** uses another bank folder. A folder without hardware files is
+refused and the bank in use stays. *Bank → Use the built-in bank* goes back to
+`pipeline/hardware`.
 
 ## Mating convention
 
@@ -221,7 +244,7 @@ its rank among the headstages' channels.
 - `pipeline/hardware/mappings/<name>.json` (**Save mapping**) and bank entries
   (**Save to bank**) ([format](file-formats.md#hardware-bank-pipelinehardware)).
 - Preferences (group `ChannelMapperApp`): the window position, the bank folder
-  and the last chain, with its `kcoords`.
+  and the last chain, with its recording rows and `kcoords`.
 
 ## Requirements
 

@@ -83,14 +83,19 @@ classdef EphysAnalysisRunner < handle
     %                   figure's finished pages wrote, stopPages), Seconds
     %     Report        the last run's report struct (newAnalysisReport)
     %     ReportFiles   the report files the last run wrote (each one as it is
-    %                   written: a run that throws lists those written before)
+    %                   written: a run that throws lists those written before).
+    %                   With Report.PerDataset, each dataset's in the run's
+    %                   order (datasetReports), then the session figures'
+    %                   own; a later dataset of the same name has its report
+    %                   as <FileName>_<Name>_2, _3, ... (run)
     %     KeptFiles     the figure files of the last run's Results that were on
     %                   disk already and kept (Export.Overwrite off): listed
     %                   in Files, not written by the run, so the lab
     %                   database's record does not make them its outputs
     %                   (LabCapture.analysisRun: kept_outputs). A file the
     %                   run itself wrote is never one of them
-    %     WrittenFiles  the figure files the last run wrote, as each page's
+    %     WrittenFiles  the figure files, and the session figures' data
+    %                   files, the last run wrote, as each page's
     %                   are taken (also those of a figure that failed or was
     %                   canceled part way: stopPages). A page of the run
     %                   whose file is one of them (another dataset's or
@@ -156,7 +161,7 @@ classdef EphysAnalysisRunner < handle
         Report = []
         ReportFiles (1,:) string = string.empty(1, 0)
         KeptFiles (1,:) string = string.empty(1, 0)   % the last run's figure files kept from an earlier run (Export.Overwrite off)
-        WrittenFiles (1,:) string = string.empty(1, 0)   % the figure files the last run wrote (noteWritten): a page whose file is one of them is not written again
+        WrittenFiles (1,:) string = string.empty(1, 0)   % the figure files and session figures' data files the last run wrote (noteWritten): a file that is one of them is not written again
         RunRecordFile (1,1) string = ""   % the run record the last run wrote ("" = none)
         BatchYLim = struct('figure', cell(1, 0), 'id', cell(1, 0), 'lim', cell(1, 0), 'n', cell(1, 0))   % the last run's shared y ranges
     end
@@ -168,6 +173,7 @@ classdef EphysAnalysisRunner < handle
         PagesSeen (1,1) double = 0       % the pages the run has come to (usePagePool starts the workers at MinPoolPages)
         PoolFailed (1,1) logical = false % the workers could not start this run: its pages are drawn here
         PageLooks = []                   % the design and plot rules every page draws in, here or on a worker (holdPageLooks: taken when a run starts)
+        SourceStamps = []                % containers.Map key -> the outputs' stamp a DatasetRuns run last loaded the dataset under (freshOutputs)
         StrayFiles (1,:) string = string.empty(1, 0)   % the files a page wrote before it failed (its report image or PDF page): the figure's row lists them (takeStrayFiles)
         LastFraction (1,1) double = 0    % the fraction last reported (progress)
     end
@@ -217,8 +223,16 @@ classdef EphysAnalysisRunner < handle
             obj.LogFcn = opts.LogFcn;
             obj.SearchDirs = opts.SearchDirs;
             obj.Sources = containers.Map('KeyType', 'char', 'ValueType', 'any');
+            obj.SourceStamps = containers.Map('KeyType', 'char', 'ValueType', 'any');
             if opts.Scan
                 obj.datasets();
+                if cfg.Source.Mode == "folders"
+                    [~, ~, ~, repeated] = EphysAnalysisRunner.selectedFolders(cfg.Source);
+                    if ~isempty(repeated)
+                        obj.logQuietly("Source.Folders lists a folder more than once; each counts as one dataset. Left out: %s", ...
+                            strjoin(repeated, ", "));
+                    end
+                end
             end
         end
 
@@ -290,6 +304,7 @@ classdef EphysAnalysisRunner < handle
         function clearSources(obj)
             %clearSources  Forget the loaded sources, every dataset's cached data and what the preview's computes kept (FigureCache).
             if ~isempty(obj.Sources); remove(obj.Sources, keys(obj.Sources)); end
+            if ~isempty(obj.SourceStamps); remove(obj.SourceStamps, keys(obj.SourceStamps)); end
             for k = 1:numel(obj.Outputs); obj.Outputs(k).clearCache(); end
             obj.FigureCache = obj.FigureCache([]);
         end
@@ -329,13 +344,46 @@ classdef EphysAnalysisRunner < handle
     end
 
     methods (Hidden)
+        function freshOutputs(obj, k, stamp)
+            %freshOutputs  Before dataset K (an index, key or name) is computed from outputs of STAMP: forget what was loaded under another stamp.
+            %   DatasetRuns.run calls it with its StampFcn's text (outputsStamp).
+            %   The source kept in Sources (hasUnits, the trials, ...) and the
+            %   data the dataset's DatasetOutputs caches (the sorting, the
+            %   signals) are of the files as they were when they were read: when
+            %   STAMP is not the one of the last call for K, they are dropped and
+            %   read again. The first call only notes STAMP. "" (outputs
+            %   ignored) does nothing.
+            i = obj.index(k);
+            if i == 0 || stamp == ""; return; end
+            key = char(obj.Keys(i));
+            if isKey(obj.SourceStamps, key) && obj.SourceStamps(key) ~= stamp
+                if isKey(obj.Sources, key); remove(obj.Sources, key); end
+                obj.Outputs(i).clearCache();
+                obj.FigureCache = obj.FigureCache([]);
+            end
+            obj.SourceStamps(key) = stamp;
+        end
+
+        function files = datasetReports(obj, m)
+            %datasetReports  The report file(s) the last run wrote for the M-th dataset it ran (Report.PerDataset).
+            %   FILES = r.datasetReports(M), M the dataset's place in run's
+            %   Datasets=: none when the run was canceled before that
+            %   dataset's report. ReportFiles holds each dataset's files
+            %   together, in the run's order, so two datasets of one name
+            %   are told apart whatever their reports are called ("_2").
+            %   EphysPipeline.runAnalysis lists them on the dataset's row.
+            n = 1 + (obj.Config.Report.Format == "both");   % an HTML and a PDF
+            at = (m - 1) * n + (1:n);
+            files = obj.ReportFiles(at(at <= numel(obj.ReportFiles)));
+        end
+
         function forgetPageLooks(obj)
             %forgetPageLooks  Forget the looks holdPageLooks took (the next pages read them anew).
             if isvalid(obj); obj.PageLooks = []; end
         end
 
         function noteWritten(obj, files)
-            %noteWritten  Add FILES (figure files this run just wrote) to WrittenFiles, each once (EphysDataset.pathKey).
+            %noteWritten  Add FILES (figure files, or a session figure's data file, this run just wrote) to WrittenFiles, each once (EphysDataset.pathKey).
             files = reshape(string(files), 1, []);
             files = files(files ~= "");
             if isempty(files); return; end
@@ -428,7 +476,7 @@ classdef EphysAnalysisRunner < handle
                 'VariableNames', {'Dataset', 'Plot', 'Kind', 'Status', 'Message', 'Files', 'Seconds'});
         end
 
-        function [folders, missing, legacy] = selectedFolders(S)
+        function [folders, missing, legacy, repeated] = selectedFolders(S)
             %selectedFolders  The output folders a folders-mode Source runs: Folders, or with Selection "list" those Datasets names.
             %   [FOLDERS, MISSING] = EphysAnalysisRunner.selectedFolders(S)
             %   (a config's Source): every folder of S.Folders with Selection
@@ -437,7 +485,12 @@ classdef EphysAnalysisRunner < handle
             %   compared as paths (EphysDataset.pathKey: "\" or "/", a
             %   trailing separator, and on Windows case, alike), in Folders'
             %   order. MISSING: the entries of S.Datasets that name no folder
-            %   of S.Folders.
+            %   of S.Folders. A folder S.Folders lists more than once
+            %   (compared the same way) is in FOLDERS once, as first written:
+            %   twice, it would be two sessions of one recording.
+            %
+            %   [..., LEGACY, REPEATED] = ... also returns the later entries
+            %   left out of FOLDERS for that (the constructor logs them).
             %
             %   [..., LEGACY] = ... is true for a "list" written before folders
             %   mode had a selection of its own: a project's dataset keys
@@ -461,6 +514,14 @@ classdef EphysAnalysisRunner < handle
             %   EphysAnalysisScript.standalone, validate and the analysis app's
             %   ticks (selectionTicks) take it from here.
             folders = reshape(string(S.Folders), 1, []);
+            repeated = string.empty(1, 0);
+            if numel(folders) > 1
+                [~, first] = unique(EphysDataset.pathKey(folders), 'stable');
+                again = true(1, numel(folders));
+                again(first) = false;
+                repeated = folders(again);
+                folders = folders(~again);
+            end
             missing = string.empty(1, 0);
             legacy = false;
             if S.Selection ~= "list"; return; end
@@ -474,6 +535,7 @@ classdef EphysAnalysisRunner < handle
             end
             missing = want(~named);
             folders = folders(ismember(have, key));
+            repeated = repeated(ismember(EphysDataset.pathKey(repeated), key));
         end
 
         function m = keptText(n)

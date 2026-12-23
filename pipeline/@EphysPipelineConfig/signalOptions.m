@@ -32,7 +32,9 @@ function s = signalOptions(cfg, opts)
 %   it did then, while its Enabled is on.
 %
 %   KeepChannels, BadList and the manifest exclusions are recording channels
-%   (1-based, in header order); ChannelRemap indexes the kept channels.
+%   (1-based, in header order); ChannelRemap indexes the kept channels, those
+%   left once the bad or excluded ones are dropped, and an index past them is
+%   an error (without a keep list or a dropped channel, deriveSignals checks it).
 %   deriveSignals takes bad channels as columns of the kept data, so the bad
 %   list and the "interpolate" exclusions are mapped to the column(s) holding
 %   each channel; a channel that is not kept has no column and is left out.
@@ -50,10 +52,10 @@ function s = signalOptions(cfg, opts)
 %     NumChannels      the recording's channel count (needed by "drop" and
 %                      BadChannels when no explicit keep list is given)
 %
-%   Error identifiers (EphysPipelineConfig:Signals*): NoSignals, BadList,
+%   Error identifiers (EphysPipelineConfig:Signals*): NoSignals, BadMode, BadList,
 %   AutoBadNeedsLFP, BadThreshold, LFPNyquist, LFPNotch, CSDNyquist,
 %   CSDNotch, CSD_KRs, CSD_KLambdas, CSD_<csdOptions' id>, Band, IndexList,
-%   FreqList, BadSuffix, ExcludeHandling.
+%   FreqList, BadSuffix, ExcludeHandling, ChannelRemap.
 %
 %   See also EphysDataset.deriveSignals, EphysDataset.toMat.
 
@@ -138,6 +140,7 @@ if ~isempty(keep)
 end
 
 switch string(cfg.BadMode)
+    case "none"
     case "manual"
         bad = EphysPipelineConfig.parseOrderedList(cfg.BadList, "Bad channel list");
         if isempty(bad)
@@ -156,7 +159,8 @@ switch string(cfg.BadMode)
         end
         s.badChannels = -abs(cfg.BadThreshold);   % negative = auto
     otherwise
-        % "none"
+        error('EphysPipelineConfig:SignalsBadMode', ...
+            'Unknown BadMode "%s": use "none", "manual" or "auto".', cfg.BadMode);
 end
 if cfg.ExcludeHandling == "interpolate" && ~isempty(excl)
     if isfield(s, 'badChannels') && all(s.badChannels > 0)
@@ -174,6 +178,18 @@ end
 
 remap = EphysPipelineConfig.parseOrderedList(cfg.ChannelRemap, "Channel remap");
 if ~isempty(remap)
+    if ~isempty(keep) && max(remap) > numel(keep)
+        gone = opts.BadChannels(:).';
+        if cfg.ExcludeHandling == "drop"; gone = [gone, opts.ExcludeChannels(:).']; end
+        kept = numel(keep) + " channel(s) are kept";
+        if ~isempty(gone)
+            kept = kept + " after dropping this dataset's bad or excluded channels " + EphysDataset.formatChannelList(unique(gone));
+        end
+        error('EphysPipelineConfig:SignalsChannelRemap', ...
+            ['Channel remap lists %d but only %s. Channel remap indexes ' ...
+             'the kept channels (1 to %d), not the recording channels.'], ...
+            max(remap), kept, numel(keep));
+    end
     s.channelRemap = remap;
 end
 
@@ -301,6 +317,10 @@ end
 
 
 function checkBand(lohi, what)
+if numel(lohi) ~= 2
+    error('EphysPipelineConfig:SignalsBand', ...
+        '%s: give two numbers, the low and the high edge in Hz, e.g. [300 5000].', what);
+end
 if ~(lohi(1) < lohi(2))
     error('EphysPipelineConfig:SignalsBand', ...
         '%s: low edge (%g Hz) must be below the high edge (%g Hz).', what, lohi(1), lohi(2));

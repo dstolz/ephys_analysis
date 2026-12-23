@@ -6,7 +6,8 @@ function buildSpikesTab(obj)
 %   Neighbors... opens SpikeNeighborsDialog on the active dataset's probe)
 %   and output. Sorted units are not read here; they stay in the sorting folder.
 %   The right panel previews detection on a short window of the active
-%   dataset and runs the step.
+%   dataset, draws the threshold over time from its spikes file (Threshold
+%   over time..., onSpikesStability) and runs the step.
 
 g = uigridlayout(obj.TabSpikes, [1 2]);
 g.ColumnWidth = {660, '1x'};
@@ -238,9 +239,9 @@ pp.Layout.Row = 1; pp.Layout.Column = [1 2];
 pp.RowHeight = {'fit'}; pp.ColumnWidth = {'fit', '1x'}; pp.Padding = [0 0 0 0];   % the box with its step buttons
 uilabel(pp, "Text", "Dataset:");
 obj.SpkDatasetDropDown = obj.datasetPicker(pp, "spikes");
-pv = uigridlayout(right, [1 3]);
+pv = uigridlayout(right, [1 4]);
 pv.Layout.Row = 2; pv.Layout.Column = [1 2];
-pv.RowHeight = {'1x'}; pv.ColumnWidth = {100, 70, '1x'}; pv.Padding = [0 0 0 0];
+pv.RowHeight = {'1x'}; pv.ColumnWidth = {100, 70, '1x', 'fit'}; pv.Padding = [0 0 0 0];
 obj.SpkPreviewButton = uibutton(pv, "Text", "Preview", "Icon", buttonIcon("preview"), ...
     "Tooltip", "Detect on the first seconds of this dataset with the settings on the left.", ...
     "ButtonPushedFcn", @(~,~) obj.onSpikesPreview());
@@ -248,6 +249,10 @@ obj.SpkPreviewButton.Layout.Row = 1; obj.SpkPreviewButton.Layout.Column = 1;
 obj.SpkPreviewSecondsField = uieditfield(pv, "numeric", "Value", 10, "Limits", [0.1 Inf], ...
     "ValueDisplayFormat", "%g s", "Tooltip", "Length of the preview window.");
 obj.SpkPreviewSecondsField.Layout.Row = 1; obj.SpkPreviewSecondsField.Layout.Column = 2;
+% What the step found, from the spikes file; on when there is one (syncSpikesEnableStates, its tooltip).
+obj.SpkStabilityButton = uibutton(pv, "Text", "Threshold over time...", "Icon", buttonIcon("display"), ...
+    "Tooltip", "Scan a project first.", "Enable", "off", "ButtonPushedFcn", @(~,~) obj.onSpikesStability());
+obj.SpkStabilityButton.Layout.Row = 1; obj.SpkStabilityButton.Layout.Column = 4;
 obj.SpkPreviewLabel = uilabel(right, "Text", "", "FontColor", [0.4 0.4 0.4], "WordWrap", "on");
 obj.SpkPreviewLabel.Layout.Row = 3; obj.SpkPreviewLabel.Layout.Column = [1 2];
 l = uilabel(right, "Text", "Preview: per-channel rates and thresholds", "FontWeight", "bold");
@@ -262,6 +267,19 @@ obj.RunStepSpikesButton = uibutton(right, "Text", "Run this step", "Icon", butto
 obj.RunStepSpikesButton.Layout.Row = 6; obj.RunStepSpikesButton.Layout.Column = 1;
 
 obj.syncSpikesEnableStates();
+% Another active dataset, and what sets the tab strip again (this tab shown,
+% a config edit, a run's end), may mean another spikes file.
+addlistener(obj, 'SelectedDatasetIdx', 'PostSet', @(~,~) syncIfShown(obj));
+addlistener(obj, 'TabState', 'PostSet', @(~,~) syncIfShown(obj));
+end
+
+
+function syncIfShown(obj)
+%syncIfShown  The enable states again while the Spikes tab is the one shown (it is synced when shown).
+if ~isvalid(obj) || isempty(obj.Tabs) || ~isvalid(obj.Tabs); return; end
+if obj.Tabs.SelectedTab == obj.TabSpikes
+    obj.syncSpikesEnableStates();
+end
 end
 
 

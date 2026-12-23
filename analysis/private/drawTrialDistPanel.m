@@ -152,9 +152,11 @@ if ~all(isfinite(ext)); ext = [0 1]; if yLog; ext = [1 10]; end; end
 [xs, xo] = sort(xc);
 labels = string(D.C.label(xo));
 if optText(o, 'showN', "off") == "ticks"
+    trials = V.trial;   % (merged over sessions, trial numbers repeat from session to session: each session's are its own)
+    if ismember("session", V.Properties.VariableNames); trials = [V.session V.trial]; end
     for i = 1:nC
         k = xo(i);
-        labels(i) = labels(i) + " (n = " + numel(unique(V.trial(V.category == k & isfinite(V.trial)))) + ")";
+        labels(i) = labels(i) + " (n = " + size(unique(trials(V.category == k & isfinite(V.trial), :), 'rows'), 1) + ")";
     end
 end
 set(ax, 'XTick', xs, 'XTickLabel', labels, 'TickLabelInterpreter', 'none');

@@ -502,6 +502,20 @@ classdef test_PopulationAnalysis < matlab.unittest.TestCase
             tc.verifyTrue(contains(pages(1), "{probeDepth = 1200 um; cohort = A}"), 'the PDF title page: the dataset line gains the variables');
         end
 
+        function reportCountsTrialsWithoutACode(tc)
+            % a trial with a NaN response code is counted among all trials and under no response word
+            r = EphysAnalysisRunner(tc.Config, LogFcn=[]);
+            src = r.source(1);
+            src.trials = table([1; NaN; 2; 1], 'VariableNames', {'RespCode'});   % Hit, no code, Miss, Hit
+            src.respField = "RespCode";
+            src.hasBehavior = true;
+            src.hasUnits = false;
+            src.hasDetected = false;
+            S = reportSummaryTables(src);
+            n = @(w) S.trials.Count(S.trials.Trials == w);
+            tc.verifyEqual([n("all") n("Hit") n("Miss") n("FA")], [4 2 1 0]);
+        end
+
         function errors(tc)
             tc.verifyError(@() populationAnalysis(tc.Config, Units=struct('response', struct('enabled', true)), LogFcn=[]), ...
                 'populationAnalysis:ResponseSelection');

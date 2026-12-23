@@ -20,7 +20,12 @@ function onScan(obj)
 %   probe rules (EphysPipeline.assignLocalReferenceDefaults), and the status
 %   bar says how many did, and names those that could not. The scan does
 %   not print IntanReader:refreshMetadata:ChannelsDropped: the channels a
-%   recording leaves out are in its DroppedChannels and manifest.
+%   recording leaves out are in its DroppedChannels and manifest. Cancel on
+%   the progress dialog stops at the next dataset and leaves the project as
+%   it was (the datasets not reached have not had their manifests read).
+%   Ticked datasets of the config that the scan does not find are named in
+%   an alert and dropped from the working config's selection, as the table
+%   shows it.
 
 if obj.refuseWhileRunning("Scan"); return; end
 root = string(obj.RootPathField.Value);
@@ -48,7 +53,7 @@ if starting
     obj.Splash.progress(0, "Discovering the recording folders under " + root + " ...");
 else
     dlg = uiprogressdlg(obj.Fig, "Title", "Scanning", ...
-        "Message", "Discovering recording folders...", "Indeterminate", "on");
+        "Message", "Discovering recording folders...", "Indeterminate", "on", "Cancelable", "on");
     drawnow;
 end
 
@@ -97,6 +102,12 @@ try
         report = P.refresh(NewTags=newTags, ProgressFcn=@(i, n, name) showScanProgress(dlg, i, n, name), ...
             CancelFcn=@() dlg.CancelRequested);
         close(dlg);
+        if any(report.Message == "canceled")   % the datasets not reached hold no manifest state: keep what was listed
+            obj.ScanStatusLabel.Text = "Scan canceled.";
+            obj.setStatus("Scan canceled: the project was not loaded again; what was listed before stays.", ...
+                "Press Scan on the Project tab to read the folders again.");
+            return
+        end
     end
     nTagged = 0;
     if ~isempty(newTags); nTagged = nnz(report.New); end
@@ -123,6 +134,14 @@ try
     obj.applySelectionToTable(obj.Config.Project);
     obj.populateDatasetPickers();
     obj.syncStepEnableStates();
+    missing = strings(1, 0);   % ticked in the config, not found by this scan
+    if obj.Config.Project.Selection == "list"
+        found = arrayfun(@(i) string(P.datasetKey(i)), 1:n);
+        missing = obj.Config.Project.Datasets(~ismember(lower(obj.Config.Project.Datasets), lower(found)));
+    end
+    if ~isempty(missing)
+        obj.onConfigChanged();   % the selection is the ticks now, and the Run tab counts them
+    end
     obj.ScanStatusLabel.Text = sprintf("Found %d dataset(s) under %s", n, root);
     scanMsg = sprintf("Scanned %s: found %d dataset(s).", root, n);
     if nRule > 0
@@ -139,6 +158,11 @@ try
         scanMsg = scanMsg + sprintf(" Tagged %d new dataset(s) with %s.", nTagged, ...
             TagSet.toText(TagSet.parse(newTags), TagSet.DisplayDelimiter));
     end
+    missingNote = "";
+    if ~isempty(missing)
+        missingNote = sprintf(" %d ticked dataset(s) were not found and are no longer ticked.", numel(missing));
+        scanMsg = scanMsg + missingNote;
+    end
     obj.setStatus(scanMsg, namePatternHint(P, obj.Config.Project.NamePattern));
     if ~starting; obj.offerKeptKSQueue(); end
     bad = report(report.Message ~= "" & report.Message ~= "canceled", :);
@@ -150,9 +174,20 @@ try
         if any(bad.Manifest & contains(bad.Message, "tag(s) dropped"))
             hint(end+1) = "Invalid tags were dropped from the manifest.";
         end
-        obj.setStatus(sprintf("Scanned %s: found %d dataset(s), %d with a problem.", root, n, height(bad)), ...
+        obj.setStatus(sprintf("Scanned %s: found %d dataset(s), %d with a problem.", root, n, height(bad)) + missingNote, ...
             strjoin(hint, " "));
         obj.Splash.alert(obj.Fig, strjoin(["These datasets were scanned with a problem:"; ""; bad.Dataset + ": " + bad.Message], newline), ...
+            "Scan", "Icon", "warning");
+    end
+    if ~isempty(missing)
+        names = missing(1:min(numel(missing), 10));
+        if numel(missing) > 10; names(end+1) = sprintf("... and %d more", numel(missing) - 10); end
+        after = "If their folders were renamed or moved, tick them again on the Project tab. " + ...
+            "The config file lists them until you save it.";
+        if isempty(obj.tickedDatasetIndices())
+            after = sprintf("No dataset is ticked now, so a run takes all %d. ", n) + after;
+        end
+        obj.Splash.alert(obj.Fig, strjoin(["These ticked datasets were not found by this scan:", "", names(:).', "", after], newline), ...
             "Scan", "Icon", "warning");
     end
 catch ME

@@ -5,7 +5,9 @@ function test_EphysAnalysisConfig()
 %   sentinels, a heterogeneous Figures array, event sequences on the
 %   defaults, a figure and an events layer), figure ids (auto ids,
 %   DuplicateFigureId), the validate rules of Source, Defaults, Export and
-%   Report (ids and patterns whose files would collide too), "No figure is
+%   Report (ids and patterns whose files would collide too, the session
+%   figures' data files among them), an error in a figure that is off (a
+%   warning), "No figure is
 %   enabled." (a session figure counts), the units.response checks on a
 %   figure's observed units and its layers, the session figures' rules
 %   (Figure.sessions), LoadWarnings (a version-2 file holding Plots or
@@ -181,10 +183,47 @@ one = cfg; one.Figures = one.Figures(1); one.Export.FilenamePattern = "{Name}_{U
 check(exportIssue(bad, "FilenamePattern") && ~exportIssue(ok, "FilenamePattern") && ~exportIssue(cfg, "FilenamePattern") ...
     && ~exportIssue(one, "FilenamePattern"), ...
     'a file-name pattern without {Plot} warns when two enabled figures would share names ({Kind} is "figure" for each); one figure alone does not');
+ses1 = cfg; ses1.Figures(1).sessions.enabled = true; ses1.Figures(3).enabled = false; ses1.Export.FilenamePattern = "{Name}_{Unit}";
+ses2 = ses1; ses2.Figures(2).sessions.enabled = true;   % no figure per dataset left, two across the sessions
+ses3 = ses2; ses3.Export.FilenamePattern = "{Name}_{Plot}";
+check(isempty(ses2.enabledFigures()) && ~exportIssue(ses1, "FilenamePattern") && exportIssue(ses2, "FilenamePattern") && ~exportIssue(ses3, "FilenamePattern"), ...
+    'a file-name pattern without {Plot} warns for two enabled session figures too, not for one');
+ses3.Export.Data.FilenamePattern = "{Name}_{Date}";
+ses4 = ses3; ses4.Export.Data.Enabled = true;
+ses5 = ses4; ses5.Figures(2).enabled = false;
+ses6 = ses4; ses6.Export.Data.FilenamePattern = "{Name}_{Plot}";
+check(~exportIssue(ses3, "Data.FilenamePattern") && exportIssue(ses4, "Data.FilenamePattern") && ~exportIssue(ses5, "Data.FilenamePattern") ...
+    && ~exportIssue(ses6, "Data.FilenamePattern"), ...
+    'Export.Data.FilenamePattern without {Plot} warns when two enabled session figures write data files; not with the data off, one session figure or {Plot}');
+% a figure that is off: its errors are warnings (nothing draws it), its id's clash with another's stays an error
+bad = cfg; bad.Figures(1).panels(2).options.yLimMode = "fixed";   % no yLim
+off = bad; off.Figures(1).enabled = false;
+I = off.validate(CheckPaths=false);
+row = I(I.Field == "figure_1.psth_1.options.yLim", :);
+runs = ~any(I.Severity == "error");   % (read before hasIssue, which sets I)
+check(runs && height(row) == 1 && row.Severity == "warning" && endsWith(row.Message, "(this figure is off: it is not drawn)") ...
+    && hasIssue(bad, "figure_1.psth_1.options.yLim", "error"), ...
+    'an error in a figure that is off is a warning that says so: it does not stop the other figures');
+bad = cfg; bad.Figures(4).enabled = false; bad.Figures(1).panels(2).options.yLimMode = "fixed";
+I = bad.validate(CheckPaths=false);
+check(any(I.Field == "figure_1.psth_1.options.yLim" & I.Severity == "error" & ~contains(I.Message, "is off")), ...
+    'an enabled figure''s error stays an error beside a figure that is off');
+bad = cfg.addFigure("rasterPsth", Id="FIGURE_1"); bad.Figures(5).enabled = false;
+check(hasIssue(bad, "FIGURE_1.id", "error"), 'two ids that name the same files stay an error with one of the figures off');
 bad = cfg; bad.Export.Folder = fullfile(root, "figs"); bad.Export.FilenamePattern = "{Plot}";
 ok = bad; ok.Source.Mode = "folders"; ok.Source.Folders = string(root);
 check(exportIssue(bad, "Folder") && ~exportIssue(ok, "Folder") && ~exportIssue(cfg, "Folder"), ...
     'an export folder and pattern that name no dataset warn, unless there is one dataset folder');
+ok.Source.Folders = [string(root), string(root) + "/"];
+check(~exportIssue(ok, "Folder"), 'one dataset folder listed twice is one dataset: no warning that the datasets'' pages share names');
+% values the analysis app's fields cannot show: warnings (a script can run them), none at the fields' own limits
+lo = cfg; lo.Export.Dpi = 10; lo.Export.FigureSizeCm = [2 200]; lo.Report.Dpi = 1200;
+hi = cfg; hi.Export.Dpi = 2401; hi.Export.FigureSizeCm = [18 201]; hi.Report.Dpi = 1201;
+Ilo = lo.validate(CheckPaths=false);
+Ihi = hi.validate(CheckPaths=false);
+sized = @(I) (I.Section == "Export" & ismember(I.Field, ["Dpi" "FigureSizeCm"])) | (I.Section == "Report" & I.Field == "Dpi");
+check(~any(sized(Ilo)) && nnz(sized(Ihi)) == 3 && all(Ihi.Severity(sized(Ihi)) == "warning"), ...
+    'Export.Dpi outside 10-2400, FigureSizeCm outside 2-200 cm and Report.Dpi outside 10-1200 warn: the analysis app cannot open the config');
 bad = cfg; bad.Export.SessionsFolder = "{Bogus}";
 check(hasIssue(bad, "SessionsFolder", "error"), 'Export.SessionsFolder: a folder pattern');
 bad.Export.SessionsFolder = "{OutputFolder}";

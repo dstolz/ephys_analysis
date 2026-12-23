@@ -22,7 +22,8 @@ function A = aurocCall(A, opts)
 %               exceeds this cutoff
 %     "test"    p adjusted over every unit and group of A (pAdjust,
 %               Correction); modulated when q is at most Alpha, upwards when
-%               the mean auROC is above 0.5, downwards when below
+%               the mean auROC is above 0.5, downwards when below. A NaN p
+%               (not tested) is left out of the adjustment and gets no call
 %     "none"    no call
 %   So the units of A are the pool. aurocCurves calls the units it measured;
 %   to pool more (the paper pooled its 533 units), stack the mean, phasic
@@ -30,9 +31,10 @@ function A = aurocCall(A, opts)
 %   together, as populationAnalysis does over its Family.
 %
 %   A gains (or has replaced) q, direction ("increase" | "decrease" |
-%   "none"; "" for a unit and group with no mean auROC, or without a call),
-%   modulated, cutoff (the Cutoff), cutoffValue (c; NaN for "test" and
-%   "none") and nModulated / nIncrease / nDecrease [nGroups x 1].
+%   "none"; "" for a unit and group with no mean auROC or, with Cutoff
+%   "test", no p, or without a call), modulated, cutoff (the Cutoff),
+%   cutoffValue (c; NaN for "test" and "none") and nModulated / nIncrease /
+%   nDecrease [nGroups x 1].
 %
 %   Errors: aurocCall:BadOption, aurocCall:NoToolbox ("ci" needs tinv and
 %   "shuffle" quantile, of the Statistics and Machine Learning Toolbox),
@@ -119,6 +121,7 @@ switch opts.Cutoff
 end
 if opts.Cutoff ~= "none"
     direction(isfinite(mn)) = "none";
+    if opts.Cutoff == "test"; direction(isnan(q)) = ""; end   % not tested: no call
     direction(up) = "increase";
     direction(dn) = "decrease";
 end

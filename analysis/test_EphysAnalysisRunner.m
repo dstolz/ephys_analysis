@@ -58,7 +58,9 @@ function test_EphysAnalysisRunner()
 %   row, and in a session figure's canceled row); two datasets' pages with
 %   one file name (the first written, the second neither "kept" nor
 %   written over, with Export.Overwrite off and on, by the run and by the
-%   standalone script).
+%   standalone script); a dataset that cannot be read ("error" rows, the
+%   run going on, left out of a "batch" y range); two datasets of one name
+%   with a report each (the second's "_2").
 %
 %   Usage:  test_EphysAnalysisRunner
 
@@ -241,20 +243,34 @@ check(numel(eC) == 2 && all(startsWith([eC.caption], "card: 2 observations")), '
 check(made == nDrawn + 1 + numel(names), sprintf(['each page is drawn once: %d figures for %d exported pages, ' ...
     'the PDF''s title page and its %d summary pages'], made, nDrawn, numel(names)));
 texts = pdfPageTexts(pdf);
-inOrder = numel(texts) == 1 + numel(names) + nDrawn && contains(texts(1), "Generated") ...
-    && contains(texts(1), sprintf("1. %s (%d figure(s))", names(1), nOn));
+inOrder = contains(texts(1), "Generated") && contains(texts(1), sprintf("1. %s (%d figure(s))", names(1), nOn));
 at = 1;
-for D = r.Report.datasets
-    at = at + 1;
-    inOrder = inOrder && at <= numel(texts) && contains(texts(at), D.name) && contains(texts(at), "spike_band: skipped");
-    for e = D.entries([D.entries.status] == "done")
+nSum = zeros(1, numel(r.Report.datasets));   % each dataset's summary pages: those before its first figure page
+goesOn = true;
+for k = 1:numel(r.Report.datasets)
+    D = r.Report.datasets(k);
+    drawn = D.entries([D.entries.status] == "done");
+    firstFigure = pdfPageTexts(drawn(1).pages(1));
+    summaryText = "";
+    while at < numel(texts) && texts(at + 1) ~= firstFigure
+        at = at + 1;
+        nSum(k) = nSum(k) + 1;
+        summaryText = summaryText + " " + texts(at);
+    end
+    inOrder = inOrder && contains(summaryText, D.name) && contains(summaryText, "spike_band: skipped");
+    goesOn = goesOn && contains(summaryText, "spike_band: skipped") && contains(summaryText, "no_line: skipped") ...
+        && all(arrayfun(@(s) contains(erase(summaryText, " "), erase(s, " ")), D.summary.recording.Field));
+    for e = drawn
         for f = e.pages
             at = at + 1;
             inOrder = inOrder && at <= numel(texts) && texts(at) == pdfPageTexts(f);
         end
     end
 end
-check(inOrder, sprintf('the PDF: a title page, then per dataset its summary page and its figures'' pages in order (%d pages)', numel(texts)));
+inOrder = inOrder && at == numel(texts) && numel(texts) == 1 + sum(nSum) + nDrawn;
+check(inOrder, sprintf('the PDF: a title page, then per dataset its summary pages and its figures'' pages in order (%d pages)', numel(texts)));
+check(goesOn && all(nSum > 1), sprintf(['a summary too long for its 12 x 8 cm page goes on over further pages, ' ...
+    'the failed figures and every recording row on them (%s summary pages)'], mat2str(nSum)));
 ro = cfg; ro.Export.Overwrite = false; ro.Report.Enabled = false;
 before = dir(fullfile(outMain, names(1), names(1) + "_card_*.*"));
 RO = EphysAnalysisRunner(ro, LogFcn=[]).run(Datasets=1, Figures="card");
@@ -588,11 +604,20 @@ for g = 1:numel(G)
 end
 TU = pdfPageTexts(rU.ReportFiles(endsWith(rU.ReportFiles, ".pdf")));
 TF = pdfPageTexts(rF.ReportFiles(endsWith(rF.ReportFiles, ".pdf")));
-sameOrder = numel(TU) == 2 + numel(want) && numel(TF) == numel(TU);
-for p = 1:numel(want)
-    sameOrder = sameOrder && TU(2 + p) == pdfPageTexts(want(p));
+nSumU = numel(TU) - 1 - numel(want);   % the summary's pages, between the title page and the figures'
+nSumF = numel(TF) - 1 - numel(want);
+sameOrder = nSumU >= 1 && nSumF >= 1;
+sumU = "";
+sumF = "";
+if sameOrder
+    sumU = join(TU(1 + (1:nSumU)), " ");
+    sumF = join(TF(1 + (1:nSumF)), " ");
+    for p = 1:numel(want)
+        sameOrder = sameOrder && TU(1 + nSumU + p) == pdfPageTexts(want(p));
+    end
 end
-check(sameOrder && contains(TU(2), "Pages by observation:") && contains(TU(2), "page 3") && ~contains(TF(2), "Pages by observation"), ...
+% the first figure page follows the title page and the summary's pages, and the summary counts them
+check(sameOrder && contains(sumU, "Pages by observation:") && contains(sumU, "page " + (2 + nSumU)) && ~contains(sumF, "Pages by observation"), ...
     sprintf('the PDF by unit: every observation''s pages together in group order, the summary page listing them (%d pages)', numel(TU)));
 
 fprintf('\n== 8d. figures per page: the layout, the sheets, the PDF and the HTML tiled ==\n');
@@ -653,11 +678,14 @@ sheetsP = reportSheets(counts, 4);
 pdfP = rPp.ReportFiles(endsWith(rPp.ReportFiles, ".pdf"));
 TP = pdfPageTexts(pdfP);
 SP = pdfPageSizesCm(pdfP);
-tiled = numel(TP) == 2 + numel(sheetsP) && numel(sheetsP) < numel(wantP) && all(cellfun(@numel, sheetsP) <= 4) ...
+nSumP = numel(TP) - 1 - numel(sheetsP);   % the summary's pages, between the title page and the sheets
+tiled = nSumP >= 1 && numel(sheetsP) < numel(wantP) && all(cellfun(@numel, sheetsP) <= 4) ...
     && isequal([sheetsP{:}], 1:numel(wantP));
+sumP = "";
+if nSumP >= 1; sumP = join(TP(1 + (1:nSumP)), " "); end
 for j = 1:numel(sheetsP)
-    if 2 + j > numel(TP); break; end
-    sheetText = erase(TP(2 + j), " ");
+    if nSumP < 1; break; end
+    sheetText = erase(TP(1 + nSumP + j), " ");
     seenAt = 0;
     for i = sheetsP{j}   % each page's text on its sheet, in order
         pageText = erase(pdfPageTexts(wantP(i)), " ");
@@ -667,9 +695,9 @@ for j = 1:numel(sheetsP)
         tiled = tiled && ~isempty(hit);
         if ~isempty(hit); seenAt = hit(1); end
     end
-    tiled = tiled && any(all(abs(SP(2 + j, :) - [21.59 27.94; 27.94 21.59]) < 0.05, 2));
+    tiled = tiled && any(all(abs(SP(1 + nSumP + j, :) - [21.59 27.94; 27.94 21.59]) < 0.05, 2));
 end
-check(tiled && contains(TP(2), "Pages by observation:") && contains(TP(2), "page 3"), ...
+check(tiled && contains(sumP, "Pages by observation:") && contains(sumP, "page " + (2 + nSumP)), ...
     sprintf(['FiguresPerPage 4: the PDF''s %d figure pages on %d letter sheets, each holding its pages'' text (vector) ' ...
     'in order; the summary page counts sheets'], numel(wantP), numel(sheetsP)));
 widths = str2double(extractBetween(HP, "class=""tile"" style=""width:", "%"""));
@@ -729,6 +757,34 @@ ROG = EphysAnalysisRunner(roG, LogFcn=[]).run(SessionFigures="card", Figures=str
 afterG = dir(fullfile(outG, "sessions", "all_card_*.png"));
 check(height(ROG) == 1 && ROG.Status == "done" && numel(split(ROG.Files, "; ")) == nG && isequal([beforeG.datenum], [afterG.datenum]), ...
     'run(SessionFigures="card") alone; Overwrite off keeps (and lists) every observation''s files');
+% two session figures whose data files get one name: the first figure's is written and stays, the second's row says so
+outGD = fullfile(root, 'outSesFigOneData');
+cfgGD = cfgG;
+twoG = cfgG.Figures([1 1]);
+twoG(2).id = "card2";
+twoG(2).autoId = false;
+cfgGD.Figures = twoG;
+cfgGD.Export.Data.Folder = outGD;
+cfgGD.Export.Data.FilenamePattern = "{Name}_{Kind}";   % no {Plot}
+cfgGD.Report.Folder = outGD;
+rGD = EphysAnalysisRunner(cfgGD, LogFcn=[]);
+RGD = rGD.run(Export=false, Report=false);   % the data files alone
+dOne = string(fullfile(outGD, "all_figure.mat"));
+LdGD = load(dOne, 'figure');
+check(height(RGD) == 2 && isequal(RGD.Plot.', ["card" "card2"]) && all(RGD.Status == "done") && RGD.Files(1) == dOne && RGD.Files(2) == "" ...
+    && LdGD.figure == "card" && contains(RGD.Message(2), "data file not written") && ~contains(RGD.Message(1), "data file"), ...
+    ['two session figures with one data file name (Data.FilenamePattern without {Plot}), Overwrite on: the file holds the first ' ...
+    'figure''s data, as its row says; the second is not written over it, and its row says so']);
+cfgGS = cfgGD;
+cfgGS.Export.Data.Folder = fullfile(root, 'outSesFigOneDataScript');
+cfgGS.Export.Enabled = false;   % the data files alone
+cfgGS.Report.Enabled = false;
+gsFile = fullfile(root, 'scripts', 'run_session_one_data.m');
+EphysAnalysisScript.standalone(cfgGS, File=gsFile);
+outGS = runScript(gsFile);
+LdGS = load(fullfile(cfgGS.Export.Data.Folder, "all_figure.mat"), 'figure');
+check(LdGS.figure == "card" && contains(outGS, "card2 data file not written"), ...
+    'the standalone script follows the run: the data file holds the first session figure''s data, the second is said not written');
 outGP = fullfile(root, 'outSesFigPerDataset');
 cfgGP = cfgG; cfgGP.Export.Data.Enabled = false; cfgGP.Export.SessionsFolder = fullfile(outGP, "sessions");
 cfgGP.Report.PerDataset = true; cfgGP.Report.Folder = outGP;
@@ -829,6 +885,7 @@ check(height(RT) == 1 && RT.Status == "done" && isscalar(eT) && contains(eT.capt
     "a trial figure's caption names its measure, grouping and test, and appends its statistics (trialStatsText): " + eT.caption);
 cfgTS = cfgT;
 cfgTS.Figures(1).sessions.enabled = true;
+cfgTS.Figures(1).title = "Merged {Sessions}: {Name}";
 cfgTS.Figures(1).panels(1).options.categories = "session";
 cfgTS.Export.Data.Enabled = true;
 cfgTS.Export.Data.Folder = fullfile(outT, "data");
@@ -844,6 +901,9 @@ check(height(RTS) == 1 && RTS.Status == "done" && isfile(dT) && LdT.schema == "e
     && height(LdT.sessions) == 2 && RdT.kind == "trialDist" && isequal(unique(RdT.values.session).', [1 2]) && height(RdT.categories) == 2 ...
     && isscalar(eTS) && contains(eTS.caption, "across 2 sessions") && contains(eTS.caption, " p = "), ...
     "a session run of a trial figure: its data file holds the merged values of both sessions; the caption its statistics: " + eTS.caption);
+nameTS = LdT.results(1).F.dataset;
+check(nameTS ~= "" && startsWith(eTS.title, "Merged 2: ") && contains(eTS.title, nameTS), ...
+    "a session figure's title in the report: {Sessions} the sessions merged, {Name} the sessions in words: " + eTS.title);
 
 fprintf('\n== 11. a run keeps the config it started with: an edit while it goes (a figure renamed, other folders) is the next run''s ==\n');
 outK = fullfile(root, 'outKeep');
@@ -982,6 +1042,26 @@ check(~legacyFa && isempty(selFa) && isequal(missFa, string(fullfile(root, 'not_
     ['a list holding an absolute path that is no folder of Folders runs nothing and names it missing (a folder ticked, ' ...
     'then taken off); a list of relative names only, none a folder, is a project''s keys (every folder); an empty list runs nothing; ' ...
     'with relative Folders (a script''s) a relative name that is no folder of them is missing, not a project''s key']);
+% a folder listed twice is one dataset: twice, a figure across sessions would average one recording twice
+cfgD = cfgF;
+cfgD.Source.Folders = [F.folders(1), F.folders(2), F.folders(1) + "/"];
+cfgD.Source.Selection = "all";
+cfgD.Source.Datasets = string.empty(1, 0);
+dupLog = strings(1, 0);
+    function onDupLog(m)
+        dupLog(end+1) = string(m);
+    end
+rD = EphysAnalysisRunner(cfgD, LogFcn=@onDupLog);
+nDupLog = nnz(contains(dupLog, "more than once") & contains(dupLog, F.folders(1) + "/"));
+cfgD.Source.Selection = "list";
+cfgD.Source.Datasets = F.folders(2);
+[selD, missD, ~, againD] = EphysAnalysisRunner.selectedFolders(cfgD.Source);
+cfgD.Source.Datasets = F.folders(1) + "/";
+rDl = EphysAnalysisRunner(cfgD, LogFcn=[]);
+check(isequal(rD.Keys, F.folders([1 2])) && numel(rD.Outputs) == 2 && height(rD.sessionTable()) == 2 && nDupLog == 1 ...
+    && isequal(selD, F.folders(2)) && isempty(missD) && isempty(againD) && isequal(rDl.Keys, F.folders(1)), ...
+    ['a folder Source.Folders lists twice (with and without a closing separator) is one dataset, all or ticked, and the Log ' ...
+    'says once which entry was left out']);
 
 fprintf('\n== 14. a run that throws: its run record says so, the files written before the error listed; the error goes on ==\n');
 outX = fullfile(root, 'outFails');
@@ -1198,6 +1278,70 @@ check(sameO && isscalar(pngsO) && contains(outSO, "not written: this script alre
     && contains(txtO, "runFiles = [runFiles written];"), ...
     ['the standalone script follows the run''s rule: one file, the first dataset''s page, pixel for pixel the run''s; ' ...
     'the second dataset''s said not written']);
+
+fprintf('\n== 18. a dataset that cannot be read: its figures are "error" rows and the run goes on ==\n');
+outU = fullfile(root, 'outUnreadable');
+cfgU = cfg;
+cfgU.Figures = cfgU.Figures(cfgU.figureIndex("map"));   % one page per dataset
+cfgU.Export.Folder = fullfile(outU, "{Name}");
+cfgU.Export.Formats = "png";
+cfgU.Report.Format = "html";
+cfgU.Report.Folder = outU;
+rU = EphysAnalysisRunner(cfgU, LogFcn=[]);   % no source read yet
+badFile = rU.Outputs(1).signalFile("LFP");
+movefile(badFile, badFile + ".away");
+restoreBad = onCleanup(@() movefile(badFile + ".away", badFile, 'f'));
+writelines("not a MAT-file", badFile);
+whyU = "";
+BU = [];
+try
+    RU = rU.run();
+    specU = cfg.figureFor("card");
+    specU.panels(2).options.yLimMode = "batch";
+    BU = rU.batchYLimits([1 2], specU);
+catch ME
+    RU = rU.Results;
+    whyU = string(ME.message);
+end
+clear restoreBad
+htmlU = "";
+if ~isempty(rU.ReportFiles) && isfile(rU.ReportFiles(1)); htmlU = string(fileread(rU.ReportFiles(1))); end
+check(whyU == "" && height(RU) == 2 && RU.Status(1) == "error" && startsWith(RU.Message(1), "cannot read the dataset: ") ...
+    && RU.Status(2) == "done" && contains(htmlU, "cannot read the dataset") && contains(htmlU, names(1)), ...
+    sprintf(['a dataset with a damaged extract: an "error" row "cannot read the dataset: ...", listed in the report; the ' ...
+    'other dataset runs and the report is written (%s)'], whyU));
+check(isscalar(BU) && BU.n == nObs(2), 'batchYLimits leaves the unreadable dataset out of the shared range and measures the other');
+
+fprintf('\n== 19. two datasets of one name, a report per dataset: the second does not replace the first ==\n');
+[~, leaf, leafExt] = fileparts(F.folders(1));
+twins = [string(fullfile(root, 'twinA', leaf + leafExt)); string(fullfile(root, 'twinB', leaf + leafExt))].';
+for q = 1:2
+    mkdir(twins(q));
+    copyfile(F.folders(1), twins(q));   % the folder's contents
+end
+outT = fullfile(root, 'outTwins');
+cfgT = cfg;
+cfgT.Source.Mode = "folders";
+cfgT.Source.Folders = twins;
+cfgT.Figures = cfgT.Figures(cfgT.figureIndex("map"));
+cfgT.Report.PerDataset = true;
+cfgT.Report.Format = "html";
+cfgT.Report.Folder = outT;
+rT = EphysAnalysisRunner(cfgT, LogFcn=[]);
+RT = rT.run(Export=false, Report=true);
+stemT = "analysis_report_" + regexprep(rT.Names(1), '[^\w\-\.]', '_');
+wantT = [string(fullfile(outT, stemT + ".html")), string(fullfile(outT, stemT + "_2.html"))];
+check(rT.Names(1) == rT.Names(2) && height(RT) == 2 && all(RT.Status == "done") && isequal(rT.ReportFiles, wantT) ...
+    && all(isfile(wantT)), 'two datasets of one name: <FileName>_<Name>.html, then <FileName>_<Name>_2.html');
+cfgTS = cfgT;
+cfgTS.Export.Enabled = false;   % the reports alone
+cfgTS.Report.Enabled = true;
+cfgTS.Report.Folder = fullfile(root, 'outTwinsScript');
+tsFile = fullfile(root, 'scripts', 'run_twins.m');
+EphysAnalysisScript.standalone(cfgTS, File=tsFile);
+outTS = runScript(tsFile);
+check(all(isfile(fullfile(cfgTS.Report.Folder, stemT + [".html" "_2.html"]))), ...
+    "the standalone script's reports of two datasets of one name do not replace each other either: " + outTS);
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

@@ -23,7 +23,8 @@ function data = sessionDataFieldTrip(D, opts)
 %     cfg.event   the pulses at the recording rate (sample = timestamp + 1)
 %     cfg.artifact the erased periods, [tStart tEnd] s
 %
-%   Both carry cfg.dataset, cfg.name, cfg.groups (the session's groups
+%   Both carry cfg.dataset, cfg.name, cfg.data (the kind of data: D.data),
+%   cfg.groups (the session's groups
 %   table) and cfg.variables (the dataset's variables, a struct of values:
 %   cfg.variables.probeDepth = 1200). Window=[pre post] (s) adds cfg.trl, the trials the Trials tab
 %   keeps around Align (a column of D.trials on the digital clock,
@@ -51,7 +52,7 @@ for k = 1:numel(D)
     if isSpikes && isempty(d.units) || ~isSpikes && isempty(d.signal)
         error('sessionDataFieldTrip:NoData', '%s holds no spikes or signal (data "%s").', d.name, d.data);
     end
-    cfg = struct('dataset', d.key, 'name', d.name, 'groups', d.groups, 'variables', d.variables);
+    cfg = struct('dataset', d.key, 'name', d.name, 'data', d.data, 'groups', d.groups, 'variables', d.variables);
     if isSpikes
         fs = d.fs;
         nSamples = round(d.durationSec * fs) + 1;

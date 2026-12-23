@@ -15,8 +15,18 @@ function [P, info] = probeOnChannels(P, channelNumbers)
 %   the row recording its hardware number: the sites of channels not
 %   recorded are left out, as excluded channels are (every per-site field:
 %   chanMap, xc, yc, kcoords and any other field with one value per site),
-%   and n_chan is the recording's channel count. Otherwise (hardware
-%   numbers outside the probe, or none) P is returned as it is.
+%   and n_chan is the recording's channel count.
+%
+%   A probe can have fewer sites than its headstage has channels (a
+%   16-site probe on a 32-channel headstage), so a recording with a channel
+%   disabled holds hardware numbers the probe does not have. Its sites are
+%   matched the same way when the probe's n_chan is larger than the
+%   recording's channel count and every recorded number is a whole number
+%   from 0 to n_chan - 1, each once: such a probe was written for the full
+%   recording, so its chanMap values cannot be this recording's rows.
+%   Otherwise (numbers outside that range, no n_chan, an n_chan equal to the
+%   channel count: a probe written in this recording's rows, or no numbers)
+%   P is returned as it is.
 %
 %   INFO has:
 %     remapped      true when the sites were matched by hardware number
@@ -48,7 +58,15 @@ catch
     return
 end
 if ~all(ismember(hw, cm))
-    return   % hardware numbers the probe does not have: its chanMap values are rows, as before
+    % Hardware numbers the probe does not have. A probe with fewer sites than
+    % its headstage has channels (16 sites on 32 channels) is still matched by
+    % hardware number when its n_chan says it was written for a larger, full
+    % recording: more channels than this one has, and every number recorded
+    % here below it, each once. Otherwise its chanMap values are rows.
+    nc = NaN;
+    if isfield(P, 'n_chan') && isnumeric(P.n_chan) && isscalar(P.n_chan); nc = double(P.n_chan); end
+    partial = isfinite(nc) && nc > n && all(hw >= 0 & hw < nc & hw == round(hw)) && numel(unique(hw)) == n;
+    if ~partial; return; end
 end
 
 [rec, row] = ismember(cm, hw);

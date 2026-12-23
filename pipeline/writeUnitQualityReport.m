@@ -20,6 +20,13 @@ function file = writeUnitQualityReport(units, file, opts)
 %       data the sort read and prepared as Kilosort4 saw it
 %       (EphysDataset.readPhyWaveforms); its template (templateWaveform)
 %       when they cannot be read (the .bin is gone), and the page says why
+%     - under each waveform, the unit's firing rate over time (inline SVG):
+%       its spikes in each of RateBins equal bins, over the bin width
+%       (spikes/s), each strip on its own scale. Bins without a spike are
+%       shaded, so a unit that drops out shows. The bins cover the samples
+%       the metrics were taken over (units.quality.numSamples, from
+%       firstSample). When that length or the spikes are missing, the page
+%       says so and draws no strips
 %     - the code version that wrote the page (ephysProvenance)
 %   FILE "" writes <resultsDir>/quality_report.html.
 %
@@ -29,6 +36,11 @@ function file = writeUnitQualityReport(units, file, opts)
 %     WaveformSpikes  spikes per good unit to average, picked at random (the
 %                     same ones each time) (default 100; 0 = the templates,
 %                     no spikes read)
+%     RateBins        bins of each good unit's firing rate over time (default
+%                     60; 0 = no strips). They divide the recording equally,
+%                     its end included; presenceRatio counts whole bins of
+%                     a fixed width instead (PresenceBinS, 60 s) and leaves
+%                     the rest out, so an empty bin here need not be one there
 %     ProgressFcn     ProgressFcn(done, total, message) before each good
 %                     unit's waveform is read ("Mean waveform of unit 12
 %                     (3/40)"), the slow part (default [] = none)
@@ -42,6 +54,7 @@ arguments
     opts.Criteria (1,1) struct = unitQualityCriteria()
     opts.Title (1,1) string = ""
     opts.WaveformSpikes (1,1) double {mustBeNonnegative, mustBeInteger} = 100
+    opts.RateBins (1,1) double {mustBeNonnegative, mustBeInteger} = 60
     opts.ProgressFcn = []
 end
 metrics = ["firingRate" "isiViolationsRatio" "presenceRatio" "amplitudeCutoff" "snr" "driftPtp"];
@@ -182,7 +195,8 @@ else
     else
         about = "The sorted spikes cannot be read, so the units' Kilosort4 templates are drawn: " + note;
     end
-    L(end+1) = "<p class=""meta"">" + esc(about) + "</p><div class=""hists"">";
+    [span, rateAbout] = rateSpan(units, q, opts.RateBins);
+    L(end+1) = "<p class=""meta"">" + esc(about) + "</p>" + rateAbout + "<div class=""hists"">";
     for k = 1:numel(rows)
         i = rows(k);
         cap = "<b>" + esc(string(val('label', i))) + "</b> &middot; " + esc(channelText(units, i));
@@ -195,7 +209,12 @@ else
             cap = cap + " &middot; " + num(max(w.mean) - min(w.mean)) + " " + unitText(w.units) + " p-p";
         end
         cap = cap + "<br>" + ternary(pass(i), "meets the criteria", "fails: " + esc(why(i)));
-        L(end+1) = waveformSvg(w, waveId(units, i), cap); %#ok<AGROW>
+        strip = "";
+        if ~isempty(span)
+            [strip, rateCap] = rateSvg(double(units.samples{i}(:)), span);
+            cap = cap + rateCap;
+        end
+        L(end+1) = waveformSvg(w, waveId(units, i), cap, strip); %#ok<AGROW>
     end
     L(end+1) = "</div>";
 end
@@ -304,8 +323,9 @@ end
 end
 
 
-function s = waveformSvg(w, id, caption)
+function s = waveformSvg(w, id, caption, below)
 %waveformSvg  An inline SVG of one unit's waveform W (meanWaveforms): its mean, its SD as a band.
+%   BELOW is markup set between the waveform and its CAPTION ("" = none).
 Wd = 240; H = 150; l = 44; r = 8; t = 8; b = 22;
 s = "<figure class=""wf"" id=""" + id + """><svg width=""" + Wd + """ height=""" + H + """ viewBox=""0 0 " + ...
     Wd + " " + H + """ role=""img"" aria-label=""mean waveform"">";
@@ -340,7 +360,94 @@ else
         Wd - r, H - 6, sprintf("%.3g", x1));
     s = s + "</svg>";
 end
-s = s + "<figcaption>" + caption + "</figcaption></figure>";
+s = s + below + "<figcaption>" + caption + "</figcaption></figure>";
+end
+
+
+function [span, about] = rateSpan(units, q, nBins)
+%rateSpan  What the firing-rate strips cover, and the page's paragraph on them.
+%   SPAN has first (0-based sample where the metrics' span starts), n (its
+%   samples), nBins, binS (bin width, s), ends (its start and end on the
+%   time axis) and unit ("s" or "min"). It is [] when NBINS is 0 (ABOUT "")
+%   or the strips cannot be drawn (ABOUT says why).
+span = [];
+about = "";
+if nBins == 0; return; end
+para = @(t) "<p class=""meta rate"">" + esc(t) + "</p>";
+if ~(isfield(units, 'samples') && iscell(units.samples) && numel(units.samples) == numel(units.unitId))
+    about = para("The firing rate over time is not drawn: the units carry no spike times.");
+    return
+end
+if ~(isfield(units, 'fs') && units.fs > 0 && isfinite(q.numSamples) && q.numSamples > 0)
+    about = para("The firing rate over time is not drawn: the length of the recording is unknown or zero.");
+    return
+end
+fs = double(units.fs);
+n = double(q.numSamples);
+first = 0;
+if isfield(q, 'firstSample'); first = double(q.firstSample); end
+ends = [first, first + n] / fs;
+unit = "s";
+if ends(2) >= 120; ends = ends / 60; unit = "min"; end
+span = struct('first', first, 'n', n, 'nBins', nBins, 'binS', n / nBins / fs, 'ends', ends, 'unit', unit);
+over = "the recording";
+if first > 0; over = "the sorted part of the recording"; end
+t = "Under each waveform, the unit's firing rate over " + over + " (" + num(ends(1)) + " to " + num(ends(2)) + " " + unit + ...
+    "): its spikes in each of " + nBins + " equal bins of " + num(span.binS) + " s, divided by the bin width, in spikes/s. " + ...
+    "Each strip has its own scale, from 0 to its highest bin. Shaded bins hold no spikes.";
+if isfield(q, 'settings') && isfield(q.settings, 'PresenceBinS')
+    t = t + " The presence ratio counts whole bins of " + num(q.settings.PresenceBinS) + " s instead.";
+end
+about = para(t);
+end
+
+
+function [s, caption] = rateSvg(samples, span)
+%rateSvg  An inline SVG of one unit's firing rate over SPAN (rateSpan), and the caption line for it.
+%   SAMPLES are the unit's spikes (0-based, double). The bars are drawn to
+%   scale with no least height; a bin without a spike is shaded instead, so
+%   a low rate and none are told apart.
+Wd = 240; H = 64; l = 44; r = 8; t = 6; b = 16;
+base = H - b;
+h = histcounts(samples - span.first, linspace(0, span.n, span.nBins + 1));   % the last bin closed, as presenceRatio's
+s = "<svg class=""rate"" width=""" + Wd + """ height=""" + H + """ viewBox=""0 0 " + Wd + " " + H + ...
+    """ role=""img"" aria-label=""firing rate over time"">";
+caption = "<span class=""rate""><br>";
+if ~any(h)
+    s = s + "<text x=""10"" y=""36"" font-size=""12"" fill=""#9aa1ad"">no spikes</text></svg>";
+    caption = caption + "rate: no spikes to draw";
+else
+    x = l + (0:span.nBins) / span.nBins * (Wd - l - r);
+    y = base - (base - t) * h / max(h);
+    empty = h == 0;
+    if any(empty)
+        s = s + "<path d=""" + bars(x, repmat(t, size(h)), empty, base) + """ fill=""#e3e6ec""/>";
+    end
+    s = s + "<path d=""" + bars(x, y, ~empty, base) + """ fill=""#5b8def""/>";
+    s = s + sprintf("<line x1=""%d"" y1=""%d"" x2=""%d"" y2=""%d"" stroke=""#9aa1ad""/>", l, base, Wd - r, base);
+    label = "<text x=""%d"" y=""%d"" font-size=""10"" fill=""#5b6475"" text-anchor=""%s"">%s</text>";
+    top = num(max(h) / span.binS);
+    s = s + sprintf(label, l - 4, t + 8, "end", top);
+    s = s + sprintf(label, l - 4, base, "end", "0");
+    s = s + sprintf(label, l, H - 4, "start", num(span.ends(1)));
+    s = s + sprintf(label, Wd - r, H - 4, "end", num(span.ends(2)) + " " + span.unit);
+    s = s + "</svg>";
+    caption = caption + "rate: up to " + top + " spikes/s in bins of " + num(span.binS) + " s; " + ...
+        nnz(empty) + " of " + span.nBins + " bins empty";
+end
+nOut = numel(samples) - sum(h);
+if nOut > 0
+    caption = caption + "; spikes outside this time, not drawn: " + nOut;
+end
+caption = caption + "</span>";
+end
+
+
+function d = bars(x, y, on, base)
+%bars  SVG path data of the bars ON: from edge X(k) to X(k+1), from BASE up to Y(k). ON holds at least one.
+k = find(on);
+base = repmat(base, size(k));
+d = string(sprintf("M%.2f %dV%.2fH%.2fV%dZ", [x(k); base; y(k); x(k + 1); base]));
 end
 
 

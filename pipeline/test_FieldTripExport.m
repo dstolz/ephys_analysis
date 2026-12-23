@@ -126,6 +126,9 @@ check(isequal(sk.time{1}, [-0.1 0.2 0.05]) && isequal(sk.trial{1}, [1 1 3]) && i
     && isequal(sk.trialinfo, [1 4; 2 5; 1 6]), 'spikeTrials: time, trial, trialtime and trialinfo as given');
 check(isequal(sk.timestamp{1}, [9900 10200 30050]) && isequal(sk.timestamp{2}, 20300) && sk.hdr.Fs == 1000, ...
     'spikeTrials: timestamp = the spike''s sample on the recording, (onset + t)*Fs');
+sk1 = FieldTripExport.spikeTrials({[-0.1 0.2], []}, {[1 1], []}, [-0.5 1], Onsets=10, Fs=1000);
+check(isequal(sk1.timestamp{1}, [9900 10200]) && isequal(size(sk1.timestamp{1}), size(sk1.time{1})) ...
+    && isequal(size(sk1.timestamp{2}), [1 0]), 'spikeTrials: one trial, one timestamp per spike (a row, as time and trial)');
 sk0 = FieldTripExport.spikeTrials({0.25}, {2}, [0 1]);
 check(height(sk0.trialtime) == 2 && sk0.timestamp{1} == 250000 && sk0.hdr.Fs == 1e6, ...
     'spikeTrials: without onsets, trials up to the last one a spike is in, microsecond timestamps');

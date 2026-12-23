@@ -19,7 +19,10 @@ classdef FigureDataTips
     %             and n; a response onset's line: the onset and the
     %             CUSUM's settings; a significance bracket's pair test:
     %             "ranksum p = 0.004 (holm 0.012), n = 30 vs 12"), row (a
-    %             heat map row's label: unit, channel or epoch)
+    %             heat map row's label: unit, channel or epoch; a map's
+    %             over frequency, or an STRF's: the row's value on its y
+    %             axis, "28 Hz", also in a stack's block. A row that cannot
+    %             be named is left out: never its number)
     %     Trial   trial (a raster tick's, stop dot's, first-spike mark's or
     %             mark's trial, a
     %             heat map row of trials', a trial panel's point's: its
@@ -69,7 +72,7 @@ classdef FigureDataTips
                 "x"           "X value"            "Point"  "1" "The x position with its axis' quantity and unit: time from the event, frequency, a parameter"
                 "y"           "Y value"            "Point"  "1" "The y value with its quantity and unit: rate, z-score, µV, power, coherence"
                 "value"       "Cell value"         "Point"  "1" "A heat map, spectrogram or probe map value, in its color bar's unit"
-                "row"         "Row"                "Point"  "1" "A heat map row's label: its unit, channel or epoch"
+                "row"         "Row"                "Point"  "1" "A heat map row's label: its unit, channel or epoch; a spectrogram row's frequency"
                 "trial"       "Trial"              "Trial"  "1" "The trial of a raster tick, stop dot or event mark, or of a heat map row of trials"
                 "trialGroup"  "Trial group"        "Trial"  "1" "That trial's group, or the trial group a trace or band draws"
                 "parameters"  "Trial parameters"   "Trial"  "0" "The trial's parameter values (the group-by parameters and the columns the figure reads)"
@@ -238,6 +241,8 @@ function C = panelContext(F, p, P, PT, src)
 C = struct();
 C.src = src;
 C.type = string(p.type);
+C.options = struct();
+if isfield(p, 'options') && isstruct(p.options); C.options = p.options; end
 row = PT.Type == C.type;
 label = C.type;
 if any(row); label = string(PT.Label(row)); end
@@ -285,7 +290,7 @@ group = "";
 if isappdata(o, 'PlotGroup'); group = string(getappdata(o, 'PlotGroup')); end
 I = struct('kind', "xy", 'template', isprop(o, 'DataTipTemplate'), 'box', isa(o, 'matlab.graphics.chart.primitive.BoxChart'), ...
     'x', qty("", ""), 'showX', true, 'y', qty("", ""), 'showY', true, 'yOffset', 0, 'yScale', 1, 'value', qty("", ""), 'showValue', false, ...
-    'rowName', "Row", 'rowLabels', strings(0, 1), 'const', repmat(struct('key', "", 'label', "", 'text', ""), 1, 0), ...
+    'rowName', "Row", 'rowLabels', strings(0, 1), 'colLabels', strings(0, 1), 'const', repmat(struct('key', "", 'label', "", 'text', ""), 1, 0), ...
     'point', repmat(struct('key', "", 'label', "", 'value', []), 1, 0), 'rowPoint', repmat(struct('key', "", 'label', "", 'value', []), 1, 0));
 if isa(o, 'matlab.graphics.primitive.Image') || isa(o, 'matlab.graphics.primitive.Surface'); I.kind = "image"; end
 
@@ -327,7 +332,11 @@ if I.kind == "image"
     I.value = unitOnly(colorbarQty(ax), C.type);
     I.rowName = I.y.name;
     if I.rowName == "Y"; I.rowName = "Row"; end
-    I.rowLabels = imageRowLabels(o, ax);
+    [I.rowLabels, I.rowName] = imageRowLabels(o, ax, C, I);
+    if C.type == "corrmap"   % units along x as along y, in one order: a cell's column is a unit too, not a number
+        I.colLabels = I.rowLabels;
+        I.showX = ~isempty(I.colLabels);
+    end
 elseif isa(o, 'matlab.graphics.chart.primitive.Scatter') && numel(o.CData) == numel(o.XData) && numel(o.XData) > 1 ...
         && ~isequal(size(o.CData), [1 3])   % (a color for every point is no value: three points of one color)
     I.showValue = true;
@@ -339,7 +348,13 @@ end
 [series, tg] = splitGroup(group, C.groups, role);
 if ismember(role, ["image" "colorbar"]) && I.kind == "image"
     layerName = group;   % a map's group is its layer's name (or its trial group's label)
-    if any(C.groups == group); layerName = ""; tg = group; end
+    if isappdata(o, 'StackMap') && ismember(C.type, ["spectrogram" "coherence" "itpc"])
+        layerName = "";   % a stack's block is tagged with its row's name (rowLabels), not the group's label
+        tg = stackGroup(C.layers, group);
+    elseif any(C.groups == group)
+        layerName = "";
+        tg = group;
+    end
     series = "";
 else
     layerName = "";
@@ -452,14 +467,30 @@ end
 end
 
 
-function L = imageRowLabels(o, ax)
-%imageRowLabels  An image's row labels: its own (appdata 'RowLabels', a stacked heat map's block), else its y tick labels, when there is one per row.
+function [L, name] = imageRowLabels(o, ax, C, I)
+%imageRowLabels  An image's row labels and what they are: its own (appdata 'RowLabels', a heat map's), else its rows' values, or its y tick labels when there is one per row.
+%   A map over a quantity (a spectrogram, coherogram, ITPC map or STRF)
+%   gives each row's value with its unit (rowValues). A PSTH's heat map
+%   with too many groups to label each gives the groups' values
+%   (rowLabels). Rows nothing names: none, so the tip leaves the row out.
 L = strings(0, 1);
+name = I.rowName;
 n = size(o.CData, 1);
+overValues = ismember(C.type, ["spectrogram" "coherence" "itpc" "strf"]);
+if overValues; [V, name] = rowValues(o, C, I); end
 if isappdata(o, 'RowLabels')
     L = reshape(string(getappdata(o, 'RowLabels')), [], 1);
     if numel(L) == n; return; end
     L = strings(0, 1);
+end
+if overValues; L = V; return; end
+if C.type == "psth"   % a row per trial group; not every one has a tick
+    for j = 1:numel(C.layers)
+        R = C.layers(j).R;
+        if C.layers(j).skip ~= "" || ~isstruct(R) || ~isfield(R, 'groups') || ~istable(R.groups) || height(R.groups) ~= n; continue; end
+        L = reshape(string(rowLabels(R)), [], 1);
+        break
+    end
 end
 y = o.YData;
 if n < 1 || numel(y) < 1; return; end
@@ -473,6 +504,62 @@ for r = 1:n
     [~, i] = min(abs(tk - yc(r)));
     L(r) = lab(i);
 end
+end
+
+
+function [L, name] = rowValues(o, C, I)
+%rowValues  Each row of a map over a quantity as its value and unit ("28 Hz"), and the quantity's NAME.
+%   The values are the image's own y data, less the offset of its block in
+%   a stack (appdata 'StackMap', drawImageStack). A log frequency axis has
+%   its rows in log10 Hz: each gives the frequency of the bin it draws
+%   (logFrequencyRows of the result's f); rows that are not that result's
+%   give none.
+L = strings(0, 1);
+name = I.y.name;
+unit = I.y.unit;
+n = size(o.CData, 1);
+y = double(o.YData(:));
+if n < 1 || isempty(y); return; end
+if numel(y) ~= n; y = linspace(y(1), y(end), n).'; end
+stacked = isappdata(o, 'StackMap');   % its y label names the groups, not the rows
+if stacked
+    m = getappdata(o, 'StackMap');
+    y = y - m(1);
+end
+R = [];
+for j = 1:numel(C.layers)
+    if C.layers(j).skip == "" && isstruct(C.layers(j).R) && (isfield(C.layers(j).R, 'f') || isfield(C.layers(j).R, 'sets'))
+        R = C.layers(j).R;
+        break
+    end
+end
+if C.type == "strf"
+    if stacked || name == "Y"
+        name = "Ripple density";
+        unit = "cyc/oct";
+        if isfield(C.options, 'view') && string(C.options.view) == "strf"
+            name = "Octaves";
+            unit = "";
+            if isfield(R, 'sets')   % the set drawn (drawStrfPanel; a stack's sets share one lowest carrier)
+                g = 1;
+                if isfield(C.options, 'group'); g = min(max(1, round(C.options.group)), numel(R.sets)); end
+                name = string(sprintf("Octaves above %.4g kHz", R.sets(g).freq(1) / 1000));
+            end
+        end
+    end
+else
+    if stacked || unit ~= "Hz"   % (a label of the user's own that names no unit: the rows are in Hz all the same)
+        name = "Frequency";
+        unit = "Hz";
+    end
+    if isfield(C.options, 'freqScale') && string(C.options.freqScale) == "log" && isfield(R, 'f') && any(R.f > 0)
+        [yLog, ~, fRow] = logFrequencyRows(double(R.f), zeros(numel(R.f), 1));
+        if numel(yLog) ~= n || any(abs(yLog - y) > 1e-6); return; end
+        y = fRow;
+    end
+end
+L = compose("%.4g", y);
+if unit ~= ""; L = L + " " + unit; end
 end
 
 
@@ -529,6 +616,19 @@ if any(isG); tg = strjoin(parts(isG), " · "); end
 rest = parts(~isG);
 if ~isempty(rest); series = strjoin(rest, " · "); end
 if ismember(role, ["overlayLine" "overlayRegion"]); series = group; tg = ""; end
+end
+
+
+function tg = stackGroup(layers, row)
+%stackGroup  The label of the trial group a map stack's block draws, from the row's name ROW (rowLabels); "" when it cannot be told.
+tg = "";
+for j = 1:numel(layers)
+    R = layers(j).R;
+    if layers(j).skip ~= "" || ~isstruct(R) || ~isfield(R, 'groups') || ~istable(R.groups); continue; end
+    hit = find(string(rowLabels(R)) == row);
+    if isscalar(hit); tg = string(R.groups.label(hit)); end   % (two rows of one name: neither)
+    return
+end
 end
 
 
@@ -800,7 +900,7 @@ on = @(k) any(keys == k);
 if on("x") && I.showX; R(end+1) = struct('label', I.x.name, 'kind', "x", 'value', [], 'unit', I.x.unit); end
 if on("y") && I.showY && I.kind == "xy" && ~I.box; R(end+1) = struct('label', I.y.name, 'kind', "y", 'value', [], 'unit', I.y.unit); end
 if on("value") && I.showValue; R(end+1) = struct('label', I.value.name, 'kind', "value", 'value', [], 'unit', I.value.unit); end
-if on("row") && I.kind == "image" && isempty(I.rowPoint)
+if on("row") && I.kind == "image" && isempty(I.rowPoint) && ~isempty(I.rowLabels)
     R(end+1) = struct('label', I.rowName, 'kind', "row", 'value', [], 'unit', "");
 end
 for p = I.rowPoint
@@ -892,6 +992,10 @@ switch r.kind
     case {"x" "y" "value"}
         if I.kind == "image"
             [rr, cc] = imageCell(o, idx);
+            if r.kind == "x" && isfield(I, 'colLabels') && ~isempty(I.colLabels)   % a unit, not a position
+                s = I.colLabels(cc);
+                return
+            end
             switch r.kind
                 case "x", v = idx(1);
                 case "y", v = idx(2);
@@ -909,7 +1013,8 @@ switch r.kind
         if r.unit ~= ""; s = s + " " + r.unit; end
     case "row"
         rr = imageCell(o, idx);
-        if rr <= numel(I.rowLabels); s = I.rowLabels(rr); else; s = string(rr); end
+        s = "";
+        if rr <= numel(I.rowLabels); s = I.rowLabels(rr); end   % (never the row's number: it reads as a value)
     case {"point" "rowPoint"}
         if r.kind == "rowPoint"; i = imageCell(o, idx); else; i = idx(1); end
         v = r.value(i);

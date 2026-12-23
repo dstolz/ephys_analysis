@@ -71,7 +71,7 @@ jobs:
         os: [windows-latest]
         release: [R2025a]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 150
+    timeout-minutes: 210   # every suite took 122 min on main (2026-12-22) and 148 min on a slower runner the day after
     steps:
       - name: Check out repository
         uses: actions/checkout@v6

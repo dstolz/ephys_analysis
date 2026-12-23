@@ -132,7 +132,9 @@ Three ideas make the rest easy:
    progress window), check that each recording has its behavior file (and,
    if you measured impedances, its impedance file in the **Impedance**
    column), press **Preview (dry run)**, then **Copy selected**. The copy runs in the
-   background; the copied sessions open as the project when it is done.
+   background; the copied sessions open as the project when it is done (if a
+   run is going then, the project stays, and the status bar says what to scan
+   once the run has finished).
    To spend less time waiting later, tick what to get ready on the
    **Precompute for curation** panel first (see the task below).
 2. **Project.** Set the **project root** (the folder that holds the
@@ -140,7 +142,8 @@ Three ideas make the rest easy:
    results kept apart from the recordings. [Tag](#tag-your-datasets) the new
    recordings, then tick the datasets to process.
 3. **Trials.** Each recording's behavior file is matched to its trials. Name
-   the digital lines if needed, then look at each dataset's pairing and press
+   the digital lines if needed. Pick a dataset and press **Load** to see its
+   pairing (the pairing buttons are gray until then), look at it and press
    **Approve pairing**, or **Approve, next** to approve it and open the next
    dataset that still needs a look (marked ○ in the Dataset box; the note
    also says whether its lines are already prefetched). When a count does not match (a session started late,
@@ -149,12 +152,19 @@ Three ideas make the rest easy:
    whose trial times disagree with the session's clock is left for you to
    look at.
 4. **Probe.** Pick your probe's map and press **Assign to all datasets** (or
-   make it the default probe). No map for your probe yet? Press **Map
+   make it the default probe). It also gives every dataset the list in
+   **Exclude channels**; if that would replace something, the app asks first. No map for your probe yet? Press **Map
    channels...**, then **Save to probe folder** in that window: the new map
-   shows up in the list, selected. Type the bad channels of a recording in
-   **Exclude channels**. To leave the same channels out of several
-   recordings, tick them on the Project tab, type the channels and press
-   **Apply to ticked datasets**.
+   shows up in the list, selected. Type dead or noisy channels in **Bad**
+   on the **Artifacts** tab (**Bad channels**, step 5): no step uses them.
+   **Exclude channels** on the Probe tab is for something else. It leaves
+   channels out of sorting, the common reference, ICA and artifact
+   detection, but the Signals and Spikes files still have them unless you
+   change **Manifest exclusions** (Signals tab) or **Channels** (Spikes
+   tab). To exclude the same channels in several recordings, tick them on the
+   Project tab, type the channels and press **Apply to ticked datasets**. Each
+   recording leaves out the same electrodes, even when some channels were
+   switched off while it was recorded.
 5. **Artifacts** (optional). The settings are on small tabs on the left:
    **Bad channels**, **Line noise**, **ICA**, **Reference** and **Detection**.
    Choose a common reference on **Reference** if you want one, turn on
@@ -183,12 +193,18 @@ Three ideas make the rest easy:
    no step uses it. **Find bad channels automatically** finds dead or noisy
    channels for you. To mark the same bad channels on several recordings,
    tick them on the Project tab, type the channels in **Bad** and press
-   **Apply to ticked datasets**. To reference each shank to one of its own
+   **Apply to ticked datasets**. Each recording marks the same electrodes,
+   even when some channels were switched off while it was recorded.
+   If you change the bad channels after **Detect / Preview**, the line above
+   the plot turns orange: press **Detect / Preview** again. To reference each shank to one of its own
    channels, tick **Local reference first** and press **Local reference...**
    (see the task below). To remove noise that many channels share, such as
    movement, tick **Enable ICA denoising** ([next section](#remove-shared-noise-with-ica)).
-6. **Choose the steps.** Switch on what you need on the Sorting, Signals,
-   Spikes, Export and Analysis tabs, and set their options. The defaults are a
+6. **Choose the steps.** For the behavior file (`<Name>_behavior.mat`),
+   tick **Behavior as a pipeline step** on the Project tab, or **Behavior**
+   on the Run tab; it is off at first. Then switch on what you need on the
+   Sorting, Signals, Spikes, Export and Analysis tabs, and set their
+   options. The defaults are a
    good start. The **Diagram** tab draws what your config will do, from top
    to bottom or, with **Direction**, from left to right.
 7. **Run.** On the Run tab press **Validate config** (it lists any problem),
@@ -209,7 +225,9 @@ Three ideas make the rest easy:
 9. **Review.** Click a dataset in the table at the top, then press
    **Load dataset**. Clicking a row only picks it, so you can move between
    datasets without waiting. Look at the sorted units and their quality, add
-   notes, or open them in phy to curate them. The colored **Shanks** buttons above the units
+   notes, or open them in phy to curate them. If the recording was sorted
+   again, or saved in phy, since you loaded it, a note is not saved: press
+   **Refresh** and type it again. The colored **Shanks** buttons above the units
    table show or hide each shank's units, in the same colors as the Artifacts
    plot. The shanks you hid stay hidden when you switch to a dataset on the
    same probe.
@@ -592,6 +610,19 @@ row; a variable already used on other recordings is under **Use a variable
 from other datasets...**, so it keeps the same name and units everywhere.
 Leave a cell empty for a recording without that value. Press **OK** to save.
 
+Write decimals with a point: `1.5`. A value with a comma (`1,5` or `1,200`)
+is never read as a number: it is kept as text, or refused when the
+variable's **Type** is *Number*.
+
+If the recordings hold a value in different units (one in `µm`, one in
+`mm`), the column's heading shows both, and a note on the right says which
+recording has which. A value you leave alone keeps its own units; a value
+you type takes the **Units** shown on the right. Nothing is converted, so
+use one unit everywhere: the `var_` column of a table mixes them otherwise.
+In the same way, each recording keeps its own label and description until
+you edit that field on the right; what you type there goes to every
+recording in the window.
+
 You can change a value at any time. Only the latest value is kept; the
 recording's manifest notes when each variable was created, changed or
 removed, and the [manifest viewer](ManifestViewerApp.md)'s **Variables**
@@ -643,13 +674,14 @@ any processing.
 | see what ICA is taking out of the signal | Artifacts tab, with **ICA components...** open: set **Heatmap** to *What ICA removes*, or **ICA** to *What ICA removes*. [The task](#remove-shared-noise-with-ica) |
 | find where a component is active | Artifacts tab, with **ICA components...** open: pick the component. A teal line on the strip under the plot shows where it is active; press **Go to peak** in the window to see where it is largest. [The task](#remove-shared-noise-with-ica) |
 | filter the Artifacts plot another way, such as low-passed to see slow noise | Artifacts tab: set **Filter** above the plot to *Raw recording* (no filter), *As the ICA fit*, to an EEG band (*Delta*, *Theta*, *Alpha*, *Beta*, *Low gamma*, *High gamma*, *Ripple*) or to *Spike* (300-6000 Hz). Or type a **High-pass (Hz)** or **Low-pass (Hz)** next to it (0 = none). Only the plot changes; *As detected* draws it as before. [More](EphysPipelineApp.md#artifacts) |
-| look at one EEG band, such as theta, or the spike band on the Visualize tab | Visualize tab: pick the band in **Band** (*Spike* is 300-6000 Hz). It fills in **High-pass** and **Low-pass** for you. *Raw (no filter)* clears them. Only the plot changes. [More](EphysPipelineApp.md#visualize) |
+| look at one EEG band, such as theta, or the spike band on the Visualize tab | Visualize tab: pick the band in **Band** (*Spike* is 300-6000 Hz). It fills in **High-pass** and **Low-pass** for you. *Raw (no filter)* clears them. Only the plot changes. If a cut-off cannot be used on this signal, the line under **Show** says so in amber. [More](EphysPipelineApp.md#visualize) |
 | see the digital lines (TTL inputs, such as the stimulus) on the Artifacts plot, to tell an artifact that follows a stimulus | Artifacts tab: set **Events** above the plot to *Above the traces (TTL)*, *Over the traces* or *Both*, as on the Visualize tab. **Lines** picks which lines are drawn. If it says *none*, open it and press **Read events** to read them from the recording; this can take a while, and they are kept for next time. [More](EphysPipelineApp.md#artifacts) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
 | look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button, and a bar at the left of the plot with the shank's number spans its channels. The shanks you hid stay hidden for every recording on that probe, also the next time you open the app |
 | keep a large artifact from covering the channels next to it | Artifacts tab (next to **Lanes**) or Visualize tab (under **Traces**): tick **Clip to lanes**. Each trace is then cut at the edges of its own lane. It is off at first, so you see the whole signal. Only the plot changes. [More](EphysPipelineApp.md#artifacts) |
 | a picture of the traces with the units on them, for a figure | Visualize tab: show the stretch, set the units to **Waveforms** (tick **Waveforms on every channel of the unit** to color each unit on all its channels), then **Save view as SVG...**. Each unit is a path of its own, in its color; the artifact shading is left out |
-| check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy** |
+| check that the spikes found by threshold are comparable from the start of a recording to its end | Spikes tab, after the step has run: pick the dataset, then **Threshold over time...**. Each line is a channel. Flat lines are good. A step or a slow drift in the threshold or the noise, or a rate that falls to nothing for a while, means the spikes before and after are not found under the same conditions. Thick lines are the channels whose threshold changed most (*flagged*): look at them first. If the button is gray, rest the mouse on it to see why. [More](EphysPipelineApp.md#spikes) |
+| check how well units are sorted | [Review](EphysPipelineApp.md#review) tab, or **Open in phy**. **QC report** on the Review tab opens a page with each good unit's waveform and, under it, its firing rate over the recording; shaded stretches have no spikes, so you see a unit that drops out |
 | open the recording you are looking at in phy | Visualize tab: **phy**, under the **Dataset** box. After you save in phy, press **Reload data** to see the units as you left them. [More](EphysPipelineApp.md#visualize) |
 | see the broadband signal in phy instead of the spike band | Sorting tab: untick **Write the .bin filtered (for Kilosort4 and phy)**. It is on at first: the file the sorter and phy read keeps only the band between **High-pass (Hz)** and **Low-pass (Hz)**, 300 to 6000 Hz. Set **Low-pass (Hz)** to 0 to keep everything above the high-pass. The change takes effect at the next sort. [More](EphysPipelineApp.md#sorting) |
 | see units side by side on their shanks, in a figure of their own | Review tab: select the units in the table (Ctrl+click for more), set Spikes, Mean and the band above the shank plot, then **Plot in new figure** |
@@ -724,6 +756,18 @@ See [Lab database](database.md) for the details.
 - **A run stopped on a dataset.** A message names the datasets that failed
   and why; its **Show results** and **Show log** buttons take you to the Run
   tab's results table and its **Log**.
+- **You are not sure what a run still needs from you.** Read the end of the
+  Run tab's **Log**: under *Needs attention* it names each dataset, what to do
+  and on which tab.
+- **A run says "Stopped by an error".** It did not get to the end. The status
+  bar and the Run tab's **Log** say why, and the results table shows what
+  finished before it stopped. Fix the cause and press **Run pipeline** again.
+- **Scan says ticked datasets were not found.** Their folders were renamed or
+  moved, or another project root is set. Tick them again. Do not save the
+  config first if you want it to keep the old list.
+- **The window will not close, or New and Open do nothing but a message.** A
+  field holds text that cannot be read. Correct the field the message names,
+  then try again.
 - **The Sorting step wrote files but did not sort.** A red bar at the top of
   the Run tab's step list says the Sorting tab's **Dry run** box is ticked.
   Untick it.
@@ -745,6 +789,13 @@ See [Lab database](database.md) for the details.
   subject's own folder. The app reads each file's start time from inside
   the file, so the file names can stay as ePsych wrote them. The log names
   any file it skipped and why.
+- **An Export result says WARNING.** The NWB file was written, but read the
+  text before you share it. *Pairing is not approved*: review the trials on
+  the Trials tab, then export again. *Of another session*: you cleared or
+  changed the behavior session after its file was written, so its trials were
+  left out; run the Behavior step again (or delete the old behavior file).
+  *Different bad channels* or *different artifact periods*: the signal files
+  come from different runs; run the Signals step again with Overwrite on.
 - **The plan says "skip: no probe column for CSD".** The channels the run
   keeps, on the recording's probe map, give no shank a column of at least 3
   sites with positions, or the recording has no probe map. The Note column
@@ -784,7 +835,9 @@ See [Lab database](database.md) for the details.
   (the channels kept, the bad channels, the artifact periods, line noise)
   makes every file stale, the CSD's too. A stale file is kept unless its box
   under **Overwrite existing** is ticked.
-- **The Project tab is empty.** It offers **Choose project root...** (the
+- **The Project tab is empty.** If it says *No recordings found under ...*,
+  choose the folder that holds the recordings, or tick **Recursive**, then
+  press **Scan**. It offers **Choose project root...** (the
   folder that holds your recordings), **Scan** (if the project root is
   already set) and **Try with made-up data**.
 - **The app is slow to start.** The first scan of a project on a computer
@@ -811,6 +864,13 @@ See [Lab database](database.md) for the details.
   **ICA components...** for that dataset, tick what to remove and press
   **Save**; or, for a recording never reviewed, choose *Automatically
   (suggestion rules)*; or untick **Enable ICA denoising**.
+- **You use ICA and a local reference together.** Pick an order with
+  **Reference** before **ICA** in **Denoise order** (Artifacts tab). ICA does
+  not clean a reference channel that sits on its own shank. With ICA first, the
+  artifact ICA removed comes back when that channel is subtracted. The plan's
+  Note column says so for a recording set up that way. After you
+  change the order, open **ICA components...**, press **Fit again** and pick the
+  components again.
 - **Will a run undo my ICA choices?** No. Once you have saved a dataset's
   components in **ICA components...**, runs, **Rerun**, **Fit ticked** and the
   previews keep that model and your choice, even after you change an ICA

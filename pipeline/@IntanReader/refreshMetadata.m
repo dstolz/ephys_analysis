@@ -22,8 +22,10 @@ function refreshMetadata(obj)
 %   on it and that file's first recording row). Each file's columns for the
 %   recording's channels are kept for the reads (fileColumns). A file whose
 %   sample rate differs is refused (IntanReader:refreshMetadata:RateMismatch).
-%   Dig-in channel counts follow the first-file policy used by intan2matlab
-%   (later extra lines ignored).
+%   The dig-in lines follow the first-file policy used by intan2matlab: they
+%   are the first file's, matched in later files by native name (extra lines
+%   ignored, missing ones low). Files with data whose lines differ are warned
+%   about once (IntanReader:refreshMetadata:DigitalLinesChange).
 %
 %   The acquisition clock is checked too (IntanReader.scanTimestamps): each
 %   file's first timestamp and the one it should be followed by are kept in
@@ -83,6 +85,7 @@ obj.pColumns = struct('name', num2cell([hdrs.name]), 'columns', cols);
 if ~isempty(dropped)
     warnDropped(obj.Folder, dropped, obj.NumChannels, obj.Fs);
 end
+warnLines(obj.Folder, hdrs);
 
 prevEnd = NaN;                                  % the clock where the last file with data ended
 prevName = "";
@@ -269,6 +272,37 @@ warning('IntanReader:refreshMetadata:ChannelsDropped', ...
      'the %d that every file holds; the %d other(s) are left out of every read (DroppedChannels). ' ...
      'To keep the rows a channel recorded, split the recording at the file it changes in.'], ...
     folder, strjoin(parts, '; '), nKept, numel(dropped));
+end
+
+
+function warnLines(folder, hdrs)
+%warnLines  One warning when files with data do not hold the first file's digital lines.
+native = reshape(string(hdrs(1).digInNativeNames), 1, []);
+lacked = false(size(native));                   % lines of the first file that another file lacks
+extra = strings(1, 0);                          % lines another file holds that the first does not
+files = strings(1, 0);
+for k = find([hdrs.numAmplifierChannels] > 0 & [hdrs.numDataBlocks] > 0)
+    names = reshape(string(hdrs(k).digInNativeNames), 1, []);
+    gone = ~ismember(native, names);
+    new = ~ismember(names, native);
+    if any(gone) || any(new)
+        files(end+1) = string(hdrs(k).name); %#ok<AGROW>
+        lacked = lacked | gone;
+        extra = [extra, names(new & ~ismember(names, extra))]; %#ok<AGROW>
+    end
+end
+if isempty(files); return; end
+parts = strings(1, 0);
+if any(lacked)
+    parts(end+1) = "not in every file, and low where missing: " + strjoin(native(lacked), ", ");
+end
+if ~isempty(extra)
+    parts(end+1) = "not in the first file, and left out: " + strjoin(extra, ", ");
+end
+warning('IntanReader:refreshMetadata:DigitalLinesChange', ...
+    ['%s: the digital-input lines change during the recording: %d file(s), from %s on, do not hold ' ...
+     'the lines of the first file (%s). The recording''s lines are the first file''s; %s.'], ...
+    folder, numel(files), files(1), hdrs(1).name, strjoin(parts, '; '));
 end
 
 

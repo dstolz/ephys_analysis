@@ -21,6 +21,11 @@ function key = figureViewKey(obj, k)
 %                  of DatasetVariables.values, datasetVariableSets: the
 %                  labels that name them print them); {} for a figure
 %                  across sessions
+%     stars        for a figure on the probe with Starred only: the active
+%                  dataset's starred units (else channels), which pick its
+%                  tiles while its observation stays "the probe: 5 units on
+%                  1 shank"; [] for any other figure (its observation says
+%                  which starred one it shows)
 %     page         the page it is exported on, [width height] cm
 %                  (figurePage: the figure's own size, else the Export
 %                  tab's Width and Height; Dpi for a size in px), which
@@ -37,7 +42,8 @@ function key = figureViewKey(obj, k)
 %   the defaults reaches the figures that use them, a signal's new rate
 %   or filter the figures that read that signal, another dataset or a
 %   scan every figure, a dataset's variables edited the figures drawn
-%   from it, the Export tab's page the figures that follow it, and an
+%   from it, a star set or cleared the probe figures with Starred
+%   only, the Export tab's page the figures that follow it, and an
 %   edit undone makes a preview current again.
 %   The design is not in it: choosing one redraws every drawn preview in
 %   place, the hidden ones too (PlotDesign.redrawAll). Nor is the
@@ -55,12 +61,18 @@ if isequal(fig.window, "default");    fig.window = D.Window;       end
 if isequal(fig.selection, "default"); fig.selection = D.Selection; end
 data = "";
 vars = {};
+stars = [];
 if ~isempty(obj.Runner)
     if fig.sessions.enabled   % (drawn on Preview alone: its datasets' variables are not read on each edit)
         data = reshape(string(obj.Runner.Keys(obj.tickedDatasetIndices())), 1, []);
     elseif obj.ActiveIdx >= 1 && obj.ActiveIdx <= numel(obj.Runner.Keys)
         data = string(obj.Runner.Keys(obj.ActiveIdx));
         vars = cellfun(@DatasetVariables.values, obj.datasetVariableSets(obj.ActiveIdx), 'UniformOutput', false);
+        if fig.probe.enabled && fig.observe.starred && numel(obj.Favorites) >= obj.ActiveIdx
+            fav = obj.Favorites(obj.ActiveIdx);
+            stars = fav.Channels;
+            if fig.observe.data == "units"; stars = fav.UnitIds; end
+        end
     end
 end
 obs = "";
@@ -69,7 +81,7 @@ if isa(obj.FigureObservation, 'containers.Map') && isKey(obj.FigureObservation, 
 end
 key = struct('figure', fig, 'data', data, 'observation', obs, 'downsample', signalRates(fig, sourceRates(obj.Config.Source)), ...
     'signalFilter', signalRates(fig, sourceFilters(obj.Config.Source)), 'generation', obj.FigurePreviewGeneration, ...
-    'variables', {vars}, 'page', figurePage(obj, fig));
+    'variables', {vars}, 'stars', stars, 'page', figurePage(obj, fig));
 end
 
 

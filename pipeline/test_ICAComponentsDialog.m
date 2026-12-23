@@ -26,7 +26,8 @@ function test_ICAComponentsDialog()
 %     6. Save calls OnSave with the sorted ticks and closes; an OnSave
 %        that errors keeps the window open; Cancel and closing call nothing
 %     7. Fit again replaces the model and clears the ticks; the same model
-%        (same key) keeps them; a failed fit keeps the model; a FitFcn of
+%        (same key) keeps them; the choice the dataset then holds
+%        (ChoiceFcn) is ticked; a failed fit keeps the model; a FitFcn of
 %        one argument gets the (hidden: empty) progress dialog; the window
 %        deleted or closed during the fit (then a model, or an error): no
 %        error, the window left alone
@@ -396,6 +397,33 @@ dlg.tick(2);
 dlg.fitAgain();
 check(isequal(dlg.remove(), 2) && contains(string(dlg.Ctl.Summary.Text), "same model"), ...
     'the same model (same key): the ticks kept');
+% the choice the dataset holds after the fit (ChoiceFcn: under Selection "auto" a new model comes with new suggestions)
+dlg = openDlg(st, Remove=2, Source="suggested", ReadFcn=@readX, FitFcn=@() st2, ChoiceFcn=@() deal([1 3], "suggested"));
+dlg.fitAgain();
+t = string(dlg.Ctl.Summary.Text);
+check(dlg.State.key == "modelB" && isequal(dlg.remove(), [1 3]) && dlg.How == "suggested" ...
+    && contains(t, "the choice the dataset holds for this model") && ~contains(t, "Not saved yet"), ...
+    'a new model with new suggestions stored on the dataset: the window ticks them, and says every step removes them');
+dlg.tick(3, false);
+t = string(dlg.Ctl.Summary.Text);
+check(isequal(dlg.remove(), 1) && dlg.How == "manual" && contains(t, "Not saved yet") ...
+    && ~contains(t, "the choice the dataset holds"), 'a tick changed after that: a choice by hand, not saved yet');
+dlg = openDlg(st, Remove=2, Source="manual", ReadFcn=@readX, FitFcn=@() st2, ChoiceFcn=@() deal([], ""));
+dlg.fitAgain();
+t = string(dlg.Ctl.Summary.Text);
+check(isempty(dlg.remove()) && dlg.How == "none" && contains(t, "not reviewed yet") && ~contains(t, "the choice the dataset holds"), ...
+    'a new model that voided a choice by hand (the dataset holds none): nothing ticked, not reviewed');
+dlg = openDlg(st, ReadFcn=@readX, FitFcn=@() st, ChoiceFcn=@() deal([1 4], "suggested"));
+dlg.fitAgain();
+t = string(dlg.Ctl.Summary.Text);
+check(isequal(dlg.remove(), [1 4]) && dlg.How == "suggested" && contains(t, "same model.") && ~contains(t, "ticks are kept"), ...
+    'the same model, suggestions stored since the window opened: ticked too');
+dlg = openDlg(st, ReadFcn=@readX, FitFcn=@() st, ChoiceFcn=@() deal([1 4], "suggested"));
+dlg.tick(2);
+dlg.fitAgain();
+t = string(dlg.Ctl.Summary.Text);
+check(isequal(dlg.remove(), 2) && dlg.How == "manual" && contains(t, "ticks are kept") && contains(t, "Not saved yet"), ...
+    'the same model, ticks changed by hand and not saved: kept');
 dlg = openDlg(st, ReadFcn=@readX, FitFcn=@fitFails);   % not @() error(...): asked for an output, that is "Too many output arguments"
 dlg.tick(2);
 dlg.fitAgain();

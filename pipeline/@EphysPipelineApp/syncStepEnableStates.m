@@ -40,11 +40,11 @@ for k = 1:numel(ctrls)
 end
 if ~isempty(obj.BehFindButton) && isvalid(obj.BehFindButton)
     if search
-        obj.BehFindButton.Text = "Find sessions for selected";
-        obj.BehFindButton.Tooltip = "Run the behavior step on the selected datasets: search the folders for a session for each one that has none, then pair and write as set.";
+        obj.BehFindButton.Text = "Match behavior for ticked";
+        obj.BehFindButton.Tooltip = "Run the behavior step on the ticked datasets (all when none are ticked): search the folders for a session for each one that has none, then pair and write as set.";
     else
-        obj.BehFindButton.Text = "Write behavior for selected";
-        obj.BehFindButton.Tooltip = "Run the behavior step on the selected datasets without a search: pair and write the sessions already associated, as set.";
+        obj.BehFindButton.Text = "Write behavior for ticked";
+        obj.BehFindButton.Tooltip = "Run the behavior step on the ticked datasets (all when none are ticked) without a search: pair and write the sessions already associated, as set.";
     end
 end
 if ~isempty(obj.RunSelectionLabel) && isvalid(obj.RunSelectionLabel)

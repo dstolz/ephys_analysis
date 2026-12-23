@@ -5,7 +5,9 @@ function [W, info] = readPhyWaveforms(resultsDir, samples, opts)
 %   .bin runKilosort wrote) and prepares it the way Kilosort4 saw the data
 %   before whitening: the sorted channels (channel_map.npy), each window's
 %   channel means removed, the median across the sorted channels subtracted
-%   when Kilosort4 did (do_CAR in settings.json, on by default), and
+%   when Kilosort4 did (do_CAR in settings.json, on by default; never for a
+%   SpikeInterface sort, whose settings.json names its sorter: run_si.py
+%   takes the templates from the .bin without a reference of its own), and
 %   Kilosort4's zero-phase high-pass (a 3rd-order Butterworth at
 %   highpass_cutoff, 300 Hz by default). The waveforms are then comparable
 %   with the templates EphysDataset.readPhyUnits returns: the same channels,
@@ -120,7 +122,8 @@ else
         units = "uV";
     end
     doFilter = opts.Filter;
-    car = ~(isfield(S, 'do_CAR') && isequal(S.do_CAR, false));
+    bySI = isfield(S, 'sorter') && ~strcmp(S.sorter, 'kilosort4');   % runSpikeInterface's: the templates have no reference but the .bin's
+    car = ~bySI && ~(isfield(S, 'do_CAR') && isequal(S.do_CAR, false));
 end
 hp = 300;
 if isNumber(S, 'highpass_cutoff') && S.highpass_cutoff > 0; hp = double(S.highpass_cutoff); end

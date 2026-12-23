@@ -34,6 +34,10 @@ function runPipeline(obj, opts)
 %   again" box is the preference ConfirmRun). Confirm=false skips the
 %   question (the tests, scripts). A run that ends with datasets that
 %   failed says which, with a button to the results and one to the log.
+%   The Run tab and the status bar then read "Finished", "Canceled" or
+%   "Stopped by an error", as the run ended. When the Behavior step gave
+%   the dataset shown on the Trials tab another session, that tab is
+%   emptied (clearTrialsView), as for one associated by hand.
 %   Closing the app during a run asks first (onClose).
 arguments
     obj (1,1) EphysPipelineApp
@@ -127,6 +131,7 @@ obj.showRunResults(obj.RunResults);
 obj.setStatus("Running the pipeline...", "");
 obj.resetRunDiagram(steps, opts.DryRun);
 
+sessions = [obj.Project.Datasets.BehaviorFile];   % before the Behavior step may match others
 outcome = "done"; note = "";
 try
     pipe.run(Steps=opts.Steps, DryRun=opts.DryRun);
@@ -139,8 +144,13 @@ end
 R = pipe.Results;   % with the rows the monitor restated since
 obj.finishRunDiagram(R, outcome, note);
 obj.RunResults = R;
+if ~isvalid(obj.Fig); return; end   % the app was closed during the run (onClose): nothing left to show it on
 obj.showRunResults(R);
 obj.refreshDatasetsTable();
+d = obj.currentDataset();
+if ~isempty(d) && d.BehaviorFile ~= sessions(obj.SelectedDatasetIdx)
+    obj.clearTrialsView();   % its pairing is of the session before
+end
 obj.ReviewDatasetIdx = -1;   % new sorted output: the Review tab shows it again (Load dataset reads it)
 obj.refreshSortingLabel();
 obj.refreshManualArtifactsTable();
@@ -148,10 +158,22 @@ obj.refreshReferencePanel();
 n = height(R);
 nErr = nnz(startsWith(R.Status, "error"));
 nCan = nnz(R.Status == "canceled");
-obj.RunStepLabel.Text = sprintf("Finished: %d result(s), %d error(s), %d canceled.", n, nErr, nCan);
+counts = sprintf("%d result(s), %d error(s), %d canceled.", n, nErr, nCan);
+switch outcome
+    case "done"
+        stepText = "Finished: " + counts;
+        statusText = "Pipeline finished: " + counts;
+    case "canceled"
+        stepText = "Canceled: " + counts;
+        statusText = "Pipeline canceled: " + counts;
+    otherwise   % the run threw: it did not reach its end
+        stepText = "Stopped by an error: " + strrep(note, newline, " ");
+        statusText = "Pipeline stopped by an error after " + n + " result(s): " + strrep(note, newline, " ");
+end
+obj.RunStepLabel.Text = stepText;
 obj.RunTimeLabel.Text = "";   % the diagram says how long it took
 obj.RunStepClock = [];
-obj.setStatus(sprintf("Pipeline finished: %d result(s), %d error(s), %d canceled.", n, nErr, nCan));
+obj.setStatus(statusText);
 if nErr > 0 && outcome ~= "error"   % a run that threw has told its cause already (reportFailure)
     obj.alertFailedDatasets(R);
 end

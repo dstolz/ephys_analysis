@@ -216,6 +216,24 @@ check(isequal(names, ["S_2026-07-07_16-35-39_exp1_rec1" "S_2026-07-07_16-35-39_e
     'separate: recordings starting in the same second get _exp<E>_rec<R>');
 names = OpenEphysReader.partNames("session", struct('start', {t0, NaT}, 'experiment', {1, 2}, 'recording', {1, 1}));
 check(isequal(names, ["session_exp1_rec1" "session_exp2_rec1"]), 'separate: a name without a GUI timestamp gets _exp<E>_rec<R>');
+% another Record Node, chosen after a scan has made the part folders
+sM = writeSession("binary", "S6_2026-07-07_16-35-39");
+writeSession("binary", "S6_2026-07-07_16-35-39", NodeId=104);
+sepOf = @(id) struct('OpenEphys', struct('Recordings', "separate", 'RecordNode', id));
+f101 = OpenEphysReader.findRecordingFolders(string(sM), true, sepOf("101"));
+check(numel(f101) == 2 && all(endsWith(f101, ["_16-35-39" "_16-35-42"])), 'separate: the parts of Record Node 101');
+lastwarn('');
+f104 = OpenEphysReader.findRecordingFolders(string(sM), true, sepOf("104"));
+[~, id] = lastwarn();
+dM = EphysDataset(f104(2), AutoMetadata=false, ReaderOptions=sepOf("104"));
+dM.refreshMetadata();
+check(strcmp(id, 'OpenEphysReader:PartOfOtherNode') && isequal(f104, f101 + "_node104") ...
+    && dM.Reader.Node.id == "104" && dM.NumSamples == n2, ...
+    'separate: another Record Node is read from part folders of its own, with a warning');
+check(isequal(OpenEphysReader.findRecordingFolders(string(sM), true, sepOf("104")), f104) ...
+    && isequal(OpenEphysReader.findRecordingFolders(string(sM), true, sepOf("101")), f101) ...
+    && string(readJsonFile(fullfile(f101(1), OpenEphysReader.PartFile)).record_node) == "101", ...
+    'separate: a rescan finds each node''s part folders again; the first node''s are untouched');
 
 %% ---- 5. line names ---------------------------------------------------------------------
 fprintf('\n== 5. line names ==\n');
@@ -339,6 +357,30 @@ for evs = ["PXIe-6341" "NI-DAQmx-103.PXIe-6341" "pxie-6341"]      % folder name,
 end
 rN = OpenEphysReader(sessN, struct('OpenEphys', struct('EventStream', "nope")));
 check(strcmp(errorId(@() rN.discoverFiles()), 'OpenEphysReader:NoEventStream'), 'an EventStream with no TTL events is an error');
+% synchronized timestamps follow the measured rate, not the nominal one: here 1% apart
+sessT = writeSession("binary", "S4_2026-07-07_16-35-39_drift", Gap=gapN, OneRecording=true);
+addNiStream(sessT, F, gapN, edges);
+for f = reshape(dir(fullfile(sessT, '**', 'timestamps.npy')), 1, [])
+    file = fullfile(f.folder, f.name);
+    writeNPY(file, readNPY(file) * 1.01, "<f8");
+end
+dD = EphysDataset(sessT, AutoMetadata=false);
+dD.ReaderOptions = struct('OpenEphys', struct('EventStream', "PXIe-6341"));
+dD.refreshMetadata();
+ED = dD.digitalEvents(Cache=false);
+check(isequal(round(ED.events.TTL1 * Fs), [1000 1499]) && isequal(round(ED.events.TTL2 * Fs), [3000 3199]), ...
+    'EventStream: events land on the rows with their timestamps when the clock runs off the nominal rate');
+clockFile = dD.Reader.Parts(1).clockFile;
+writeNPY(clockFile, -ones(n1, 1), "<f8");
+check(strcmp(errorId(@() dD.refreshMetadata()), 'OpenEphysReader:EventTimestamps'), ...
+    'EventStream: a stream that was never synchronized (timestamps all -1) is an error');
+% a TTL folder without its files
+sessE = writeSession("binary", "S4_2026-07-07_16-35-39_nottl", OneRecording=true);
+delete(fullfile(sessE, 'Record Node 101', 'experiment1', 'recording1', 'events', ...
+    'Acquisition_Board-100.Rhythm Data', 'TTL', 'states.npy'));
+dE = EphysDataset(sessE, AutoMetadata=false);
+check(lastWarningId(@() dE.refreshMetadata()) == "OpenEphysReader:MissingTTL" && isempty(dE.DigInNames), ...
+    'a TTL folder without states.npy warns instead of silently giving no lines');
 % the cache follows the option
 dC = EphysDataset(sessN, AutoMetadata=false);
 dC.OutputDir = fullfile(root, 'out_ni');

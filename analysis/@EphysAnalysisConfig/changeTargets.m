@@ -16,9 +16,13 @@ function T = changeTargets(F, D, k, j, changes, opts)
 %   With only figure settings changed, every other figure is a row. With
 %   a panel setting among them, every other panel of every figure is a
 %   row, figure K's too, when it takes each of them: an option it has
-%   and its type takes (panelTakes); the figure settings go to the
-%   panel's figure with it. A target without one of the paths (a
-%   panel of another type) is not a row. AnyType=true passes on to
+%   and its type takes (panelTakes), an event reference or window of its
+%   own only on a type aligned to events (panelTypes' Aligned), a trial
+%   selection of its own there and on a trial panel, a "between" window
+%   only where validate allows one (a unit correlation, firing rate or
+%   tuning curve panel, a spectral panel on a range of the recording);
+%   the figure settings go to the panel's figure with it. A target
+%   without one of the paths (a panel of another type) is not a row. AnyType=true passes on to
 %   panelTakes: an option goes to a panel of another type that has it
 %   (the panels selected together in the analysis app).
 %
@@ -75,13 +79,35 @@ end
 
 
 function tf = takesAll(P, Q, changes, anyType)
-%takesAll  Whether panel Q takes each of panel P's changed options (panelTakes, AnyType=ANYTYPE); its other settings it has.
+%takesAll  Whether panel Q takes each of panel P's changed options (panelTakes, AnyType=ANYTYPE) and its alignment (takesAlignment); its other settings it has.
 tf = true;
 for c = changes([changes.scope] == "panel")
     if startsWith(c.path, "options.")
         tf = EphysAnalysisConfig.panelTakes(P, Q, extractAfter(c.path, "options."), AnyType=anyType);
-        if ~tf; return; end
+    else
+        tf = takesAlignment(Q, c.path, c.value);
     end
+    if ~tf; return; end
+end
+end
+
+
+function tf = takesAlignment(Q, path, value)
+%takesAlignment  Whether panel Q can have VALUE at PATH in an alignment of its own (validate's rules); true for a PATH in none.
+tf = true;
+f = extractBefore(path + ".", ".");
+if ~ismember(f, ["ref" "window" "selection"]) || (path == f && ~isstruct(value)); return; end   % ("default", the figure's: every panel)
+PT = EphysAnalysisConfig.panelTypes();
+tf = any(PT.Type == Q.type & PT.Aligned) || (f == "selection" && ismember(Q.type, EphysAnalysisConfig.TrialPanelTypes));
+mode = "";
+if path == "window.mode"
+    mode = string(value);
+elseif path == "window" && isfield(value, 'mode')
+    mode = string(value.mode);
+end
+if tf && mode == "between"
+    tf = ismember(Q.type, ["corrmap" "rate" "tuning"]) ...
+        || (isfield(Q.options, 'timeBase') && Q.options.timeBase == "range");
 end
 end
 

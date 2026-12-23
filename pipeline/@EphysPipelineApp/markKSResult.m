@@ -10,9 +10,13 @@ function markKSResult(obj, name, output, status, message, addSeconds)
 %   rows (while a Run is under way it takes the pipeline's Results at once,
 %   with the rows added since the last progress event) and in the run
 %   diagram's counts once the Run is over. A row no longer there (a later
-%   Run replaced the results) is left alone.
+%   Run replaced the results) is left alone. With STATUS "canceled" or
+%   "error", an output copy still waiting for that sort (Transfers) is told
+%   the sort will not finish (OutputTransfer.skipSort), so it does not wait
+%   for a status file that never comes.
 %
-%   See also EphysPipeline.restateResult, pollKSRuns, onPipelineProgress.
+%   See also EphysPipeline.restateResult, pollKSRuns, onPipelineProgress,
+%   OutputTransfer.skipSort.
 
 if nargin < 6; addSeconds = 0; end
 restate = @(T) EphysPipeline.restateResult(T, "sorting", name, output, status, message, addSeconds);
@@ -20,6 +24,13 @@ obj.RunResults = restate(obj.RunResults);
 running = obj.RunActive && ~isempty(obj.Pipe) && isvalid(obj.Pipe);
 if running
     obj.Pipe.updateResult("sorting", name, output, status, message, addSeconds);
+end
+if ismember(string(status), ["canceled" "error"])   % an output copy waiting for this sort waits no longer
+    for X = obj.Transfers
+        if isvalid(X)
+            X.skipSort(string(output), "the sort did not finish (" + string(message) + ")");
+        end
+    end
 end
 t = obj.RunResultsTable;
 if ~isempty(t) && isvalid(t) && istable(t.Data) ...

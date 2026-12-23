@@ -433,6 +433,31 @@ else
         end
     end
     check(ok, "every component of every Chronux plot has a known role" + ifText(~ok, " (" + strjoin(why, "; ") + ")"));
+    % four channels, four pairs overlaid (the two there are, twice): a color each
+    R4 = R;
+    R4.S = R.S(:, [1 2 1 2], :);
+    if ~isempty(R.Slo); R4.Slo = R.Slo(:, [1 2 1 2], :); R4.Shi = R.Shi(:, [1 2 1 2], :); end
+    R4.labels = R.labels([1 2 1 2]);
+    R4.nTrials = R.nTrials([1 2 1 2], :);
+    Rc4 = Rc;
+    Rc4.C = Rc.C(:, [1 2 1 2], :);
+    Rc4.phi = Rc.phi(:, [1 2 1 2], :);
+    if ~isempty(Rc.Clo); Rc4.Clo = Rc.Clo(:, [1 2 1 2], :); Rc4.Chi = Rc.Chi(:, [1 2 1 2], :); end
+    Rc4.confC = Rc.confC([1 2 1 2], :);
+    Rc4.nTrials = Rc.nTrials([1 2 1 2], :);
+    Rc4.pairs = Rc.pairs([1 2 1 2], :);
+    four = {R4, Rc4};
+    nColors = zeros(1, 2);
+    nPages = zeros(1, 2);
+    for i = 1:2
+        d = four{i}.settings.display; d.layout = "overlay"; d.showPhase = false;
+        h = renderChronux(four{i}, fig, Display=d, Editable=false);
+        hl = findobj(h.axes(1), 'Tag', 'channelTrace');
+        nColors(i) = size(unique(cell2mat(get(hl, {'Color'})), 'rows'), 1);
+        nPages(i) = h.pages;
+    end
+    check(all(nColors == 4) && all(nPages == 1), ...
+        sprintf('four channels and four pairs overlaid get four colors, on one page (%d and %d colors)', nColors));
     d = Rc.settings.display; d.showPhase = true;
     h = renderChronux(Rc, fig, Display=d, Editable=false);
     C = PlotAesthetics.components(h.layout);

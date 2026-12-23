@@ -1,7 +1,8 @@
 function onOptimizeKS4ForProbe(obj, ifMissing)
 %onOptimizeKS4ForProbe  Load the Kilosort4 parameters saved for a probe.
-%   Uses the probe of the active dataset, else the config's default probe
-%   (the one a run assigns), and loads its parameter file (<probe>.ks4.json
+%   Uses the probe of the active dataset, else the probe a probe rule gives
+%   it, else the config's default probe (the one a run assigns:
+%   EphysPipeline.resolveProbe), and loads its parameter file (<probe>.ks4.json
 %   next to the probe map, EphysPipelineConfig.ks4ForProbe) into the Sorting
 %   tab. The log lists every loaded value; a dialog summarizes the changes.
 %
@@ -29,9 +30,16 @@ if errMsg ~= ""
 end
 
 d = obj.currentDataset();
+rulePf = ""; ruleSrc = "";
+if ~isempty(d) && d.ProbeFile == ""
+    [rulePf, ruleSrc] = EphysPipeline.resolveProbe(obj.Config.Probe, d);   % the probe a run gives it
+end
 if ~isempty(d) && d.ProbeFile ~= ""
     pf = d.ProbeFile;
     source = "probe of " + d.Name;
+elseif ruleSrc == "rule" && rulePf ~= ""
+    pf = rulePf;
+    source = "probe rule for " + d.Name;
 elseif obj.Config.Probe.DefaultProbeFile ~= ""
     pf = obj.Config.Probe.DefaultProbeFile;
     source = "default probe";

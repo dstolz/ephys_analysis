@@ -5,7 +5,9 @@ function refreshAlignPreview(obj)
 %   with its count on top, and the kept trials (with their group) in the
 %   table. With "Show the epochs Pairing and Artifacts exclude" ticked
 %   (AlignBarsExcluded), each bar counts the epochs of every pairing flag,
-%   artifacts or not, the excluded ones stacked on the kept. The count, the
+%   artifacts or not, the excluded ones stacked on the kept. A group with
+%   fewer than EpochGroupCounts.DefaultMinEpochs kept epochs is marked in
+%   the bars and counted in the count line. The count, the
 %   bars and the excluded epochs are EpochGroupCounts' (summary, drawBars,
 %   withExcluded), as in EphysDatasetBrowser's Epochs per group window.
 %   An alignment that gives no epoch shows why. The epoch diagram beside
@@ -16,8 +18,8 @@ ax = obj.AlignAxes;
 L = obj.AlignSummaryLabel;
 d = obj.AlignEpochDiagram;
 if isempty(obj.Runner) || obj.ActiveIdx < 1
-    L.Text = "Scan and pick a dataset to see its epochs.";
-    d.clear("Scan and pick a dataset to see how its epochs are cut.");
+    L.Text = "On the Data tab, set Project root, press Scan and click a recording; then its epochs show here.";
+    d.clear("On the Data tab, set Project root, press Scan and click a recording; then its epoch diagram shows here.");
     return
 end
 if obj.Splash.isActive() && obj.Tabs.SelectedTab ~= obj.TabAlign
@@ -51,16 +53,18 @@ catch ME
     end
     return
 end
-L.Text = EpochGroupCounts.summary(src, E, G);
-L.FontColor = [0.1 0.1 0.1];
 n = G.n; label = G.label; color = G.color;
+why = "";
 if withExcluded
     try
         [n, label, color] = EpochGroupCounts.withExcluded(src, D.EventRef, D.Window, D.Selection, E, G);
     catch ME
-        L.Text = L.Text + " (Excluded epochs not counted: " + string(ME.message) + ")";
+        why = " (Excluded epochs not counted: " + string(ME.message) + ")";
     end
 end
+% the groups with few epochs are those of the bars drawn
+L.Text = EpochGroupCounts.summary(src, E, G, Kept=n(:, 1)) + why;
+L.FontColor = [0.1 0.1 0.1];
 EpochGroupCounts.drawBars(ax, n, label, color);
 if src.hasTrials
     [mask, ~, gi] = selectTrials(src, D.Selection);

@@ -16,7 +16,8 @@ function test_ICADeriveSignals()
 %     2. each state of the spike band equals the same derivation of the
 %        projected recording: ICA alone; ICA then CAR, CMR (taken over the
 %        cleaned channels); the local reference (alone and then CAR) on a
-%        two-shank probe; the reference
+%        two-shank probe, with icaProblems' warning that its channels are
+%        not in the model; the reference
 %        without ICA equals the run without ICA. The ICA-only LFP at the
 %        recording's rate is readWindowUV's denoised read, to the bit
 %     3. the 16 combinations of the four states (as recorded, ICA, ICA and
@@ -214,6 +215,41 @@ dsLP = baseDataset(locPre, fullfile(root, 'out_locpre'));
 localOn(dsLP, probe);
 stL = dsL.prepareICA();
 check(isequal(stL.channels(:).', fitL), 'local reference: the model is over the channels left once the zeroed references are out');
+% The references are not fitted, so what ICA removes from their groups comes
+% back through them: a warning, no problem (icaProblems; given once).
+warnId = 'EphysDataset:icaProblems:LocalReferenceNotCleaned';
+acL = dsL.ArtifactConfig;
+acF = acL; acF.DenoiseOrder = ["LineNoise" "Reference" "ICA" "Detection"];
+dsL.ArtifactConfig = acF;
+lastwarn('', ''); pL1 = dsL.icaProblems(); [~, wL1] = lastwarn();
+[~, nL1] = dsL.icaProblems();
+check(isempty(nL1), 'icaProblems: no note with the reference before ICA');
+dsL.ArtifactConfig = acL;
+dsL.ICARemove = double.empty(1, 0);                % reviewed: nothing to remove
+lastwarn('', ''); pL2 = dsL.icaProblems(); [~, wL2] = lastwarn();
+dsL.ICARemove = 1;
+check(isempty(pL1) && isempty(pL2) && ~strcmp(wL1, warnId) && ~strcmp(wL2, warnId), ...
+    'icaProblems: no warning with the reference before ICA, nor with no component to remove');
+lastwarn('', ''); [pL4, nL4] = dsL.icaProblems(); [~, wL7] = lastwarn();
+check(isempty(pL4) && isscalar(nL4) && contains(nL4, "channel(s) 2,7 of") && ~strcmp(wL7, warnId), ...
+    'icaProblems: with a second output it is a note, and no warning');
+lastwarn('', ''); pL3 = dsL.icaProblems(); [mL3, wL3] = lastwarn();
+lastwarn('', ''); dsL.icaProblems(); [~, wL4] = lastwarn();
+check(isempty(pL3) && strcmp(wL3, warnId) && contains(mL3, 'channel(s) 2,7 of') && ~strcmp(wL4, warnId), ...
+    'icaProblems: ICA before local references it was not fitted on (2 and 7) is a warning, once, and no problem');
+copyfile(fullfile(root, 'out_loc'), fullfile(root, 'out_loc2'));
+dsL2 = baseDataset(locDir, fullfile(root, 'out_loc2'));    % the model on disk only
+localOn(dsL2, probe);
+dsL2.ArtifactConfig = dsL.ArtifactConfig;
+dsL2.ICARemove = 1; dsL2.ICARemoveSource = "manual"; dsL2.ICAModelKey = dsL.ICAModelKey;
+lastwarn('', ''); pL5 = dsL2.icaProblems(); [~, wL5] = lastwarn();
+check(isempty(pL5) && isempty(dsL2.ICAState) && strcmp(wL5, warnId), ...
+    'icaProblems: the same for a model not loaded (its channels from the fingerprint in <Name>_ica.mat)');
+dsL3 = icaDataset(locDir, fullfile(root, 'out_loc3'), eye(8), 1, @(d) setRef(d, "none"));   % fitted on all 8 channels
+localOn(dsL3, probe);
+lastwarn('', ''); pL6 = dsL3.icaProblems(); [~, wL6] = lastwarn();
+check(isempty(pL6) && ~strcmp(wL6, warnId), ...
+    'icaProblems: no warning when the model chosen on was fitted on the reference channels too');
 for mode = ["none" "car"]
     setRef(dsL, mode); setRef(dsLP, mode);
     [Yi, ~, Ii] = dsL.deriveSignals(spk{:}, icaSignals="SPIKE", referenceSignals="SPIKE");

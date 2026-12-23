@@ -58,8 +58,10 @@ int16 ADC counts are refused rather than cast, because scaling them
 (`0.195 * double(X)` for Intan) is a decision about the data, not about types.
 
 The continuous signal is read **lazily** — nothing is read until a method needs
-it, or `cx.loadSignal()` is called. `loadSignal(Force=true)` re-reads after a
-change to `Signal` or `SignalOptions`.
+it, or `cx.loadSignal()` is called. After a change of `Signal` (or, for a
+recording, `SignalOptions`) the next call reads the new signal, or errors when
+the source does not hold it; `loadSignal(Force=true)` reads the same one again. A
+matrix source holds one signal, so there `Signal` is only its name.
 
 | `Signal` | Where the data comes from |
 | --- | --- |
@@ -256,7 +258,9 @@ One unit's spike train cut into one Chronux trial per onset (see
 [Spike trial windows](#spike-trial-windows)). Options: `Unit` (required when the
 source holds several), `TimeBase`, `Incomplete` (`"drop"` by default — a
 truncated window holds fewer spikes than it should, which biases both the rate
-and the spectrum), `Spikes` (epoch a struct array you already have),
+and the spectrum. With no known duration, neither a recording nor a loaded
+signal, the trials after the last spike are kept: the unit is silent there, and
+dropping them would raise its rate), `Spikes` (epoch a struct array you already have),
 `Source` / `Times` / `ResultsDir` / `Units` / `Groups` / `DetectOptions`
 (forwarded to `spikes`), `SpikeFs`, `EventFs`, and the params overrides. The spikes of each trial are found with a sorted
 search over the train (the same selection as a scan, far faster).
@@ -431,9 +435,9 @@ a temp folder and deletes them afterwards. It covers:
 | 1 | `makeParams` / `tapersFor` / `toPointProcess` validation |
 | 2 | matrix source and `continuous` (channels, time range, detrend, class) |
 | 3 | `trials`: both onset rules, `EventFs`, exact rows, incomplete and non-finite policies |
-| 4 | a `toMat`-shaped `.mat` source, the same data as a struct source, `eventOnsets`, and dig-in onsets on the nearest LFP sample, without bias |
+| 4 | a `toMat`-shaped `.mat` source, the same data as a struct source, a change of `Signal` after a read, `eventOnsets`, and dig-in onsets on the nearest LFP sample, without bias |
 | 5 | `spikes`: struct array, analysis window, `TimeRange` |
-| 6 | `spikeTrials`: the `createdatamatpt` selection rule and time bases; the sorted search equals a scan (ties, spikes on the window edges) |
+| 6 | `spikeTrials`: the `createdatamatpt` selection rule and time bases; the sorted search equals a scan (ties, spikes on the window edges); trials after the last spike with no known duration |
 | 7 | `binnedSpikes`: half-open bins and exact counts; without `TimeRange` every supplied spike is binned, negative times included |
 | 8 | the Kilosort4 / phy source, with real `.npy` fixtures written by `writeNPY` (also covers `readNPY`) |
 | 9 | `extract_trials`: the FieldTrip `trl` and the same onset rule |

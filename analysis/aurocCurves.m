@@ -80,7 +80,8 @@ function A = aurocCurves(spikeTimes, E, opts)
 %     "bootstrap" (default) the epochs are resampled with replacement
 %               NResamples times and the mean auROC recomputed each time.
 %               p = 2 x the share of resamples on the far side of 0.5
-%               (+1 smoothed, capped at 1)
+%               (+1 smoothed, capped at 1). A group of one epoch has
+%               nothing to resample: its p is NaN and it gets no call
 %     "ranksum" ranksum of the window values inside ModulationWindow
 %               (pooled) against the baseline values: the test behind the
 %               auROC. Values from the same epochs are not independent,
@@ -92,8 +93,10 @@ function A = aurocCurves(spikeTimes, E, opts)
 %               phasic modulation reaches the observed one
 %   The random draws come from their own stream (Seed), so a result can be
 %   reproduced and the global generator is left alone; each unit and group
-%   draws from its own substream, so a unit's p does not change when other
-%   units are added or taken out.
+%   draws from its own substream, numbered by the unit's place in ST, so a
+%   unit's p does not change when units after it are added or taken out.
+%   Adding or taking out a unit before it, or changing the number of
+%   groups, gives it other draws, and so a slightly different p.
 %
 %   Options
 %     Window          [pre post] s around the event (default [-0.5 1])
@@ -135,7 +138,8 @@ function A = aurocCurves(spikeTimes, E, opts)
 %   count (spikes in each window summed over the group's epochs, same
 %   size), inModulation [nWindows x 1], mean, phasic, p, q [nUnits x
 %   nGroups] (NaN where not computed), direction [nUnits x nGroups]
-%   ("increase" | "decrease" | "none"; "" without a call), modulated
+%   ("increase" | "decrease" | "none"; "" without a call, an auROC or,
+%   with Cutoff "test", a p), modulated
 %   [nUnits x nGroups], cutoff (the Cutoff), cutoffValue (c; NaN for
 %   "test" and "none"), nModulated / nIncrease / nDecrease [nGroups x 1],
 %   null ([nResamples x nUnits x nGroups] single, the shuffled phasic
@@ -329,6 +333,7 @@ for u = 1:nU
                 x = x(~isnan(x)); y = y(~isnan(y));
                 if ~isempty(x) && ~isempty(y); p(u, g) = ranksum(x(:), y(:)); end
             case "bootstrap"
+                if isscalar(cols); continue; end   % one epoch: every resample is that epoch, so there is no test (p NaN)
                 if opts.Method == "psth"
                     mstar = bootPsth(X(:, cols), Uok(:, cols), winIdx(:, modW), baseIdx, opts.NResamples, rs);
                 else
@@ -435,7 +440,8 @@ Wt = multiplicities(rs, nEg, N);
 K = max([Wv(:); Bv(:); 0], [], 'omitnan');
 ok = ~isnan(Bv);
 [~, e] = find(ok);
-HB = accumarray([Bv(ok) + 1, e], 1, [K + 1, nEg]) * Wt;
+v = Bv(ok);
+HB = accumarray([v(:) + 1, e(:)], 1, [K + 1, nEg]) * Wt;   % (:): one baseline piece makes both rows
 a = zeros(size(Wv, 1), N);
 for w = 1:size(Wv, 1)
     x = Wv(w, :);
@@ -504,7 +510,8 @@ function H = histCols(V, K)
 %histCols  Counts of each value 0..K in each column of V (NaN left out): [K+1 x nCols].
 ok = ~isnan(V);
 [~, j] = find(ok);
-H = accumarray([V(ok) + 1, j], 1, [K + 1, size(V, 2)]);
+v = V(ok);
+H = accumarray([v(:) + 1, j(:)], 1, [K + 1, size(V, 2)]);   % (:): a V of one row makes both rows
 end
 
 

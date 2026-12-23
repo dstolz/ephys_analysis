@@ -14,7 +14,8 @@
 %        pots [nChan x nTime x nGroups] V, the evoked potentials
 %        csd  [nX x nTime x nGroups] uA/mm^3 on the grid (positive = source);
 %             [nX x nY x nTime x nGroups] for a 2-D layout (opts.columns = "2d")
-%        grid x (mm below the top channel) and, in 2-D, y
+%        grid x (mm below the top channel); in 2-D, x (mm from the leftmost
+%             channel) and y (mm below the top channel)
 %        info lambd and R used, the cross-validation errors, potEst (the
 %             potentials the estimate reproduces at the channels)
 %   2. Whole sessions: "Load whole sessions" with a signal. Each session's
@@ -133,7 +134,7 @@ tl = tiledlayout(fig, 1, 3 + hasCV + (p.dim == 2), 'TileSpacing', 'compact', 'Pa
 ax = nexttile(tl);
 drawDepthImage(ax, p.t, p.depth_mm, p.pots(:, :, g) * 1e6, 'LFP', '\muV', parula(256));
 ax = nexttile(tl);
-drawDepthImage(ax, p.t, p.grid.x, laminar(p.csd, p.dim, g), sprintf('kCSD (R = %.3g mm, lambda = %.2g)', p.info.R, p.info.lambd), ...
+drawDepthImage(ax, p.t, gridDepths(p), laminar(p.csd, p.dim, g), sprintf('kCSD (R = %.3g mm, lambda = %.2g)', p.info.R, p.info.lambd), ...
     '\muA/mm^3', blueWhiteRed(256));
 overlayTraces(ax, p.t, p.depth_mm, p.pots(:, :, g), p.h_mm);
 ax = nexttile(tl);
@@ -183,7 +184,7 @@ for i = 1:numel(own)
         if q.nEpochs(g) == 0
             title(ax, string(q.groupLabels(g)) + ": no epochs"); axis(ax, 'off'); continue
         end
-        drawDepthImage(ax, q.t, q.grid.x, laminar(q.csd, q.dim, g), ...
+        drawDepthImage(ax, q.t, gridDepths(q), laminar(q.csd, q.dim, g), ...
             sprintf('shank %d, %s (n = %d)', q.shank, string(q.groupLabels(g)), q.nEpochs(g)), '\muA/mm^3', blueWhiteRed(256));
         overlayTraces(ax, q.t, q.depth_mm, q.pots(:, :, g), q.h_mm);
     end
@@ -233,6 +234,11 @@ if dim == 2
 else
     X = csd(:, :, g);
 end
+end
+
+function z = gridDepths(p)
+% The depths of laminar's rows, mm below the top channel: the grid's y in 2-D (its x runs across the shank)
+if p.dim == 2; z = p.grid.y; else; z = p.grid.x; end
 end
 
 function saveProfiles(P, outDir, suffix)

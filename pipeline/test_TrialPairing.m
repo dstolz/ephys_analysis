@@ -198,6 +198,19 @@ PNaT = pairEpsychTrials(trialsNaT, evG, Fs, NumSamples=N, Warn=false);
 check(PNT.timingChecked == 0 && PNT.timingMismatch == 0 && isempty(PNT.warnings) ...
     && PNaT.timingChecked == 0 && PNaT.timingMismatch == 0 && isempty(PNaT.warnings), ...
     'a session without computerTimestamp (or without values) is not cross-checked');
+check(contains(PNT.summary, "timing not checked") && contains(PNaT.summary, "timing not checked") ...
+    && ~contains(PG.summary, "not checked"), '... and the summary says so');
+% One trial without a timestamp ([]) leaves the column a cell: the others are still checked.
+Data = table2struct(trials); Data(3).computerTimestamp = [];
+Info = struct('Subject', "mouseA", 'StartTime', t0);
+fGap = fullfile(root, 'gap_session.mat');
+save(fGap, 'Data', 'Info');
+tsGap = readEpsychSession(fGap);
+PGap = pairEpsychTrials(tsGap, evG, Fs, NumSamples=N, Warn=false);
+PGapOk = pairEpsychTrials(tsGap, events, Fs, NumSamples=N, Warn=false);
+check(PGap.timingMismatch == 9 && PGap.timingChecked == n - 1 && PGapOk.timingMismatch == 0 ...
+    && PGapOk.timingChecked == n - 1 && isempty(PGapOk.warnings), ...
+    'a session where one trial lacks its timestamp is checked on the other trials');
 
 fprintf('\n== 4c. an event on the first low row after the trial is the trial''s ==\n');
 evO = events;
@@ -209,6 +222,35 @@ check(isequal(PO.lines.Reward{2}, evO.Reward(1, :)) && isequal(PO.lines.Reward{3
     && isempty(PO.lines.Reward{1}) && isequal(PO.columns.TrialEvents(2).Reward, evO.Reward(1, :)) ...
     && isequal(PO.columns.TrialEventSamples(2).Reward, round(evO.Reward(1, :) * Fs)), ...
     'TrialEvents lists the interval that begins on the first low row and the one that began before the trial');
+% Event times are row/Fs, and (row-1)/Fs + 1/Fs is often an ulp below row/Fs:
+% every one of these trials must hold its first low row, and none the next row.
+for FsR = [30000 24414.0625]
+    rOff = (1000:37:74999).';                               % the trials' last high rows, 37 rows apart
+    kR = (1:numel(rOff)).';
+    onT = (rOff - 20) / FsR;
+    offT = rOff / FsR;
+    ownFirst = containingTrial((rOff + 1) / FsR, onT, offT, 1 / FsR);
+    ownNext = containingTrial((rOff + 2) / FsR, onT, offT, 1 / FsR);
+    [ownIv, prIv] = containingTrial([rOff + 1, rOff + 5] / FsR, onT, offT, 1 / FsR);
+    ownClosed = containingTrial((rOff + 1) / FsR, onT, offT, 0);
+    check(isequal(ownFirst, kR) && all(isnan(ownNext)) && isequal(ownIv, kR) && isequal(prIv, [kR kR]) ...
+        && all(isnan(ownClosed)), ...
+        sprintf('containingTrial at %g Hz: the first low row (row/Fs) is every trial''s own, the next row nobody''s, and TOL 0 is closed', FsR));
+    % trials made from onsets alone: each ends on the row before the next begins
+    rOn = (1000:40:80960).';
+    onA = rOn / FsR;
+    offA = (rOn + 39) / FsR;
+    kA = (1:numel(rOn)).';
+    ownOnset = containingTrial(onA, onA, offA, 1 / FsR);
+    ownLast = containingTrial(offA, onA, offA, 1 / FsR);
+    ownAfter = containingTrial((rOn(end) + 40) / FsR, onA, offA, 1 / FsR);
+    offT2 = offA;
+    offT2(1) = onA(2);                                      % trials 1 and 2 share a time
+    ownShared = containingTrial(onA(2), onA, offT2, 1 / FsR);
+    check(isequal(ownOnset, kA) && isequal(ownLast, kA) && ownAfter == kA(end) && ownShared == 1, ...
+        sprintf(['containingTrial at %g Hz: a trial that begins on the row after the one before ended holds its own first row; ' ...
+        'the row after the last trial is the last trial''s; a time two trials share is the earlier one''s'], FsR));
+end
 
 fprintf('\n== 5. inverted lines ==\n');
 rows = round(iv * Fs);
@@ -434,6 +476,11 @@ check(isequal(round(cx.Events.din0 * Fs2), lowRows) && isequal(cx.Info.invertedL
 cx = ChronuxDataset(dI, Signal="RAW", SignalOptions=struct('invertedLines', string.empty(1, 0)));
 cx.loadSignal();
 check(isequal(round(cx.Events.din0 * Fs2), [onR offR]), 'an explicit empty invertedLines overrides TrialConfig');
+cx = ChronuxDataset(dI, Signal="RAW");
+cx.loadSignal();
+cx.SignalOptions = struct('invertedLines', string.empty(1, 0));
+cx.loadSignal();
+check(isequal(round(cx.Events.din0 * Fs2), [onR offR]), 'ChronuxDataset reads again after SignalOptions changes');
 tcN = tcI; tcN.LabelField = "native"; tcN.LineNames = "DIN-00=Trig"; tcN.InvertedLines = "Trig";
 dI.TrialConfig = tcN;
 cx = ChronuxDataset(dI, Signal="RAW");
@@ -473,6 +520,18 @@ R = pipe.Results;
 dp = pipe.selected();
 check(any(R.Step == "behavior:pairing" & R.Status == "needs review") && dp.TrialPairing.status == "unreviewed", ...
     'a new pairing is recorded and reported as needing review');
+cfgX = cfg;
+cfgX.Signals.Enabled = true; cfgX.Export.Enabled = true; cfgX.Export.Formats = "nwb"; cfgX.Export.IncludeUnits = false;
+pipe.Config = cfgX;
+TX = pipe.plan(Steps=["signals" "export"]);
+rowX = TX.Step == "export:nwb";
+cfgX.Export.Trials = false;
+pipe.Config = cfgX;
+TX0 = pipe.plan(Steps=["signals" "export"]);
+check(nnz(rowX) == 1 && TX.Status(rowX) == "ready" && contains(TX.Note(rowX), "the trial pairing is not approved (""unreviewed"")") ...
+    && TX0.Status(rowX) == "ready" && ~contains(TX0.Note(rowX), "trial pairing"), ...
+    'plan: the export row''s Note says the pairing is not approved, its Status stays; nothing when the trials are not exported');
+pipe.Config = cfg;
 B = load(pipe.outputPathFor("behavior", dp));
 check(ismember("TrialOnsetSample_LFP", string(B.behavior.trials.Properties.VariableNames)) ...
     && B.behavior.trials.TrialOnsetSample_LFP(1) == round((onR(1) / Fs2 - 1 / Fs2) * 500) + 1, ...
@@ -483,6 +542,11 @@ check(B.behavior.pairing.status == "approved", 'approving after the behavior ste
 pipe.reset();
 pipe.checkBehavior();
 check(any(pipe.Results.Step == "behavior:pairing" & pipe.Results.Status == "approved"), 'an approved pairing is reused');
+cfgX.Export.Trials = true;
+pipe.Config = cfgX;
+TX = pipe.plan(Steps=["signals" "export"]);
+check(~any(contains(TX.Note, "trial pairing is not approved")), 'plan: an approved pairing puts no note on the export row');
+pipe.Config = cfg;
 T = pipe.plan(Steps="behavior");
 check(any(contains(T.Note, "recorded pairing: approved")), 'plan mentions the recorded pairing');
 dp.setTrialPairing([]);

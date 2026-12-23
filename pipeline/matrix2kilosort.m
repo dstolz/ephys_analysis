@@ -83,6 +83,9 @@ function info = matrix2kilosort(X, binFile, options)
 %     additionally needs a probe/channel-map file to actually run sorting. This
 %     function writes only the data file, as requested.
 %   * The file has no header. Total size = nChan * nSamples * bytesPerSample.
+%   * A write that fails or comes up short (a full disk) is an error
+%     (MATRIX2KILOSORT:ShortWrite for a short one): the incomplete .bin is
+%     deleted and no sidecar is left, so a file that is there is whole.
 %   * Bytes are written little-endian to match Kilosort/NumPy on typical x86
 %     platforms, regardless of the host machine's native byte order.
 %
@@ -177,6 +180,8 @@ end
 nClipped = 0;
 nWritten = 0;
 nChunks  = ceil(nSamples / chunkSamples);
+nExpected = nChanOut * nSamples;
+metaFile = fullfile(outDir, outName + ".json");
 
 fprintf('Writing %d channels x %d samples to %s ...\n', nChanOut, nSamples, binFile);
 try
@@ -200,20 +205,29 @@ try
 
         % fwrite is column-major => writes all channels of each sample
         % contiguously (channel varies fastest), as Kilosort4 expects.
-        nWritten = nWritten + fwrite(fid, blk, targetClass);
+        nW = fwrite(fid, blk, targetClass);
+        nWritten = nWritten + nW;
+        if nW ~= numel(blk)
+            error('MATRIX2KILOSORT:ShortWrite', ...
+                'Only %d of %d values could be written to %s (disk full?); the incomplete file was deleted.', ...
+                nWritten, nExpected, binFile);
+        end
     end
 catch ME
     fclose(fid);
+    discardOutput(binFile, metaFile, options.writeMeta);
     rethrow(ME);
 end
 fclose(fid);
 
-% Sanity check on element count
-nExpected = nChanOut * nSamples;
-if nWritten ~= nExpected
-    warning('MATRIX2KILOSORT:ShortWrite', ...
-        'Wrote %d of %d expected samples; the file may be incomplete (disk full?).', ...
-        nWritten, nExpected);
+% The size on disk too: a buffered write can fail as late as the close.
+d = dir(binFile);
+bytesPer = numel(typecast(cast(0, targetClass), 'uint8'));
+if ~isscalar(d) || d.bytes ~= nExpected * bytesPer
+    discardOutput(binFile, metaFile, options.writeMeta);
+    error('MATRIX2KILOSORT:ShortWrite', ...
+        '%s does not hold the %d bytes of %d channels x %d samples (disk full?); the incomplete file was deleted.', ...
+        binFile, nExpected * bytesPer, nChanOut, nSamples);
 end
 
 if nClipped > 0
@@ -229,7 +243,6 @@ if isnan(options.fs)
 end
 
 % Package info
-d = dir(binFile);
 info = struct();
 info.filename  = char(binFile);
 info.dtype     = char(options.dtype);
@@ -249,7 +262,6 @@ if options.writeMeta
         'byte_order', 'little-endian', 'scale', options.scale, ...
         'offset', options.offset, 'bin_file', char(binFile), ...
         'created', char(datetime('now','Format','yyyy-MM-dd HH:mm:ss')));
-    metaFile = fullfile(outDir, outName + ".json");
     try
         txt = jsonencode(meta, 'PrettyPrint', true);
     catch
@@ -268,4 +280,12 @@ end
 fprintf('Done. %.2f MB written (%s, little-endian).\n', info.nBytes/1e6, info.dtype);
 if ~isnan(options.fs)
     fprintf('Kilosort4 settings: n_chan_bin = %d, fs = %g\n', nChanOut, options.fs);
+end
+
+
+function discardOutput(binFile, metaFile, writeMeta)
+%discardOutput  Delete an incomplete BINFILE, and the sidecar of the one it replaced.
+delete(binFile);
+if writeMeta && isfile(metaFile)
+    delete(metaFile);
 end

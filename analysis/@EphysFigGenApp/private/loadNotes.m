@@ -8,9 +8,10 @@ function loadNotes(obj)
 %   The notepad that is open (NotePadWindow) writes through the object of
 %   its note, so a re-scan, which makes these objects again, first has the
 %   note in the pad written, and afterwards moves the pad onto the new
-%   object of the same file: two objects writing one file would each drop
-%   the other's notes (DatasetNotes.save writes its whole state). A pad
-%   on a dataset the scan no longer lists stays as it is.
+%   object of the same file, so the pad and the app's buttons show one
+%   state (DatasetNotes.setNote reads the file again before each change,
+%   so another object's notes are kept either way). A pad on a dataset
+%   the scan no longer lists stays as it is.
 %
 %   See also DatasetNotes, onScan, refreshNotes, loadFavorites.
 r = obj.Runner;

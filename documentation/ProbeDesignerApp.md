@@ -61,10 +61,13 @@ ProbeDesignerApp(app)          % or ProbeDesignerApp(app, nChanHint)
 5. **Name / Notes**: the name becomes the file name. Characters other than
    letters, digits, `_`, `-`, `.` are replaced with `_`, and a trailing `.json`
    is removed. It defaults to the probe name (library) or `linearN` / `mcCxN` /
-   `tetrode` (generated). Notes are stored in the JSON `notes` field.
+   `tetrode` (generated). Notes are stored in the JSON `notes` field. A second
+   **Fetch** or **Build** replaces the name and notes the first one filled in;
+   text you typed yourself stays.
 6. **Save to probe folder** writes `<probe folder>/<name>.json`. The probe
    folder is the Probe tab's folder, or `pipeline/probes` if that is blank or
-   missing.
+   missing. After a **Fetch** or **Build** that failed, the button is off until
+   one works: the probe still shown is not the one you asked for.
 
 ## What is written
 

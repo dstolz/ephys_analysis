@@ -1371,7 +1371,8 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             tc.verifyEqual(Rz.data, epochMatrixNormalize(R, struct('method', "zscore")).data);
             tc.verifyEqual(Rz.raw, R.data);
             tc.verifyEqual(Rz.valueUnits, "z");
-            tc.verifyTrue(contains(B.Ctl.Summary.Text, "z-scored against the baseline -0.5 to 0 s"), B.Ctl.Summary.Text);
+            % the window starts at -0.2 s: the summary gives the part of the baseline it holds, and what was asked
+            tc.verifyTrue(contains(B.Ctl.Summary.Text, "z-scored against the baseline -0.2 to 0 s (of -0.5 to 0 s asked)"), B.Ctl.Summary.Text);
             B.formEdit("NormScope", "group");
             B.formEdit("NormBaseline", "-0.2 0");
             tc.verifyEqual(B.Result.normalization.scope, "group");

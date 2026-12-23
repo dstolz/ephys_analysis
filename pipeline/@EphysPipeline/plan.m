@@ -659,7 +659,8 @@ function note = pairingNote(d, c, steps, written)
 %   nothing for a dataset without a session or a recorded pairing, nor when
 %   there is no behavior file (WRITTEN) and the run (STEPS) writes none.
 note = "";
-if ~c.Export.Trials || d.BehaviorFile == "" || isempty(d.TrialPairing) || d.TrialPairing.status == "approved"
+o = EphysPipelineConfig.exportOptions(c.Export);   % Trials is Export.NWB's
+if ~o.Trials || d.BehaviorFile == "" || isempty(d.TrialPairing) || d.TrialPairing.status == "approved"
     return
 end
 pairs = ismember("behavior", steps) && c.Behavior.PairTrials;

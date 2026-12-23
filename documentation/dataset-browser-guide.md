@@ -237,6 +237,10 @@ See [Lab database](database.md) for the details.
   ticked lack CSD (skipped)*.
   *Error* means something failed: the reason says what; fix it and press
   **Compute** again (only the failed recordings are computed again).
+- **Compute stops, saying the time bases differ.** The recordings' signals
+  were saved at different rates. Press **Downsample...** beside **Data**, type
+  one rate for that signal, no higher than the lowest rate among them, and
+  press **Compute** again.
 - **An edit is undone at once.** The setting does not fit the others; the
   status line at the bottom says why.
 - **A script fails.** The status line names the script and the line; the

@@ -187,10 +187,9 @@ end
             end
             return
         end
-        for jr = runIdx
-            want = EphysAnalysisRunner.reportFiles(acfg, struct('OutputFolder', runner.datasetFolder(jr), ...
-                'OutputRoot', runner.outputRoot(), 'Root', acfg.Source.Root, 'Name', runner.Names(jr)));
-            written = want(ismember(want, runner.ReportFiles));
+        for m = 1:numel(runIdx)
+            jr = runIdx(m);
+            written = runner.datasetReports(m);   % by place in the run: two datasets of one name have a report each ("_2")
             if ~isempty(written)
                 obj.addResult("analysis:report", runner.Names(jr), "done", formatText(rep.Format) + " report of this dataset", ...
                     strjoin(written, "; "), 0);

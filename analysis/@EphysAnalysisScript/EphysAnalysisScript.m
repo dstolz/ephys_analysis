@@ -203,6 +203,9 @@ classdef EphysAnalysisScript
             if X.Enabled
                 L(end+1, 1) = "runFiles = strings(1, 0);   % the figure files this script writes: a page at the path of one of them is neither written over nor kept, as a run of the app does";
             end
+            if ~isempty(sfids) && X.Data.Enabled
+                L(end+1, 1) = "dataFiles = strings(1, 0);   % the session figures' data files this script writes: never written over, as a run of the app does";
+            end
             doReport = P.Enabled;
             withImages = doReport && P.Format ~= "pdf";   % the HTML report embeds each exported page
             withPages = doReport && P.Format ~= "html";   % the PDF report holds each exported page
@@ -896,8 +899,14 @@ classdef EphysAnalysisScript
                 C(end+1, 1) = "        dname = figureFileName(exportOpts.Data.FilenamePattern, struct('Name', ""all"", 'Plot', fspec.id, 'Kind', ""figure"", ...";
                 C(end+1, 1) = "            'Group', ""all"", 'Unit', ""all"", 'Index', 1));";
                 C(end+1, 1) = "        dfile = fullfile(figureFileName(exportOpts.Data.Folder, tokens, Kind=""folder""), dname + "".mat"");";
-                C(end+1, 1) = "        writeAnalysisData(dfile, S, MatVersion=exportOpts.Data.MatVersion, Overwrite=exportOpts.Overwrite);";
-                C(end+1, 1) = "        fprintf('sessions: %s data file %s\n', fspec.id, dfile);";
+                C(end+1, 1) = "        if any(ismember(EphysDataset.pathKey(dfile), EphysDataset.pathKey(dataFiles)))   % another session figure's data";
+                C(end+1, 1) = "            fprintf(['sessions: %s data file not written: this script already wrote a file at that path ' ...";
+                C(end+1, 1) = "                '(Export.Data.FilenamePattern does not tell the session figures apart: add {Plot})\n'], fspec.id);";
+                C(end+1, 1) = "        else";
+                C(end+1, 1) = "            writeAnalysisData(dfile, S, MatVersion=exportOpts.Data.MatVersion, Overwrite=exportOpts.Overwrite);";
+                C(end+1, 1) = "            dataFiles = [dataFiles string(dfile)];";
+                C(end+1, 1) = "            fprintf('sessions: %s data file %s\n', fspec.id, dfile);";
+                C(end+1, 1) = "        end";
                 C(end+1, 1) = "    catch ME";
                 C(end+1, 1) = "        fprintf(2, 'sessions: %s data file FAILED: %s\n', fspec.id, ME.message);";
                 C(end+1, 1) = "    end";
@@ -1124,6 +1133,8 @@ classdef EphysAnalysisScript
 
         function L = reportLines(folderExpr, nameExpr, perDataset)
             %reportLines  Write the report as the runner does (html / pdf / both).
+            %   A report never replaces one the script wrote: datasets of
+            %   one name get "_2", "_3", ... (EphysAnalysisRunner.run).
             L = strings(0, 1);
             L(end+1, 1) = "reportFolder = figureFileName(reportOpts.Folder, struct('OutputFolder', " + folderExpr + ", ...";
             L(end+1, 1) = "    'OutputRoot', outputRoot, 'Root', root, 'Name', " + nameExpr + "), Kind=""folder"");";
@@ -1131,8 +1142,16 @@ classdef EphysAnalysisScript
             if perDataset
                 L(end+1, 1) = "base = base + ""_"" + regexprep(" + nameExpr + ", '[^\w\-\.]', '_');";
             end
-            L(end+1, 1) = "if ismember(reportOpts.Format, [""html"" ""both""]); reportFiles(end+1) = writeHtmlReport(report, base + "".html""); end";
-            L(end+1, 1) = "if ismember(reportOpts.Format, [""pdf"" ""both""]); reportFiles(end+1) = writePdfReport(report, base + "".pdf""); end";
+            for fmt = [["html"; "writeHtmlReport"] ["pdf"; "writePdfReport"]]
+                ext = """." + fmt(1) + """";
+                L(end+1, 1) = "if ismember(reportOpts.Format, [""" + fmt(1) + """ ""both""])"; %#ok<AGROW>
+                L(end+1, 1) = "    reportFile = base + " + ext + "; nth = 1;"; %#ok<AGROW>
+                L(end+1, 1) = "    while any(ismember(EphysDataset.pathKey(reportFile), EphysDataset.pathKey(reportFiles)))   % written already (two datasets of one name): ""_2"", ""_3"", ..."; %#ok<AGROW>
+                L(end+1, 1) = "        nth = nth + 1; reportFile = base + ""_"" + nth + " + ext + ";"; %#ok<AGROW>
+                L(end+1, 1) = "    end"; %#ok<AGROW>
+                L(end+1, 1) = "    reportFiles(end+1) = " + fmt(2) + "(report, reportFile);"; %#ok<AGROW>
+                L(end+1, 1) = "end"; %#ok<AGROW>
+            end
         end
     end
 end

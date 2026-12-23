@@ -3,7 +3,9 @@ classdef EphysPipelineScript
     %   Two forms:
     %     compact(cfg, ConfigFile=)   a short script that loads the JSON config,
     %                                 makes run()'s checks (checkRun: config
-    %                                 errors and blocking plan rows stop it)
+    %                                 errors and blocking plan rows stop it),
+    %                                 gives the default local references as
+    %                                 run() does (Reference.LocalAutoAssign)
     %                                 and calls one EphysPipeline method per
     %                                 step (disabled steps are written out
     %                                 commented). Keep the config next to it.
@@ -79,6 +81,10 @@ classdef EphysPipelineScript
             L(end+1, 1) = "pipe = EphysPipeline(cfg);      % scans the project root, applies the manifests";
             L(end+1, 1) = "planned = pipe.checkRun();      % run()'s checks: a config error or a blocking plan row stops here";
             L(end+1, 1) = "disp(planned);                  % what will run";
+            L(end+1, 1) = "if cfg.Reference.LocalAutoAssign   % as run(): a dataset without a local reference takes its probe's default, saved in its manifest";
+            L(end+1, 1) = "    localDefaults = EphysPipeline.assignLocalReferenceDefaults(pipe.Project.Datasets(pipe.DatasetIdx), cfg.Probe, cfg.Reference);";
+            L(end+1, 1) = "    if ~isempty(localDefaults); disp(localDefaults); end";
+            L(end+1, 1) = "end";
             L(end+1, 1) = "";
             calls = struct('probe', "pipe.checkProbes();", 'behavior', "pipe.checkBehavior();", ...
                 'artifacts', "pipe.runArtifacts();", 'sorting', "pipe.runSorting();", ...
@@ -226,6 +232,12 @@ classdef EphysPipelineScript
             end
             L(end+1, 1) = "    d.TrialConfig = trialConfig;        % trial line, line names and polarity, signal rates";
             L(end+1, 1) = "end";
+            if cfg.Reference.LocalAutoAssign && ~isempty(cfg.Reference.LocalDefaultProbes)
+                % Before anything reads a recording (the ICA fit below takes the reference), as run() does.
+                L(end+1, 1) = "% A dataset without a local reference takes its probe's default (Reference.LocalDefaultMaps)";
+                L(end+1, 1) = "localDefaults = EphysPipeline.assignLocalReferenceDefaults(P.Datasets(idx), stepOptions.Probe, stepOptions.Reference);   % never replaces a dataset's own map; saves the manifests";
+                L(end+1, 1) = "if ~isempty(localDefaults); disp(localDefaults); end";
+            end
             % The steps that read a recording through it, as plan() has them:
             % sorting and spikes always; signals when a derived signal takes it
             % or the periods they erase are detected (on the denoised recording).
@@ -271,11 +283,6 @@ classdef EphysPipelineScript
             end
             L(end+1, 1) = "    fprintf('%s: probe %s\n', d.Name, probe);";
             L(end+1, 1) = "end";
-            if cfg.Reference.LocalAutoAssign && ~isempty(cfg.Reference.LocalDefaultProbes)
-                L(end+1, 1) = "% A dataset without a local reference takes its probe's default (Reference.LocalDefaultMaps)";
-                L(end+1, 1) = "localDefaults = EphysPipeline.assignLocalReferenceDefaults(P.Datasets(idx), stepOptions.Probe, stepOptions.Reference);   % never replaces a dataset's own map; saves the manifests";
-                L(end+1, 1) = "if ~isempty(localDefaults); disp(localDefaults); end";
-            end
             L(end+1, 1) = "";
 
             % --- behavior ------------------------------------------------------------

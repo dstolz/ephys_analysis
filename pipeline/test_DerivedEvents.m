@@ -216,6 +216,25 @@ else
     d.TrialConfig = tc;
     d.behaviorToMat(Pairing=P, Overwrite=true);
 end
+% extracts with another suffix and folder (the signals record names one of the two), and a
+% per-type file beside the default combined one
+sigDir = fullfile(root, 'sig'); mkdir(sigDir);
+other = EphysDataset.signalFiles(fullfile(sigDir, d.Name + "_lfp1k.mat"), ["LFP" "MUA"]);
+beside = EphysDataset.signalFiles(xf, "LFP");
+XS = struct('events', struct('din1', [1 2]), 'info', struct('origFs', Fs));
+for f = [other, beside]; save(f, '-struct', 'XS'); end
+signalsRecord = d.Processing.signals;
+d.Processing.signals = struct('files', {cellstr(other(2))});
+wf = d.writeExtractEvents();
+ok = true;
+for f = [other, beside]
+    XE = load(f, 'events');
+    ok = ok && isfield(XE.events, 'Shallow') && isequal(XE.events.din1, [1 2]);
+end
+check(ok && isequal(sort(wf), sort([other, beside])) && isempty(d.writeExtractEvents()), ...
+    'the extract files of another suffix and folder, and the per-type files beside a combined one, take the derived events too');
+d.Processing.signals = signalsRecord;
+delete(beside);
 
 src = loadAnalysisSource(d.outputs());
 row = src.lines(src.lines.Line == "ShallowHit", :);

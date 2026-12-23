@@ -172,6 +172,9 @@ res0 = d.runSpikeInterface(Sorter="tridesclous2", DryRun=true);
 s0 = readJsonFile(res0.settingsPath);
 check(s0.reference == "none" && strtrim(string(fileread(fullfile(res0.runDir, 'si_params.json')))) == "{}", ...
     'no common reference: settings.json says so; no parameters: si_params.json is {} (the defaults)');
+resC = d.runSpikeInterface(Sorter="tridesclous2", DryRun=true, CondaEnv="ksenv");
+check(startsWith(string(resC.command), 'conda run --no-capture-output -n ksenv "C:\envs\ks\python.exe"'), ...
+    'with a conda env the command runs through conda run, its output not held back (the log fills while it sorts)');
 resX = d.runSpikeInterface(Sorter="tridesclous2", DryRun=true, ExcludeChannels=2);
 px = readJsonFile(resX.probeFile);
 check(resX.nExcludedChannels == 1 && isequal(px.chanMap(:).', [0 2 3]) && endsWith(string(resX.probeFile), "probe_excluded.json"), ...

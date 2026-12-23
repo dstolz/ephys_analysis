@@ -158,6 +158,24 @@ check(all(idsMis == idMis) && contains(msgsMis(1), "inverted lines") && contains
     && contains(msgsMis(3), "length"), ...
     'a pairing made with other inverted lines, another rate or another length than the extract warns (PairingMismatch)');
 
+% A behavior file made from another session than the dataset names now: its trials are kept, with a warning.
+idOther = 'loadAnalysisSource:OtherSession';
+save(bf, '-struct', 'S0');
+ws = warning('error', idOther);
+idSame = errorId(@() loadAnalysisSource(EphysDataset(mmDir).outputs(), Key=F.keys(1)));
+warning(ws);
+S = S0;
+S.behavior.file = fullfile(root, 'sessions', 'Other_session.mat');
+save(bf, '-struct', 'S');
+ws = warning('error', idOther);
+idDiff = errorId(@() loadAnalysisSource(EphysDataset(mmDir).outputs(), Key=F.keys(1)));
+warning(ws);
+ws = warning('off', idOther);
+sOther = loadAnalysisSource(EphysDataset(mmDir).outputs(), Key=F.keys(1));
+warning(ws);
+check(isempty(idSame) && strcmp(idDiff, idOther) && sOther.hasTrials && sOther.nTrials == height(S0.behavior.trials), ...
+    'a behavior file of another session than the dataset''s warns (OtherSession) and keeps its trials; the dataset''s own does not');
+
 fprintf('\n== 2. trial scope: first Stim of each trial ==\n');
 [E, G] = epochTable(src, eventRef(line="Stim", scope="trial"), Window=epochWindow(pre=-0.2, post=0.5));
 firstStim = arrayfun(@(i) src.trials.TrialEvents(i).Stim(1, 1), (1:src.nTrials).');

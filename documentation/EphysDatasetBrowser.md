@@ -421,10 +421,10 @@ more). Mind a band-passed signal: a `SPIKE` signal of 300–5000 Hz needs
 The rate is part of that signal's cache identity, and only that signal's: a
 new `MUA` rate keeps the cached `LFP` parts, and a signal with no rate keeps
 the parts computed before. The summary names a signal result's rate (*LFP: 16
-channels × 176 samples (250 Hz) × 3 groups ...*), and every dataset's parts
-are at the same rate when their rates on file are the same (datasets at
-different rates on file stop the assembly with `epochMatrix:TimeBase`, as
-they would without downsampling).
+channels × 176 samples (250 Hz) × 3 groups ...*). Datasets whose signal was
+saved at different rates (1000 Hz and 1250 Hz, say) cannot be put in one
+matrix as they are: **Compute** stops with `epochMatrix:TimeBase`. Set one rate
+here, at or below every dataset's rate on file, and compute again.
 
 ### Shanks and channels
 
@@ -999,7 +999,11 @@ Notes on the fields:
   `selection.groupOrder`: `"ascending"`, `"descending"` (reverses it) or
   `"appearance"` (as first met, dataset by dataset).
   - With one `groupBy` parameter, groups are matched by label, and the label
-    is the bare value. It is numeric only when every dataset's values are
+    is the bare value. Numbers are matched to 10 significant digits, as the
+    trials of one dataset are grouped, so a level computed as `0.1*3` in one
+    dataset and typed as `0.3` in another is one group (its label is the value
+    met first); whole numbers of more digits, such as an ID, are matched
+    exactly. It is numeric only when every dataset's values are
     numeric (ascending: up, NaN last). Otherwise every label is text,
     `string(value)` for a number (`"3"`, `"0.5"`, `"NaN"`), so a dataset
     whose Depth is numeric and one whose Depth is text line up. Text sorts
@@ -1013,7 +1017,8 @@ Notes on the fields:
   signal, no epochs, no modulated unit) and its `message` says why; any other
   error is `"error"`.
 - A time base that differs between datasets (different bins or signal rates)
-  raises `epochMatrix:TimeBase`, naming the datasets.
+  raises `epochMatrix:TimeBase`, naming the datasets. For signals saved at
+  different rates, set `signal.downsample` to one rate for all.
 
 ### Each epoch (`R.epochs`)
 
@@ -1134,7 +1139,10 @@ group its own).
 - Where `b` is 0 (ratio, percent), the SD is 0 (zscore), the trace is flat
   (minmax) or no baseline value is finite, the row is NaN in that group (with
   scope `"row"`, in every group) and `R.normalization.undefined` marks it.
-  The browser's summary counts these rows.
+  The browser's summary counts these rows. "0" is to rounding: at most 1e-10
+  times the row's largest absolute value (with scope `"group"`, the row's in
+  that group). So a signal whose **Baseline** was already subtracted has no
+  ratio or percent against that same span: its mean there is 0.
 - A result of measure `"auroc"` is not normalized: `R.normalization.method`
   is `"none"`, while `R.settings.normalize` keeps what was asked.
 - `R.raw` holds the values before normalization, so normalizing again never
@@ -1159,16 +1167,16 @@ is a column.
 | --- | --- | --- |
 | `value` | the axis or color-bar label of `R.data`. For signals, "Rectified " or " magnitude" is added when those options are on | "Firing rate (spikes/s)", "Spike count (spikes/bin)", "auROC vs. baseline", "LFP, mean over epochs (uV)" |
 | `measure` | the quantity without its unit, for titles | "Firing rate", "auROC", "LFP mean" |
-| `time` | the label of `R.t`, from the event the epochs are aligned to (`eventRef.alignStep`) | "Time from Stim onset (s)" |
-| `aligned` | that event alone | "Stim onset" |
-| `event` | the whole event reference (`eventRefLabel`) | "Stim onset then Platform offset (aligned to Stim onset)" |
+| `time` | the label of `R.t`, from the event the epochs are aligned to (`eventRef.alignStep`), with its **Offset** and **Shift by** when they move time 0 off the event | "Time from Stim onset (s)", "Time from Stim onset +0.5 s (s)" |
+| `aligned` | that event alone, without its shifts | "Stim onset" |
+| `event` | the whole event reference (`eventRefLabel` with `Detail=true`: which of the events, and its shifts) | "Stim onset then Platform offset (aligned to Stim onset)", "last Stim onset +0.5 s" |
 | `group` | the `groupBy` parameters ("" without `groupBy`) | "Depth", "Depth, Level" |
 | `groups` | a label per group of `R.groupLabels`, in its order | "Depth 3" for one parameter; the label itself ("Depth = 3, Level = 2") for several; "All trials" without `groupBy` |
 | `rows` | what a row of `R.data` is, plural | "units", "detected channels", "LFP channels" |
 | `trials` | the trials kept | "Hit trials", "Hit or Miss trials where Depth > 0", "all trials" |
 | `window` | the epoch window | "-1 to 1 s" |
 | `bins` | the bin width (spikes; "" for signals) | "10 ms bins" |
-| `baseline` | the auROC's baseline, or the signal's subtracted one ("" without one) | "baseline -0.5 to 0 s", "baseline -0.2 to 0 s subtracted" |
+| `baseline` | the auROC's baseline, or the signal's subtracted one ("" without one). When a subtracted or normalization baseline reaches outside the window, the part inside, which is what was used, comes first: "-0.2 to 0 s (of -0.5 to 0 s asked)" | "baseline -0.5 to 0 s", "baseline -0.2 to 0 s subtracted" |
 | `normalization` | the [normalization](#normalization) in words, with ", per group" for scope `"group"` ("" without one). `value` then names it too: "Firing rate (z-score vs. baseline)", "Firing rate - baseline (spikes/s)", "Firing rate / baseline", "Firing rate (% change from baseline)", "Firing rate (min-max normalized)" | "z-scored against the baseline -0.5 to 0 s", "scaled 0 to 1 over the window" |
 | `description` | one line of the above, for a subtitle or a caption | "Firing rate of units in 10 ms bins, -1 to 1 s from Stim onset; Hit trials by Depth (descending)" |
 
@@ -1269,7 +1277,11 @@ stamp are unchanged. If either differs, the **Cached** column shows `old` and
 the dataset is computed again (a "skipped" one is tried again).
 
 **The browser takes the stamps at Scan.** Press **Scan** again after
-re-sorting or phy curation, or the browser does not see the change. The
+re-sorting or phy curation, or the browser does not see the change. (In a
+script, `epochMatrix` with a runner looks at the sorting folder on every call:
+a dataset sorted or curated since the last one is read and computed again.
+For a new signal, spikes or behavior file, make the runner again or call
+`r.datasets()`.) The
 stamp does not see a file rewritten with the same size and modification
 time, or a file outside the outputs, such as a probe `.json` edited in place
 (processing the dataset again with a new map rewrites the manifest, which is

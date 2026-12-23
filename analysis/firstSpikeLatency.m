@@ -58,9 +58,10 @@ function L = firstSpikeLatency(R, opts)
 %                 epoch's spikes at once
 %   The baseline rate r (spikes/s) of "surprise" and "poisson" is the
 %   spike count in the Baseline window over its length: every epoch's
-%   counted together (BaselineRate "unit", the default) or each epoch's own
-%   ("trial": an epoch with no baseline spike has r = 0, and then any
-%   spike, or any MinSpikes spikes, are improbable: S = Inf, P = 0). The
+%   counted together (BaselineRate "unit", the default; in a result merged
+%   across sessions, the epochs of the sessions that have the unit:
+%   rasterEpochs) or each epoch's own ("trial": an epoch with no baseline
+%   spike has r = 0, and then any spike, or any MinSpikes spikes, are improbable: S = Inf, P = 0). The
 %   Baseline window is [lo hi) s from the event (lo included), clipped to
 %   the raster's span; [] (the default) is the part of the window before
 %   the event, [edges(1) 0).
@@ -201,7 +202,8 @@ for k = 1:nU
     inB = t >= B(1) - tol & t < B(2) - tol;   % [lo hi): the event's own sample is the response's
     cnt = accumarray(ep(inB), 1, [nE 1]);
     if opts.BaselineRate == "unit"
-        r = repmat(sum(cnt) / max(1, nE) / diff(B), nE, 1);
+        nHeld = nnz(rasterEpochs(R, units(k)));   % merged sessions: only the epochs of those that have the unit
+        r = repmat(sum(cnt) / max(1, nHeld) / diff(B), nE, 1);
     else
         r = cnt / diff(B);
     end

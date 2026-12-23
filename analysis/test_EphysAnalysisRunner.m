@@ -58,7 +58,9 @@ function test_EphysAnalysisRunner()
 %   row, and in a session figure's canceled row); two datasets' pages with
 %   one file name (the first written, the second neither "kept" nor
 %   written over, with Export.Overwrite off and on, by the run and by the
-%   standalone script).
+%   standalone script); a dataset that cannot be read ("error" rows, the
+%   run going on, left out of a "batch" y range); two datasets of one name
+%   with a report each (the second's "_2").
 %
 %   Usage:  test_EphysAnalysisRunner
 
@@ -729,6 +731,34 @@ ROG = EphysAnalysisRunner(roG, LogFcn=[]).run(SessionFigures="card", Figures=str
 afterG = dir(fullfile(outG, "sessions", "all_card_*.png"));
 check(height(ROG) == 1 && ROG.Status == "done" && numel(split(ROG.Files, "; ")) == nG && isequal([beforeG.datenum], [afterG.datenum]), ...
     'run(SessionFigures="card") alone; Overwrite off keeps (and lists) every observation''s files');
+% two session figures whose data files get one name: the first figure's is written and stays, the second's row says so
+outGD = fullfile(root, 'outSesFigOneData');
+cfgGD = cfgG;
+twoG = cfgG.Figures([1 1]);
+twoG(2).id = "card2";
+twoG(2).autoId = false;
+cfgGD.Figures = twoG;
+cfgGD.Export.Data.Folder = outGD;
+cfgGD.Export.Data.FilenamePattern = "{Name}_{Kind}";   % no {Plot}
+cfgGD.Report.Folder = outGD;
+rGD = EphysAnalysisRunner(cfgGD, LogFcn=[]);
+RGD = rGD.run(Export=false, Report=false);   % the data files alone
+dOne = string(fullfile(outGD, "all_figure.mat"));
+LdGD = load(dOne, 'figure');
+check(height(RGD) == 2 && isequal(RGD.Plot.', ["card" "card2"]) && all(RGD.Status == "done") && RGD.Files(1) == dOne && RGD.Files(2) == "" ...
+    && LdGD.figure == "card" && contains(RGD.Message(2), "data file not written") && ~contains(RGD.Message(1), "data file"), ...
+    ['two session figures with one data file name (Data.FilenamePattern without {Plot}), Overwrite on: the file holds the first ' ...
+    'figure''s data, as its row says; the second is not written over it, and its row says so']);
+cfgGS = cfgGD;
+cfgGS.Export.Data.Folder = fullfile(root, 'outSesFigOneDataScript');
+cfgGS.Export.Enabled = false;   % the data files alone
+cfgGS.Report.Enabled = false;
+gsFile = fullfile(root, 'scripts', 'run_session_one_data.m');
+EphysAnalysisScript.standalone(cfgGS, File=gsFile);
+outGS = runScript(gsFile);
+LdGS = load(fullfile(cfgGS.Export.Data.Folder, "all_figure.mat"), 'figure');
+check(LdGS.figure == "card" && contains(outGS, "card2 data file not written"), ...
+    'the standalone script follows the run: the data file holds the first session figure''s data, the second is said not written');
 outGP = fullfile(root, 'outSesFigPerDataset');
 cfgGP = cfgG; cfgGP.Export.Data.Enabled = false; cfgGP.Export.SessionsFolder = fullfile(outGP, "sessions");
 cfgGP.Report.PerDataset = true; cfgGP.Report.Folder = outGP;
@@ -1198,6 +1228,70 @@ check(sameO && isscalar(pngsO) && contains(outSO, "not written: this script alre
     && contains(txtO, "runFiles = [runFiles written];"), ...
     ['the standalone script follows the run''s rule: one file, the first dataset''s page, pixel for pixel the run''s; ' ...
     'the second dataset''s said not written']);
+
+fprintf('\n== 18. a dataset that cannot be read: its figures are "error" rows and the run goes on ==\n');
+outU = fullfile(root, 'outUnreadable');
+cfgU = cfg;
+cfgU.Figures = cfgU.Figures(cfgU.figureIndex("map"));   % one page per dataset
+cfgU.Export.Folder = fullfile(outU, "{Name}");
+cfgU.Export.Formats = "png";
+cfgU.Report.Format = "html";
+cfgU.Report.Folder = outU;
+rU = EphysAnalysisRunner(cfgU, LogFcn=[]);   % no source read yet
+badFile = rU.Outputs(1).signalFile("LFP");
+movefile(badFile, badFile + ".away");
+restoreBad = onCleanup(@() movefile(badFile + ".away", badFile, 'f'));
+writelines("not a MAT-file", badFile);
+whyU = "";
+BU = [];
+try
+    RU = rU.run();
+    specU = cfg.figureFor("card");
+    specU.panels(2).options.yLimMode = "batch";
+    BU = rU.batchYLimits([1 2], specU);
+catch ME
+    RU = rU.Results;
+    whyU = string(ME.message);
+end
+clear restoreBad
+htmlU = "";
+if ~isempty(rU.ReportFiles) && isfile(rU.ReportFiles(1)); htmlU = string(fileread(rU.ReportFiles(1))); end
+check(whyU == "" && height(RU) == 2 && RU.Status(1) == "error" && startsWith(RU.Message(1), "cannot read the dataset: ") ...
+    && RU.Status(2) == "done" && contains(htmlU, "cannot read the dataset") && contains(htmlU, names(1)), ...
+    sprintf(['a dataset with a damaged extract: an "error" row "cannot read the dataset: ...", listed in the report; the ' ...
+    'other dataset runs and the report is written (%s)'], whyU));
+check(isscalar(BU) && BU.n == nObs(2), 'batchYLimits leaves the unreadable dataset out of the shared range and measures the other');
+
+fprintf('\n== 19. two datasets of one name, a report per dataset: the second does not replace the first ==\n');
+[~, leaf, leafExt] = fileparts(F.folders(1));
+twins = [string(fullfile(root, 'twinA', leaf + leafExt)); string(fullfile(root, 'twinB', leaf + leafExt))].';
+for q = 1:2
+    mkdir(twins(q));
+    copyfile(F.folders(1), twins(q));   % the folder's contents
+end
+outT = fullfile(root, 'outTwins');
+cfgT = cfg;
+cfgT.Source.Mode = "folders";
+cfgT.Source.Folders = twins;
+cfgT.Figures = cfgT.Figures(cfgT.figureIndex("map"));
+cfgT.Report.PerDataset = true;
+cfgT.Report.Format = "html";
+cfgT.Report.Folder = outT;
+rT = EphysAnalysisRunner(cfgT, LogFcn=[]);
+RT = rT.run(Export=false, Report=true);
+stemT = "analysis_report_" + regexprep(rT.Names(1), '[^\w\-\.]', '_');
+wantT = [string(fullfile(outT, stemT + ".html")), string(fullfile(outT, stemT + "_2.html"))];
+check(rT.Names(1) == rT.Names(2) && height(RT) == 2 && all(RT.Status == "done") && isequal(rT.ReportFiles, wantT) ...
+    && all(isfile(wantT)), 'two datasets of one name: <FileName>_<Name>.html, then <FileName>_<Name>_2.html');
+cfgTS = cfgT;
+cfgTS.Export.Enabled = false;   % the reports alone
+cfgTS.Report.Enabled = true;
+cfgTS.Report.Folder = fullfile(root, 'outTwinsScript');
+tsFile = fullfile(root, 'scripts', 'run_twins.m');
+EphysAnalysisScript.standalone(cfgTS, File=tsFile);
+outTS = runScript(tsFile);
+check(all(isfile(fullfile(cfgTS.Report.Folder, stemT + [".html" "_2.html"]))), ...
+    "the standalone script's reports of two datasets of one name do not replace each other either: " + outTS);
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

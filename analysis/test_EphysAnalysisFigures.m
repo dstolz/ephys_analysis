@@ -644,6 +644,15 @@ if S.sec("1", "config: defaults and the tables")
     [okC, ~] = EphysAnalysisConfig.panelTakes(pTd, pTs, "categories", AnyType=true);
     check(okE && ~okE2 && kE2 == "errorType" && ~okS && kS == "testShow" && okS2 && ~okY && ~okC, ...
         'panelTakes: a trial panel''s iqr error goes to another trial panel, not to a PSTH; brackets only to a distribution; a fixed yLimMode needs a yLim; categories are a distribution''s alone');
+    pTg = pTh; pTg.options.series = "groups";   % the distribution's categories are the groups (its default)
+    pTp = pTh; pTp.options.series = "param"; pTp.options.seriesParam = "Depth";
+    pTq = pTd; pTq.options.categories = "param"; pTq.options.categoryParam = "Depth";
+    pTr = pTq; pTr.options.categoryParam = "TrialType";
+    [okG, kG] = EphysAnalysisConfig.panelTakes(pTg, pTd, "series");
+    [okP, kP] = EphysAnalysisConfig.panelTakes(pTp, pTq, "seriesParam");
+    check(~okG && kG == "series" && ~okP && kP == "series" && EphysAnalysisConfig.panelTakes(pTg, pTs, "series") ...
+        && EphysAnalysisConfig.panelTakes(pTg, pTq, "series") && EphysAnalysisConfig.panelTakes(pTp, pTr, "series"), ...
+        'panelTakes: series that repeat a trial distribution''s categories do not go to it (kept "series"); to a scatter, or beside other categories or another parameter''s, they do');
     sTd = EphysAnalysisConfig.normalizeFigure(struct('panels', {{struct('type', "trialDist", 'layers', layerOf("trialDist"))}}));
     sEt = EphysAnalysisConfig.normalizeFigure(struct('panels', {{struct('type', "eventTrace", 'layers', layerOf("eventTrace"))}}));
     dTd = figureDataSpec(sTd);
@@ -4497,6 +4506,25 @@ if S.sec("8", "render: renderFigure, its layout, the draw functions")
         'entries instead']);
     check(okSt, 'a stacked PSTH''s trialCount: the text at the right end of each row, above its baseline');
     check(okHt && okHl, 'a PSTH heat map''s trialCount: the text beside each row (text), or in the row''s label (legend)');
+    % a heat map of more than 40 rows still names them by the parameter's values (every ceil(41 / 30) = 2nd), never
+    % by MATLAB's row numbers
+    F41 = Ffs;
+    R41 = F41.panels(2).layers(1).R;
+    for f = ["rate" "rateUnsmoothed" "sem"]; R41.(f) = repmat(R41.(f)(:, :, 1), [1 1 41]); end
+    R41.err.lo = repmat(R41.err.lo(:, :, 1), [1 1 41]);
+    R41.err.hi = repmat(R41.err.hi(:, :, 1), [1 1 41]);
+    G41 = R41.groups(ones(41, 1), :);
+    G41.index = (1:41).';
+    G41.Depth = (101:141).';
+    G41.label = string(G41.Depth);
+    R41.groups = G41;
+    F41.panels(2).layers(1).R = R41;
+    s41 = Ffs.spec;
+    s41.panels(2).options.display = "heatmap";
+    h41 = renderFigure(F41, s41, fig);
+    a41 = h41.panels(2).axes;
+    check(isequal(a41.YTick, 1:2:41) && isequal(reshape(string(a41.YTickLabel), 1, []), string(101:2:141)), ...
+        'a PSTH heat map of 41 rows: a tick every second row, labeled with that row''s value of the parameter');
     % the PSTH's smoothed line: the unsmoothed rates smoothed by the line's own SD, over each group's trace, apart from
     % the histogram's smoothing; a look (nothing computed again); divided as the rates are; stacked, in each row
     sSl = Ffs.spec;
@@ -4569,6 +4597,13 @@ if S.sec("8", "render: renderFigure, its layout, the draw functions")
         '(lines %d, unsmoothed %d, data spec %d, values %d, on top %d, legend %d)'], okN, okU, okD, okV, okO, okL));
     check(okSn, 'a PSTH''s smoothed line is divided as the rates are (normalize unitPeak)');
     check(okSs, 'a stacked PSTH''s smoothed line: one per row, from the row''s baseline, inside the axes');
+    sPk = FfsS.spec;
+    sPk.panels(2).options.normalize = "unitPeak";
+    hPk = renderFigure(FfsS, sPk, fig);
+    aPk = hPk.panels(2).axes;
+    yyaxis(aPk, 'right');
+    check(string(aPk.YLabel.String) == "Peak (" + Rfp.units + ")", ...
+        'a stacked, normalized PSTH of a unit: its right axis holds the raw peak rates, named by the rates'' unit');
     check(okSh, 'no smoothed line on a PSTH heat map; a result without rateUnsmoothed draws none and says so');
     ha = renderFigure(Fau, Fau.spec, fig);
     aa = ha.axes(2);
@@ -5588,6 +5623,41 @@ if S.sec("9", "spectral panels (Chronux)")
         check(isequaln(figureDataSpec(specI2), figureDataSpec(specI)) && af2.XScale == "log" && ~isempty(findall(af2, 'Tag', 'stackBase')), ...
             'by frequency, stacked by group on a log frequency axis: the drawing''s alone (the same compute), a row per group');
 
+        % four channels or pairs (the computed ones repeated): four colors, never one twice, and the groups' line styles
+        % as gray entries for the legend
+        cases = {FI, specI, "itf"; Fs, specS, "coh_lfp"; Fs, specS, "spec_lfp"};
+        for q = 1:size(cases, 1)
+            FQ = cases{q, 1};
+            idQ = cases{q, 3};
+            kq = find([FQ.panels.id] == idQ, 1);
+            RQ = FQ.panels(kq).layers(1).R;
+            four = ones(1, 4);
+            for f = ["C" "Clo" "Chi" "phi" "S" "Slo" "Shi"]
+                if isfield(RQ, f) && ~isempty(RQ.(f)); RQ.(f) = RQ.(f)(:, four, :); end
+            end
+            namesQ = ["q1" "q2" "q3" "q4"];
+            if isfield(RQ, 'confC'); RQ.confC = RQ.confC(four, :); end
+            if isfield(RQ, 'pairs'); RQ.pairs = RQ.pairs(four, :); RQ.pairs.label = namesQ(:); end
+            RQ.names = namesQ;
+            RQ.labels = namesQ;
+            FQ.panels(kq).layers(1).R = RQ;
+            hQ = renderFigure(FQ, cases{q, 2}, fig);
+            aQ = hQ.panels([hQ.panels.id] == idQ).axes;
+            hl = findobj(aQ, 'Tag', 'channelTrace');
+            drawnQ = arrayfun(@(h) any(isfinite(h.YData(:))), hl);
+            colQ = cell2mat(arrayfun(@(h) h.Color, reshape(hl(drawnQ), [], 1), 'UniformOutput', false));
+            grayQ = arrayfun(@(h) isequal(h.Color, [0.4 0.4 0.4]), hl(~drawnQ));
+            nGq = height(RQ.groups);
+            lgQ = findall(fig, 'Type', 'legend');
+            lgQ = string(lgQ(1).String);
+            wantGray = 0;
+            if nGq > 1; wantGray = nGq; end
+            check(nnz(drawnQ) == 4 * nGq && size(unique(colQ, 'rows'), 1) == 4 && all(ismember(namesQ, lgQ)) ...
+                && nnz(grayQ) == wantGray && (nGq < 2 || all(ismember(string(RQ.groups.label) + " (line style)", lgQ))), ...
+                sprintf(['%s with four channels or pairs: four colors (%d), each named in the legend, the %d groups'' line ' ...
+                'styles as gray entries (%d)'], idQ, size(unique(colQ, 'rows'), 1), nGq, nnz(grayQ)));
+        end
+
         % without Chronux on the path: the spectral panels say so, the others are drawn
         if cxAdded ~= ""
             rmpath(cxAdded);
@@ -5882,6 +5952,25 @@ if S.sec("10", "session figures: one figure across datasets")
         && contains(capD, "trial measure: " + trialMeasureLabel(tsM)) && contains(capD, "categories by session") ...
         && contains(capD, "across 2 sessions") && contains(capD, tsTxt(1)), ...
         "trialStatsText per trial panel and figureCaption Results=: " + tsTxt(1));
+    % showN "ticks" over sessions: the same trial numbers in both sessions count once each per session. One category
+    % that holds both sessions' trials (every Depth in one bin: by "groups" each pooled category is one session)
+    sn = sd;
+    sn.Figures(kd).panels(1).layers(1).measure.to = EphysAnalysisConfig.defaults("TrialMeasure").to;   % Stim onset -> Trial offset: nearly every trial has one
+    sn.Figures(kd).panels(1).options.categories = "param";
+    sn.Figures(kd).panels(1).options.categoryParam = "Depth";
+    sn.Figures(kd).panels(1).options.categoryBins = 1;
+    sn.Figures(kd).panels(1).options.showN = "ticks";
+    spn = sn.figureFor("strial");
+    resN = figureSessionCompute(srcQ, Sq, spn, Observation=Td(1, :));
+    RN = resN(1).F.panels(1).layers(1).R;
+    clf(fgS);
+    hN = renderFigure(resN(1).F, spn, fgS, Editable=false);
+    tickN = reshape(string(hN.panels(1).axes.XTickLabel), 1, []);
+    trialsN = @(k, ses) numel(unique(RN.values.trial(RN.values.category == k & RN.values.session == ses & isfinite(RN.values.trial))));
+    wantN = arrayfun(@(k) trialsN(k, 1) + trialsN(k, 2), 1:height(RN.categories));
+    pooled = arrayfun(@(k) numel(unique(RN.values.trial(RN.values.category == k))), 1:height(RN.categories));
+    check(isequal(tickN, reshape(string(RN.categories.label), 1, []) + " (n = " + wantN + ")") && any(wantN > pooled), ...
+        "a merged trial distribution's tick counts are every session's trials: " + strjoin(tickN, ", "));
     for tgMode = ["each" "combine"]
         st2 = sd; st2.Figures(kd).sessions.trialGroups = tgMode;
         st2.Figures(kd).panels(1).options.categories = "groups";
@@ -6330,6 +6419,27 @@ if S.sec("12", "config: one edit given to other figures (figureEditChanges, chan
         && isstruct(G7(2).ref) && G7(2).ref.edge == "offset" && isequaln(rmfield(G7(2).ref, 'edge'), rmfield(D.EventRef, 'edge')) ...
         && isequal(G7(3).ref, "default"), ...
         'one field of a figure''s own event reference: a figure using the Defaults'' shows theirs, and takes it as its own, the Defaults'' with the field changed');
+    % a panel's own event, window or selection goes only to panels that can have one (validate's rules)
+    cg = EphysAnalysisConfig();
+    cg = cg.addFigure("rasterPsth", Id="rp");
+    cg = cg.addFigure("waveforms", Id="w");
+    cg = cg.addFigure("rate", Id="r");
+    cg = cg.addFigure("trialDist", Id="td");
+    Fg = cg.Figures;
+    refG = D.EventRef;
+    refG.line = "Lick";
+    winG = D.Window;
+    winG.mode = "between";
+    winG.stop = eventRef(line="Lick");
+    change = @(path, value) struct('scope', "panel", 'path', path, 'value', {value});
+    typesG = @(path, value) sort(string({EphysAnalysisConfig.changeTargets(Fg, D, 1, 2, change(path, value)).panelType}));
+    check(isequal(typesG("ref", refG), ["raster" "rate"]) && isequal(typesG("ref.line", "Lick"), ["raster" "rate"]) ...
+        && isequal(typesG("window", D.Window), ["raster" "rate"]) && isequal(typesG("window.pre", -1), ["raster" "rate"]) ...
+        && isequal(typesG("selection", D.Selection), ["raster" "rate" "trialDist"]), ...
+        'changeTargets: a PSTH''s own event or window goes to aligned panels only (not a waveforms or a trial panel), its trial selection to a trial panel too');
+    check(isequal(typesG("window", winG), "rate") && isequal(typesG("window.mode", "between"), "rate") ...
+        && isequal(typesG("ref", "default"), ["raster" "rate" "trialDist" "waveforms"]), ...
+        'changeTargets: a "between" window goes to a firing rate panel, not to a raster; "default" (the figure''s) goes to every panel');
 end
 
 if S.sec("13", "figure size: the page a figure is exported on (figureExportSize, newExportFigure, the suggestions and typed sizes, validate, JSON)")

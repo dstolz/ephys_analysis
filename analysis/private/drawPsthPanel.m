@@ -450,9 +450,9 @@ elseif cnt.mode == "text"
             'FontSize', style.FontSize, 'Clipping', 'on', 'HitTest', 'off'), "trialCount", string(R.groups.label(g)));
     end
 end
-if nG <= 40
-    set(ax, 'YTick', 1:nG, 'YTickLabel', labels(1:nG), 'TickLabelInterpreter', 'none');
-end
+tk = 1:nG;
+if nG > 40; tk = 1:ceil(nG / 30):nG; end   % too many to name each: every few, never MATLAB's row numbers
+set(ax, 'YTick', tk, 'YTickLabel', labels(tk), 'TickLabelInterpreter', 'none');
 cb = tagPart(colorbar(ax), "colorbar");
 cb.Label.String = d.units;
 placeColorbar(cb, look);   % inside when another time panel shares the column (options.colorbar "auto")
@@ -540,8 +540,10 @@ hl.layout = stackLayout(rlo, rhi, o.stackSpacing, Zero=true, Mode=ymode, Limits=
 ext = [min([0 rlo]) max([0 rhi])];
 P1 = struct('m', D(1).m, 'lo', D(1).lo, 'hi', D(1).hi, 'peak', D(1).peak, ...
     'peakLabel', "Peak (" + D(1).R.units + ")");
-if o.normalize ~= "none" && ~isAuroc(D(1).R); P1.peakLabel = "Peak (normalized)"; end
-if D(1).u == 0; P1.peak = max(D(1).m, [], 1).'; end
+if D(1).u == 0   % a layer's mean: the peaks of the rows as drawn (a unit's are its raw rates, normalized rows too)
+    P1.peak = max(D(1).m, [], 1).';
+    if o.normalize ~= "none" && ~isAuroc(D(1).R); P1.peakLabel = "Peak (normalized)"; end
+end
 if isAuroc(D(1).R)   % behind the rows
     hold(ax, 'on');
     modulationWindow(ax, D(1).R);

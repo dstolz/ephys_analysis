@@ -41,7 +41,10 @@ function rows = runSessionFigure(obj, id, idx, opts)
 %   observations (T), results (a struct per observation and figure: index,
 %   observation, facet, group, label, status, message, F) and perSession
 %   ({nObs x nSessions}: each dataset's own figure), config and created;
-%   the file is added to the first row's Files. A failure is an "error"
+%   the file is added to the first row's Files; a file another session
+%   figure of the same run wrote at that path (a Data.FilenamePattern
+%   without {Plot}) is not written over: the first row's Message says so,
+%   and its Files leave it out. A failure is an "error"
 %   row; EphysAnalysisRunner:Canceled is rethrown, after a "canceled" row
 %   "sessions: all" listing the files the finished pages wrote (stopPages;
 %   run adds none for it then). A report entry that cannot be added is
@@ -297,9 +300,17 @@ if withData && any([E.done] > 0)
         dname = figureFileName(X.Data.FilenamePattern, struct('Name', "all", 'Plot', id, 'Kind', "figure", ...
             'Group', "all", 'Unit', "all", 'Index', 1));
         dfile = fullfile(figureFileName(X.Data.Folder, tokens, Kind="folder"), dname + ".mat");
-        writeAnalysisData(dfile, S, MatVersion=X.Data.MatVersion, Overwrite=X.Overwrite);
-        both = [obj.Results.Files(first) string(dfile)];
-        obj.Results.Files(first) = strjoin(both(both ~= ""), "; ");
+        if obj.writtenByThisRun(dfile)   % another session figure's data: never written over, whatever Export.Overwrite says
+            why = "data file not written: this run already wrote a file at that path (Export.Data.FilenamePattern " + ...
+                "does not tell the session figures apart: add {Plot})";
+            obj.Results.Message(first) = obj.Results.Message(first) + "; " + why;
+            obj.logQuietly("sessions: %s %s", id, why);
+        else
+            writeAnalysisData(dfile, S, MatVersion=X.Data.MatVersion, Overwrite=X.Overwrite);
+            obj.noteWritten(dfile);
+            both = [obj.Results.Files(first) string(dfile)];
+            obj.Results.Files(first) = strjoin(both(both ~= ""), "; ");
+        end
     catch ME
         if ME.identifier == "EphysAnalysisRunner:Canceled"; rethrow(ME); end
         obj.Results.Message(first) = strtrim(obj.Results.Message(first) + " data file: " + string(ME.message));

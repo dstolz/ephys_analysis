@@ -188,6 +188,10 @@ writeTDTBlock(fullfile(tank, gap.Name), gap);
 dG = EphysDataset(fullfile(tank, gap.Name), AutoMetadata=false);
 check(lastWarningId(@() dG.refreshMetadata()) == "TDTReader:Gaps" && dG.NumSamples == n, ...
     'a gap between chunks warns; rows are the stored samples');
+% 0.1 s is 2441.4 samples: the jump before chunk 21
+check(isscalar(dG.Gaps) && dG.Gaps.file == gap.Name && dG.Gaps.row == 20 * npts + 1 && dG.Gaps.samples == 2441 ...
+    && dG.PerFile.numGaps == 1 && isempty(ds.Gaps) && ds.PerFile.numGaps == 0, ...
+    'the gap is in Gaps (file, row, samples missing) and PerFile.numGaps; none for a continuous stream');
 EG = dG.digitalEvents(Cache=false);
 check(isequal(round(EG.events.Freq * Fs), [20 * npts + 1, 20 * npts + 1; 20 * npts + 11, 20 * npts + 20]), ...
     'epocs are placed by their chunk''s time; one inside the gap moves to the next stored row');
@@ -207,6 +211,17 @@ check(isequal(dO.DigInNames, "iCn1") && isequal(string({dO.Reader.Streams.name})
     'TSQ stores the .Tbk disables (Enabled = 2) are not read');
 check(isequal(round(EO.events.iCn1 * Fs), [101 200; 301 400]) && isequal(PO.value, [1; 1]) && PO.icon, ...
     'iCon epocs: value-3 events are onsets, value-4 events offsets (as TDT''s readers)');
+hi = spec; hi.Name = 'High-260101-120000';
+hi.Epocs = epoc('iCn1', [100 200 300 400], [4 3 4 3], [], '');   % high at the start, and still at the stop
+hi.Notes = struct([]);
+writeTDTBlock(fullfile(tank, hi.Name), hi);
+dH = EphysDataset(fullfile(tank, hi.Name), AutoMetadata=false);
+noMsg = ~strcmp(lastWarningId(@() dH.refreshMetadata()), 'TDTReader:Epocs');
+EH = dH.digitalEvents(Cache=false);
+PH = dH.Reader.readEpocs();
+check(noMsg && isequal(round(EH.events.iCn1 * Fs), [1 100; 201 300; 401 n]) && PH.onset(1) == 0 ...
+    && isequal(PH.offset(end), Inf) && isequal(PH.value, [1; 1; 1]) && PH.icon, ...
+    'an iCon input high at the block start begins at row 1, one high at the stop runs to the end; no onset takes the offset before it');
 sevOnly = fullfile(tank, 'SevOnly-260101-120000');
 mkdir(sevOnly);
 so = spec; so.Name = 'SevOnly-260101-120000';

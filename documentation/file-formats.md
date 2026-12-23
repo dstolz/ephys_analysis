@@ -130,7 +130,7 @@ Kilosort4 layout, and what `EphysDataset.toBin` writes.
   "n_chan":        64,
   "fs":            30000,
   "n_samples":     18000000,                    (optional; else from the file size)
-  "byte_order":    "little-endian",             (optional; default)
+  "byte_order":    "little-endian",             little-endian (optional; default) | big-endian
   "gain_to_uV":    0.195,                       microvolts = (raw - offset) * gain_to_uV
   "offset":        0,                           raw units subtracted before the gain
   "channel_names": ["ch1", ...],                (optional; default "ch1".."chN")
@@ -146,7 +146,11 @@ Kilosort4 layout, and what `EphysDataset.toBin` writes.
 `BinaryReader.writeDescriptor(folder, spec)` writes a validated descriptor.
 `schema` (exactly `"ephys-recording/1"`), `data_file`, `dtype`, `n_chan` and
 `fs` are required (`BinaryReader:BadDescriptor` otherwise); `gain_to_uV` and
-`offset` default to 1 and 0. A `dig_in_file` takes precedence over `events`:
+`offset` default to 1 and 0. A `byte_order` other than `"little-endian"` or
+`"big-endian"` is refused (`BinaryReader:BadDescriptor`). A data file that
+holds fewer samples than `n_samples` (an incomplete copy) warns
+`BinaryReader:ShortDataFile`, and the recording is as long as the whole
+samples in the file. A `dig_in_file` takes precedence over `events`:
 with both, the events are decoded from the file. Without a readable
 `acq_date` the data file's modified time is the recording start.
 Only `recording.json` marks a folder as a recording, so the `.bin` + sidecar
@@ -225,7 +229,10 @@ folder, named from the recording's start (see
 
 A part folder is a dataset like any other: its manifest and (without an output
 root) its outputs are written into it, and its `Files`, relative to it, start
-with `..`. The scan creates missing part folders
+with `..`. A part folder stays with its `record_node`: when
+`Acquisition.OpenEphys.RecordNode` later chooses another node, the scan makes
+new part folders for it, named `<part name>_node<id>`, and leaves the old
+ones and their outputs alone. The scan creates missing part folders
 and warns (`OpenEphysReader:PartFolder`) when the session is read-only. The
 other modes ignore part folders.
 
@@ -336,7 +343,8 @@ appends a run.
 }
 ```
 
-A raw file is only removed while its `source` holds a file of the same size,
+A raw file is only removed while its `source` is another file with the same
+size and modified time (to 2 s),
 so the record says where to copy each one back from. A moved file is at
 `<destination>/<dataset key>/<its path in the dataset's recording or output
 folder>`, as `to` says, or below `<destination>/<dataset key>_v<n>` when
@@ -526,6 +534,8 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
   different `updated` value or size): tags, manual periods, probe, exclusions,
   pairing, sorting folder, `custom` and the `processing` records stay as the
   other session saved them, unless this dataset changed the same thing since.
+  A probe, sorting folder or behavior file the other session cleared stays
+  cleared.
   The variables are merged one by one, and `variable_history` keeps the rows
   of both sessions.
 - `options_hash` of a `processing` record is a hash of the options the output
@@ -1334,6 +1344,7 @@ that holds `params.py`:
 - Spike waveforms: `EphysDataset.readPhyWaveforms` (the Review tab's shank
   plot) reads the binary file `params.py` names (`dat_path`, `n_channels_dat`,
   `dtype`, `offset`, `hp_filtered`), with `nt`, `nt0min`, `do_CAR`,
+  `sorter` (a SpikeInterface sort: no median is subtracted),
   `highpass_cutoff` and `bin_scale` from `settings.json` when it has them.
 
 ### Unit notes (`cluster_notes.tsv`)
@@ -1736,7 +1747,8 @@ default `{Name}_{Plot}` gives:
 
 `<Report.Folder>/<Report.FileName>.html` and / or `.pdf`
 (`Report.Format`); with `Report.PerDataset` one pair per dataset,
-`<FileName>_<dataset>.html`. The default folder is `{OutputRoot}\analysis`.
+`<FileName>_<dataset>.html` (`<FileName>_<dataset>_2.html`, ... for further
+datasets of the same name in one run). The default folder is `{OutputRoot}\analysis`.
 
 - **HTML**: one self-contained file. Under the title, when it was made and
   the code version, MATLAB and machine that made it. A contents list; per dataset its
@@ -1840,9 +1852,12 @@ cellB,8,
 cellC,3 7,5
 ```
 
-An id is a number (`meta.unitId`), or text such as `3 7` for two units that
-are averaged; an empty field means the cell was not found in that dataset. A
-field holding a comma, a quote or a line break is quoted. Read back, a key
+An id is a number (`meta.unitId`), or text such as `3 7` or `"3,7"` for two
+units (a comma parts two ids; it is never a thousands separator). A session
+figure does not average them: it draws the first of the two, in probe order,
+that the session keeps. `combineSessions(..., Match="mapping", Mapping=)`
+called from a script averages them. An empty field means the cell was not
+found in that dataset. A field holding a comma, a quote or a line break is quoted. Read back, a key
 column of only numbers (and empty fields) is numeric with NaN for an empty
 field; one with any text is a string column with `missing`. A file without
 a `cell` column is `readUnitMapping:NoCell`. `writeUnitMapping` writes to a
@@ -1873,7 +1888,9 @@ ignored and replaced.
 ## `sorting_record.json`
 
 Path: the sort's run folder (`kilosort4/`, `si_<sorter>/`). Written by
-`EphysDataset.launchSorting`: `status_file`, `sorter` and `record`, the
+`EphysDataset.launchSorting`: `status_file`, `sorter`, `host` (the computer
+the run was launched on, the only one that can tell that its processes are
+gone; files written before this field have none) and `record`, the
 `processing.sorting` record `runKilosort` / `runSpikeInterface` made,
 stamped at launch with its `event_id`, `started_at`, `performer` and
 `code_version` (`LabCapture.launchStamp`), so the computer that settles the

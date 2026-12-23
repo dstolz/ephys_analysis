@@ -10,9 +10,12 @@ function T = planLocalCleanup(datasets, opts)
 %     "raw"          the raw recording files that the Copy tab copied into the
 %                    session folder (the recording files listed in its
 %                    session_manifest.json). A file is removed only when its
-%                    source, as recorded in that manifest, still exists and has
-%                    the same size as the local file, so the recording can be
-%                    copied back. A recording that was not copied by the Copy
+%                    source, as recorded in that manifest, still exists, is
+%                    another file than the local one, and has the same size and
+%                    modified time (to 2 s, as the Copy tab checks a copy), so
+%                    the recording can be copied back. A local file changed
+%                    since it was copied (a sort copied with the recording and
+%                    curated here) is kept. A recording that was not copied by the Copy
 %                    tab has no known source and is always kept. An Open
 %                    Ephys recording that is one dataset of several in its
 %                    session (a part folder) shares the session's files:
@@ -173,9 +176,13 @@ for k = 1:n
                 r.Reason = "Not found at its source " + src + " (the source may be offline), so there would be no copy left.";
             elseif s.bytes ~= f.bytes
                 r.Reason = sprintf("Its source %s is %s, the local file %s: they differ.", src, sizeText(s.bytes), sizeText(f.bytes));
+            elseif sameOnDisk(f.path, src)
+                r.Reason = "Its recorded source " + src + " is this same file, so there would be no copy left.";
+            elseif ~sameTime(dir(f.path), s)
+                r.Reason = "Its source " + src + " has the same size but another modified time: one of them was changed since the copy.";
             else
                 r.Action = "remove";
-                r.Reason = "A copy of the same size is at " + src + ".";
+                r.Reason = "A copy of the same size and modified time is at " + src + ".";
             end
         end
     elseif envWhat ~= "" && samePath(p, outDir) && ~any(rel == rawNames)   % before the raw .dat rule: the output folder may be the recording's
@@ -487,6 +494,13 @@ end
 
 function tf = samePath(a, b)
 tf = b ~= "" && strcmpi(stripSep(a), stripSep(b));
+end
+
+
+function tf = sameTime(a, b)
+%sameTime  Whether two files (as dir gives them) have the same modified time, to 2 s as copySessions checks a copy.
+%   False when either has none (dir gives [] for a time it cannot read).
+tf = isscalar(a) && isscalar(b) && isequal(abs(a.datenum - b.datenum) * 86400 <= 2, true);
 end
 
 

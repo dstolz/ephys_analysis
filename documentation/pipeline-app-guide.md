@@ -745,6 +745,13 @@ See [Lab database](database.md) for the details.
   subject's own folder. The app reads each file's start time from inside
   the file, so the file names can stay as ePsych wrote them. The log names
   any file it skipped and why.
+- **An Export result says WARNING.** The NWB file was written, but read the
+  text before you share it. *Pairing is not approved*: review the trials on
+  the Trials tab, then export again. *Of another session*: you cleared or
+  changed the behavior session after its file was written, so its trials were
+  left out; run the Behavior step again (or delete the old behavior file).
+  *Different bad channels* or *different artifact periods*: the signal files
+  come from different runs; run the Signals step again with Overwrite on.
 - **The plan says "skip: no probe column for CSD".** The channels the run
   keeps, on the recording's probe map, give no shank a column of at least 3
   sites with positions, or the recording has no probe map. The Note column
@@ -811,6 +818,13 @@ See [Lab database](database.md) for the details.
   **ICA components...** for that dataset, tick what to remove and press
   **Save**; or, for a recording never reviewed, choose *Automatically
   (suggestion rules)*; or untick **Enable ICA denoising**.
+- **You use ICA and a local reference together.** Pick an order with
+  **Reference** before **ICA** in **Denoise order** (Artifacts tab). ICA does
+  not clean a reference channel that sits on its own shank. With ICA first, the
+  artifact ICA removed comes back when that channel is subtracted. The plan's
+  Note column says so for a recording set up that way. After you
+  change the order, open **ICA components...**, press **Fit again** and pick the
+  components again.
 - **Will a run undo my ICA choices?** No. Once you have saved a dataset's
   components in **ICA components...**, runs, **Rerun**, **Fit ticked** and the
   previews keep that model and your choice, even after you change an ICA

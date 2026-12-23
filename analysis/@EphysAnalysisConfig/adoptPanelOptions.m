@@ -43,10 +43,11 @@ function [fig, changed] = adoptPanelOptions(fig, panelId, opts)
 %     id      the panel's id
 %     fields  the options (and xSide, ySide) whose values changed (a
 %             string row)
-%     kept    "baseline", "stack" and / or "yLimMode" when the panel
-%             kept its own because its type does not take the value (a
-%             "fixed" yLimMode: it has no yLim of its own), else empty
-%             (a string row)
+%     kept    "baseline", "stack", "yLimMode" and / or "series" when the
+%             panel kept its own because its type does not take the value
+%             (a "fixed" yLimMode: it has no yLim of its own; "series": a
+%             trial distribution's categories are that grouping already),
+%             else empty (a string row)
 %   Error: EphysAnalysisConfig:NoPanel.
 %
 %   Whether a panel takes a value is panelTakes' rule.

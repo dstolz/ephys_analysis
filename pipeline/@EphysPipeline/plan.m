@@ -104,7 +104,12 @@ function T = plan(obj, opts)
 %                                  without a model under "auto" is fitted and
 %                                  its components suggested when it runs.
 %                                  An ICA value out of range is left to
-%                                  validate (checkRun), not marked per row
+%                                  validate (checkRun), not marked per row.
+%                                  What icaProblems only notes (a local
+%                                  reference channel ICA does not clean, with
+%                                  ICA before the reference) is added to the
+%                                  Note of the rows that take both; their
+%                                  Status stays
 %     error: ...                   a setting cannot apply to this dataset
 %                                  (e.g. LFP_Fs, MUA_Fs or CSD_Fs above the
 %                                  recording rate)
@@ -360,6 +365,7 @@ for step = steps
                     if fmt == "nwb"
                         note = strjoin([note(note ~= ""), "NWB 2 through pynwb, checked with nwbinspector"], "; ");
                     end
+                    pairing = pairingNote(d, c, steps, has(obj.outputPathFor("behavior", d)));
                     if busy ~= ""
                         add("export:" + fmt, k, out, "skip: in use by another session", busy);
                     elseif (isempty(extract) || ~all(has(extract))) && ~(c.Signals.Enabled && ismember("signals", steps))
@@ -368,10 +374,12 @@ for step = steps
                         add("export:" + fmt, k, out, "error: sorting folder missing", missingSortNote(d));
                     elseif has(out)
                         [~, st, msg] = obj.existingOutput("export:" + fmt, d, c.Export.Overwrite, c.Export.OverwriteStale);
-                        parts = [existingNote(st, msg, true), note];
+                        if ~startsWith(st, "exists: overwrite"); pairing = ""; end   % the file there is kept
+                        parts = [existingNote(st, msg, true), note, pairing];
                         add("export:" + fmt, k, out, st, strjoin(parts(parts ~= ""), "; "), units);
                     else
-                        add("export:" + fmt, k, out, "ready", note, units);
+                        parts = [note, pairing];
+                        add("export:" + fmt, k, out, "ready", strjoin(parts(parts ~= ""), "; "), units);
                     end
                 end
         end
@@ -488,7 +496,9 @@ end
 % icaProblems looks at the dataset as it stands (a hand-made choice a refit
 % voided under Selection "auto", waiting for a person, is one of its
 % problems). An ICA value out of its range is validate()'s to report, once:
-% the rows are not marked for it per dataset.
+% the rows are not marked for it per dataset. What icaProblems only notes (ICA
+% before a local reference it does not clean) goes to the Note of the rows
+% that read through both, their Status as it was.
 icaValid = true;
 try
     EphysDataset.validateICA(c.ICA);
@@ -503,11 +513,23 @@ if c.ICA.Enabled && icaValid
         (T.Step == "sorting" | T.Step == "spikes" | (T.Step == "artifacts" & detICA) | ...
         (T.Step == "signals" & (any([G.LFP & G.LFP_ICA, G.MUA & G.MUA_ICA, G.SPIKE & G.SPIKE_ICA, G.CSD & G.CSD_ICA]) | ...
         (G.BlankArtifacts & detICA & c.Artifacts.ApplyToSignals))));   % or erases periods detected on the denoised signal
+    order = EphysPipeline.detectionConfig(c).DenoiseOrder;
+    detBoth = detICA && find(order == "Reference", 1) < find(order == "Detection", 1);   % the detection reads through the reference too
+    both = reads & (T.Step == "sorting" | T.Step == "spikes" | (T.Step == "artifacts" & detBoth) | ...
+        (T.Step == "signals" & (any([G.LFP & G.LFP_ICA & G.LFP_Reference, G.MUA & G.MUA_ICA & G.MUA_Reference, ...
+        G.SPIKE & G.SPIKE_ICA & G.SPIKE_Reference, G.CSD & G.CSD_ICA & G.CSD_Reference]) | ...
+        (G.BlankArtifacts & detBoth & c.Artifacts.ApplyToSignals))));
     for k = 1:numel(ds)
         rows = reads & Idx == obj.DatasetIdx(k);
         if ~any(rows); continue; end
-        p = ds(k).icaProblems();
-        if isempty(p); continue; end
+        [p, notes] = ds(k).icaProblems();
+        if isempty(p)
+            for r = find(both & rows & ~isempty(notes)).'
+                parts = [T.Note(r), notes];
+                T.Note(r) = strjoin(parts(parts ~= ""), "; ");
+            end
+            continue
+        end
         T.Status(rows) = "error: ICA";
         T.Note(rows) = strjoin(p, " ");
     end
@@ -626,6 +648,25 @@ function note = existingNote(status, message, wanted)
 note = "";
 if wanted && (contains(status, "stale") || contains(status, "up to date"))
     note = message;
+end
+end
+
+
+function note = pairingNote(d, c, steps, written)
+%pairingNote  The export row's note when dataset D's recorded trial pairing is not approved, "" otherwise.
+%   The trials are exported as paired all the same (exportNWB, whose
+%   result then says so too). Told from the manifest's record alone:
+%   nothing for a dataset without a session or a recorded pairing, nor when
+%   there is no behavior file (WRITTEN) and the run (STEPS) writes none.
+note = "";
+if ~c.Export.Trials || d.BehaviorFile == "" || isempty(d.TrialPairing) || d.TrialPairing.status == "approved"
+    return
+end
+pairs = ismember("behavior", steps) && c.Behavior.PairTrials;
+if ~written && ~(pairs && c.Behavior.WriteFile); return; end
+note = "the trial pairing is not approved (""" + d.TrialPairing.status + """): review it on the Trials tab";
+if pairs && c.Behavior.AutoApprove
+    note = note + " (the Behavior step approves it first when the counts match)";
 end
 end
 

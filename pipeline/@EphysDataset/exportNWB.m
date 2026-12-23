@@ -10,7 +10,7 @@ function out = exportNWB(obj, opts)
 %                         only with a probe, NaN off it), channel_name (the
 %                         native name), recording_channel (1-based) and
 %                         interpolated (the Signals step replaced it as a
-%                         bad channel); location Metadata.Location, else
+%                         bad channel in a signal exported); location Metadata.Location, else
 %                         "unknown"
 %     processing/ecephys  LFP in an LFP container; MUA and SPIKE each in a
 %                         FilteredEphys container. Each is an
@@ -116,7 +116,14 @@ function out = exportNWB(obj, opts)
 %                   file(s) -- several are merged, e.g. the per-type files
 %                   of toMat(SeparateFiles=true), of which only those of
 %                   Signals are read -- or a toMat-shaped struct (Y,
-%                   events, info)
+%                   events, info). Each signal's channels, labels and
+%                   filtering are its own file's, so files of runs with
+%                   different channels kept are mapped each by its own
+%                   list. What one table must hold for all of them is the
+%                   union, with a warning: the bad channels (interpolated;
+%                   EphysDataset:exportNWB:MixedBadChannels, and each
+%                   signal's description lists its own) and the artifact
+%                   periods (invalid_times; :MixedArtifacts)
 %     Signals       subset of ["LFP" "MUA" "SPIKE" "AUX" "CSD"] ([] = all
 %                   present). "CSD" named with other signals, for an extract
 %                   that holds none, is left out with the warning
@@ -137,7 +144,11 @@ function out = exportNWB(obj, opts)
 %     Trials       true (default): the paired trials of Behavior
 %     Behavior      "" (default: <outputFolder>/<Name>_behavior.mat when it
 %                   exists, else no trials), a behavior .mat file, or a
-%                   behaviorStruct
+%                   behaviorStruct. The dataset's own file counts only
+%                   while it was made from the session the dataset names
+%                   now (BehaviorFile): after that session was cleared or
+%                   replaced, its trials and derived events are left out,
+%                   with the warning EphysDataset:exportNWB:OtherSession
 %     ProbeFile     "" (the dataset's) or the probe .json that places the
 %                   electrodes (EphysPipeline.probeFor)
 %     Metadata      struct of NWB metadata, the pipeline config's Export.NWB
@@ -159,7 +170,11 @@ function out = exportNWB(obj, opts)
 %     Provenance    ephysProvenance() of the run writing it ([] = made here)
 %
 %   OUT: file, bytes, seconds, signals, nElectrodes, nUnits, nTrials,
-%   nTrialsLeftOut, trialColumnsLeftOut, nEventLines, sessionStartTime,
+%   nTrialsLeftOut, trialColumnsLeftOut, pairingStatus ("approved",
+%   "unreviewed"; "" without paired trials), countMismatch (true when the
+%   pairing's trial and interval counts differ), notes (what to check
+%   before the file is used, a row of texts: a pairing not approved, trials
+%   left out, extract files of different runs), nEventLines, sessionStartTime,
 %   inspector (table: importance, check, message, objectType, objectName,
 %   location; none without Inspect), inspectorFile, verified ("verified" |
 %   "unchecked") and verifiedMessage (what was compared, or why it could
@@ -235,6 +250,7 @@ startTime = sessionStart(obj, M);
 
 in = resolveExportInputs(obj, opts, 'exportNWB');
 S = in.S;
+notes = in.notes;
 eventFs = in.eventFs;
 
 % --- electrodes ----------------------------------------------------------------------------
@@ -244,24 +260,27 @@ layout = struct('hasProbe', false);
 if probeFile ~= ""; layout = obj.channelLayout(ProbeFile=probeFile); end
 elecSigs = in.signals(in.signals ~= "AUX");
 sigRec = struct();
+sigBad = struct();
 recAll = zeros(0, 1);
 labelOf = containers.Map('KeyType', 'double', 'ValueType', 'any');
 for sig = elecSigs
     nCol = size(S.Y.(sig), 2);
-    rec = recordingChannels(S.info, nCol, sig);   % the CSD's: the channel at each point, NaN between sites
+    info = in.infoOf.(sig);                     % its own file's: another run may have kept other channels
+    rec = recordingChannels(info, nCol, sig);   % the CSD's: the channel at each point, NaN between sites
     sigRec.(sig) = rec;
+    sigBad.(sig) = badChannelsOf(info);
     recAll = [recAll; rec(isfinite(rec))]; %#ok<AGROW>
     lab = "ch" + string(rec);
     if sig == "CSD"
         % the CSD's columns are points, not amplifier columns: their labels are info.CSD's
         % (the label of the channel at a site; "a+b" when channels share the site)
-        if isfield(S.info.CSD, 'labels') && numel(S.info.CSD.labels) == nCol
-            l = reshape(string(S.info.CSD.labels), [], 1);
+        if isfield(info.CSD, 'labels') && numel(info.CSD.labels) == nCol
+            l = reshape(string(info.CSD.labels), [], 1);
             keepLabel = l ~= "" & ~contains(l, "+");
             lab(keepLabel) = l(keepLabel);
         end
-    elseif isfield(S.info, 'labels') && numel(S.info.labels) == nCol
-        l = reshape(string(S.info.labels), [], 1);
+    elseif isfield(info, 'labels') && numel(info.labels) == nCol
+        l = reshape(string(info.labels), [], 1);
         lab(l ~= "") = l(l ~= "");
     end
     for i = 1:nCol
@@ -292,9 +311,25 @@ if layout.hasProbe
     ex(on) = layout.x(recAll(on));
     ey(on) = layout.y(recAll(on));
 end
-bad = false(nE, 1);
-if isfield(S.info, 'badChannels') && isstruct(S.info.badChannels) && isfield(S.info.badChannels, 'channels')
-    bad = ismember(recAll, double(S.info.badChannels.channels(:)));
+if isempty(elecSigs)
+    badRec = badChannelsOf(S.info);
+else
+    perSig = struct2cell(sigBad);
+    badRec = unique(vertcat(perSig{:}));
+end
+bad = ismember(recAll, badRec);
+% A channel interpolated in one signal and as recorded in another (files of different runs):
+% the table has one flag for both
+mixedBad = false;
+for sig = elecSigs
+    mixedBad = mixedBad || any(ismember(sigRec.(sig), badRec) & ~ismember(sigRec.(sig), sigBad.(sig)));
+end
+if mixedBad
+    notes(end+1) = "the signals were derived with different bad channels (" + badBySignal(sigBad) + ...
+        "); the electrodes table marks a channel interpolated in any of them";
+    warning('EphysDataset:exportNWB:MixedBadChannels', ...
+        '%s: %s. Run the Signals step again with Overwrite on for one consistent set. Files: %s.', ...
+        obj.Name, notes(end), strjoin(unique(cellfun(@(sig) char(in.fileOf.(sig)), cellstr(elecSigs), 'UniformOutput', false), 'stable'), '; '));
 end
 location = field(M, 'Location');
 if location == ""; location = "unknown"; end
@@ -378,7 +413,7 @@ for sig = in.signals
         A.CSD_conversion = 1e3;
         s.kind = "csd";
         s.unit = "A/m^3";
-        [s.description, s.comments] = csdTexts(S.info.CSD, filteringText(S.info, sig));
+        [s.description, s.comments] = csdTexts(S.info.CSD, filteringText(in.infoOf.CSD, sig));
         [s.points, A, shapes] = csdPointTable(S.info.CSD, sigRec.CSD, recAll, size(S.Y.CSD, 2), A, shapes);
     else
         A.(sig + "_conversion") = 1e-6;
@@ -388,9 +423,13 @@ for sig = in.signals
         s.electrodes_key = sig + "_electrodes";
         s.kind = "filtered";
         if sig == "LFP"; s.kind = "lfp"; end
-        s.filtering = filteringText(S.info, sig);
+        s.filtering = filteringText(in.infoOf.(sig), sig);
         s.description = sig + " derived from the wideband recording by the Signals step (deriveSignals); " + ...
             "float32 microvolts x conversion 1e-6 = volts; sample i (0-based) at i / rate s on the continuous clock.";
+        if mixedBad
+            s.description = s.description + " Interpolated in this signal, of the channels the electrodes table marks: " + ...
+                badBySignal(struct(sig, sigBad.(sig))) + ".";
+        end
     end
     shapes.(sig + "_conversion") = "scalar";
     signals{end+1} = s; %#ok<AGROW>
@@ -448,25 +487,41 @@ end
 trials = [];
 nTrialsLeft = 0;
 colsLeftOut = strings(1, 0);
+pairingStatus = "";
+countMismatch = false;
 B = [];
 if opts.Trials
-    B = behaviorFor(obj, opts.Behavior);
+    [B, leftOut] = behaviorFor(obj, opts.Behavior);
+    notes = [notes, leftOut];
 end
 if ~isempty(B) && isfield(B, 'trials') && istable(B.trials) ...
-        && all(ismember(["TrialOnset" "TrialOffset"], string(B.trials.Properties.VariableNames)))
+        && ~all(ismember(["TrialOnset" "TrialOffset"], string(B.trials.Properties.VariableNames)))
+    notes(end+1) = "the trials of the behavior file are not paired with the recording: none is exported";
+elseif ~isempty(B) && isfield(B, 'trials') && istable(B.trials)
     T = B.trials;
     fsB = eventFs;
     if isfield(B, 'pairing') && isstruct(B.pairing) && isfield(B.pairing, 'Fs') && isfinite(double(B.pairing.Fs))
         fsB = double(B.pairing.Fs);
     end
-    if isfield(B, 'pairing') && isstruct(B.pairing) && isfield(B.pairing, 'status') && string(B.pairing.status) ~= "approved"
+    if isfield(B, 'pairing') && isstruct(B.pairing) && isfield(B.pairing, 'status')
+        pairingStatus = string(B.pairing.status);
+        countMismatch = isfield(B.pairing, 'countMismatch') && isequal(logical(B.pairing.countMismatch), true);
+    end
+    if countMismatch
+        notes(end+1) = "the numbers of trials and trial-line intervals differ";
+    end
+    if pairingStatus ~= "" && pairingStatus ~= "approved"
+        notes(end+1) = "the trial pairing is not approved (""" + pairingStatus + """): review it on the Trials tab";
         warning('EphysDataset:exportNWB:PairingNotApproved', ...
-            '%s: the trial pairing is "%s", not approved; its trials are exported as they are.', obj.Name, string(B.pairing.status));
+            '%s: the trial pairing is "%s", not approved; its trials are exported as they are.', obj.Name, pairingStatus);
     end
     on = double(T.TrialOnset);
     off = double(T.TrialOffset);
     keep = isfinite(on) & isfinite(off) & off >= on;
     nTrialsLeft = nnz(~keep);
+    if nTrialsLeft > 0
+        notes(end+1) = nTrialsLeft + " trial(s) without a paired interval left out";
+    end
     T = T(keep, :);
     A.trials_start_time = toContinuous(on(keep), fsB);
     A.trials_stop_time = toContinuous(off(keep), fsB);
@@ -574,7 +629,8 @@ clear S in A        % the extract and its copies: Python reads the staging folde
 if opts.StageOnly
     out = struct('file', "", 'stage', string(stage), 'seconds', toc(t0), 'signals', sigList, ...
         'nElectrodes', nE, 'nUnits', nU, 'nTrials', 0, 'nTrialsLeftOut', nTrialsLeft, ...
-        'trialColumnsLeftOut', colsLeftOut, 'nEventLines', numel(events), ...
+        'trialColumnsLeftOut', colsLeftOut, 'pairingStatus', pairingStatus, 'countMismatch', countMismatch, ...
+        'notes', notes, 'nEventLines', numel(events), ...
         'sessionStartTime', session.start_time, 'sources', sources);
     if ~isempty(trials); out.nTrials = trials.count; end
     return
@@ -634,7 +690,8 @@ end
 d = dir(file);
 out = struct('file', string(file), 'bytes', d.bytes, 'seconds', toc(t0), 'signals', sigList, ...
     'nElectrodes', nE, 'nUnits', nU, 'nTrials', 0, 'nTrialsLeftOut', nTrialsLeft, ...
-    'trialColumnsLeftOut', colsLeftOut, 'nEventLines', numel(events), ...
+    'trialColumnsLeftOut', colsLeftOut, 'pairingStatus', pairingStatus, 'countMismatch', countMismatch, ...
+    'notes', notes, 'nEventLines', numel(events), ...
     'sessionStartTime', session.start_time, 'inspector', I, 'inspectorFile', inspectorFile, ...
     'verified', verified, 'verifiedMessage', verifiedMessage, ...
     'versions', R.versions, 'sources', sources, 'command', string(command), 'stage', "");
@@ -709,23 +766,59 @@ t = (round(t * fs) - 1) / fs;
 end
 
 
-function B = behaviorFor(obj, b)
-%behaviorFor  The behavior struct to take trials from ([] when none).
+function ch = badChannelsOf(info)
+%badChannelsOf  The recording channels an extract's INFO says were bad, a column (0 x 1 for none).
+ch = zeros(0, 1);
+if isfield(info, 'badChannels') && isstruct(info.badChannels) && isfield(info.badChannels, 'channels')
+    ch = reshape(double(info.badChannels.channels), [], 1);
+end
+end
+
+
+function t = badBySignal(sigBad)
+%badBySignal  "LFP: 3, MUA: none": the bad channels of each signal, a field of SIGBAD each.
+names = string(fieldnames(sigBad)).';
+parts = strings(1, 0);
+for sig = names
+    ch = EphysDataset.formatChannelList(sigBad.(sig));
+    if ch == ""; ch = "none"; end
+    parts(end+1) = sig + ": " + ch; %#ok<AGROW>
+end
+t = strjoin(parts, "; ");
+end
+
+
+function [B, note] = behaviorFor(obj, b)
+%behaviorFor  The behavior struct to take trials from ([] when none), and a note when a file's are left out.
+%   The dataset's own file (also when B names it, as the Export step does)
+%   is not read when it is of another session than the dataset names now
+%   (otherSession); any other file the caller names is taken as it is.
 B = [];
+note = strings(1, 0);
 if isstruct(b)
     B = b;
     return
 end
 if islogical(b) && ~b; return; end
 f = string(b);
+own = string(fullfile(obj.outputFolder(), obj.Name + "_behavior.mat"));
 if f == ""
-    f = string(fullfile(obj.outputFolder(), obj.Name + "_behavior.mat"));
+    f = own;
     if ~isfile(f); return; end
 elseif ~isfile(f)
     error('EphysDataset:exportNWB:NoBehavior', 'No behavior file %s.', f);
 end
 L = load(f, 'behavior');
 if isfield(L, 'behavior'); B = L.behavior; end
+if ~isempty(B) && EphysDataset.pathKey(f) == EphysDataset.pathKey(own)
+    why = obj.otherSession(B);
+    if why ~= ""
+        B = [];
+        note = "no trials exported: " + obj.Name + "_behavior.mat is of another session (" + why + ...
+            "). Run the Behavior step again, or delete that file";
+        warning('EphysDataset:exportNWB:OtherSession', '%s: %s.', obj.Name, note);
+    end
+end
 end
 
 

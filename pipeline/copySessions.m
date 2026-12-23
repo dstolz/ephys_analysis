@@ -11,6 +11,9 @@ function [R, job] = copySessions(T, varargin)
 %   source is only ever read: nothing in the source tree is modified, renamed,
 %   moved or deleted, and no file already in a destination is overwritten
 %   unless it is a partial or mismatched copy of its own source (see IfExists).
+%   A row whose session folder would be its recording folder itself, or lie
+%   inside it, fails: the "copy" would be the source, and Clean up would take
+%   the one for a copy of the other.
 %
 %   THE DEFAULT IS A DRY RUN: pass DryRun=false to copy.
 %
@@ -70,7 +73,10 @@ function [R, job] = copySessions(T, varargin)
 %   read at planning time): a file is complete when it has its source's size
 %   and time, to 2 s. The size alone cannot tell: robocopy gives a file its
 %   full size as soon as it starts it and the source's time only once it has
-%   finished it, so a copy stopped part way has the right size. When every
+%   finished it, so a copy stopped part way has the right size. A file whose
+%   SHA-256 the folder's session_manifest.json records as different from its
+%   source's (a copy that failed Verify="hash") is not complete either: it is
+%   copied again, whatever its size and time. When every
 %   source file is there, complete, and a stitched row's file passes the
 %   checks above, the row is "already_present" and left untouched. Otherwise
 %   IfExists decides what happens to the files that are missing or differ:
@@ -316,6 +322,7 @@ stitchRecs = cell(n, 1);
 present = zeros(n, 1);       % files already complete in the destination
 wasPresent = false(n, 1);    % every file was already there
 toWrite = zeros(n, 1);       % bytes still to be written into the destination
+corrupt = repmat({strings(1, 0)}, n, 1);   % files whose recorded checksums differ from their source's
 
 for r = 1:n
     try
@@ -343,6 +350,11 @@ for r = 1:n
                 || (st == "stitched" && (R.RecordingDir(r) == "" || numel(parts) < 2)) ...
                 || (st == "recording_only" && R.RecordingDir(r) == "") || (st == "epsych_only" && R.EpsychFile(r) == "")
             [R.CopyStatus(r), R.Message(r)] = deal("failed", "the row's paths do not match its status " + st);
+            continue
+        end
+        if R.RecordingDir(r) ~= "" && liesIn(R.DestDir(r), R.RecordingDir(r))
+            [R.CopyStatus(r), R.Message(r)] = deal("failed", ...
+                "the session folder " + R.DestDir(r) + " is the recording folder itself, or inside it; choose another DestRoot (Destination)");
             continue
         end
 
@@ -410,7 +422,9 @@ for r = 1:n
         end
 
         % Compare it with the source by size and modified time only.
-        [same, why, files{r}, nOK, toWrite(r)] = verifySizes(items{r}, dest, false);
+        % A file an earlier copy's checksums found different is not complete.
+        corrupt{r} = failedChecksums(manifest);
+        [same, why, files{r}, nOK, toWrite(r)] = verifySizes(items{r}, dest, false, corrupt{r});
         present(r) = nOK;
         if ~isempty(stitches{r})
             stitchOK = false;
@@ -437,7 +451,7 @@ for r = 1:n
             end
         elseif opts.IfExists == "resume"
             [R.CopyStatus(r), R.Message(r)] = deal("planned", sprintf( ...
-                "would complete a partial copy in %s: %d of %d file(s) already there, %s to copy (%s)", ...
+                "would complete a partial copy in %s: %d of %d file(s) already there, %s to copy (%s); a file that differs is replaced, also one newer than its source", ...
                 dest, nOK, numel(items{r}), bytesText(toWrite(r)), why));
         elseif opts.IfExists == "skip"
             [R.CopyStatus(r), R.Message(r)] = deal("skipped", ...
@@ -460,6 +474,16 @@ if ~isempty(planned)
         if ~isempty(k)
             [R.CopyStatus(r), R.Message(r)] = deal("skipped", ...
                 "another copy (started " + busy.Started(k) + ") is writing this session now; left for a later copy");
+        end
+    end
+end
+
+% --- files that failed their checksum ---------------------------------------------------
+if ~opts.DryRun
+    for r = find(R.CopyStatus == "planned").'
+        why = markForRecopy(items{r}, R.DestDir(r), corrupt{r});
+        if why ~= ""   % its manifest stays: it says which file is bad
+            [R.CopyStatus(r), R.Message(r)] = deal("failed", why);
         end
     end
 end
@@ -531,6 +555,38 @@ job.CancelFile = fullfile(job.Dir, "cancel.flag");
 job.R.CopyStatus(job.ToCopy) = "copying";
 job.R.Message(job.ToCopy) = "copying...";
 job.Result = job.R;
+end
+
+
+function tf = liesIn(folder, root)
+%liesIn  True when FOLDER (which need not exist) is ROOT or inside it, however the two are spelled.
+tf = false;
+while true
+    if sameOnDisk(folder, root); tf = true; return; end
+    parent = string(fileparts(folder));
+    if parent == "" || parent == folder; return; end
+    folder = parent;
+end
+end
+
+
+function why = markForRecopy(items, dest, rels)
+%markForRecopy  Give the copies RELS in DEST another time than their sources, so robocopy copies them again.
+%   robocopy skips a file that has its source's size and time, which a copy
+%   with a wrong checksum has. A day later than the source marks it as not
+%   complete, also for the next copy when this one is stopped before it
+%   gets there. WHY says which file could not be marked ("" when all were).
+why = "";
+for k = find(ismember([items.rel], rels))
+    f = fullfile(dest, items(k).rel);
+    s = dir(items(k).src);
+    if ~isfile(f) || ~isscalar(s); continue; end
+    if ~setFileModifiedTime(f, datetime(s.datenum, 'ConvertFrom', 'datenum') + days(1))
+        why = "the SHA-256 of " + items(k).rel + " differed from its source's when it was last copied, and the copy here " + ...
+            "cannot be replaced (open in another program?): " + f;
+        return
+    end
+end
 end
 
 
@@ -1148,7 +1204,7 @@ end
 % verification
 % =============================================================================
 
-function [same, why, files, nOK, need] = verifySizes(items, dest, checkSource)
+function [same, why, files, nOK, need] = verifySizes(items, dest, checkSource, corrupt)
 %verifySizes  Compare source files with their destination copies by size and modified time.
 %   A copy is complete when it has its source's size and modified time, to
 %   2 s (the resolution of FAT and of some SMB servers). The size alone
@@ -1156,10 +1212,13 @@ function [same, why, files, nOK, need] = verifySizes(items, dest, checkSource)
 %   it, and the source's time only once it has finished it.
 %   SAME is true when every file is there, complete. CHECKSOURCE also
 %   requires each source file still to have the size it was listed with.
+%   CORRUPT (optional) lists files (rel) known to differ from their source
+%   whatever their size and time say (failedChecksums): never complete.
 %   FILES are the manifest records, NOK the number of files already
 %   complete, and NEED the bytes still to be written: the whole size of each
 %   file that is missing or not complete (robocopy may write it again from
 %   the start).
+if nargin < 4; corrupt = strings(1, 0); end
 files = fileRecords(items, dest);
 bad = strings(0, 1);
 nOK = 0;
@@ -1183,6 +1242,8 @@ for k = 1:numel(items)
     elseif abs(d.datenum - s.datenum) * 86400 > 2
         bad(end+1) = sprintf("%s modified %s, source %s", items(k).rel, ...
             datenumText(d.datenum), datenumText(s.datenum)); %#ok<AGROW>
+    elseif any(corrupt == items(k).rel)
+        bad(end+1) = items(k).rel + " SHA-256 differed when it was last copied"; %#ok<AGROW>
     else
         nOK = nOK + 1;
         continue
@@ -1484,6 +1545,24 @@ if ~isempty(stitch)
     end
 end
 tf = true;
+end
+
+
+function rels = failedChecksums(m)
+%failedChecksums  The files (relativePath) whose source and copy manifest M records with different SHA-256.
+%   M is a session_manifest.json as read ([] for none). A copy with
+%   Verify="hash" that failed records both checksums of each file.
+rels = strings(1, 0);
+recs = [manifestList(m, 'recording', 'files'); manifestList(m, 'epsych', 'files'); manifestList(m, 'impedance', 'files')];
+for i = 1:numel(recs)
+    x = recs{i};
+    if isstruct(x) && isscalar(x) && all(isfield(x, {'relativePath', 'sha256Source', 'sha256Destination'})) ...
+            && ischar(x.relativePath) && ischar(x.sha256Source) && ischar(x.sha256Destination) ...
+            && numel(x.sha256Source) == 64 && numel(x.sha256Destination) == 64 ...
+            && ~strcmpi(x.sha256Source, x.sha256Destination)
+        rels(end+1) = string(x.relativePath); %#ok<AGROW>
+    end
+end
 end
 
 

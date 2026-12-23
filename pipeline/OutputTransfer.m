@@ -33,7 +33,8 @@ classdef OutputTransfer < handle
     %     "overwrite"  files already there are replaced (robocopy leaves a
     %                  file that has the size and time of its source)
     %     "skip"       files already there are left as they are; only the
-    %                  missing ones are copied
+    %                  missing ones are copied (one this transfer put there
+    %                  and that has changed here since is copied again)
     %   Files in the folder that the transfer does not copy are never
     %   touched.
     %
@@ -59,7 +60,9 @@ classdef OutputTransfer < handle
     %   A batch with WaitFor= (the status file of a background sort run,
     %   EphysDataset.sortRunState) waits until that sort has ended; a status
     %   file older than Since= is an earlier run's. A sort that failed or
-    %   was stopped skips its batch.
+    %   was stopped skips its batch. A sort that has not been launched yet
+    %   (it waits for a slot) is waited for; skipSort says that it never
+    %   will be.
     %
     %   Batch states: "waiting" (for its sort), "queued", "copying",
     %   "verifying" (SHA-256), "copied" (a move whose files go once the
@@ -82,8 +85,8 @@ classdef OutputTransfer < handle
     %   sha256Of(src) is the SHA-256 the engine took of a file it copied
     %   with Verify="hash" (source and copy alike), "" otherwise.
     %
-    %   Methods: add, poll, close, cancel, wait, progress, statusOf, table,
-    %   datasetFolder; static versionFolder (where a new transfer would put
+    %   Methods: add, poll, close, cancel, skipSort, wait, progress, statusOf,
+    %   table, datasetFolder; static versionFolder (where a new transfer would put
     %   a dataset, for a plan). Windows only (robocopy, PowerShell): see
     %   platformSupport("copy").
     %
@@ -177,7 +180,9 @@ classdef OutputTransfer < handle
             %   files' paths below it are kept); DATASET and LABEL name the
             %   batch in messages; KEEP lists the paths a move copies but
             %   never removes; WAITFOR is a background sort's status file to
-            %   wait for, SINCE when that sort was started (default now);
+            %   wait for, SINCE when that sort was started or queued
+            %   (default now; NaT for one that is already going, whose
+            %   status file and exit marker are its own);
             %   ONMOVED is called as ONMOVED(folder, newFolder) for each
             %   folder of PATHS once a move has taken its files, and may
             %   return a note for the batch's message. Paths that are not
@@ -287,6 +292,24 @@ classdef OutputTransfer < handle
                 obj.sendCancel();
             end
             obj.report();
+        end
+
+        function skipSort(obj, resultsDir, why)
+            %skipSort  The sort writing into RESULTSDIR will not run: skip the batches waiting for it.
+            %   X.skipSort(RESULTSDIR, WHY) for a queued sort that was
+            %   dropped or did not start: it leaves no status file, so its
+            %   batch would wait for ever. WHY goes in the batch's message.
+            %   Batches in any other state are left alone.
+            arguments
+                obj (1,1) OutputTransfer
+                resultsDir (1,1) string
+                why (1,1) string = "the sort did not start"
+            end
+            for i = find(obj.states() == "waiting")
+                if EphysDataset.pathKey(fileparts(obj.Batches(i).WaitFor)) == EphysDataset.pathKey(resultsDir)
+                    obj.setState(i, "skipped", "not copied: " + why);
+                end
+            end
         end
 
         function wait(obj, opts)
@@ -588,10 +611,13 @@ classdef OutputTransfer < handle
         % ------------------------------------------------------------- waiting
         function checkWaiting(obj)
             %checkWaiting  Batches waiting for a sort: queued once it has ended.
+            %   Only a sort that was launched is asked for its processes: one
+            %   still waiting for a slot has none either, and would be taken
+            %   for one that was killed.
             for i = find(obj.states() == "waiting")
                 b = obj.Batches(i);
                 [state, msg] = EphysDataset.sortRunState(b.WaitFor);
-                if state == "running"
+                if state == "running" && OutputTransfer.sortLaunched(b)
                     state = sortRunLive(b.WaitFor);   % a run whose process is gone has ended
                     if state ~= "running"; [state, msg] = EphysDataset.sortRunState(b.WaitFor); end
                 end
@@ -639,7 +665,8 @@ classdef OutputTransfer < handle
                     end
                     if obj.IfExists == "skip"
                         there = OutputTransfer.existsAt(b.DestDir, F.Rel);
-                        F.State(there & F.State == "") = "kept";
+                        ours = ismember(lower(F.Rel), b.Ours);   % put there by this transfer, changed here since
+                        F.State(there & ~ours & F.State == "") = "kept";
                     end
                     b.Files = F;
                     b.Bytes = sum(F.Bytes(F.State == ""));
@@ -1045,7 +1072,7 @@ classdef OutputTransfer < handle
             again = find(F.State == "changed");
             if ~isempty(again)
                 if b.Generation < OutputTransfer.MaxGeneration && ~obj.Canceled
-                    obj.followUp(i, OutputTransfer.pick(F, again), "changed while they were copied");
+                    obj.followUp(i, OutputTransfer.pick(F, again), F.Rel(again), "changed while they were copied");
                     msg = msg + sprintf("; %d changed while they were copied and are copied again", numel(again));
                 else
                     obj.Batches(i).Files.State(again) = "failed";
@@ -1060,8 +1087,10 @@ classdef OutputTransfer < handle
             end
         end
 
-        function followUp(obj, i, F, why)
+        function followUp(obj, i, F, ours, why)
             %followUp  A batch of its own for files F of batch I (their places kept), copied again.
+            %   OURS: the places (Rel) of those of F this transfer has
+            %   copied before, which IfExists "skip" copies again.
             b = obj.Batches(i);
             c = OutputTransfer.newBatch();
             c.Id = numel(obj.Batches) + 1;
@@ -1076,6 +1105,7 @@ classdef OutputTransfer < handle
             c.Generation = b.Generation + 1;
             c.Swept = true;
             c.Listed = true;
+            c.Ours = lower(ours(:));
             c.Files = OutputTransfer.restat(F);
             c.Bytes = sum(c.Files.Bytes, 'omitnan');
             c.Added = datetime('now');
@@ -1114,13 +1144,18 @@ classdef OutputTransfer < handle
                 end
                 rows = find(again | fresh);
                 if ~isempty(rows)
-                    obj.followUp(i, OutputTransfer.pick(cur, rows), "changed or added since the batch was copied");
+                    obj.followUp(i, OutputTransfer.pick(cur, rows), cur.Rel(again), "changed or added since the batch was copied");
                 end
             end
         end
 
         function removeMoved(obj)
             %removeMoved  The files a move copied go from here (the transfer is closed).
+            %   A file stays when it changed since it was copied, when its
+            %   copy is not recorded yet, when the destination names this
+            %   very file (the same folder under another name, such as a
+            %   mapped drive and its \\server path: sameOnDisk), or when it
+            %   cannot be deleted (open in another program).
             for i = find(obj.states() == "copied")
                 b = obj.Batches(i);
                 F = b.Files;
@@ -1138,12 +1173,19 @@ classdef OutputTransfer < handle
                         left = left + 1;   % its copy is not recorded yet: it stays
                         continue
                     end
+                    if sameOnDisk(F.Src(m), OutputTransfer.joined(b.DestDir, F.Rel(m)))
+                        left = left + 1;   % the destination is this very file under another name: there is no copy
+                        continue
+                    end
                     try
-                        delete(F.Src(m));
+                        delete(F.Src(m));   % a file open in another program: a warning, not an error
+                    catch
+                    end
+                    if isfile(F.Src(m))
+                        left = left + 1;   % it stays, and is not counted as moved
+                    else
                         F.State(m) = "removed";
                         removed = removed + 1;
-                    catch
-                        left = left + 1;
                     end
                 end
                 obj.Batches(i).Files = F;
@@ -1184,13 +1226,15 @@ classdef OutputTransfer < handle
             %   in DestDir, Bytes and Time as listed, State: "" to copy,
             %   "copied", "kept" (already there), "changed", "failed",
             %   "gone", "removed"); Folders (the folders of Paths); Bytes (to
-            %   copy); Listed, Generation, Swept; Added, Started, Finished.
+            %   copy); Listed, Generation, Swept, Ours (lower-case Rel of
+            %   the files this transfer copied before, see followUp); Added,
+            %   Started, Finished.
             b = struct('Id', 0, 'Key', "", 'Dataset', "", 'Label', "", ...
                 'Paths', strings(1, 0), 'Base', "", 'Keep', strings(1, 0), ...
                 'WaitFor', "", 'Since', NaT, 'OnMoved', [], 'DestDir', "", ...
                 'State', "", 'Message', "", 'Note', "", 'Files', OutputTransfer.noFiles(), ...
                 'Folders', strings(1, 0), 'Bytes', 0, 'Listed', false, 'Generation', 1, ...
-                'Swept', false, 'Added', NaT, 'Started', NaT, 'Finished', NaT);
+                'Swept', false, 'Ours', strings(0, 1), 'Added', NaT, 'Started', NaT, 'Finished', NaT);
         end
 
         function s = emptyBatches()
@@ -1396,6 +1440,14 @@ classdef OutputTransfer < handle
                     return
                 end
             end
+        end
+
+        function tf = sortLaunched(b)
+            %sortLaunched  Whether the sort batch B waits for has been launched, as far as its files say.
+            %   True for one that was going when the batch was added (Since
+            %   NaT), and once launchSorting has left its SortRecordFile in
+            %   the run folder (there until the run has ended).
+            tf = isnat(b.Since) || isfile(fullfile(fileparts(b.WaitFor), EphysDataset.SortRecordFile));
         end
 
         function tf = olderThan(statusFile, since)

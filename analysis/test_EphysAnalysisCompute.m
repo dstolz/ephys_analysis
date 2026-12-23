@@ -1063,6 +1063,11 @@ Rm2 = combineSessions(P(1:2), S(1:2, :), Match="mapping", Mapping=Mr);
 check(isequaln(Rm1.rate, Rm2.rate) && isequal(Rm1.tiles.key, Rm2.tiles.key) && isequal(Rm2.tiles.key, ["cellA"; "cellB"; "c,d"]) ...
     && isequal(Rm2.tiles.nUnits, [1 1; 2 0; 0 1]), ...
     'a written and read mapping gives the tiles the table does');
+M4 = table(["cellA"; "cellB"], ["1,2"; "3"], [11; 12], 'VariableNames', ["cell" keys(1) keys(2)]);   % the other ids plain numbers
+Mc = readUnitMapping(writeUnitMapping(fullfile(dxDir, 'comma.csv'), M4));
+Rmc = combineSessions(P(1:2), S(1:2, :), Match="mapping", Mapping=Mc);
+check(isequal(Mc.(keys(1)), ["1,2"; "3"]) && isequal(Mc.(keys(2)), [11; 12]) && isequal(Rmc.tiles.nUnits, [2 1; 1 1]), ...
+    'readUnitMapping: "1,2" is two units, kept as text, not the number 12');
 bad = fullfile(dxDir, 'bad.csv');
 writelines(["a,b"; "1,2"], bad);
 Mcase = readUnitMapping(writeUnitMapping(fullfile(dxDir, 'case.csv'), table("x", 1, 'VariableNames', ["cell" "k"])));

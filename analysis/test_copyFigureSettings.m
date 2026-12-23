@@ -9,7 +9,8 @@ function test_copyFigureSettings()
 %      type's that does not take them unchanged), one figure onto many
 %      (CHANGED), the panels (with their places) and the layout (boxes
 %      mean, padding) apart, remembered looks added
-%      one by one, panels matched by id then type, a copy that changes
+%      one by one, panels matched by id then type, a panel's own event
+%      (not to a panel that is not aligned to events), a copy that changes
 %      nothing, every setting by default (the id, title and enabled kept;
 %      it validates), the errors (BadSetting, BadFigure), and the time of
 %      a copy of every setting onto ten figures.
@@ -156,6 +157,18 @@ G = copyFigureSettings(fm.Figures, fm.Defaults, 1, [2 3], ["panel.psth_1.options
 check(isequal(G(2).panels(1).options.yLim, [0 20]) && isequal(G(2).panels(2).options.yLim, [0 50]) ...
     && isequal(G(3).panels(1).options.yLim, [0 50]), ...
     'a panel takes the settings of the panel of its id and type (psth_2 the 20, psth_1 the 50), else the first of its type (psth_9 the 50)');
+
+% a panel's own event reference: to an aligned panel, not to a waveforms panel (validate refuses it there)
+fw = EphysAnalysisConfig();
+fw = fw.addFigure("psth", Id="own");
+fw = fw.addFigure("waveforms", Id="wave");
+fw = fw.addFigure("raster", Id="ras");
+Fw = fw.Figures;
+Fw(1).panels(1).ref = EphysAnalysisConfig.defaults("EventRef");
+Fw(1).panels(1).ref.line = "Stim";
+[G, changed] = copyFigureSettings(Fw, fw.Defaults, 1, [2 3], "panel." + Fw(1).panels(1).id + ".alignment");
+check(isequal(changed, 3) && isequal(G(2).panels(1).ref, "default") && isstruct(G(3).panels(1).ref) && G(3).panels(1).ref.line == "Stim", ...
+    'a panel''s own event goes to the raster, not to the waveforms panel, which is not aligned to events');
 
 [F, changed] = copyFigureSettings(F0, D, 2, 1);
 check(isequal(changed, 1) && isequal([F(1).panels.type], "psth") && F(1).id == idA && F(1).title == A0.title && F(1).enabled ...

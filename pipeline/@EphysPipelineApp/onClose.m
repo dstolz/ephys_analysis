@@ -80,6 +80,15 @@ try
 catch ME
     warning('EphysPipelineApp:KeepRunsFailed', 'Could not keep the sorting runs for the next launch: %s', ME.message);
 end
+if ~keepQueue
+    for q = obj.KSQueue   % a dropped run never starts: its dataset is free for other sessions while MATLAB stays open
+        try
+            RunLock.release(q.dataset, "sort");
+        catch
+            % a dataset that is gone has no lock to give up
+        end
+    end
+end
 try
     obj.savePreferences();
 catch ME

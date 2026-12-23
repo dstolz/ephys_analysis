@@ -130,7 +130,7 @@ classdef (Abstract) EphysReader < handle
         % inclusive-row convention every reader's events follow). It is part
         % of EphysDataset.digitalEvents' cache fingerprint: bump it when a
         % reader's events change for the same files.
-        EventsVersion = "2"
+        EventsVersion = "3"
     end
 
     properties (Abstract, Constant)

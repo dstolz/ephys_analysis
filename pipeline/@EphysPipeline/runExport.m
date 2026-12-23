@@ -11,6 +11,10 @@ function runExport(obj, opts)
 %   epochs are not written here: the EphysDatasetBrowser's scripts make them.
 %   One row per format and dataset (step "export:<format>"); progress goes
 %   out as the "export" step, the formats sharing each dataset's part of it.
+%   What to check before the file is used (exportNWB's OUT.notes: a pairing
+%   that is not approved, trials left out, a behavior file of another
+%   session, extract files of different runs) ends the result message,
+%   after "WARNING:", and is in the log.
 %
 %   Options: Datasets (indices), DryRun (log only).
 
@@ -98,6 +102,7 @@ for k = 1:n
             serious = nnz(ismember(r.inspector.importance, ["ERROR" "PYNWB_VALIDATION" "CRITICAL"]));
             msg = string(sprintf("%s; %d electrode(s), %d unit(s), %d trial(s), %d line(s); nwbinspector: %d finding(s), %d critical or above", ...
                 strjoin(r.signals, "+"), r.nElectrodes, r.nUnits, r.nTrials, r.nEventLines, height(r.inspector), serious));
+            if ~isempty(r.notes); msg = msg + "; WARNING: " + strjoin(r.notes, "; "); end
             obj.log("[%s] %s: wrote %s (%s)", step, d.Name, r.file, msg);
             obj.addResult(step, d.Name, "done", msg, r.file, toc(t0));
         catch ME

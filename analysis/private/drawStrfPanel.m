@@ -25,7 +25,8 @@ function hk = drawStrfPanel(ax, P, look)
 %   colorLimits), else symmetric about 0 to the largest |value| (strf), or
 %   0 to the largest (rtf, crh). options.stack "groups" draws every set
 %   instead, an image row each (drawImageStack), on one color scale, when
-%   their grids agree (else the one set options.group, with a note).
+%   their grids agree (the same x and y values, a STRF's the same lowest
+%   carrier; else the one set options.group, with a note).
 %   options.stats writes, at the top left (role "strfStats"), the set's
 %   spikes and rate, its best ripple (bTM, bRD), a DMR's or ripple noise's
 %   energy and phase-locking index, the SNR, and the first comparison of
@@ -57,8 +58,7 @@ end
 gs = g;
 note = "";
 if string(o.stack) == "groups" && nS > 1
-    sz = arrayfun(@(s) imageSize(s, view, o), R.sets, 'UniformOutput', false);
-    if all(cellfun(@(c) isequal(c, sz{1}) && all(c > 0), sz))
+    if all(arrayfun(@(s) sameGrid(s, R.sets(g), view, o), R.sets))
         gs = 1:nS;
     else
         note = "The sets are on different grids (or a set has no " + upper(view) + "): one is drawn, Group picks it";
@@ -196,10 +196,13 @@ end
 end
 
 
-function sz = imageSize(s, view, o)
-%imageSize  The size of the image a set draws in VIEW (0 x 0: none).
-[~, ~, Z] = imageOf(s, view, o);
-sz = size(Z);
+function tf = sameGrid(a, b, view, o)
+%sameGrid  Whether two sets' images of VIEW can share one set of axes: both have one, on the same x and y
+%   (a STRF's y is octaves above its lowest carrier, so that carrier must agree too).
+[xa, ya, Za] = imageOf(a, view, o);
+[xb, yb, Zb] = imageOf(b, view, o);
+near = @(u, v) numel(u) == numel(v) && all(abs(u(:) - v(:)) <= 1e-6 * max(1, abs(v(:))));
+tf = ~isempty(Za) && ~isempty(Zb) && near(xa, xb) && near(ya, yb) && (view ~= "strf" || near(a.freq(1), b.freq(1)));
 end
 
 

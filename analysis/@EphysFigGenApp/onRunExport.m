@@ -163,8 +163,11 @@ end
 function W = runWarnings(issues, doExport, doReport)
 %runWarnings  The config's warnings that bear on this run: an Export one only when it writes figure files, a Report one
 %   only when it writes a report; those about where the files go (Export, Report) first, then the others, in order.
+%   A problem of a figure that is off (validate: "(this figure is off: it is not drawn)") is not this run's: Validate
+%   lists it, the run says nothing of it. That also holds for the figures Generate selected figure leaves out.
 W = issues(issues.Severity == "warning", :);
 W = W(~(W.Section == "Export" & ~doExport) & ~(W.Section == "Report" & ~doReport), :);
+W = W(~endsWith(W.Message, "(this figure is off: it is not drawn)"), :);
 [~, o] = sort(double(~ismember(W.Section, ["Export" "Report"])));   % a stable sort: each part keeps validate's order
 W = W(o, :);
 end

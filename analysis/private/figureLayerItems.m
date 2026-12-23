@@ -14,7 +14,9 @@ function it = figureLayerItems(L, obs, observe, chanMeta)
 %     units / detected, under a unit observation
 %       of the observed source (OBSERVE.data): that unit alone (a
 %         UnitSelection of its id, every class, no quality or response
-%         filter: the observed unit already passed OBSERVE.units)
+%         filter: the observed unit already passed OBSERVE.units; a
+%         detected unit joined from several channels, OBSERVE.units.merge,
+%         is joined again, so the layer holds every spike of it)
 %       of the other spike source: L.units on the observed unit's
 %         recording channel (units.channels = OBS.channel, ids = [])
 %     units / detected, under a channel observation: L.units on the
@@ -80,6 +82,7 @@ if spike
         u.source = L.source;
         u.classes = string.empty(1, 0);   % the observed unit, whatever its class
         u.ids = obs.unitId;
+        if L.source == "detected"; u.merge = observe.units.merge; end   % a joined unit's id is its largest channel's: without this, that channel's spikes alone
     else
         if ~isfinite(rc)
             it.skip = "the observed " + obs.kind + " has no recording channel";

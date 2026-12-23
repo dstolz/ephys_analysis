@@ -2679,6 +2679,20 @@ if S.sec("5d.applyall", "Apply to all panels in the Analysis, Display and Axes h
     app.applyConfig(cfgAll);
     app.onPanelSelected(2);
     check(numel(app.Config.Figures(1).panels) == 3 && FE.optApplyAll.Enable == "on", 'the figure as the section found it');
+    % a trial distribution keeps its series when the grouping offered is what its categories are already: the status bar says so
+    app.onAddFigure("trialDist");
+    app.onNewPanel(Type="trialHist", Where="right");
+    cfgS = app.Config;
+    cfgS.Figures(end).panels(2).options.series = "groups";   % the distribution's categories ("groups")
+    app.changeFigures(cfgS, "Histogram series by group");
+    app.onPanelSelected(2);
+    idD = app.Config.Figures(end).panels(1).id;
+    FE.optApplyAll.ButtonPushedFcn(FE.optApplyAll, []);
+    check(app.Config.Figures(end).panels(1).options.series == "layer" && contains(string(app.StatusBar.Text), idD + " kept their own series"), ...
+        sprintf('Analysis > Apply to all panels names the trial distribution that kept its series (%s)', string(app.StatusBar.Text)));
+    app.onRemoveFigure();
+    app.onFigureSelected(1);
+    app.onPanelSelected(2);
     app.onFigureSectionToggled("palign");
     app.onFigureSectionToggled("analysis");
     app.onKeyPress(pressed('5', {'control'}));
@@ -4207,6 +4221,26 @@ if S.sec("5f", "Generate a figure; figures on the Export tab")
         && contains(string(app.StatusBar.Text), fid + " is off, so it was switched on for this run only") ...
         && endsWith(string(figureNode(app.FiguresTree, kG).Text), "(off)") && ~app.Runner.Config.Figures(kG).enabled, ...
         'Generate on a figure that is off draws it (not skipped), says so, and the config keeps it off');
+    % another ticked figure's error does not stop Generate of the selected one
+    app.onAddFigure("psth");
+    app.onFigureSelected(kG);   % the figure broken next is not the one shown
+    cfgGood = app.Config;
+    cfgBad = cfgGood;
+    cfgBad.Figures(end).panels(1).options.yLimMode = "fixed";   % with no yLim: an error of that figure
+    app.changeFigures(cfgBad, "Break the second figure");
+    bad5f = app.Config.validate();
+    wasCapture5f = AppDialog.capture(true);   % the run's warnings alert (the other figure's problem) is kept, not shown
+    R = app.onGenerateFigure();
+    AppDialog.capture(wasCapture5f);
+    AppDialog.captured(Clear=true);
+    check(any(bad5f.Severity == "error" & endsWith(bad5f.Field, ".options.yLim")) && istable(R) && height(R) == numel(gIdx) ...
+        && all(R.Plot == fid) && all(R.Status == "done") && app.Config.Figures(end).enabled, ...
+        'Generate draws the selected figure while another ticked figure has an error, and leaves that figure ticked');
+    app.changeFigures(cfgGood, "Mend the second figure");
+    app.onFigureSelected(numel(app.Config.Figures));
+    app.onRemoveFigure();
+    app.selectTab(app.TabFigures);
+    app.onFigureSelected(kG);
     % Test report: every enabled figure (and the selected one, though off) for the unit picked, an HTML report in a
     % temporary folder; a channel figure draws the unit's channel, a figure of the dataset draws the dataset; in the
     % report's Order, here by unit (the Export tab's drop-down)
@@ -7785,6 +7819,11 @@ if S.sec("5z", "the command line (app.Plots): figures, panels and parts as objec
     warning(warn5z);
     other5z = isscalar(app.Config.Figures(2).aesthetics) && app.Config.Figures(2).aesthetics.value == "off" && app.SelectedFigure == 1 ...
         && f2.Index == 2;
+    % a figure that is off: validate only warns about it, the console refuses its invalid setting all the same
+    f2.Settings.enabled = false;
+    off5z = errorId5z(@() subsasgn(f2.Panel(1), substruct('.', 'Settings', '.', 'xSide'), "middle"));
+    check(strcmp(off5z, 'PlotConsole:Invalid') && ~app.Config.Figures(2).enabled && app.Config.Figures(2).panels(1).xSide == "bottom", ...
+        'a setting the config''s validate refuses is refused for a figure that is off too, and nothing changes');
     app.onFigureSelected(2);
     app.onRemoveFigure();
     check(other5z && strcmp(errorId5z(@() f2.Id), 'PlotConsole:Gone') && strcmp(errorId5z(@() f2.Panel(1)), 'PlotConsole:Gone') ...

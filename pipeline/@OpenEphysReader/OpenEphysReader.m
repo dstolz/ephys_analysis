@@ -39,7 +39,9 @@ classdef OpenEphysReader < EphysReader
     %                 "separate": a session with several recordings becomes
     %                 one dataset per recording, each in a part folder inside
     %                 the session folder (openephys-part.json; created by the
-    %                 scan) named from the recording's own start time;
+    %                 scan) named from the recording's own start time (plus
+    %                 "_node<id>" when that folder already belongs to
+    %                 another Record Node);
     %                 "single": a session must hold one recording (refreshing
     %                 one with more throws OpenEphysReader:MultipleRecordings)
     %     RecordNode  Record Node id ("" = the only one; the lowest id, with a
@@ -526,7 +528,10 @@ classdef OpenEphysReader < EphysReader
             %   Creates <session>/<part name>/openephys-part.json for every
             %   recording of a multi-recording session, named from the
             %   session leaf with its GUI timestamp replaced by the
-            %   recording's own start time (see partName).
+            %   recording's own start time (see partNames). A part folder keeps
+            %   the Record Node it was made for (its outputs are that node's):
+            %   when another one is read now, the recording gets a folder of
+            %   its own, "<part name>_node<id>".
             arguments
                 session (1,1) string
                 options struct = struct()
@@ -550,6 +555,23 @@ classdef OpenEphysReader < EphysReader
                 pf = fullfile(f, OpenEphysReader.PartFile);
                 want = struct('schema', OpenEphysReader.PartSchema, 'record_node', node.id, ...
                     'experiment', parts(k).experiment, 'recording', parts(k).recording);
+                if OpenEphysReader.isOtherPart(f, want)
+                    taken = f;
+                    f = taken + "_node" + node.id;
+                    pf = fullfile(f, OpenEphysReader.PartFile);
+                    if OpenEphysReader.isOtherPart(f, want)
+                        warning('OpenEphysReader:PartFolder', ...
+                            '%s and %s were made for other recordings than %s of Record Node %s; it is skipped.', ...
+                            taken, f, parts(k).label, node.id);
+                        continue
+                    end
+                    if ~isfile(pf)
+                        warning('OpenEphysReader:PartOfOtherNode', ...
+                            ['The part folder %s was made for another Record Node or recording and keeps its ' ...
+                             'outputs; %s of Record Node %s gets the part folder %s.'], ...
+                            taken, parts(k).label, node.id, f);
+                    end
+                end
                 if ~isfile(pf)
                     try
                         if ~isfolder(f); mkdir(f); end
@@ -825,6 +847,13 @@ classdef OpenEphysReader < EphysReader
     end
 
     methods (Static, Hidden)
+        function tf = isOtherPart(folder, want)
+            %isOtherPart  True when FOLDER is the part folder of another node, experiment or recording than WANT.
+            [~, has] = OpenEphysReader.sessionOf(folder);
+            tf = ~isempty(has) && ~(isequal(has.record_node, string(want.record_node)) ...
+                && isequal(has.experiment, want.experiment) && isequal(has.recording, want.recording));
+        end
+
         function fmt = nodeFormat(folder)
             %nodeFormat  "binary" | "legacy" | "nwb" | "" for a Record Node folder.
             fmt = "";

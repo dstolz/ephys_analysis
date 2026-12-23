@@ -12,6 +12,12 @@ function state = sortRunLive(statusFiles)
 %   (the process exited without writing its status), here and for every
 %   other reader of that status file.
 %
+%   Only the computer a run was launched on can count its processes. A run
+%   whose EphysDataset.SortRecordFile names another computer (its host; the
+%   run folder is on a shared drive) stays "running" here, and nothing is
+%   written, until its own files say that it ended. A record without a
+%   host, or no record, is taken as a run of this computer.
+%
 %   It is what sortingSlot (a slot a dead run holds is free), the output
 %   transfer's wait for a sort and EphysPipeline.activeRun ask.
 %
@@ -46,7 +52,11 @@ for k = reshape(find(state == "running"), 1, [])
         seen(key) = t;
         checked(key) = t;
     elseif t - seen(key) >= period && t - checked(key) >= period
-        due(end+1, 1) = k; %#ok<AGROW>
+        if launchedElsewhere(files(k))
+            checked(key) = t;   % its processes are not here to count
+        else
+            due(end+1, 1) = k; %#ok<AGROW>
+        end
     end
 end
 if ~isempty(due)
@@ -63,4 +73,14 @@ if ~isempty(due)
     end
 end
 state = reshape(state, size(statusFiles));
+end
+
+
+function tf = launchedElsewhere(statusFile)
+%launchedElsewhere  Whether the record beside STATUSFILE says that another computer launched the run.
+tf = false;
+rec = readJsonFile(fullfile(fileparts(char(statusFile)), char(EphysDataset.SortRecordFile)), ErrorOnFail=false);
+if isstruct(rec) && isscalar(rec) && isfield(rec, 'host') && ~isempty(rec.host)
+    tf = ~strcmpi(string(rec.host), LabBridge.host());
+end
 end

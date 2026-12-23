@@ -8,7 +8,10 @@ function T = run(obj, opts)
 %   Report it builds the report (newAnalysisReport) and writes it
 %   (Report.Format: html, pdf or both) to Report.Folder / Report.FileName
 %   -- one report over all datasets, or one per dataset with
-%   Report.PerDataset. The written files are in r.ReportFiles.
+%   Report.PerDataset. The written files are in r.ReportFiles. A later
+%   per-dataset report at a path this run already wrote (datasets of one
+%   name) gets "_2", "_3", ... added. A dataset that cannot be read gives
+%   "error" rows ("cannot read the dataset: ...") and the run goes on.
 %   ProgressFcn hears how far the whole run is: dataset j of n starts at
 %   (j-1)/n and its figures share its 1/n. cancel() stops before the next
 %   figure observation; the rest are "canceled". Every run that reaches a
@@ -434,7 +437,9 @@ function files = writeReports(obj, cfg, k, name, span)
 %   and folder tokens name the files. NAME (the dataset's name for a
 %   per-dataset report) is the report's
 %   {Name}: "sessions" names the session figures' own report
-%   <FileName>_sessions. ProgressFcn hears its pages ("Writing the report:
+%   <FileName>_sessions. A report never replaces one the same run wrote:
+%   with Report.PerDataset, datasets of one name get "_2", "_3", ...
+%   added to the later reports' names. ProgressFcn hears its pages ("Writing the report:
 %   page 3/12") across SPAN, the run's fraction [from to] it has (both
 %   the same: the bar stays); a cancel waits for the report to be written.
 %   Each file is added to obj.ReportFiles as soon as it is written, so
@@ -446,6 +451,15 @@ files = string.empty(1, 0);
 nf = numel(want);
 for i = 1:nf
     f = want(i);
+    [p, stem, ext] = fileparts(f);
+    n = 1;   % a path this run wrote a report at already (two datasets of one name): "_2", "_3", ...
+    while ~isempty(obj.ReportFiles) && ismember(EphysDataset.pathKey(f), EphysDataset.pathKey(obj.ReportFiles))
+        n = n + 1;
+        f = fullfile(p, stem + "_" + n + ext);
+    end
+    if n > 1
+        obj.logQuietly("Report: this run already wrote %s; this one is %s", want(i), f);
+    end
     part = span(1) + (span(2) - span(1)) * [i - 1, i] / nf;
     report = @(done, total, msg) reportProgress(obj, part(1) + (part(2) - part(1)) * done / max(total, 1), msg);
     if endsWith(f, ".html")

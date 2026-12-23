@@ -371,7 +371,9 @@ See [Lab database](database.md) for the details.
 - **Validate** lists the problems of the config on the Export tab.
   Double-click a row to go to the setting it is about. **Run** stops with a
   message that names the first problem and takes you to the tab that fixes it
-  (no recording ticked, no project root, a setting that does not fit).
+  (no recording ticked, no project root, a setting that does not fit). A
+  problem in a figure you have switched off is only a warning: the other
+  figures run.
 - **Run says *the source on the Data tab changed since the last scan*.**
   You changed the project root, output root, name pattern or output folders
   and did not scan. The list still shows the old recordings. Press **Scan**,

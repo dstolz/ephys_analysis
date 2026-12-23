@@ -16,6 +16,9 @@ classdef test_NWBExport < matlab.unittest.TestCase
     %   back and checked by the driver), a dataset without a CSD and an
     %   extract without the Y.CSD field (as before), and Signals choosing
     %   or leaving out the CSD, from a struct and from per-type files.
+    %   Per-type files of runs with different channels, bad channels and
+    %   periods, a behavior file of another session, and the pairing status
+    %   in the result.
     %
     %   Usage:  runtests("test_NWBExport")
 
@@ -328,6 +331,124 @@ classdef test_NWBExport < matlab.unittest.TestCase
             for k = 1:3; copyfile(files(k), D.ds.outputFolder()); end
             o = D.ds.exportNWB('Units', false, 'ProbeFile', D.probe, 'StageOnly', true, 'Metadata', D.meta);
             tc.verifyEqual(sort(o.signals), sort(["LFP" "CSD" "MUA"]), 'found by the dataset''s name');
+        end
+
+        function perTypeFilesOfDifferentRuns(tc)
+            % the LFP of an earlier run over channels 1-6, the MUA of a later one over 3-5
+            D = tc.Data;
+            L = D.S;
+            L.Y = struct('LFP', D.S.Y.LFP);
+            L.info = rmfield(D.S.info, {'MUA', 'AUX'});
+            M = D.S;
+            M.Y = struct('MUA', D.S.Y.MUA(:, 3:5));
+            M.info = rmfield(D.S.info, {'LFP', 'AUX'});
+            M.info.importOptions.keepAmpChannels = 3:5;
+            M.info.labels = "c" + (3:5);
+            files = fullfile(tc.Root, "mix_" + ["LFP" "MUA"] + ".mat");
+            save(files(1), '-struct', 'L');
+            save(files(2), '-struct', 'M');
+            args = {'Units', false, 'ProbeFile', D.probe, 'StageOnly', true, 'Metadata', D.meta};
+            for order = {[1 2], [2 1]}   % whichever file is read first
+                out = D.ds.exportNWB('Extract', files(order{1}), args{:});
+                [~, A] = tc.readStage(out);
+                tc.verifyEqual(out.signals, ["LFP" "MUA"]);
+                tc.verifyEqual(A.electrodes_recording_channel, int64(1:6).');
+                tc.verifyEqual(A.LFP_electrodes, int64(0:5).');
+                tc.verifyEqual(A.MUA_electrodes, int64([2; 3; 4]), 'the MUA''s columns are channels 3-5, its own file''s, not 1-3');
+                tc.verifyEmpty(out.notes, 'the same bad channels and periods: nothing to note');
+            end
+            % other bad channels, periods and filter in the later run
+            M.info.badChannels = struct('columns', zeros(1, 0), 'channels', zeros(1, 0));
+            M.info.artifacts.intervals = [0.205 0.3];
+            M.info.importOptions.MUA_bpLoHi = [500 6000];
+            save(files(2), '-struct', 'M');
+            out = tc.verifyWarning(@() D.ds.exportNWB('Extract', files, args{:}), 'EphysDataset:exportNWB:MixedBadChannels');
+            [st, A] = tc.readStage(out);
+            tc.verifyEqual(A.electrodes_interpolated, [false; false; true; false; false; false], 'channel 3: interpolated in the LFP');
+            tc.verifyEqual(A.invalid_times, [0.2005 0.3], 'the periods of both files, merged');
+            tc.verifyTrue(contains(string(tc.signalOf(st, "MUA").filtering), "MUA_bpLoHi=[500 6000]"), 'the filter of its own file');
+            tc.verifyTrue(contains(string(tc.signalOf(st, "MUA").description), "MUA: none") ...
+                && contains(string(tc.signalOf(st, "LFP").description), "LFP: 3"), 'each signal says which channels were interpolated in it');
+            tc.verifyEqual(numel(out.notes), 2);
+            tc.verifyWarning(@() D.ds.exportNWB('Extract', files, args{:}), 'EphysDataset:exportNWB:MixedArtifacts');
+        end
+
+        function behaviorFileOfAnotherSession(tc)
+            D = tc.Data;
+            ds = D.ds;
+            S = D.S;
+            S.events.Held = [0.3 0.4];                      % a derived line an earlier behavior step put in the extract
+            S.info.derivedEvents = struct('name', "Held");
+            V = struct('behavior', D.B);
+            V.behavior.file = "D:\beh\S1_a.mat";
+            V.behavior.startTime = datetime(2026, 9, 8, 10, 0, 0);
+            V.behavior.derivedEvents = struct('name', "Go", 'intervals', [0.1 0.2], 'description', "made up");
+            mkdir(ds.outputFolder());
+            save(fullfile(ds.outputFolder(), ds.Name + "_behavior.mat"), '-struct', 'V');
+            args = {'Extract', S, 'Units', false, 'StageOnly', true, 'Metadata', D.meta};
+            % no manifest and no BehaviorFile: nothing says it is of another session
+            out = ds.exportNWB(args{:});
+            tc.verifyEqual([out.nTrials out.nEventLines], [3 3], 'the trials; din0, Held and Go');
+            % the same session file, in another folder
+            ds.BehaviorFile = "S:\copy\S1_a.mat";
+            out = ds.exportNWB(args{:});
+            tc.verifyEqual([out.nTrials out.nEventLines], [3 3]);
+            % another session associated since
+            ds.BehaviorFile = "D:\beh\S1_b.mat";
+            out = tc.verifyWarning(@() ds.exportNWB(args{:}), 'EphysDataset:exportNWB:OtherSession');
+            tc.verifyEqual([out.nTrials out.nEventLines], [0 1], 'no trials of the old session, nor its derived events: din0 alone');
+            tc.verifyEqual(out.pairingStatus, "");
+            tc.verifyTrue(any(contains(out.notes, "another session")), 'the result says so');
+            tc.verifyWarning(@() ds.readDerivedEvents(), 'EphysDataset:readDerivedEvents:OtherSession');
+            % the file named, as the Export step names it
+            f = fullfile(ds.outputFolder(), ds.Name + "_behavior.mat");
+            out = tc.verifyWarning(@() ds.exportNWB(args{:}, 'Behavior', f), 'EphysDataset:exportNWB:OtherSession');
+            tc.verifyEqual(out.nTrials, 0);
+            % a struct the caller gives is taken as it is
+            ws = warning('off', 'EphysDataset:readDerivedEvents:OtherSession');
+            restore = onCleanup(@() warning(ws));
+            out = ds.exportNWB(args{:}, 'Behavior', D.B);
+            tc.verifyEqual(out.nTrials, 3);
+            % the same file name, but a session that started at another time
+            T = struct();
+            T.Data = struct('TrialIndex', {1, 2});
+            T.Info = struct('Subject', 'S1', 'StartTime', datetime(2026, 9, 9, 10, 0, 0));
+            save(fullfile(tc.Root, "S1_a.mat"), '-struct', 'T');
+            ds.BehaviorFile = fullfile(tc.Root, "S1_a.mat");
+            out = tc.verifyWarning(@() ds.exportNWB(args{:}), 'EphysDataset:exportNWB:OtherSession');
+            tc.verifyEqual(out.nTrials, 0);
+            % the session cleared
+            ds.BehaviorFile = "";
+            ds.writeManifest();
+            out = tc.verifyWarning(@() ds.exportNWB(args{:}), 'EphysDataset:exportNWB:OtherSession');
+            tc.verifyEqual([out.nTrials out.nEventLines], [0 1]);
+            % and the old file deleted: the extract's derived line is still that session's
+            delete(f);
+            out = ds.exportNWB(args{:});
+            tc.verifyEqual([out.nTrials out.nEventLines], [0 1]);
+        end
+
+        function pairingStatusInTheResult(tc)
+            D = tc.Data;
+            args = {'Extract', D.S, 'Units', false, 'StageOnly', true, 'Metadata', D.meta};
+            out = D.ds.exportNWB(args{:}, 'Behavior', D.B);
+            tc.verifyEqual(out.pairingStatus, "approved");
+            tc.verifyFalse(out.countMismatch);
+            tc.verifyEqual(out.notes, "1 trial(s) without a paired interval left out");
+            B = D.B;
+            B.pairing.status = "unreviewed";
+            B.pairing.countMismatch = true;
+            out = tc.verifyWarning(@() D.ds.exportNWB(args{:}, 'Behavior', B), 'EphysDataset:exportNWB:PairingNotApproved');
+            tc.verifyEqual(out.pairingStatus, "unreviewed");
+            tc.verifyTrue(out.countMismatch);
+            tc.verifyEqual(numel(out.notes), 3);
+            tc.verifyTrue(any(contains(out.notes, "not approved")) && any(contains(out.notes, "intervals differ")));
+            % trials that were never paired
+            B = D.B;
+            B.trials = removevars(B.trials, {'TrialOnset', 'TrialOffset'});
+            out = D.ds.exportNWB(args{:}, 'Behavior', B);
+            tc.verifyEqual(out.nTrials, 0);
+            tc.verifyTrue(isscalar(out.notes) && contains(out.notes, "not paired"));
         end
 
         function writesTheCSDAndReadsItBack(tc)

@@ -21,7 +21,11 @@ function [E, msgs] = tdtEpocs(S, notes, keep)
 %   - a secondary epoc (its .Tbk HeadName holds '|') takes its primary's
 %     offsets (the last 4 characters of HeadName);
 %   - iCon epocs (values exactly 3 and 4): value-3 events are the onsets,
-%     value-4 events the offsets, values 1.
+%     value-4 events the offsets, values 1. Unlike TDTbin2mat, which pairs
+%     them by position whatever comes first, a first offset before the
+%     first onset adds an onset at 0 and a last onset after the last offset
+%     adds an Inf offset, as with a buddy: an input already high at the
+%     block start would otherwise pair every onset with the offset before it.
 %   MSGS also lists stores whose onset / offset counts still differ after
 %   these rules: the extra offsets are dropped, missing ones are NaN.
 %
@@ -85,7 +89,13 @@ for j = 1:numel(E)
         on = E(j).value == 3;
         off = E(j).onset(E(j).value == 4);
         E(j).onset = E(j).onset(on);
-        E(j).value = ones(nnz(on), 1);
+        if off(1) < E(j).onset(1)            % high at the block start, as with a buddy
+            E(j).onset = [0; E(j).onset];
+        end
+        if E(j).onset(end) > off(end)        % still high at the stop
+            off = [off; Inf]; %#ok<AGROW>
+        end
+        E(j).value = ones(numel(E(j).onset), 1);
         E(j).offset = off;
         E(j).icon = true;
     end

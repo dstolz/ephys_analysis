@@ -3,6 +3,9 @@ function issues = validate(obj, opts)
 %   ISSUES = cfg.validate() returns a table (Section, Field, Severity,
 %   Message); Severity "error" means the run cannot start, "warning" that
 %   part of it may not do what is meant. An empty table means clean.
+%   A problem of a figure that is off (enabled false) is a warning, its
+%   Message ending "(this figure is off: it is not drawn)": it does not
+%   stop the others. Two ids that name the same files stay an error.
 %
 %   Checked
 %     Source    Mode; Root exists (project) or every folder does (folders);
@@ -211,7 +214,9 @@ function issues = validate(obj, opts)
 %               folder and file-name patterns use known tokens; a warning
 %               when the files of two enabled figures, or of two datasets,
 %               would get the same names (no {Plot}: every figure's {Kind}
-%               is "figure"; no {Name} / {OutputFolder});
+%               is "figure"; no {Name} / {OutputFolder}), or those of two
+%               enabled session figures (no {Plot} in FilenamePattern, or,
+%               with Data.Enabled, in Data.FilenamePattern);
 %               SessionsFolder and Data.Folder (folder patterns; a warning
 %               for {OutputFolder}), Data.FilenamePattern (a file pattern)
 %               and Data.MatVersion (-v7.3 or -v7)
@@ -337,6 +342,7 @@ end
 for k = 1:numel(obj.Figures)
     fg = obj.Figures(k);
     f0 = fg.id;
+    nBefore = numel(Section);   % the issues before this figure's
     if ~isempty(regexp(fg.id, '[\\/:*?"<>|]', 'once')) || strtrim(fg.id) == ""
         add("Figures", f0 + ".id", "error", "A figure id names its files: no \ / : * ? "" < > |, and not empty.");
     end
@@ -879,6 +885,12 @@ for k = 1:numel(obj.Figures)
 
     % the style
     checkStyle(fg.style, "Figures", f0);
+
+    if ~fg.enabled   % a figure that is off is not drawn: its errors do not stop a run of the others
+        offRows = nBefore + find(Severity(nBefore+1:end) == "error");
+        Severity(offRows) = "warning";
+        Message(offRows) = Message(offRows) + " (this figure is off: it is not drawn)";
+    end
 end
 
 % --- Export -----------------------------------------------------------------------------
@@ -900,6 +912,10 @@ nFig = numel(obj.enabledFigures());   % every figure's {Kind} is "figure": only 
 if nFig > 1 && ~contains(X.FilenamePattern, "{Plot}")
     add("Export", "FilenamePattern", "warning", sprintf("The file-name pattern has no {Plot}, so pages of the %d enabled figures can get the same file name (where nothing else in it tells them apart: two figures of the dataset, say): a run writes the first such page and leaves the others unwritten (it never writes over a file it wrote); with Export.Overwrite off, a file there from an earlier run is kept for each.", nFig));
 end
+nSes = numel(obj.enabledSessionFigures());   % they go to a folder of their own, their {Name} "all" (or the subject) for each
+if nSes > 1 && ~contains(X.FilenamePattern, "{Plot}")
+    add("Export", "FilenamePattern", "warning", sprintf("The file-name pattern has no {Plot}, so pages of the %d enabled session figures can get the same file name: a run writes the first such page and leaves the others unwritten (it never writes over a file it wrote); with Export.Overwrite off, a file there from an earlier run is kept for each.", nSes));
+end
 if ~contains(X.Folder, ["{OutputFolder}" "{Name}"]) && ~contains(X.FilenamePattern, "{Name}") ...
         && ~(S.Mode == "folders" && numel(S.Folders) <= 1)
     add("Export", "Folder", "warning", "Neither the export folder nor the file-name pattern names the dataset ({OutputFolder} or {Name}), so the datasets' pages get the same file names: a run writes the first dataset's and leaves the others' unwritten (it never writes over a file it wrote); with Export.Overwrite off, a file there from an earlier run is kept for each.");
@@ -913,6 +929,9 @@ checkPattern(XD.Folder, "folder", "Export", "Data.Folder");
 checkPattern(XD.FilenamePattern, "file", "Export", "Data.FilenamePattern");
 if contains(XD.Folder, "{OutputFolder}")
     add("Export", "Data.Folder", "warning", "{OutputFolder} is one dataset's folder; the session figures' data files go to the first dataset's.");
+end
+if XD.Enabled && nSes > 1 && ~contains(XD.FilenamePattern, "{Plot}")
+    add("Export", "Data.FilenamePattern", "warning", sprintf("The data files' name pattern has no {Plot}, so the %d enabled session figures' data files get the same name: a run writes the first figure's and leaves the others' unwritten (it never writes over a file it wrote). Add {Plot}.", nSes));
 end
 if ~ismember(XD.MatVersion, ["-v7.3" "-v7"])
     add("Export", "Data.MatVersion", "error", "MatVersion is -v7.3 or -v7.");

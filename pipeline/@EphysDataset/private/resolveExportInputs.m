@@ -2,6 +2,13 @@ function in = resolveExportInputs(obj, opts, who)
 %resolveExportInputs  Input resolution for the export<Format> methods (exportNWB).
 %   Turns the exporter options into concrete data:
 %     in.S         toMat-shaped extract struct (Y, events, info)
+%     in.infoOf    the info each signal of in.signals was derived with, a
+%                  field per signal: its own file's. The channels, labels,
+%                  options and bad channels of a signal are read from it,
+%                  not from in.S.info (the first file's): the files may
+%                  come from runs with different options
+%     in.fileOf    the file each of them is in ("" for a struct)
+%     in.notes     what the user should know of the inputs (a row of texts)
 %     in.signals   signals to export (present in in.S.Y), among
 %                  DatasetOutputs.SignalTypes (LFP MUA SPIKE AUX CSD). An
 %                  extract without a Y field of a type (older files, a
@@ -19,7 +26,10 @@ function in = resolveExportInputs(obj, opts, who)
 %     in.artifacts the artifact periods erased before the signals were
 %                  derived: info.artifacts (intervals [k x 2] s on the
 %                  continuous clock, fill, nSamples), with no intervals for
-%                  an extract passed as a struct without them
+%                  an extract passed as a struct without them. When the
+%                  files of the signals (AUX, never erased, aside) differ in
+%                  them: the periods of all, merged, with the warning
+%                  EphysDataset:<who>:MixedArtifacts
 %     in.sources   provenance (extractFile, sortingDir)
 %
 %   opts fields: Extract, Signals, Units, Events, Groups, Sources, and
@@ -28,7 +38,7 @@ function in = resolveExportInputs(obj, opts, who)
 %
 %   Extract may be one file, several files (e.g. the per-signal-type files of
 %   toMat(SeparateFiles=true), merged here: Y / info signals from every file,
-%   everything else from the first) or a struct. The default "" is
+%   everything else from the first; in.infoOf keeps each file's) or a struct. The default "" is
 %   <outputFolder>/<Name>_extract.mat, or when that does not exist the
 %   <Name>_extract_<TYPE>.mat files that do. With Signals given, a per-type
 %   file (<...>_<TYPE>.mat) of another signal is not read.
@@ -37,7 +47,9 @@ function in = resolveExportInputs(obj, opts, who)
 %   as structs; what is read from files here replaces it.
 
 in = struct('S', [], 'signals', string.empty(1,0), 'units', [], ...
-    'events', struct(), 'eventFs', NaN, 'artifacts', [], 'sources', struct());
+    'events', struct(), 'eventFs', NaN, 'artifacts', [], 'sources', struct(), ...
+    'infoOf', struct(), 'fileOf', struct(), 'notes', strings(1, 0));
+firstFile = "";
 [~, in.derived] = deriveEvents(struct(), table(), []);
 src = struct('extractFile', "", 'sortingDir', "");
 if isfield(opts, 'Sources')
@@ -77,8 +89,14 @@ elseif isstring(ex) || ischar(ex) || iscellstr(ex)
     end
     S = load(f(1));
     for k = 2:numel(f)
-        S = mergeExtract(S, load(f(k)), f(k), who);
+        T = load(f(k));
+        [S, added] = mergeExtract(S, T, f(k), who);
+        for sig = added
+            in.infoOf.(sig) = T.info;
+            in.fileOf.(sig) = f(k);
+        end
     end
+    firstFile = f(1);
     src.extractFile = strjoin(f, "; ");
 else
     error(['EphysDataset:' who ':Extract'], 'Extract must be a file path or a toMat-shaped struct.');
@@ -92,6 +110,10 @@ present = string.empty(1, 0);
 for sig = DatasetOutputs.SignalTypes   % an extract of before a type existed has no Y field of it: none
     if isfield(S.Y, sig) && ~isempty(S.Y.(sig)) && isfield(S.info, sig)
         present(end+1) = sig; %#ok<AGROW>
+        if ~isfield(in.infoOf, sig)
+            in.infoOf.(sig) = S.info;
+            in.fileOf.(sig) = firstFile;
+        end
     end
 end
 want = opts.Signals;
@@ -119,7 +141,12 @@ if opts.Events && isfield(S, 'events') && isstruct(S.events)
     in.events = S.events;
 end
 if opts.Events
-    in.derived = obj.readDerivedEvents();
+    [in.derived, other] = obj.readDerivedEvents();
+    if other ~= "" && ~givenBehavior(obj, opts)
+        % the derived lines the extract holds are of that other session too
+        in.events = mergeDerivedEvents(in.events, S.info, in.derived);
+        in.S.events = in.events;
+    end
     for k = 1:numel(in.derived)
         in.events.(in.derived(k).name) = in.derived(k).intervals;
     end
@@ -128,10 +155,21 @@ end
 if isfield(S.info, 'origFs'); in.eventFs = double(S.info.origFs); end
 if ~isfinite(in.eventFs) && ~isnan(obj.Fs); in.eventFs = obj.Fs; end
 
-% --- artifact periods (the same in every file of one extract) ---------------------
-in.artifacts = struct('intervals', zeros(0, 2), 'fill', "none", 'nSamples', 0);
-if isfield(S.info, 'artifacts') && isstruct(S.info.artifacts)
-    in.artifacts = S.info.artifacts;
+% --- artifact periods (the same in every file of one run) ---------------------
+derived = in.signals(in.signals ~= "AUX");   % AUX is stored as recorded: nothing is erased in it
+if isempty(derived)
+    in.artifacts = artifactsOf(S.info);
+else
+    in.artifacts = artifactsOf(in.infoOf.(derived(1)));
+    per = arrayfun(@(sig) periodsOf(in.infoOf.(sig)), derived, 'UniformOutput', false);
+    if ~all(cellfun(@(p) isequal(p, per{1}), per))
+        in.artifacts.intervals = EphysDataset.mergeIntervals(vertcat(per{:}));
+        in.notes(end+1) = "the signals were derived with different artifact periods erased (" + ...
+            strjoin(derived + ": " + cellfun(@(p) size(p, 1), per), ", ") + "); invalid_times holds the periods of all of them";
+        warning(['EphysDataset:' who ':MixedArtifacts'], ...
+            '%s: %s. Run the Signals step again with Overwrite on for one consistent set. Files: %s.', ...
+            obj.Name, in.notes(end), strjoin(unique(cellfun(@(sig) char(in.fileOf.(sig)), cellstr(derived), 'UniformOutput', false), 'stable'), '; '));
+    end
 end
 
 % --- sorted units -----------------------------------------------------------
@@ -164,8 +202,34 @@ in.sources = src;
 end
 
 
-function S = mergeExtract(S, T, file, who)
-%mergeExtract  Add the signals of extract T (loaded from FILE) to extract S.
+function A = artifactsOf(info)
+%artifactsOf  An extract info's artifacts (no intervals when it has none).
+A = struct('intervals', zeros(0, 2), 'fill', "none", 'nSamples', 0);
+if isfield(info, 'artifacts') && isstruct(info.artifacts); A = info.artifacts; end
+end
+
+
+function iv = periodsOf(info)
+%periodsOf  The [k x 2] periods erased in an extract with this INFO.
+iv = double(artifactsOf(info).intervals);
+if isempty(iv); iv = zeros(0, 2); end
+end
+
+
+function tf = givenBehavior(obj, opts)
+%givenBehavior  True when the caller names its own behavior: a struct, or a file that is not the dataset's.
+tf = false;
+if ~isfield(opts, 'Behavior'); return; end
+b = opts.Behavior;
+if isstruct(b); tf = true; return; end
+if ~(isstring(b) || ischar(b)) || all(string(b) == ""); return; end
+tf = EphysDataset.pathKey(string(b)) ~= EphysDataset.pathKey(fullfile(obj.outputFolder(), obj.Name + "_behavior.mat"));
+end
+
+
+function [S, added] = mergeExtract(S, T, file, who)
+%mergeExtract  Add the signals of extract T (loaded from FILE) to extract S; ADDED names them.
+added = strings(1, 0);
 if ~all(isfield(T, {'Y', 'info'}))
     error(['EphysDataset:' who ':Extract'], '%s has no Y / info variables.', file);
 end
@@ -177,6 +241,7 @@ for sig = DatasetOutputs.SignalTypes
         end
         S.Y.(sig) = T.Y.(sig);
         S.info.(sig) = T.info.(sig);
+        added(end+1) = sig; %#ok<AGROW>
     end
 end
 end

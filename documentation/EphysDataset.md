@@ -243,7 +243,7 @@ is stopped and restarted, and a new *experiment* each time acquisition is.
 | Mode | A session with several recordings is |
 | --- | --- |
 | `"concatenate"` (default) | one dataset: its recordings in (experiment, recording) order, joined end to end. `OpenEphysReader:Concatenated` warns at each boundary with the wall-clock time that is not in the data |
-| `"separate"` | one dataset per recording, each in a **part folder** inside the session folder (`openephys-part.json`, created by the scan; see [file-formats](file-formats.md#open-ephys-part-folders)), named from the session folder with its GUI timestamp replaced by the recording's own start (`SUBJ01_2026-09-17_10-47-12`); without a timestamp, or for two recordings starting in the same second, `<name>_exp<E>_rec<R>`. A session with one recording stays one dataset |
+| `"separate"` | one dataset per recording, each in a **part folder** inside the session folder (`openephys-part.json`, created by the scan; see [file-formats](file-formats.md#open-ephys-part-folders)), named from the session folder with its GUI timestamp replaced by the recording's own start (`SUBJ01_2026-09-17_10-47-12`); without a timestamp, or for two recordings starting in the same second, `<name>_exp<E>_rec<R>`. A part folder keeps the Record Node it was made for: when `RecordNode` later chooses another, its recordings get part folders of their own, ending in `_node<id>` (warning `OpenEphysReader:PartOfOtherNode`). A session with one recording stays one dataset |
 | `"single"` | refused: `refreshMetadata` throws `OpenEphysReader:MultipleRecordings` naming the recordings (a scan reports it per dataset) |
 
 A part folder's `Files` start with `..` (the session's files). Two parts
@@ -270,11 +270,16 @@ another source processor are listed in the warning
 `OpenEphysReader:TTLOtherStream` (so zero lines is no longer silent). With
 `EventStream` the events' sample numbers, which count that stream's own
 clock, are replaced by the continuous stream's sample numbers at the events'
-`timestamps.npy` times (seconds, through the continuous stream's own
-`timestamps.npy`, so dropped samples are followed); both streams must be
-synchronized in the GUI so that the timestamps share a zero. An unknown name
-throws `OpenEphysReader:NoEventStream`, a missing `timestamps.npy`
-`OpenEphysReader:EventTimestamps`.
+`timestamps.npy` times: each event goes to the stored sample whose own time in
+the continuous stream's `timestamps.npy` is nearest. The stream's measured
+rate, which differs a little from the nominal one, and dropped samples are so
+followed through the whole recording. Both streams must be synchronized in the
+GUI so that the timestamps share a zero. An unknown name throws
+`OpenEphysReader:NoEventStream`; a missing `timestamps.npy`, or a continuous
+stream that was never synchronized (its timestamps do not advance), throws
+`OpenEphysReader:EventTimestamps`. A TTL folder without `states.npy` or
+`sample_numbers.npy` (an incomplete copy, or a session of a GUI before 0.6)
+gives no lines and warns `OpenEphysReader:MissingTTL`.
 
 **Recordings of one dataset.** Each recording's own `structure.oebin` is
 parsed. Recordings joined into one dataset must have the selected stream with
@@ -363,8 +368,9 @@ stream file by file, hours in order.
 `ds.Reader.StreamStart` seconds from the block start: the first chunk's time
 (TEV), or the RS4 log's start sample (SEV; 0 otherwise). When the chunk times
 of a TEV stream jump (samples the device did not store),
-`TDTReader:Gaps` warns and the samples are not zero-filled; epocs are placed
-by the time of the chunk they fall in. A SEV stream whose RS4 log reports gaps
+`TDTReader:Gaps` warns, `Gaps` lists each jump with the samples missing, and
+the samples are not zero-filled; epocs are placed by the time of the chunk
+they fall in. A SEV stream whose RS4 log reports gaps
 is refused (`TDTReader:SevGaps`).
 
 **Epocs.** Every epoc store is one line of `events`, named by the store
@@ -376,7 +382,10 @@ first onset adds an onset at 0; a last onset without an offset gets `Inf`); an
 onset-only store runs to the next onset (`Inf` for the last); a secondary
 epoc (`HeadName` `Levl|Freq` in the `.Tbk`) takes its primary's offsets; a
 store whose values are exactly 3 and 4 (iCon) has its value-3 events as
-onsets and its value-4 events as offsets. Each epoc then covers the stream
+onsets and its value-4 events as offsets (an input already high at the block
+start gets an onset at 0, and one still high at the stop an `Inf` offset;
+TDT's own readers instead pair each onset with the offset before it when the
+input starts high). Each epoc then covers the stream
 rows from the first row at or after its onset to the last row before its
 offset (`t = row/Fs`, as every reader's events); an `Inf` offset runs to the
 last row; an epoc shorter than one sample keeps one row; an epoc that starts
@@ -431,7 +440,7 @@ ds = EphysDataset()                              % empty object (arrays/prealloc
 | `Name` | folder leaf name | dataset name; used for output file names |
 | `ProbeFile` | `""` | Kilosort4 probe `.json` |
 | `PythonExe` | `""` | Python executable used to launch Kilosort4 |
-| `CondaEnv` | `""` | when set, commands are run via `conda run -n <env>` |
+| `CondaEnv` | `""` | when set, commands are run via `conda run -n <env>` (sorting with `--no-capture-output`, conda 4.9 or later, so the log fills while it runs) |
 | `Scale` | `NaN` | `.bin` units per µV; `NaN` = from the recording (`binScale`: its own resolution when that is lossless, else `1/0.195`) |
 | `Dtype` | `"int16"` | `.bin` sample class |
 | `OutputDir` | `""` | output folder; `""` means the recording folder |
@@ -466,7 +475,7 @@ The constructor errors (`EphysDataset:NoFolder`) if the folder does not exist.
 | `Duration` | total duration (s) = sum of per-file `recordTime` |
 | `AcqDate` | recording start: the time in the RHX name `<prefix>_yyMMdd_HHmmss` (of the first `*.rhd` file, traditional; of the folder, split), else worked back from a modification time, which RHX sets when it closes a file: the first file's less that file's duration (traditional), `amplifier.dat`'s (the first `amp-*.dat`'s) less the recording's duration (split), to the second; the descriptor's `acq_date` (binary); the Software Time message (Open Ephys) |
 | `NumFiles` | number of `*.rhd` files (1 for split layouts; Open Ephys: recordings) |
-| `PerFile` | struct array, one element per file: `name`, `bytesPerBlock`, `numDataBlocks`, `numAmplifierSamples`, `recordTime`, `numAmplifierChannels`, `numBoardDigIn`, `headerBytes`, `datenum`, `partialBlock`, `dataPresent` (Open Ephys: one per recording, plus `experiment`, `recording`, `numGaps`) |
+| `PerFile` | struct array, one element per file: `name`, `bytesPerBlock`, `numDataBlocks`, `numAmplifierSamples`, `recordTime`, `numAmplifierChannels`, `numBoardDigIn`, `headerBytes`, `datenum`, `partialBlock`, `dataPresent` (Open Ephys: one per recording, plus `experiment`, `recording`, `numGaps`; TDT: plus `store`, `storage`, `numGaps`) |
 | `Gaps` | struct array, one element per jump of the acquisition clock the rows hide (`EphysReader.Gaps`): `file`, `row` (the first row after the jump) and `samples` (positive when samples are missing, negative when the clock went back); empty when there is none. Written to the manifest's `metadata.gaps` |
 | `DroppedChannels` | struct array, one element per amplifier channel the recording's files do not all hold and so left out of every read (`EphysReader.DroppedChannels`; Intan traditional files, a channel switched off or on in RHX during the recording): `native`, `name`, `file` (the first file that differs on it) and `row` (that file's first recording row); empty when the files agree. Written to the manifest's `metadata.dropped_channels` |
 
@@ -570,6 +579,10 @@ constructor calls it, and so does `refreshMetadata`.
     start; to keep the rows it recorded before, split the recording at that
     file. A file whose sample rate differs is refused
     (`IntanReader:refreshMetadata:RateMismatch`).
+  - The digital lines of later files are matched to the first file's by
+    native name: a line a file lacks is low there, and a line the first file
+    lacks is left out. Files whose lines differ warn once
+    (`IntanReader:refreshMetadata:DigitalLinesChange`, naming the lines).
   - A truncated trailing data block warns
     (`IntanReader:refreshMetadata:PartialBlock`), and only whole blocks are
     counted; every read (`readData`, `readChunkUV`, `readWindowUV`,
@@ -603,7 +616,9 @@ that variable is loaded). Without such a file they stay `NaN`, and nothing
 warns.
 
 For `BinaryReader`, everything comes from `recording.json` and the data file
-size.
+size. A data file with fewer samples than `n_samples` says warns
+(`BinaryReader:ShortDataFile`), and `Duration` and every read cover the
+samples in the file.
 
 **`tf = hasRecording()`** is true when a registered reader claims `Folder`.
 It is false for a folder that holds only the dataset's pipeline outputs: a
@@ -710,9 +725,12 @@ Behavior worth knowing:
   preallocated matrix; traditional files and Open Ephys recordings are read
   one at a time, their kept channels cast as read.
 - A traditional file with no amplifier data is skipped with a warning
-  (`IntanReader:readData:NoData`).
-- The digital-input line count is fixed by the **first** file. Extra lines in
-  later files are ignored (the same policy as the original `intan2matlab`).
+  (`IntanReader:readData:NoData`). When it is the first file, the sample rate
+  and the digital lines still come from its header.
+- The digital-input lines are those of the **first** file (the same policy as
+  the original `intan2matlab`), found in each later file by native name.
+  Extra lines in later files are ignored; a line a later file lacks is low
+  there.
 - Events are the contiguous high runs of each line, found block by block
   (file by file, window by window) and joined across the boundaries, so a line
   high across a file boundary is one event. Onset and offset times are reported
@@ -1712,6 +1730,20 @@ the config's `validate` does, and `prepareICA` refuses it. It is empty while ICA
 is off. The pipeline's plan and run
 check stop on the same problems (row `error: ICA`).
 
+**`[p, notes] = icaProblems()`** also returns what stops nothing but you should
+know, as sentences (the pipeline's plan adds them to the row's Note). With one
+output it is a warning instead
+(`EphysDataset:icaProblems:LocalReferenceNotCleaned`, once per MATLAB session
+for a dataset as it stands). It says so when ICA comes before the reference in the
+denoise order and a [local reference](#local-reference-a-channel-per-shank-or-probe) channel is not in the
+model. A reference channel in its own group is left out of the fit, so ICA does
+not clean it: what ICA removes from the group's other channels is still in the
+reference channel, and comes back, inverted, when that channel is subtracted
+from them. To avoid it, put `"Reference"` before `"ICA"` in
+`ArtifactConfig.DenoiseOrder` (the app's **Denoise order**), then fit the model
+again (**Fit again**, `prepareICA(Refresh=true)`) and choose its components
+again: components chosen by hand otherwise keep the old model.
+
 **`h = icaHash()`** is `""` while ICA is off or `ICARemove` is empty, else a hash of
 `ICAModelKey` and `ICARemove`. It is a pure query of the properties: it fits and
 settles nothing, so call `prepareICA` first where that matters. **`tf = icaOn()`** is `ArtifactConfig.ICA.Enabled`.
@@ -2002,7 +2034,8 @@ serially or on a pool (`artifactRun`, which `artifactIntervals` shares).
 - **Stitching and padding** (`MergeGapMs`, `PadMs`) are applied once, to the
   whole list of runs, after the chunks' runs are joined at their offsets, so a
   run cut by a chunk boundary is one run and padding is clipped only at the
-  recording's ends.
+  recording's ends (with `Files`, at the ends of each stretch that was read;
+  runs on either side of a file left out are never stitched).
 - **A reference some signal does not take.** `deriveSignals` leaves the LFP
   unreferenced by default, and a broad artifact that the common reference
   cancels (the same on every channel) never shows in the referenced signal the
@@ -2027,7 +2060,10 @@ detection or (`ArtifactMode="reject"`) rejects the events inside them:
   automatic detection alone, as found and as the pipeline caches it), plus
 - automatic intervals from the same chunked detector, when
   `ArtifactConfig.Enabled` is true (or `IncludeAuto=true`). Each chunk's intervals
-  are shifted by the running sample offset and the list is stitched and padded
+  are shifted by the chunk's place in the recording (also with `Files`: the
+  times count from the recording's first sample, as `toBin` and `deriveSignals`
+  take them; `detectSpikes(Files=)` counts from the first sample it reads) and
+  the list is stitched and padded
   once ([above](#artifact-detection-over-the-recording)); it has the options
   `CommonModeUnreferenced` and `CommonModeThreshold` too. `ExcludeChannels`
   take no part in the detection. The bounds moved by hand in `ArtifactAdjustments` are applied
@@ -2304,7 +2340,7 @@ spike twice, is measured against synthetic ground truth by
 | `MaxWorkers` | `NaN` (automatic) | cap on chunks in flight at once; always limited by free memory (the chunk plus a few channel-group copies of it per worker: about 2 to 2.6 chunks for 64 channels, 1.9 GB for a 60 s chunk), so memory rarely holds back a 12-worker pool |
 | `EdgePadMs` | `10` | context carried across chunk boundaries; always at least the waveform window, the alignment window, the minimum detection period and, when filtering, 4 periods of `Band(1)`, over which the band-pass settles (40 ms at 100 Hz) |
 | `ProgressFcn` | none | `ProgressFcn(i, nChunks, chunkName)`: before each chunk (serial), or on the client as each chunk finishes (parallel; `i` = chunks done). Throwing from it aborts the run and cancels the outstanding chunks |
-| `ArtifactIntervals` | none | `[k x 2]` artifact periods, `[tStart tEnd)` seconds on the timestamps' clock (the recording's, `TimeOffset` aside), erased before detection: the samples they cover (`artifactSamples`) are set to `NaN` in every chunk and the context carried into it, so they stay out of the thresholds, never cross one, and the band-pass runs a line across them (see below). `info.artifacts` reports `intervals` (merged) and `nSamples` (erased). `spikesToMat(ArtifactMode="erase")` passes them |
+| `ArtifactIntervals` | none | `[k x 2]` artifact periods, `[tStart tEnd)` seconds on the timestamps' clock (the recording's, `TimeOffset` aside; with `Files` that do not start at the recording's first file, subtract the start of the first file read from the periods `artifactIntervals` gives), erased before detection: the samples they cover (`artifactSamples`) are set to `NaN` in every chunk and the context carried into it, so they stay out of the thresholds, never cross one, and the band-pass runs a line across them (see below). `info.artifacts` reports `intervals` (merged) and `nSamples` (erased). `spikesToMat(ArtifactMode="erase")` passes them |
 
 Passing any of these with a data block raises
 `EphysDataset:detectSpikes:BlockOption`.
@@ -2505,7 +2541,10 @@ output folder. A bare `BinFile` name goes in `binFolder()`.
 for the same data and options, it produces a file byte-identical to `toBin`;
 `test_EphysDataset` section 4 checks this. Like `toBin`, it refuses a
 `BinFile` or sidecar that is one of the recording's own files
-(`EphysDataset:matrixToBin:WouldOverwriteRecording`).
+(`EphysDataset:matrixToBin:WouldOverwriteRecording`). A write that comes up
+short, as on a full disk, is an error (`MATRIX2KILOSORT:ShortWrite`): the
+incomplete `.bin` is deleted, no sidecar is left and nothing is recorded in the
+manifest.
 
 ### Running Kilosort4
 
@@ -2517,7 +2556,7 @@ MATLAB before the `.bin` is written.
 
 It launches Python through `system()` (not MATLAB's `pyenv`) as either
 `"<PythonExe>" "<script>" "<config>"` or
-`conda run -n <CondaEnv> "<PythonExe>" "<script>" "<config>"`, with
+`conda run --no-capture-output -n <CondaEnv> "<PythonExe>" "<script>" "<config>"`, with
 `--device <torch device>` appended when a device is given. It:
 
 - copies the checked-in driver script into the run folder;
@@ -2559,10 +2598,19 @@ into `<resultsDir>\previous_<yyyyMMdd_HHmmss>` (never deleted;
 / `ContamPct` / `Amplitude`, and phy's `.phy` cache. When a file cannot be moved
 (phy has the folder open), those already moved go back and
 `EphysDataset:launchSorting:SetAsideFailed` is thrown before anything starts;
-a launch that does not start puts them back too. They move at launch, not
-when the run ends, because `run_ks4.py` removes the old sort's files at its
-start and Kilosort4 rewrites `cluster_group.tsv`: from then on the old labels
-belong to nothing.
+a launch that does not start puts them back too. So does a blocking run that
+fails before it touched the earlier sort (a missing Python, conda env or
+package); `result.previousDir` is then `""`. After any other failure of a
+blocking run they stay in `previous_*`, which the warning names. They move at
+launch, not when the run ends, because `run_ks4.py` removes the old sort's
+files at its start and Kilosort4 rewrites `cluster_group.tsv`: from then on the
+old labels belong to nothing.
+
+A **background** run that fails does not put them back. If it failed at
+startup, the results folder still holds the earlier sort (its
+`spike_clusters.npy` is older than the run), now read without its phy labels:
+move the files of that run's `previous_*` folder back into the results folder
+yourself. If `spike_clusters.npy` is gone or newer, leave them where they are.
 
 How the run was set up (`result.processing`, made by `runKilosort`) goes into
 `Processing.sorting` only once the run is `"done"`: `launchSorting` leaves it
@@ -2600,7 +2648,10 @@ processes here. The app checks this before it follows the runs it kept at
 Close again, and `sortRunLive(statusFiles)` does it for the slots: about every
 30 seconds, for a run still `"running"` 30 seconds after it was first seen, one
 search counts the processes of all of them, and a run with none left gets its
-exit marker written and reads `"error"`. `sortingSlot` (so
+exit marker written and reads `"error"`. A run launched on another computer
+(the `host` in its `sorting_record.json`, on a shared drive) stays `"running"`
+until its own files say that it ended: its processes cannot be counted from
+here. `sortingSlot` (so
 `waitForSortingSlot`, the app's monitor), `EphysPipeline.activeRun` and the
 output transfer's wait for a sort ask `sortRunLive`, so a run whose launcher was
 killed frees its slot instead of holding it for ever.
@@ -2831,7 +2882,8 @@ draws them (see [Review](EphysPipelineApp.md#review)).
   with each window's channel means removed. The median across the sorted
   channels is subtracted when Kilosort4 did (`do_CAR` in `settings.json`, on
   by default; `runKilosort` turns it off when the `.bin` carries the common
-  reference). Kilosort4's zero-phase high-pass (a 3rd-order Butterworth at
+  reference). It is never subtracted for a SpikeInterface sort, whose
+  templates are taken from the `.bin` without a further reference. Kilosort4's zero-phase high-pass (a 3rd-order Butterworth at
   `highpass_cutoff`, 300 Hz by default) runs over each window plus 10 ms on
   either side.
 - `W` is `[nt × nChannels × nSpikes]` in `info.units`: `"uV"` when
@@ -3283,13 +3335,13 @@ The file holds:
 
 | Where | What |
 | --- | --- |
-| `electrodes` | one row per amplifier channel the signals or units use, in recording order: the electrode group of its shank (`shank<k>`; `unmapped` off the probe; `electrodes` without a probe), `rel_x` / `rel_y` (µm on the probe, with a probe), `channel_name`, `recording_channel` (1-based), `interpolated` (a bad channel the Signals step replaced); `location` from `Metadata.Location`, else `"unknown"` |
+| `electrodes` | one row per amplifier channel the signals or units use, in recording order: the electrode group of its shank (`shank<k>`; `unmapped` off the probe; `electrodes` without a probe), `rel_x` / `rel_y` (µm on the probe, with a probe), `channel_name`, `recording_channel` (1-based), `interpolated` (a bad channel the Signals step replaced in a signal exported); `location` from `Metadata.Location`, else `"unknown"` |
 | `processing/ecephys` | `LFP` (an `LFP` container), `MUA` and `SPIKE` (each a `FilteredEphys`): `ElectricalSeries` of the extract's float32 µV as they are, `conversion` 1e-6 (volts), the signal's `rate`, `starting_time` 0; `filtering` lists the `importOptions` that made it, exactly |
 | `acquisition/AUX` | the accelerometer inputs, volts |
 | `processing/ecephys/CSD` | the current source density, when the extract holds one (`Y.CSD`; an older extract without it exports as before). It is no voltage at an electrode, so no `ElectricalSeries` and no 1e-6: a `TimeSeries` of the extract's float32 samples as they are, one column per point, in µA/mm³ (positive = source), with `unit` `A/m^3` and `conversion` 1e3 (1 µA/mm³ = 1e3 A/m³), the CSD's `rate` and `starting_time` 0. Its `description` says how it was made (the method, layout and grid, with the step each column used, the potentials' rate, filter and reference, and which points were estimated without a bad channel's potentials: model estimates, not measurements) and its `comments` hold the same as JSON, with the CSD options, the columns (each with its `bad` channels) and kCSD's R and lambda |
 | `processing/ecephys/CSD_points` | the CSD's points, a table with a row per column of `CSD`: `label`, `column` (1-based index of the CSD column), `shank`, `x_um`, `y_um` (the electrodes' `rel_x` / `rel_y` frame), `depth_mm` (below the top site of the point's column) and `electrode` (the 0-based row of the electrodes table at the point; -1 between electrodes, as for every point of the step grid). On the sites grid the channels under the points are in `electrodes` too |
 | `units` | spike times (s), `id` = the cluster id, `electrodes` = the peak channel, `class`, `sort_label` (the phy / Kilosort label), `label`, `channel_name`, `peak_channel`, `shank`, `x_um` / `y_um`, `amplitude`, `contam_pct` and, with `UnitQuality`, the quality metrics under SpikeInterface's names (`firing_rate`, `isi_violations_ratio`, ...); `resolution` 1/Fs |
-| `trials` | the paired Epsych2 trials of the behavior file: `start_time` / `stop_time` from `TrialOnset` / `TrialOffset`, plus every column with one number, logical or text per trial; trials without a paired interval are left out (`out.nTrialsLeftOut`), columns of other shapes are listed in `out.trialColumnsLeftOut` |
+| `trials` | the paired Epsych2 trials of the behavior file: `start_time` / `stop_time` from `TrialOnset` / `TrialOffset`, plus every column with one number, logical or text per trial; trials without a paired interval are left out (`out.nTrialsLeftOut`), columns of other shapes are listed in `out.trialColumnsLeftOut`. `out.pairingStatus` and `out.countMismatch` say whether the pairing was approved and its counts agree |
 | `intervals/<line>` | each digital line's pulses (`TimeIntervals`) |
 | `invalid_times` | the artifact periods the Signals step erased |
 | `general` | `session_description`, `session_start_time` (the recording's start in `Metadata.TimeZone`), `session_id` = `Name`, the subject, experimenter, lab and institution from `Metadata`, `notes` = the provenance as JSON, `source_script` = the code version |
@@ -3306,14 +3358,14 @@ violation, so give them in `Metadata`.
 | Option | Default | |
 | --- | --- | --- |
 | `File` | `<outputFolder>/<Name>.nwb` | |
-| `Extract` | `""` | `<outputFolder>/<Name>_extract.mat`, else the `<Name>_extract_<TYPE>.mat` files present; other extract file(s) (several are merged; with `Signals`, the per-type files of other signals are not read), or a `toMat`-shaped struct (`Y`, `events`, `info`) |
+| `Extract` | `""` | `<outputFolder>/<Name>_extract.mat`, else the `<Name>_extract_<TYPE>.mat` files present; other extract file(s) (several are merged; with `Signals`, the per-type files of other signals are not read), or a `toMat`-shaped struct (`Y`, `events`, `info`). See [Extract files of different runs](#extract-files-of-different-runs) |
 | `Signals` | all present | subset of `["LFP" "MUA" "SPIKE" "AUX" "CSD"]`. `"CSD"` named with other signals, for an extract that holds none, is left out with the warning `EphysDataset:exportNWB:NoCSD`; named alone, it is an error |
 | `Units` | the associated sorted units | a units struct, or `false` |
 | `Groups` | `["good" "mua"]` | phy labels kept when reading units |
 | `UnitQuality` | `true` | the units carry their [quality metrics](#unit-quality-metrics); a failure warns (`EphysDataset:exportNWB:NoUnitQuality`) and the units are written without them |
 | `Sources` | `struct()` | provenance to record for inputs passed as structs (`extractFile`, `sortingDir`); what is read from files replaces it |
 | `Events` | `true` | include the digital lines, with the behavior file's derived events |
-| `Trials`, `Behavior` | `true`, `""` | the paired trials of `<outputFolder>/<Name>_behavior.mat` when it exists, of another behavior file, or of a `behaviorStruct` |
+| `Trials`, `Behavior` | `true`, `""` | the paired trials of `<outputFolder>/<Name>_behavior.mat` when it exists, of another behavior file, or of a `behaviorStruct`. The dataset's own file counts only while it was made from the session the dataset names now: after you clear or replace `BehaviorFile`, its trials and derived events are left out with the warning `EphysDataset:exportNWB:OtherSession`, until the behavior step (`behaviorToMat`) writes the file again. The same file name in another folder is taken as the same session, unless the start times differ |
 | `ProbeFile` | `""` = the dataset's | the probe that places the electrodes (the pipeline passes `probeFor(d)`) |
 | `Metadata` | `struct()` | the pipeline config's `Export.NWB` fields: `SessionDescription`, `ExperimentDescription`, `Experimenter`, `Lab`, `Institution`, `Keywords`, `Location`, `SubjectId` (`""` = the name pattern's SubjectID, else the behavior's), `Species`, `Sex`, `Age` (ISO 8601, `P90D`), `SubjectDescription`, `Strain`, `Genotype`, `TimeZone` (IANA; `""` = this computer's), `SessionStartTime` (`"yyyy-MM-dd HH:mm:ss"`; `""` = `AcqDate`, else the name pattern's) |
 | `PythonExe`, `CondaEnv` | `""` = the dataset's | a Python with pynwb and nwbinspector |
@@ -3323,7 +3375,10 @@ violation, so give them in `Metadata`.
 | `Provenance` | made here | `ephysProvenance()` of the run writing it |
 
 `out` has `file`, `bytes`, `seconds`, `signals`, `nElectrodes`, `nUnits`,
-`nTrials`, `nTrialsLeftOut`, `trialColumnsLeftOut`, `nEventLines`,
+`nTrials`, `nTrialsLeftOut`, `trialColumnsLeftOut`, `pairingStatus`,
+`countMismatch`, `notes` (what to check before you use the file, a row of
+texts: a pairing not approved, trials left out, a behavior file of another
+session, extract files of different runs), `nEventLines`,
 `sessionStartTime`, `inspector` (a table of nwbinspector's findings:
 `importance`, `check`, `message`, `objectType`, `objectName`, `location`),
 `inspectorFile` (`<name>_nwbinspector.json`, every finding), `versions`
@@ -3338,6 +3393,23 @@ out = ds.exportNWB(PythonExe="C:\miniconda3\envs\nwb\python.exe", Metadata=struc
     'Species', "Mus musculus", 'Sex', "F", 'Age', "P90D", 'Location', "AC", 'TimeZone', "America/New_York"));
 lfp = h5read(out.file, '/processing/ecephys/LFP/LFP/data').';   % [samples x channels], uV x 1e-6 = V
 ```
+
+##### Extract files of different runs
+
+With one file per signal type, a run can write some files and keep others that
+an earlier run made with other settings. Each signal's channels, labels and
+filtering come from its own file, so its columns are linked to the right
+electrodes whichever channels each run kept. Two tables hold one value for all
+the signals. When the files disagree, they hold all of it, and `exportNWB`
+warns:
+
+- `interpolated` marks a channel that was replaced in any of the signals, and
+  each signal's `description` lists its own
+  (`EphysDataset:exportNWB:MixedBadChannels`);
+- `invalid_times` holds the artifact periods of all the files, merged
+  (`EphysDataset:exportNWB:MixedArtifacts`).
+
+Run the Signals step again with Overwrite on to get one consistent set.
 
 Why pynwb and not MatNWB: pynwb is NWB's reference implementation, and
 nwbinspector, the format's validator, runs only in Python. The repository
@@ -3402,10 +3474,14 @@ validation to Python.
 - `D = readDerivedEvents(File=)` returns `behavior.derivedEvents` of the
   behavior file (empty without one). The extract (`toMat`), every export
   (their events) and the analysis (`loadAnalysisSource`) take the derived
-  events from there.
+  events from there. The dataset's own file counts only while it is of the
+  session the dataset names now (`BehaviorFile`); otherwise its derived events
+  are left out with the warning
+  `EphysDataset:readDerivedEvents:OtherSession`.
 - `files = writeExtractEvents(D)` puts the derived events marked `InDataset`
-  into the existing extract's `events` (one file or the per-signal-type
-  files), takes out those it held before that are no longer marked, lists
+  into the `events` of the dataset's existing extract files (the default
+  combined and per-signal-type files, and those the Signals step last wrote
+  with another suffix or folder, `Processing.signals.files`), takes out those it held before that are no longer marked, lists
   them in `info.derivedEvents`, and rewrites only `events` and `info`
   (`save -append`) of a file that changes, so the signals are not derived
   again. Without `D`, the behavior file's.
@@ -3618,7 +3694,9 @@ is in [file-formats.md](file-formats.md#dataset-manifest).
   file's stamp is another, the file is read back first and every editable
   property this object did not change since - tags, manual periods, probe,
   exclusions, pairing, sorting folder, `Custom`, each record of `Processing` -
-  takes the file's value; what it did change stays and is written. A dataset
+  takes the file's value; what it did change stays and is written. A probe,
+  sorting folder or behavior file the other session cleared is cleared here
+  too. A dataset
   that has never read or written the file overwrites it, but for the `custom`
   block. It also takes the record of a finished sort into `Processing.sorting`
   (see `launchSorting`).
@@ -3822,6 +3900,8 @@ changed. The analysis app does the same from the manifest's
 | `EphysDataset:blankArtifacts:BadNoiseLevels`, `EphysDataset:toBin:BadNoiseLevels` | a noise level per channel that does not cover every channel, or `NoiseLevels` without `sigma`/`center` |
 | `EphysDataset:blankArtifacts:NoFs` / `BadContext` | a noise fill without a sample rate, or a `Context` whose columns are not the channels |
 | `EphysDataset:toBin:WouldOverwriteRecording`, `EphysDataset:matrixToBin:WouldOverwriteRecording` | the `.bin` or its sidecar is one of the recording's own files |
+| `EphysDataset:toBin:ShortWrite`, `MATRIX2KILOSORT:ShortWrite` | the `.bin` could not be written whole (a full disk); no incomplete file is left |
+| `EphysDataset:deriveSignals:ChannelRemap` | `channelRemap` lists a column past the kept channels (checked before the read) |
 | `EphysDataset:toBin:BadNoiseBand` | `NoiseBandHz` is negative or not finite |
 | `EphysDataset:noiseLevels:NoFiles` / `NoData` | nothing to measure the noise level on |
 | `EphysDataset:filterContinuous:CutoffAboveNyquist` | cutoff ≥ Fs/2 |
@@ -3912,7 +3992,8 @@ recordings in every data-block layout (60 / 128 samples per block, aux,
 supply, temperature, ADC, digital inputs and outputs, disabled channels, the
 software notch) and every layout on disk, and covers whole-file reads, a
 truncated last block (no file left open), window reads across files,
-`readDigitalEvents` against `readData`'s events without the amplifier data,
+`readDigitalEvents` against `readData`'s events without the amplifier data
+(digital lines that differ between files and a first file without data too),
 the run helpers (`highRuns` / `joinRuns` / `planWindows`), the
 one-file-per-channel digital file names and the warning for a missing one,
 `AcqDate` from RHX names and from modification times (and the Epsych2 session
@@ -3933,7 +4014,7 @@ reads the index from its file.
 `readDigitalEvents` from `dig_in_file` alone (named and unnamed lines, a line
 high across a read window, the descriptor's `events` map, a missing
 `dig_in_file`), `readData` (samples, `KeepChannels` / `Precision`, a data file
-shorter than `n_samples`), `Files` listing `dig_in_file` (so the clean-up
+shorter than `n_samples`, with its warning and counts), `byte_order`, `Files` listing `dig_in_file` (so the clean-up
 counts it as the recording's own), and `streamPlan`.
 
 [`test_SortedUnits.m`](../pipeline/test_SortedUnits.m) covers `readPhyUnits`'

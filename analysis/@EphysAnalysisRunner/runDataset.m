@@ -71,6 +71,11 @@ function rows = runDataset(obj, k, opts)
 %   reporting the first half of the figure's progress and the drawing the
 %   second. A failure or cancel() cancels the pages still on the workers.
 %
+%   A dataset whose source cannot be read (a damaged extract or behavior
+%   file) gives each figure an "error" row, "cannot read the dataset: ..."
+%   (in the report, under a section of the dataset's name), and returns, so
+%   a run goes on with the next dataset.
+%
 %   Afterwards the dataset's cached data is cleared. The report (Report)
 %   is r.Report, started by run(). Span=[a b] is the share of a longer run
 %   this dataset covers (run passes it): its m figures share it evenly,
@@ -140,7 +145,14 @@ fids = EphysAnalysisRunner.idList(opts.Figures, @() cfg.enabledFigures());
 nAll = max(1, numel(fids));   % the figures share the dataset's span
 first = height(obj.Results) + 1;
 name = obj.Names(k);
-src = obj.source(k, cfg);
+try
+    src = obj.source(k, cfg);
+catch ME   % a damaged extract or behavior file: this dataset's figures are errors, and a run goes on
+    if ME.identifier == "EphysAnalysisRunner:Canceled"; rethrow(ME); end
+    obj.Outputs(k).clearCache();
+    rows = unreadable(obj, cfg, name, fids, opts.Report, "cannot read the dataset: " + string(ME.message));
+    return
+end
 if opts.Report
     obj.Report = addReportDataset(obj.Report, src);
 end
@@ -293,6 +305,28 @@ for jf = 1:numel(fids)
     end
 end
 src.outputs.clearCache();
+rows = obj.Results(first:end, :);
+end
+
+
+function rows = unreadable(obj, cfg, name, fids, inReport, why)
+%unreadable  An "error" row for each figure of a dataset that cannot be read, its Message WHY (and, INREPORT, its entries).
+%   The report gets a section of the dataset's name for them (there is no
+%   source for addReportDataset).
+first = height(obj.Results) + 1;
+obj.logQuietly("%s: %s", name, why);
+if inReport
+    obj.Report = addReportSection(obj.Report, name);
+end
+for id = fids
+    obj.Results(end+1, :) = {name, id, "figure", "error", why, "", 0};
+    if inReport
+        k = cfg.figureIndex(id);
+        if k > 0; spec = cfg.Figures(k); else; spec = EphysAnalysisConfig.defaults("Figure"); spec.id = id; end
+        spec.kind = "figure";
+        obj.addFailureEntry(spec, "error", why, name, id);   % never throws
+    end
+end
 rows = obj.Results(first:end, :);
 end
 

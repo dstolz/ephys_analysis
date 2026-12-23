@@ -1329,7 +1329,9 @@ the **Y limits** mode to every panel that has one, its **Y limits**,
 type. The status bar names each panel that changed and the options (and `xSide`,
 `ySide`) it took, and the panels that kept their baseline (*"psth_1's Analysis
 settings went to raster_1 (waveform), heatmap_1 (bins, baseline); continuous_1
-kept their own baseline (their type does not take "zscore")."*), or says that
+kept their own baseline (their type does not take "zscore")."*), likewise those
+that kept their stack or Y limits mode and a trial distribution that kept its
+series (its categories are that grouping already), or says that
 the others have the values already; each press is one undo step, *Apply Analysis
 to all panels* (or *Display*, *Axes*). A button is on when the figure has another panel
 and one panel is selected. So a stack's time axis goes to the top in one step:
@@ -1621,7 +1623,8 @@ meanwhile stops it too, and that figure stays shown.
 **Generate selected figure** (**File** menu, **Ctrl+G**) draws the selected figure once per observation on every dataset
 ticked on the Data tab, as the Export tab's **Run** would for this figure
 alone: the same validation (errors in the config stop it, and the table on the
-Export tab lists them; its warnings are shown and it goes on; a source changed
+Export tab lists them; an error of another figure does not, since it is not
+drawn: for this run it counts as off; its warnings are shown and it goes on; a source changed
 since the scan stops it, with an alert to press **Scan** first), the same progress dialog and the same files, in the
 Export tab's folder with its file-name pattern, a file set per observation
 ([Export tab](#export-tab)). It makes no report. A file that exists is kept unless **Overwrite existing** is on. It
@@ -1856,7 +1859,7 @@ that can take the change, each with its value now, as the control shows it
 
 | Part | What it does |
 | --- | --- |
-| the table | one row per figure for a figure's setting (Style, Observations, the figure's event, window and selection, Sessions); one row per panel for a panel's (an Option, the box, the axis sides, the panel's own alignment, the text note's look), with the panel's id and type. Only those that can take it are listed: a panel whose type has the option and takes the value (a stack of *One row per channel* only on continuous panels; a baseline mode only where the type offers it; a type's own option, a PSTH's **Trace**, only on panels of that type), the selected figure's other panels too. A row that has the value already is gray, marked *(has it)*, and cannot be ticked |
+| the table | one row per figure for a figure's setting (Style, Observations, the figure's event, window and selection, Sessions); one row per panel for a panel's (an Option, the box, the axis sides, the panel's own alignment, the text note's look), with the panel's id and type. Only those that can take it are listed: a panel whose type has the option and takes the value (a stack of *One row per channel* only on continuous panels; a baseline mode only where the type offers it; a type's own option, a PSTH's **Trace**, only on panels of that type; a panel's own event or window only on panels aligned to events, not on unit waveforms, a probe map, a legend or a trial panel, its own trial selection on trial panels too; a window that ends at a stop event only on a firing rate, tuning curve or unit correlation panel, or a spectral panel on a range of the recording), the selected figure's other panels too. A row that has the value already is gray, marked *(has it)*, and cannot be ticked |
 | the column headers | click one to sort the table by it (again to reverse) |
 | the filters | above the table: a text field (live; the figure's id or title, the panel's id or type, the value now), the **panel type**, the **figure type** (the panel types the figure holds, *psth + raster*) and **Show** (all rows, those that *Will change*, those that *Has it already*). A row a filter hides keeps its tick, as sorting does |
 | **All**, **None** | tick every row shown that can change, or clear the rows shown (the rows a filter hides are left as they are); the count says how many of all will change |
@@ -1916,7 +1919,8 @@ look is added to the figure's own, replacing the look it covers. A panel's
 setting goes to the panels of each figure that take it, as Apply to figures
 decides it (an option the panel's type has and takes the value of: a PSTH's
 y limits only to PSTHs; *fixed* y limits to another type only when it has
-limits of its own): a panel takes the settings of the panel copied from
+limits of its own; an event or window of its own only to panels aligned to
+events): a panel takes the settings of the panel copied from
 with its id and type, else of the first panel of its type, else of the
 first panel that gives it one. With *Arrangement and panels* ticked too, the
 panels are copied first and the panel settings then have nothing left to
@@ -2288,7 +2292,9 @@ row per cell. The window's columns are `cell` and one column per included
 dataset, headed by its key: the keys the figure lists, or, with *The
 ticked datasets*, the ticked ones in date order. Type a cell's name and,
 under each dataset, the unit id(s) it has there (a number, or `3 7` for two
-units that are averaged; blank when the cell was not found). **Add row**
+units; blank when the cell was not found). The figure does not average two
+units: it draws the first of them in probe order, so enter the one you want
+drawn. **Add row**
 adds an empty cell, **Remove row** drops the rows of the selected fields,
 **Save** writes the CSV and **Cancel** discards the edits. **Save** refuses a
 row with ids but no name, and two rows of one name, and leaves the window
@@ -2454,7 +2460,7 @@ The report's **File name** takes no tokens, so it has no button.
 
 | Button | Effect |
 | --- | --- |
-| **Validate** | lists the config's issues (Section, Field, Severity, Message) in the table; errors stop a run. **Double-click a row** to go to the setting it is about: a Source issue to the Data tab's box, a Defaults issue to the Alignment tab, an Export or Report issue to its box, a Figures issue (`<figure>.<panel>.layers(2).source`) to the figure, panel and layer on the Figures tab, with the section or row of the editor that holds it |
+| **Validate** | lists the config's issues (Section, Field, Severity, Message) in the table; errors stop a run. A problem of a figure whose **Enabled** box is off is listed as a warning (*this figure is off: it is not drawn*) and stops nothing; a run's own warnings leave it out. **Double-click a row** to go to the setting it is about: a Source issue to the Data tab's box, a Defaults issue to the Alignment tab, an Export or Report issue to its box, a Figures issue (`<figure>.<panel>.layers(2).source`) to the figure, panel and layer on the Figures tab, with the section or row of the editor that holds it |
 | **Plan** | (stops, with an alert to press **Scan**, while the datasets listed are not the scan of the source the Data tab shows) one row per ticked dataset and [figure](#figures-tab) (Dataset, Subject, Date, Plot, Kind, Source, Enabled, Reason): `Plot` its id, Kind `figure`, Source what it is drawn for (`unit`, `channel` or `dataset`), Enabled whether it will run, the Reason, why not ([skip reasons](#why-is-my-figure-skipped): no sorted units, no LFP extract, no line X, ...), and **WhatToDo**, the reason in plain words with what to do about it (*No LFP signal: switch on LFP in the pipeline's Signals tab and run it*); a double click on a row shows that figure, and its dataset, on the Figures tab; then one row per [session figure](#sessions-in-the-figures-tab) (Dataset `sessions: all`, or `sessions: <subject>`; a figure with *Across datasets* ticked is listed there and not per dataset). Every figure is listed, enabled or not. Cheap: no signals or spikes are loaded, so a unit filter or channel list that leaves nothing to draw shows only when the figure runs. The status bar counts the rows that will draw: *"Plan: 4 of 6 figure run(s) and 2 of 2 session figure run(s) will draw."* (a row whose Dataset starts `sessions: ` is a session figure run; the session part is left out when the plan lists none) |
 | **Test report** | a spot check of one unit (or channel): every enabled figure of the active dataset, drawn for the unit or channel picked over the Figures tab's preview only, and the figures of the dataset for the dataset, as an HTML report in a temporary folder that opens in the browser, in the report's **Order**; no figure files ([Figures tab](#figures-tab), **Test report**; **Ctrl+U** there). Off without a dataset or an observation picked, for a figure across sessions or on the probe, and while a run goes |
 | **Run** | validates, then runs every enabled figure on every ticked dataset, and then every enabled [session figure](#sessions-in-the-figures-tab) over them, with its progress in the status bar (a bar, the message and **Cancel**, over any tab; nothing is modal): compute, export, report. The run uses the config as it was when you pressed **Run**: you can go on editing meanwhile, and the edits are for the next run (the figures, files, report, run record and the lab database's record are all the config the run started with). So does the plot design: every page of the run is drawn in the design and remembered looks as they were when it started, and a design chosen or a look remembered meanwhile is for the next run. What stops a run before it starts is an alert that names the first problem and takes you to the tab that fixes it: a source changed since the scan, or a config naming datasets the last scan did not list (the Data tab: press **Scan** first), a config error (the first one, on the Export tab's table), no dataset ticked or no project root (the Data tab). The config's warnings do not stop it: when it starts, the table lists them, the Log has each one, and an alert names them, those about where the files go first (*the datasets' pages get the same file names: a run writes the first dataset's and leaves the others' unwritten*), while the window stays usable, **Cancel** included; the status bar repeats the count when it ends. A warning about figure files counts only when the run writes them, one about the report only when it writes one. A run that fails part way still fills the results table with the rows it finished and says which dataset it stopped on. A figure is drawn once per observation (a unit, a channel or the dataset), a page each, and the status bar names the observation (`<dataset>: <figure> (3/12)`) and, once 1% of the run is done and 5 s have passed, the time left (`<dataset>: <figure> (3/12) · about 4 min left`); writing the report shows its sections and pages (*Writing the report: page 3/12*) in a share of the run of its own. A failing figure is an error row (its files those of the pages it wrote before it failed; a canceled one's likewise) and the rest still run. Two recordings whose figure files would have one name (no `{Name}` in the folder or file name) do not write over each other: the second row says *not written: this run already wrote a file at that path*. **File → Generate selected figure** is this run for one figure alone, with no report ([Figures tab](#figures-tab)); its rows land in this table |
@@ -2996,7 +3002,9 @@ A name that is no setting is an error (`PlotConsole:NoSetting`), and so is a
 value the config refuses: one of the wrong kind
 (`EphysAnalysisConfig:BadValue`), or one its validation calls an error
 (`PlotConsole:Invalid`, with the message **Validate** would show); a new
-warning of the validation is passed on as the warning `PlotConsole:Check`.
+warning of the validation is passed on as the warning `PlotConsole:Check`. A
+figure that is off is checked as if it were on: **Validate** only warns about
+it, but a setting typed for it is refused all the same.
 A figure's id, its panels and its looks, and a panel's id and type, are not
 set through `Settings`: looks through the parts, the rest on the Figures tab.
 

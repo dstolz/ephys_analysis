@@ -617,7 +617,7 @@ only with `IncludeUnpaired=true`, never copies an ambiguous row, and with
 | Min duration (min) | default 2. A recording shorter than this is never paired; see below. 0 pairs every recording |
 | Find sessions | pair by name, using the **Duration** of each recording (from its headers: Intan `.rhd` headers and `.dat` sizes, the Open Ephys sample counts of every recording in the session) for the minimum; then read the **Trials** (elements of the ePsych file's `Data`) of the listed sessions. A header that cannot be read is logged and leaves the cell blank. **Format** says which reader reads the folder (Intan, Open Ephys, Binary; blank when none does). **Cancel** in its progress window stops the search at the next subject, folder or header, and leaves the table as it was |
 | Verify | checked once a session has been copied. `size`: every copy has its source's size and modified time (to 2 s): robocopy gives a file its full size as soon as it starts it and the source's time only once it has finished it, so the size alone would pass a file stopped part way; `hash`: also a SHA-256 checksum of the source and the copy (reads every file twice more, in the engine), not read again for a session whose manifest already records matching checksums |
-| If it exists | a destination folder that exists, is not empty and does not match the source (by size and time): `resume` (default) completes it, copying only the files that are missing or differ; `skip` leaves it alone; `error` reports it as `failed`. One that already matches is reported `already_present`. A file that is not in the source is never touched. A row whose session folder already holds another behavior file (the other pairing's: stitched against not stitched) fails whatever this says: remove that file by hand to copy the row |
+| If it exists | a destination folder that exists, is not empty and does not match the source (by size and time): `resume` (default) completes it, copying only the files that are missing or differ, also over a file here that is newer than its source (so keep a changed file elsewhere first; the Preview says so); `skip` leaves it alone; `error` reports it as `failed`. One that already matches is reported `already_present`. A file that is not in the source is never touched. A row whose session folder already holds another behavior file (the other pairing's: stitched against not stitched) fails whatever this says: remove that file by hand to copy the row. So does a row whose session folder would be its own recording folder, or lie inside it: choose another **Destination** |
 | Stitch selected rows | merges the selected rows (click, then Ctrl- or Shift-click) into one `stitched` session: they must hold exactly one recording folder and at least two ePsych files. See [Stitching](#stitching-epsych-files) |
 | Unstitch | puts the selected stitched rows back as Find sessions paired them |
 | Preview (dry run) | reports what a copy would do, including a free-space check, how much of a partial copy is already there and how much is left to copy; writes nothing |
@@ -720,7 +720,9 @@ timestamp. With `If it exists = resume` a destination that holds part of a
 session is therefore completed rather than refused: the missing files are
 copied, the short or mismatched ones finished, and the rest left untouched. A
 file robocopy was stopped in has its full size but not the source's time, so
-it is copied again. This
+it is copied again. So is a file whose SHA-256 differed from its source's
+(`hash`): `session_manifest.json` records it, and the next copy replaces it
+whatever **Verify** says. This
 is what makes a canceled copy, a full disk or a dropped network share
 recoverable — press **Copy selected** again. `skip` and `error` keep the old
 behavior and never write into such a folder.
@@ -947,7 +949,7 @@ there ([Open Ephys sessions](#open-ephys-sessions)). Because
 `session_manifest.json` records where each file came from and its size, the
 [Clean up](#clean-up) tab can later remove the local raw recording of a
 preprocessed session while the source still holds every file with the same
-size, and the clean-up record says where to copy it back from. Copying it
+size and modified time, and the clean-up record says where to copy it back from. Copying it
 again with **If it exists** = `resume` copies only the missing files.
 
 The tab's settings (the subjects, roots, pairing and copy options and the
@@ -1061,7 +1063,10 @@ Ephys dataset is active:
   recording's own start time); or refused, reported per dataset (**single
   recording only**). `Acquisition.OpenEphys.Recordings`.
 - **Record node**: the Record Node id to read (`101`); blank = the only one,
-  or the lowest id when there are several. `Acquisition.OpenEphys.RecordNode`.
+  or the lowest id when there are several. With **one dataset per recording**,
+  choosing another node after a scan lists new datasets ending in
+  `_node<id>`; those of the first node keep their folders and outputs.
+  `Acquisition.OpenEphys.RecordNode`.
 - **Stream**: the continuous stream to read, by name (`Rhythm Data`); blank =
   the stream with the most headstage channels. `Acquisition.OpenEphys.Stream`.
 - **Event stream**: the stream whose TTL events to use when they are recorded
@@ -1308,7 +1313,7 @@ Nothing is plotted here.
 | Match | `Behavior.Match`: `prefix, then time` (default), `prefix only` or `time only` (below) |
 | offset (min) | `Behavior.MaxStartOffsetMin` (default 30): the largest start-time difference the time rule accepts |
 | **Find sessions for selected** | runs the behavior step now on the ticked datasets (all when none are ticked) |
-| Associate file... / Clear | picks a session `.mat` for the active dataset by hand, or removes its association |
+| Associate file... / Clear | picks a session `.mat` for the active dataset by hand, or removes its association. A `<Name>_behavior.mat` written for the session before stays on disk (the status bar says so); the NWB export does not use it until the behavior step is run again |
 | Write behavior .mat | `Behavior.WriteFile` (default on): the step saves each associated session once as `<Name>_behavior.mat` in the dataset's output folder |
 | Re-match existing | `Behavior.Overwrite`: the step also matches the datasets that already have a session |
 
@@ -2411,6 +2416,14 @@ A reference on its own shank is all zeros after the subtraction, so every step
 leaves it out: the common reference, artifact detection, the sorter's chanMap,
 spike detection and the derived signals (`EphysDataset.localReferenceZeroed`,
 counted as a bad channel). The other channels of the shank are kept.
+The ICA fit leaves it out too, so with **ICA** before **Reference** in the
+**Denoise order** (the default), ICA does not clean it, and what ICA removes from
+the shank's other channels comes back, inverted, when the reference is
+subtracted. When you use both, pick an order with **Reference** before **ICA**,
+then press **Fit again** in the ICA components window and pick the components
+again. For a dataset set up the other way, the plan (**Show plan**) says so in
+the **Note** of the rows that take both, and MATLAB's Command Window shows a
+warning during a run. Neither stops the run.
 A map saved earlier that does not follow the shanks (from a script, say) is
 shown as it is (*mixed* in the table) and kept until a shank is set again.
 
@@ -3220,7 +3233,9 @@ are on only while it is ([Processing](#processing)).
     recording channels, like keep channels, those not kept being ignored /
     *Auto*: channels whose |z-score of the LFP's RMS| exceeds **Auto
     threshold**, default 3), channel remap (the final column order, 1-based
-    into the kept channels: `32-1` reverses 32 channels),
+    into the kept channels: `32-1` reverses 32 channels; a dataset with a bad
+    channel keeps fewer, and a remap that lists more than it keeps stops its
+    Signals step with an error before the recording is read),
     **Manifest exclusions** (what to do with the dataset's channels excluded
     on the Probe tab: *ignore* (`none`), *drop* them from the kept channels,
     or *interpolate* them as bad channels). Lists keep order and repeats;
@@ -4001,7 +4016,7 @@ was recorded, added by the app), **Key**, **Output** (the file or folder the ste
 
 | Status | Meaning |
 | --- | --- |
-| `ready` | will run; the note may say more, such as `cache present (reused when the settings match)` |
+| `ready` | will run; the note may say more, such as `cache present (reused when the settings match)`, that a dataset's trial pairing is not approved yet (Export), or that ICA comes before a local reference it does not clean ([Local reference](#local-reference)) |
 | `ok`, `associated` | nothing to do: the probe fits; the Epsych2 session is already associated |
 | `exists: skip`, `exists: overwrite` | the output exists; the step's **Overwrite** decides |
 | `exists: skip (SkipExisting)`, `exists: will re-sort` | sorted output exists; **Skip datasets already sorted** decides |
@@ -4893,7 +4908,7 @@ R = runLocalCleanup(T, Method="move", Destination="E:\removed", IfExists="versio
 
 | Kind | Files | Condition |
 | --- | --- | --- |
-| Raw recording files | the recording files the Copy tab copied into the session folder (for Open Ephys, everything under its Record Nodes), as listed in its `session_manifest.json` | each file's source, as recorded there, still exists **with the same size**. A recording not copied by the Copy tab has no known source and is always kept, as are the session files of an Open Ephys dataset that is one part folder of several |
+| Raw recording files | the recording files the Copy tab copied into the session folder (for Open Ephys, everything under its Record Nodes), as listed in its `session_manifest.json` | each file's source, as recorded there, is another file than the local one and still exists **with the same size and modified time** (to 2 s). A file changed here since it was copied, such as the labels of a sort that came with the recording and was curated here in phy, is kept. A recording not copied by the Copy tab has no known source and is always kept, as are the session files of an Open Ephys dataset that is one part folder of several |
 | Kilosort4's filtered copy of the recording | `temp_wh.dat` under the dataset's `kilosort4` folder or its sorted-output folder | none; the sorted units do not need it, phy's trace view does |
 | Sorting input .bin | the dataset's `BinFile` (`<Name>.bin`, or `<Name>_ks4.bin` beside a binary-format recording's own `<Name>.bin`) + its `.json` in the output folder (or in the Sorting tab's **Bin folder**, `Sorting.BinDir`, when one is set; only these two files are listed there, not the folder), written by `toBin` for Kilosort4 to sort | never the data file of a binary-format recording |
 | Visualize's envelopes | `<Name>_envelope_<what>.dat` in the output folder: the min / max of each signal the [Visualize](#visualize) tab has shown ([Signal envelope](file-formats.md#signal-envelope-name_envelope_whatdat)), and a build's leftover `<Name>_envelope_<what>.dat.<token>.partial` | none for a finished one: a display cache, built again when the tab next shows the signal. A partial file goes only once it is an hour old (a build MATLAB left); a newer one may be being written, by this app or another MATLAB, and is kept |
@@ -5008,8 +5023,8 @@ checks it once more as it starts (`cleanupMoveTargets`).
   way. A progress dialog follows the files; its **Cancel** leaves the files
   not yet handled in place.
 - Each file is checked again just before it is removed: it must still have
-  the size the preview saw, and a raw file's source must still have it too; a
-  file that fails is **skipped** and left in place.
+  the size the preview saw, and a raw file's source must still have that size
+  and the file's modified time; a file that fails is **skipped** and left in place.
 - Folders that the removal leaves empty go too, up to the dataset's recording
   or output folder, so removing the Sorting step's output leaves no
   `kilosort4` folder behind.
@@ -5422,7 +5437,8 @@ destination is skipped, reported as an error or already present; a partial
 copy is completed by `resume` (the short file finished, the missing one
 copied, the rest left alone); a copy stopped part way (its full size, the
 wrong time) is completed, never taken as present; a truncated copy fails; a
-same-size corruption fails the SHA-256 checksum; robocopy ended from outside
+same-size corruption fails the SHA-256 checksum, and the next copy replaces
+that file; a session is never copied onto itself; robocopy ended from outside
 fails the session; a heartbeat that looks stale after the computer slept is
 not a dead engine; the free-space check counts only what is left to copy;
 one missing source does not stop the batch; unpaired rows copy only on
@@ -5456,7 +5472,8 @@ the Copy tab. Copy tests need Windows (robocopy, Task Scheduler).
 [`test_LocalCleanup.m`](../pipeline/test_LocalCleanup.m) (a `matlab.unittest`
 class) copies a synthetic recording into a session folder as the Copy tab
 would and checks what `planLocalCleanup` removes and keeps (planning changes
-nothing; a raw file whose source is missing or a different size stays, as
+nothing; a raw file whose source is missing, a different size, another
+modified time or the file itself stays, as
 does a recording without a copy record, the data file of a binary-format
 recording, which is raw and not `.bin` output, and what another recording
 with the same name wrote into the shared output folder; an Open Ephys

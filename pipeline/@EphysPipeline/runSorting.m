@@ -48,7 +48,8 @@ function runSorting(obj, opts)
 %   Sorting.SkipExisting (on by default) one already sorted (also when its
 %   hand-picked sorted-output folder is not there now). A cancel stops the datasets not
 %   started yet; a run already launched, queued or finished carries on and
-%   keeps its row.
+%   keeps its row. A run whose files were written but that never started
+%   gives its sort lock up, so another session can sort the dataset.
 %
 %   With Artifacts=true the artifacts step goes dataset by dataset with
 %   this one (run() does so for background sorting, see
@@ -165,6 +166,7 @@ for k = 1:n
         continue
     end
     isHeld = false;
+    unlaunched = false;   % prepared below and not started yet: it holds the sort lock
     try
         if dry
             iv = [];   % a dry run writes no .bin: nothing to blank, so nothing to detect
@@ -194,6 +196,7 @@ for k = 1:n
         end
         obj.progress("sorting", d.Name, k, n, lo, 2, ternary(dry, "writing run files", "writing the .bin and run files"));
         res = prepareRun(d, iv, false);
+        unlaunched = ~dry && ~queued && ~holdRuns;   % a queued or held run's lock is given up where it is dropped
         if dry
             obj.log("[sorting] %s: dry run, wrote %s", d.Name, res.settingsPath);
             obj.addResult("sorting", d.Name, "dry run", ternary(si, "wrote settings.json, si_params.json + driver", ...
@@ -202,13 +205,15 @@ for k = 1:n
             device = "";
             if ~isempty(S.Devices); device = S.Devices(1); end
             obj.progress("sorting", d.Name, k, n, lo, 2, "running " + what + onDevice(device));
+            unlaunched = false;   % launchSorting gives the lock up
             res = d.launchSorting(res, Wait=true, Device=device);
             if res.status == 0
                 obj.log("[sorting] %s: done -> %s%s", d.Name, res.resultsDir, asideNote(res));
                 obj.addResult("sorting", d.Name, "done", what + " finished" + asideNote(res), res.resultsDir, toc(t0));
             else
-                obj.log("[sorting] %s: %s exited with status %d", d.Name, what, res.status);
-                obj.addResult("sorting", d.Name, "error", sprintf("exit status %d (see %s)", res.status, res.stdoutLog), ...
+                obj.log("[sorting] %s: %s exited with status %d%s", d.Name, what, res.status, asideNote(res));
+                obj.addResult("sorting", d.Name, "error", ...
+                    sprintf("exit status %d (see %s)", res.status, res.stdoutLog) + asideNote(res), ...
                     res.resultsDir, toc(t0));
             end
         elseif queued || holdRuns
@@ -216,6 +221,7 @@ for k = 1:n
         else
             device = waitForSlot(obj, S, d.Name, k, n, lo, what);
             obj.progress("sorting", d.Name, k, n, lo, 2, "launching " + what + onDevice(device));
+            unlaunched = false;   % from here the lock is the run's (a launch that fails gives it up)
             [res, run] = launchRun(obj, d, res, device);
             obj.LaunchedRuns(end+1) = run;
             obj.addResult("sorting", d.Name, "launched", "background run" + onDevice(device) + asideNote(res), ...
@@ -235,6 +241,7 @@ for k = 1:n
         end
     catch ME
         obj.SortingWaiting = waiting();   % whether or not it launched
+        if unlaunched; RunLock.release(d, "sort"); end   % nothing runs: another session may sort it
         if strcmp(ME.identifier, 'EphysPipeline:Canceled')
             obj.addResult("sorting", d.Name, "canceled", "canceled before launch", "", toc(t0));
             continue
@@ -277,6 +284,7 @@ while ~isempty(held) && ~obj.CancelRequested
     end
 end
 for c1 = held   % canceled before they started
+    RunLock.release(c1.d, "sort");
     obj.updateResult("sorting", c1.d.Name, c1.res.resultsDir, "canceled", "canceled before launch");
 end
 held = held([]);

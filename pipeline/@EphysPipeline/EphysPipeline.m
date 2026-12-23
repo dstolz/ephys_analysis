@@ -274,6 +274,9 @@ classdef EphysPipeline < handle
             %   blocking plan row (Status "duplicate ..." or "error: ..."), else
             %   returns the plan of the steps (default: the enabled ones). A
             %   script that calls the step methods one by one calls it first.
+            %   The plan's note that ICA comes before a local reference it
+            %   does not clean (EphysDataset.icaProblems) is logged, once per
+            %   dataset, so a run started without looking at the plan says it.
             %
             %   See also EphysPipeline.run, EphysPipeline.plan, EphysPipelineConfig.validate.
             arguments
@@ -294,6 +297,11 @@ classdef EphysPipeline < handle
             if ~isempty(blocking)
                 error('EphysPipeline:PlanInvalid', 'The plan has %d blocking row(s):\n%s', height(blocking), ...
                     strjoin(blocking.Step + " " + blocking.Dataset + ": " + blocking.Status + " " + blocking.Note, newline));
+            end
+            noted = T(contains(T.Note, "are left out of the ICA model"), :);   % icaProblems' note: once per dataset
+            [~, one] = unique(noted.Key, 'stable');
+            for r = reshape(one, 1, [])
+                obj.log("[plan] %s: %s", noted.Dataset(r), noted.Note(r));
             end
         end
 

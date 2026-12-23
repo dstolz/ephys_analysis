@@ -106,7 +106,7 @@ kindTicked = kindTicked([obj.CleanupRawCheckBox.Value, obj.CleanupSorterCopyChec
 group = "step:" + rm.Step;
 own = ismember(rm.Category, kindTicked);
 group(own) = rm.Category(own);
-words = ["raw" "Raw recording files (a copy of the same size is at the source)"
+words = ["raw" "Raw recording files (a copy of the same size and modified time is at the source)"
     "sorter_copy" "Kilosort4's filtered copy of the recording"
     "bin" "Sorting input .bin files"
     "envelope" "Visualize's envelopes (display caches, built again when a signal is next shown)"

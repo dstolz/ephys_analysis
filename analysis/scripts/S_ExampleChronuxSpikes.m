@@ -162,7 +162,15 @@ for k = todo
     end
 
     % Epochs around each event: E.t0Continuous is each trial's time 0 on the spikes' clock
-    [E, G] = epochTable(src, ref, Window=win, Selection=sel);
+    try
+        [E, G] = epochTable(src, ref, Window=win, Selection=sel);
+    catch ME
+        if startsWith(ME.identifier, 'epochTable:')   % e.g. no event gives a usable epoch
+            fprintf(2, '  %s: skipped (%s)\n', ds.Name, ME.message);
+            continue
+        end
+        rethrow(ME)
+    end
     if height(E) < minTrials
         fprintf(2, '  %s: %d %s event(s), skipped\n', ds.Name, height(E), alignLine);
         continue
@@ -293,13 +301,15 @@ else
     Spec.SpecRel = Z;                     % [time x freq x groups x units]
 end
 
-%% Look at data: one figure per session, a tile per depth (rows) and unit (columns)
-sessionDate = arrayfun(@(a) a.sessionDate, units).';
-uSessionDate = unique(sessionDate);
+%% Look at data: one figure per recording session (dataset), a tile per depth (rows) and unit (columns)
+unitKey = [units.datasetKey];                            % sessions in date order (without a date last)
+[sessionKey, first] = unique(unitKey, 'stable');
+[~, order] = sort([units(first).sessionDate]);
+sessionKey = sessionKey(order);
 nGrp = numel(ugrps);
 fr = Spec.f;
-for s = 1:numel(uSessionDate)
-    ku = find(sessionDate == uSessionDate(s));           % this session's units
+for s = 1:numel(sessionKey)
+    ku = find(unitKey == sessionKey(s));                 % this session's units
     nCol = numel(ku);
 
     % One color scale for the figure, from the middle 98% of what it shows. A change
@@ -323,8 +333,12 @@ for s = 1:numel(uSessionDate)
     else
         what = sprintf('spike spectrograms, %s re [%g %g] s', zLabel, baselineSec(1), baselineSec(2));
     end
-    title(tl, sprintf('Session #%d, %s: %s, frequency (Hz) by time (s); n = %d', ...
-        s, string(uSessionDate(s)), what, nCol));
+    u1 = units(ku(1));
+    dayText = "no date";   % (not "day": a second run in the same workspace calls the function day)
+    if ~isnat(u1.sessionDate); dayText = string(u1.sessionDate); end
+    who = replace(sprintf("%s, %s (%s)", u1.subject, dayText, u1.dataset), "_", "\_");   % not a subscript
+    title(tl, sprintf('Session #%d: %s: %s, frequency (Hz) by time (s); n = %d', ...
+        s, who, what, nCol));
     xlabel(tl, sprintf('time re %s %s (s)', alignLine, alignEdge));
 
     ax = gobjects(nGrp, nCol);

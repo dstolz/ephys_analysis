@@ -1,5 +1,7 @@
 function onAssociateBehavior(obj)
 %onAssociateBehavior  Pick an Epsych2 session file for the active dataset.
+%   A <Name>_behavior.mat written for another session stays on disk; the
+%   status bar says so.
 if obj.refuseWhileRunning("Associate file"); return; end
 d = obj.currentDataset();
 if isempty(d)
@@ -21,8 +23,14 @@ catch ME
     uialert(obj.Fig, "Not an Epsych2 session file:" + newline + string(ME.message), "Behavior");
     return
 end
+changed = d.BehaviorFile ~= string(file);
 d.BehaviorFile = string(file);
 obj.saveManifests(d);
 obj.refreshDatasetsTable();
-obj.setStatus(sprintf("%s: associated %s (%s, %d trials).", d.Name, f, meta.subject, meta.nTrials), "");
+msg = string(sprintf("%s: associated %s (%s, %d trials).", d.Name, f, meta.subject, meta.nTrials));
+if changed && isfile(fullfile(d.outputFolder(), d.Name + "_behavior.mat"))
+    msg = msg + " The " + d.Name + "_behavior.mat on disk was written before this; when it is of another session, " ...
+        + "the NWB export does not use it until the Behavior step is run again.";
+end
+obj.setStatus(msg, "");
 end

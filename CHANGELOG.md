@@ -225,6 +225,11 @@ says how to cut a release.
 
 ### Fixed
 
+- **Assigning a probe no longer warns of a mismatch for a probe with fewer sites than channels, and the Probe tab
+  crosses out the right sites.** **Assign to ticked / all datasets** counts a mismatch as a run does (more sites than
+  the recording has channels; `onAssignProbe`). On a recording with channels disabled at acquisition, the Probe tab's
+  picture crossed out the sites of the excluded rows' numbers, not of their electrodes; it now crosses out each
+  excluded channel's own site (`onProbeSelected`). What a run excluded was right.
 - **A probe with fewer sites than its headstage has channels is matched to a recording with disabled channels.** With
   a 16-site probe on a 32-channel headstage and one of the probe's channels disabled at acquisition, the recording
   holds channel numbers the probe does not have, so the probe's `chanMap` was read as rows: every site after the

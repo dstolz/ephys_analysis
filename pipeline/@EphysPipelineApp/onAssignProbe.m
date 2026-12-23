@@ -96,16 +96,13 @@ end
 function assignProbe(obj, targets, pf, scope, ch, lists, said)
 %assignProbe  Give TARGETS the probe PF (scope "all": and the excluded channels CH, LISTS{k} at the rows of
 %   TARGETS(k)), and save their manifests. SAID goes at the end of the status bar's message.
-nProbe = localProbeCount(pf);
-probe = readJsonFile(pf, ErrorOnFail=false);
 mismatch = 0;
 for k = 1:numel(targets)
     targets(k).ProbeFile = pf;
-    if ~isnan(nProbe) && ~isnan(targets(k).NumChannels) && nProbe ~= targets(k).NumChannels
-        % Channels disabled at acquisition, matched to the sites by hardware number, are no mismatch.
-        [~, info] = targets(k).recordedProbe(probe);
-        mismatch = mismatch + ~info.remapped;
-    end
+    % The run's own check (EphysPipeline.probeStatus): only more sites than recorded channels is a
+    % mismatch, the sites of channels disabled at acquisition left out first. A probe with fewer
+    % sites than the headstage has channels is none.
+    mismatch = mismatch + (EphysPipeline.probeStatus(string(pf), targets(k)) == "probe-channel mismatch");
     if scope == "all"
         targets(k).ExcludeChannels = lists{k};
     end
@@ -123,24 +120,9 @@ elseif scope == "all"
     msg = msg + " No channels are excluded on any of them.";
 end
 if mismatch > 0
-    msg = msg + sprintf(" Warning: %d have a channel-count mismatch.", mismatch);
+    msg = msg + sprintf(" Warning: %d have a channel-count mismatch (the probe has more sites than the recording has channels).", mismatch);
 end
 msg = msg + said;
 obj.ScanStatusLabel.Text = msg;
 obj.setStatus(msg);
-end
-
-
-function n = localProbeCount(pf)
-n = NaN;
-try
-    probe = jsondecode(fileread(pf));
-    % n_chan, but never fewer than the mapped sites (a 0-based map's max index
-    % yields an n_chan one short of numel(chanMap)); fall back to map length.
-    nMap = NaN;
-    if isfield(probe, 'chanMap'); nMap = numel(probe.chanMap); end
-    if isfield(probe, 'n_chan');  n = double(probe.n_chan);    end
-    if ~isnan(nMap); n = max([n, nMap], [], 'omitnan'); end
-catch
-end
 end

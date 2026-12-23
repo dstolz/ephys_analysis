@@ -34,7 +34,18 @@ showKCoords = ~isempty(obj.ShowKCoordsCheckBox) ...
     && isvalid(obj.ShowKCoordsCheckBox) ...
     && logical(obj.ShowKCoordsCheckBox.Value);
 labels = ["none" "kcoords"; "channel" "both"];
-drawProbeArrangement(obj.ProbePreview, pf, exclude, labels(1 + showNumbers, 1 + showKCoords));
+% The excluded channels are recording rows; the picture's sites are the probe file's (chanMap + 1).
+% Where the recording's channels are matched to the sites by hardware number (channels disabled at
+% acquisition), a row's site is the one of its hardware number.
+shownExclude = exclude;
+if ~isempty(d) && ~isempty(exclude)
+    [~, m0] = d.recordedProbe(readJsonFile(pf, ErrorOnFail=false));
+    if m0.remapped
+        in = exclude(exclude >= 1 & exclude <= numel(m0.probeChannel) & exclude == round(exclude));
+        shownExclude = m0.probeChannel(in) + 1;
+    end
+end
+drawProbeArrangement(obj.ProbePreview, pf, shownExclude, labels(1 + showNumbers, 1 + showKCoords));
 [~, pn, pe] = fileparts(pf);
 ks4File = EphysPipelineConfig.ks4ParamsFile(pf);
 [~, kn, ke] = fileparts(ks4File);
@@ -139,7 +150,7 @@ end
 
 function drawProbeArrangement(P, pf, exclude, labels)
 %drawProbeArrangement  Draw the probe file PF in ProbePicker P, as the ICA window draws a probe, its sites colored by kcoords group.
-%   EXCLUDE (1-based recording channels): their sites white, crossed out.
+%   EXCLUDE (the probe file's channels, chanMap + 1, of the excluded recording channels): their sites white, crossed out.
 %   LABELS: what is written beside each site (ProbePicker.Labels:
 %   "channel", "kcoords", "both", "none"). When the probe has more than
 %   one kcoords group, a shank's body whose sites are all in one group is

@@ -1683,7 +1683,8 @@ A probe map is a Kilosort4 probe `.json`
   asks, **Replace** or **Cancel**, when a dataset would lose another probe of
   its own or its excluded channels would change), so the assignments survive a rescan
   and apply to scripts that run the same recordings. A channel-count mismatch
-  is reported but never blocks.
+  (a probe with more sites than the recording has channels, checked as a run
+  checks it: fewer sites than channels is none) is reported but never blocks.
 - **Default probe** (`Probe.DefaultProbeFile`) + **Use selected probe**: the
   probe used for every dataset that has none of its own (the probe check,
   sorting, the derived signals' bad-channel geometry, the Artifacts viewer's

@@ -1,6 +1,9 @@
 function ok = openConfigFile(obj, file)
 %openConfigFile  Load an analysis config JSON (no save prompt) and scan its source.
-%   Returns true on success; adds the file to the recent list. The source
+%   Returns true on success; adds the file to the recent list. A file that
+%   cannot be read, or holds a value a control cannot take (Export.Dpi
+%   outside 10-2400, say), is an alert and false: the window keeps the
+%   config it had (at startup, the defaults). The source
 %   is scanned when its root or folders exist (a root on a network share
 %   that does not answer within 5 s is not: folderReachable; the status
 %   bar says so), with its own selection (scanOpened: not the ticks of the
@@ -18,12 +21,20 @@ try
     cfg = EphysAnalysisConfig.load(file);
     warning(ws);
 catch ME
+    warning(ws);   % (a file that cannot be read: the warning on again too)
     obj.Splash.alert(obj.Fig, "Could not open the analysis config " + string(file) + ":" + newline + string(ME.message) + ...
         newline + newline + "Pick a config saved by this app (File > Save config), or start one with File > New config.", "Open config");
     return
 end
 obj.SelectedFigure = min(1, numel(cfg.Figures));
-obj.applyConfig(cfg, MarkSaved=true);
+try
+    obj.applyConfig(cfg, MarkSaved=true);   % all or nothing: on an error the controls keep the config they had
+catch ME
+    obj.Splash.alert(obj.Fig, "Could not show the analysis config " + string(file) + ":" + newline + string(ME.message) + ...
+        newline + newline + "A value in the file is probably outside what its control takes (Export.Dpi 10 to 2400, " + ...
+        "Report.Dpi 10 to 1200, Export.FigureSizeCm 2 to 200, for example). Correct it in the file and open it again.", "Open config");
+    return
+end
 obj.addRecentConfig(file);
 obj.savePreferences();
 msg = "Opened " + string(file);

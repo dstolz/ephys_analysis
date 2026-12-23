@@ -269,12 +269,16 @@ end
 
 function pageStretch(obj, step)
 % A stretch of the recording (Go to): the next (STEP 1) or previous (-1)
-% one as wide, or the recording's end (Inf) or start (-Inf);
+% one as wide, or as wide at the recording's end (Inf) or start (-Inf);
 % showArtifactView keeps it inside the recording.
 free = artStretch(obj);
 wid = diff(free);
 if isinf(step)
-    t0 = ifelse(step > 0, Inf, 0);
+    d = obj.currentDataset();
+    t0 = 0;
+    if step > 0 && isfinite(d.NumSamples)
+        t0 = (d.NumSamples - 1) / d.Fs - wid;   % finite, so the stretch keeps its width
+    end
 else
     t0 = free(1) + step * wid;
 end

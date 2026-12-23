@@ -155,7 +155,7 @@ has plots is version 1: [below](#loading-a-version-1-config)).
 | `SignalFilter` | every field off | the filter each signal is read through by every figure: a field per signal (`LFP`, `MUA`, `SPIKE`, `AUX`, `CSD`), each a [`SignalFilter`](#filtered-signals) (`enabled false` = none). Each channel's whole recording is filtered before the epochs are cut ([Filtered signals](#filtered-signals)) |
 | `Selection` | `"all"` | `"all"` datasets (under the root, or every folder of `Folders`), or the `"list"` in `Datasets`: the analysis app's **Run** ticks, in either mode |
 | `Datasets` | none | for `"list"`: in project mode root-relative [dataset keys](EphysPipeline.md#dataset-keys) (matched as `EphysProject.findByKey` matches them: `\` or `/`, and on Windows case, alike); in folders mode the folders to run, each one of `Folders` (compared as paths, `EphysAnalysisRunner.selectedFolders`). A key or folder not found is warned about (`EphysAnalysisRunner:UnknownDataset`) and skipped; the analysis app says so on its status bar and in its Log when it scans. In folders mode a list that names no folder of `Folders` and holds no absolute path, while every entry of `Folders` is absolute (as the analysis app writes them), is a project's keys, saved before folders mode had a selection of its own (the analysis app carried them over when the source became output folders, and folders mode then ran every folder): every folder runs, as it did then, with the warning `EphysAnalysisRunner:LegacySelection`; `validate` lists it as a warning, and the analysis app ticks every folder and says so. Tick the folders to run and save the config to replace it |
-| `Folders` | none | dataset output folders (`"folders"` mode) |
+| `Folders` | none | dataset output folders (`"folders"` mode). A folder listed twice (compared as paths) is one dataset |
 | `Filter` | off | the analysis app's [Data tab filter](EphysFigGenApp.md#data-tab), saved so the config opens with it: `Subjects`, `ExcludeSubjects`, `Tags`, `TagMode` (`"any"` or `"all"` of `Tags`), `ExcludeTags` and `Search`, each text as typed (several values comma-separated; `""` = off), the options of [`datasetFilter`](../pipeline/datasetFilter.m). It only chooses which datasets the app's table shows: what runs is `Selection` and `Datasets`, and the runner and scripts ignore it |
 
 Project mode only lists the recording folders (`EphysProject`, no header
@@ -1744,7 +1744,8 @@ not matched to the figure's groups by label, and a per-group observation does
 not cut them. `renderFigure` colors the panel's groups apart from the
 figure's, lists them in a legend of its own inside the panel, and titles the
 panel with its grouping, `by <parameter>` or `all trials` (no `groupBy`), when
-that differs from the figure's; the figure's legend keeps the groups of the
+that differs from the figure's, or, when it keeps other trials than the
+figure, with those: `its own trials (Hit, groups by Level)`; the figure's legend keeps the groups of the
 panels on its selection. The panel still shares the time axis while its `ref`
 and `window` are the figure's. `figureSkipReason` checks the panel against its
 own selection (`no trial parameter X`), and Validate as the figure's
@@ -2836,6 +2837,12 @@ A panel shares the figure's time axis when its type does (`SharesTime`) and its
   lower one's at the bottom) both keep theirs.
 - A time panel with a `ref` or `window` of its own keeps its own x axis and
   label, and the stack above it is labeled at its own bottom.
+- A panel with an event, a window or a trial selection of its own says so in
+  its title, in the caption's words: *aligned to Stim offset, window [-0.1 0.3]
+  s*, or *its own trials (Hit, not grouped)*; after a title it has already, in
+  parentheses (*Rate (aligned to Stim offset)*). On a [probe
+  figure](#probe-figures), whose tiles have no titles, a line under the page's
+  title says it for each such panel.
 - A panel narrower than its rect (a note band left or right of it) keeps its
   time tick labels, and so does the panel it sits on.
 - Events layers go only on the panels of these types, since marks need a time
@@ -3182,7 +3189,13 @@ renderers never create figures. `Design` names a [plot design](EphysAnalysis.md#
   bar's from the axes' labels: rate in Hz, z-score, µV, power), and from `F` and the
   part's tags (`tagPart`'s role and group) the trial and trial group of a raster
   tick, stop dot or mark (found by its times in the panel's raster layers) or of a
-  heat map row of trials, the trial's parameter values, a heat map row's label, the
+  heat map row of trials, the trial's parameter values, a heat map row's label (the
+  image's appdata `RowLabels`, else its y tick labels), the value of a row of a
+  spectrogram, coherogram, ITPC map or STRF with its unit (the image's y data less
+  its stack block's offset; on a log axis the row's bin's frequency; a row without
+  a name or value is left out, never shown as its number), both units of a
+  correlation map's cell (its `RowLabels`, on a map of any size), the trial group of a
+  stacked spectrogram's, coherogram's or ITPC map's block, the
   unit, channel or event the part draws, its layer, the panel's id and type, the
   observation and the dataset. Nothing is computed for it; a new panel type gets
   these tips without code of its own. A part with a `DataTipTemplate` (lines drawn
@@ -3533,7 +3546,7 @@ R = r.run(Figures=id, SessionFigures=string.empty(1, 0));   % or the page of eve
 | `tileScale` | `1` | physical: multiplies the tiles' size (> 0, finite) |
 | `labels` | `"short"` | each tile's label: `"short"` (the unit's short label, `ch 7`), `"full"` (the observation's label) or `"none"` (`ProbeTileLabels`) |
 | `sharedY` | `true` | each panel on one y range across the tiles (the union of their extents) |
-| `scaleTile` | `true` | the bottom-left tile keeps its tick and axis labels: the page's scale, valid for every tile while `sharedY` |
+| `scaleTile` | `true` | the bottom-left tile keeps its tick and axis labels: the page's scale, valid for every tile while `sharedY`. Its color bar is that of every tile without one: a heat map or spectrogram tile whose automatic color range is another has a small color bar of its own inside it, with its two limits. Set the panel's [`cLim`](#color-limits) to two numbers to have every tile on one color scale |
 | `showSites` | `true` | the shank bodies and sites drawn pale behind the tiles |
 | `leaders` | `true` | physical: a line from a moved tile to its site |
 
@@ -4138,6 +4151,13 @@ the window and the trial grouping (and `one figure per trial group` for a
 > rp: 12 observations (sorted units: su, mua) of RAT1_260918; panels: raster,
 > PSTH; aligned to Stim onset; window [-0.2 0.8] s; groups by Depth.
 
+A panel with an event, a window or a trial selection of its own follows by its
+id, with what it has: *psth_1: aligned to Stim offset, window [-0.1 0.3] s*, or
+*raster_1: its own trials (Hit, filter Depth > 0, not grouped)*. The figure's own
+event, window and grouping are said only when a panel uses them. A figure without
+a title of its own likewise leaves its event and epoch count out of the title
+when every panel has an event of its own.
+
 When some observations are starred the count says how many
 (*12 observations (sorted units: su, mua; 3 starred)*), and a figure with
 `observe.starred` says *starred only*; one observation of a session figure that
@@ -4274,6 +4294,7 @@ stop the others; only two ids that name the same files stay an error.
 | Export | `{OutputFolder}` in `SessionsFolder` or `Data.Folder`: it is one dataset's folder, so the session figures' files go to the first dataset's | warning |
 | Report | Format html / pdf / both, EmbedFormat png / svg, Order figure / unit, `FiguresPerPage` a whole number from 1 to 16, PageSize letter / a4, PageOrientation auto / portrait / landscape, `Dpi` positive, a plain `FileName`, the folder pattern | error |
 | Report | `{OutputFolder}` in a report over every dataset | warning |
+| Export, Report | a value the analysis app's fields do not take, so the app cannot open the config (a script can run it): Export `Dpi` outside 10 to 2400, a `FigureSizeCm` value outside 2 to 200, Report `Dpi` outside 10 to 1200 | warning |
 
 Whether a dataset can draw a figure (units, signals, trials, lines,
 parameters, a probe) is not a config error: the runner skips that figure on

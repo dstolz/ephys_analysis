@@ -7,11 +7,18 @@ function selectDataset(obj, idx)
 %   listFavorites), its star toggles, the alignment count, the line and
 %   parameter lists, the epoch diagram (when open), the Figures tab's
 %   observation picker (its pick kept by label) and preview
-%   (autoFigurePreview) follow. The status bar says what it is loading
+%   (autoFigurePreview) follow. Another dataset's observation list is
+%   dropped at once, so an open notepad that follows the observation moves
+%   only to one of dataset IDX (and stays on its note when IDX lists none).
+%   The status bar says what it is loading
 %   ("Loading <name> (dataset 3/12): its files ...").
 if isempty(obj.Runner) || idx < 1 || idx > numel(obj.Runner.Keys); return; end
 if obj.ActiveIdx >= 1 && obj.ActiveIdx ~= idx && obj.ActiveIdx <= numel(obj.Runner.Outputs)
     obj.Runner.Outputs(obj.ActiveIdx).clearCache();
+end
+if obj.ActiveIdx ~= idx   % the observations listed are the other dataset's: none may be paired with this one (stars, notes, the notepad)
+    obj.FigureObservations = [];
+    obj.FigureObservationDropDown.UserData = [];   % listed again (or the figure's kept list taken back) below
 end
 obj.ActiveIdx = idx;
 name = obj.Runner.Names(idx);

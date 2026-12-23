@@ -6,7 +6,8 @@ classdef VariableDialog < handle
     %   target does not have the variable. Click a column to edit its
     %   definition on the right: the label people read ("Probe Depth"), the
     %   name data structures use (probeDepth), the units and a
-    %   description, shared by every target (but see Units below).
+    %   description, shared by every target (but see Label and
+    %   description, and Units, below).
     %   While the name is left alone it follows the label
     %   (DatasetVariables.suggestName); once you type
     %   a name of your own it stays. Every rule is DatasetVariables'; the
@@ -44,6 +45,12 @@ classdef VariableDialog < handle
     %   window was opened with stays as it was (a text "007" stays text)
     %   until it is typed again or the type is chosen by hand.
     %
+    %   Label and description: a target that has the variable keeps its own
+    %   until that field is edited in the window; then every target gets
+    %   what was typed. When they differ, the fields show the first
+    %   target's and a note under the definition says so. A target that
+    %   gets the variable in the window takes the fields' as shown.
+    %
     %   Units: when the targets hold a variable in different units (1200 µm
     %   and 1.2 mm), a value left alone keeps the units it was recorded
     %   with, whatever the Units field says, and a value typed (or filled)
@@ -59,8 +66,10 @@ classdef VariableDialog < handle
     %   useExisting, removeVariable, select, setLabel, setName, setUnits,
     %   setType, setDescription, setValue, fillColumn, clearColumn, ok,
     %   cancel. VariableDialog.describe(ADDED, LABELS) words what an OK
-    %   did for a status line. Opened by EphysPipelineApp (onEditVariables),
-    %   EphysFigGenApp (Data tab) and EphysDatasetBrowser (editVariables).
+    %   did for a status line; VariableDialog.mergeEdits puts what was
+    %   edited onto a set that changed since the window was opened. Opened
+    %   by EphysPipelineApp (onEditVariables), EphysFigGenApp (Data tab)
+    %   and EphysDatasetBrowser (editVariables).
     %
     %   See also DatasetVariables, writeManifestVariables, TagDialog.
 
@@ -210,6 +219,7 @@ classdef VariableDialog < handle
             j = obj.need();
             if j == 0; return; end
             obj.Defs(j).label = string(text);
+            obj.Defs(j).labelTouched = true;
             obj.followLabel(j);
             obj.showMessage([]);
             obj.refresh();
@@ -257,6 +267,7 @@ classdef VariableDialog < handle
             text = string(text);
             if ~isscalar(text); text = join(text, newline); end
             obj.Defs(j).description = strtrim(text);
+            obj.Defs(j).descriptionTouched = true;
             obj.refresh();
         end
 
@@ -338,6 +349,57 @@ classdef VariableDialog < handle
             end
             text = sprintf("Variables of %d %ss: %s.", nnz(rows), noun, join(parts, ", "));
         end
+
+        function s = mergeEdits(now, opened, wanted, renamed)
+            %mergeEdits  What was edited in the window, put onto a target's set as it is now: S = VariableDialog.mergeEdits(NOW, OPENED, WANTED, RENAMED).
+            %   For a caller that opens the window on sets read earlier.
+            %   OPENED is the set the window was opened with, WANTED and
+            %   RENAMED the result's sets{k} and renamed{k}, NOW the
+            %   manifest's set at the time of writing. S is WANTED, but
+            %   what was not edited is NOW's: a variable recorded since is
+            %   kept, one removed since stays removed, and of a variable
+            %   changed since, the label, the description and the value with
+            %   its units each stay as they are now unless edited in the
+            %   window. A value typed in the window is written with the
+            %   units the window showed; when only the units were edited
+            %   and NOW still has the units opened with, NOW's value (it
+            %   may be newer) takes the new units. With NOW as OPENED, S is
+            %   WANTED.
+            arguments
+                now (1,1) struct
+                opened (1,1) struct
+                wanted (1,1) struct
+                renamed string = strings(0, 2)
+            end
+            renamed = reshape(renamed, [], 2);
+            s = struct();
+            for n = DatasetVariables.names(wanted)
+                e = wanted.(n);
+                was = n;
+                r = find(renamed(:, 2) == n, 1);
+                if ~isempty(r); was = renamed(r, 1); end
+                if isfield(opened, was)
+                    o = opened.(was);
+                    if isfield(now, was)
+                        c = now.(was);
+                        if sameField(o, e, "label"); e.label = c.label; end
+                        if sameField(o, e, "description"); e.description = c.description; end
+                        if sameField(o, e, "value") && sameField(o, e, "units")   % a value and its units are one thing
+                            e.value = c.value;
+                            e.units = c.units;
+                        elseif sameField(o, e, "value") && sameField(o, c, "units")
+                            e.value = c.value;   % only the units were edited, and the file still has the ones opened with: the value now on file is theirs
+                        end
+                    elseif was == n && all(arrayfun(@(f) sameField(o, e, f), DatasetVariables.Fields))
+                        continue   % removed elsewhere since, and not edited here
+                    end
+                end
+                s.(n) = e;
+            end
+            for n = DatasetVariables.names(now)
+                if ~isfield(opened, n) && ~isfield(s, n); s.(n) = now.(n); end   % recorded elsewhere since
+            end
+        end
     end
 
     methods (Access = private)
@@ -379,7 +441,8 @@ classdef VariableDialog < handle
 
         function d = emptyDef(obj)
             d = struct('id', obj.NextId, 'name', "", 'origName', "", 'label', "", 'units', "", ...
-                'description', "", 'type', "auto", 'nameTouched', false, 'typeTouched', false);
+                'description', "", 'type', "auto", 'nameTouched', false, 'typeTouched', false, ...
+                'labelTouched', false, 'descriptionTouched', false);
             obj.NextId = obj.NextId + 1;
         end
 
@@ -419,17 +482,45 @@ classdef VariableDialog < handle
 
         function tf = mixedUnits(obj, j)
             %mixedUnits  The targets were opened with variable J in different units.
-            [~, u] = DatasetVariables.unitsText(obj.openedUnits(j));
+            [~, u] = DatasetVariables.unitsText(obj.opened(j, "units"));
             tf = numel(u) > 1;
         end
 
-        function u = openedUnits(obj, j)
-            %openedUnits  The units each target that has variable J was opened with (a string row).
-            u = strings(1, 0);
+        function [t, rows] = opened(obj, j, field)
+            %opened  The FIELD (units, label, description) each target that has variable J was opened with (a string row), and those targets.
+            t = strings(1, 0);
+            rows = zeros(1, 0);
             n = obj.Defs(j).origName;
             if n == ""; return; end
             for k = 1:numel(obj.Sets)
-                if isfield(obj.Sets{k}, n); u(end+1) = obj.Sets{k}.(n).units; end %#ok<AGROW>
+                if isfield(obj.Sets{k}, n)
+                    t(end+1) = obj.Sets{k}.(n).(field); %#ok<AGROW>
+                    rows(end+1) = k; %#ok<AGROW>
+                end
+            end
+        end
+
+        function t = cellText(obj, k, j, field)
+            %cellText  The FIELD ("label" or "description") variable J is saved with on target K: the target's own until the field is edited here.
+            d = obj.Defs(j);
+            t = d.(field);
+            if ~d.(field + "Touched") && d.origName ~= "" && isfield(obj.Sets{k}, d.origName)
+                t = obj.Sets{k}.(d.origName).(field);
+            end
+        end
+
+        function t = textNote(obj, j)
+            %textNote  That the targets' labels or descriptions of variable J differ, and what OK does with them ("" when alike).
+            t = "";
+            for f = ["label" "description"]
+                [own, rows] = obj.opened(j, f);
+                if numel(unique(own)) < 2; continue; end
+                if obj.Defs(j).(f + "Touched")
+                    t = t + "OK gives every " + obj.Noun + " the " + f + " above in place of its own. ";
+                else
+                    t = t + "The " + f + "s differ between " + obj.Noun + "s: the one above is " + obj.Labels(rows(1)) + ...
+                        "'s, and each keeps its own unless you edit the field. ";
+                end
             end
         end
 
@@ -537,7 +628,8 @@ classdef VariableDialog < handle
                     d = obj.Defs(j);
                     v = obj.cellValue(k, j);
                     if isempty(v); continue; end
-                    s.(d.name) = DatasetVariables.entry(d.label, v, Units=obj.cellUnits(k, j), Description=d.description);
+                    s.(d.name) = DatasetVariables.entry(obj.cellText(k, j, "label"), v, Units=obj.cellUnits(k, j), ...
+                        Description=obj.cellText(k, j, "description"));
                     if d.origName ~= "" && d.origName ~= d.name && isfield(old, d.origName)
                         ren(end+1, :) = [d.origName d.name]; %#ok<AGROW>
                     end
@@ -737,7 +829,7 @@ classdef VariableDialog < handle
             if d.type == "auto" && any(obj.Cells(:, j) ~= "")
                 c.NameNote.Text = strtrim(c.NameNote.Text + " Automatic type: " + obj.effectiveType(j) + ".");
             end
-            c.Known.Text = strtrim(obj.unitsNote(j) + " " + obj.knownText(d));
+            c.Known.Text = strtrim(obj.textNote(j) + obj.unitsNote(j) + " " + obj.knownText(d));
         end
 
         function t = knownText(obj, d)
@@ -817,10 +909,16 @@ tf = isequal(na, nb);
 if ~tf; return; end
 for n = na
     for f = DatasetVariables.Fields
-        x = a.(n).(f); y = b.(n).(f);
-        if ~(strcmp(class(x), class(y)) && isequal(x, y)); tf = false; return; end
+        if ~sameField(a.(n), b.(n), f); tf = false; return; end
     end
 end
+end
+
+
+function tf = sameField(a, b, f)
+%sameField  Two entries alike in field F (a number and its text differ).
+x = a.(f); y = b.(f);
+tf = strcmp(class(x), class(y)) && isequal(x, y);
 end
 
 

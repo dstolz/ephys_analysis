@@ -28,6 +28,8 @@ What a change names
 - private/foo.m: foo, which only the folder above can call.
 - A data or Python file: its base name. A file in pipeline/hardware: also the
   hardware bank (HardwareBank), which reads every file there.
+- A file in pipeline/probes (a name with a hyphen or a dot is no word): also
+  the suites that read the shipped probes there.
 - VERSION, CITATION.cff, CHANGELOG.md: test_RepositoryMetadata.
 - Other documentation (*.md, documentation/, tools/, LICENSE): nothing.
 
@@ -74,6 +76,8 @@ DOC_PREFIXES = ("documentation/", "tools/", ".claude/")
 DOC_EXTS = {".md", ".txt", ".cff", ".png", ".svg", ".jpg"}
 DOC_FILES = {"LICENSE", ".gitignore"}
 HARDWARE_PREFIX = "pipeline/hardware/"
+PROBE_PREFIX = "pipeline/probes/"
+PROBE_SUITES = ("test_EphysPipelineConfig", "test_ManifestViewerApp")   # they read the files there
 FUNC = re.compile(r"^[ \t]*function\s+(?:\[[^\]]*\]\s*=\s*|[\w.]+\s*=\s*)?([A-Za-z][\w.]*)", re.M)
 CLASSDEF = re.compile(r"^\s*classdef\b", re.M)
 WORD = re.compile(r"[A-Za-z]\w*")
@@ -336,6 +340,8 @@ def name_change(names, rel, rows, deleted):
     extra = set()
     if rel.startswith(HARDWARE_PREFIX):
         names.add("word", "HardwareBank", "", rel)
+    if rel.startswith(PROBE_PREFIX):
+        extra.update(PROBE_SUITES)
     if ext != ".m":
         names.add("word", base, "", rel)
         return extra

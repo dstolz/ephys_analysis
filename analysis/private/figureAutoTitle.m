@@ -6,7 +6,9 @@ function [txt, named] = figureAutoTitle(F, spec, titleVars)
 %   epochs the first tile's; a field it lacks is taken from its first
 %   computed tile). TITLEVARS (default none): the label variables
 %   SPEC.title named as typed (figureLabelFill); a title that named {Group}
-%   gets no " · <group>".
+%   gets no " · <group>". Without a SPEC.title the event and the epoch count
+%   are the figure's own alignment's: left out when every aligned panel has
+%   an event of its own.
 %
 %   See also renderFigure, renderProbeFigure, figureLabelFill.
 if nargin < 3; titleVars = string.empty(1, 0); end
@@ -33,7 +35,7 @@ if named
 elseif grpTxt ~= ""
     t = t + ": " + grpTxt;
 end
-if istable(F.epochs) && isstruct(spec.ref)
+if istable(F.epochs) && isstruct(spec.ref) && usesFigureEvent(spec)
     ev = eventRefLabel(spec.ref);
     w = spec.window;
     if isstruct(w) && isfield(w, 'mode') && w.mode == "between" && isfield(w, 'stop') && ~isempty(w.stop)
@@ -47,6 +49,18 @@ if istable(F.epochs) && isstruct(spec.ref)
 elseif isfield(F, 'nSessions')
     t = t + sprintf(" (%d session%s)", F.nSessions, plural(F.nSessions));
 end
+end
+
+
+function tf = usesFigureEvent(spec)
+%usesFigureEvent  False when the figure's aligned panels all have an event of their own: none is drawn around SPEC.ref.
+tf = true;
+if ~isfield(spec, 'panels') || ~isfield(spec.panels, 'aligned'); return; end
+P = spec.panels([spec.panels.aligned]);
+P = P(arrayfun(@(p) ~isempty(p.layers) && any([p.layers.enabled]) ...
+    && ~(isfield(p.options, 'timeBase') && p.options.timeBase == "range"), P));   % (a range panel reads no epochs)
+if isempty(P); return; end
+tf = any(arrayfun(@(p) isequaln(p.ref, spec.ref), P));
 end
 
 

@@ -567,7 +567,7 @@ no optional toolbox are needed; tests that need one are skipped (reported as
   `test_SessionPrecompute`, `test_SpikeCoincidence`, `test_TableSort`, `test_ThresholdScope`,
   `test_ThresholdStability` and `test_UnitQuality`; in
   `analysis/`, `test_Auroc`, `test_EphysDatasetBrowser`, `test_DatasetFilter`, `test_DatasetRuns`,
-  `test_EpochGroupCounts`, `test_EpochMatrix`, `test_FirstSpikeLatency`, `test_PopulationAnalysis`,
+  `test_EpochGroupCounts`, `test_EpochMatrix`, `test_FigureDataTips`, `test_FirstSpikeLatency`, `test_PopulationAnalysis`,
   `test_ResponseStats` and `test_TrialMeasure`. New suites take this form; `test_BinaryReader` is the
   pattern for converting a function-style one (shared fixtures in
   `TestClassSetup`, one test method per section, each `check(cond, msg)` as
@@ -607,7 +607,8 @@ own that is never shown, so the windows the tests open never come over yours
 or take the focus; `-Visible` runs it on your desktop to watch; a dialog
 left waiting for a person stops the run with an `ACTION NEEDED` block and
 exit code 3, and `-Interactive` reruns it on your desktop under `-r` so you
-can answer it), leaves out the `Slow` and
+can answer it; a MATLAB that crashes, is ended or leaves no exit code counts
+as failed), leaves out the `Slow` and
 `Benchmark` tests unless `-IncludeSlow`, keeps every suite's seconds in
 `%LOCALAPPDATA%\ephys_analysis\test_timings.csv` (and every section's in
 `section_timings.csv`) so it can say how long a run will take, and never runs
@@ -616,7 +617,8 @@ preferences folder). `tools\Run-Tests.ps1 -Select` runs what
 `python .github/scripts/select_suites.py --worktree --sections --why --expect`
 prints for the uncommitted change: the suites, or the sections of a suite,
 the change reaches, why, and the expected seconds. `-Each` runs every section
-of a suite alone, to check that each can. A cold `matlab -batch` start costs
+of a suite alone, to check that each can (a suite without sections runs
+whole). A cold `matlab -batch` start costs
 about 9 s (measured 2026-10-21 on the owner's workstation), so there is no
 persistent test session; what makes a run slow is the machine's load (close
 other MATLABs when less than about 4 GB of RAM is free) and the sections run.
@@ -628,7 +630,8 @@ change can reach, chosen by
 says why each one runs. The script starts from the names the change touches
 (a function file's name; for a method file or a classdef, the methods whose
 lines changed, or the class when its properties or declarations did; a data
-file's name) and adds the code that uses them: within a class folder, or a
+file's name, and for a file in `pipeline/probes` the suites that read the
+shipped probes) and adds the code that uses them: within a class folder, or a
 private function's folder, every user in turn, so a private helper of an app
 reaches the app; elsewhere one step out. A suite runs when it uses any of
 these names or changed itself. A change to documentation, or to comments
@@ -733,7 +736,7 @@ suite's temporary preferences, so close it before the run ends.
 | `test_ImpedanceViewer` | Intan impedance files: `readImpedance` (columns, switched-off channels, two ports numbered by position, refusals), `impedanceFiles` (times from names and files, the nearest of a day), and the impedance viewer, hidden (the table, the probe's colors, the histograms, row colors, the scales, rows and sites selecting each other, a folder's file) |
 | `test_ManifestViewerApp` | the manifest viewer, headless: the Summary checks, opening from a file, a folder or a dataset, the plots, the default probe, Rewrite, the flow chart at each level of detail, the Variables rows and tab (the latest values, the history without values) |
 | `test_DatasetVariables` | `DatasetVariables`, `writeManifestVariables` and `EphysDataset.setVariables`: names suggested from labels, values read from text (a comma is never part of a number), create / update / rename / remove logged without values, the `var_` columns (a warning when the units differ) and the vocabulary, a file, folder or dataset as the target with only `variables`, `variable_history` and `updated` changed, a request that changes nothing writing nothing, the refusals, two writers merged variable by variable |
-| `test_VariableDialog` | `VariableDialog`, hidden: the grid from the targets' sets, the name following the label until typed, types, values per target, Fill column, Use existing, rename, remove, the refusals, OK without a change, each target's own units kept, a typed cell, `describe` |
+| `test_VariableDialog` | `VariableDialog`, hidden: the grid from the targets' sets, the name following the label until typed, types, values per target, Fill column, Use existing, rename, remove, the refusals, OK without a change, each target's own units, label and description kept, a typed cell, `describe`, `mergeEdits` |
 | `test_writeManifestTags` | `writeManifestTags`: a file, folder or dataset as the target, the set made canonical, only `tags` and `updated` changed in the file's text (a custom block kept, a manifest without `tags` given one), a dataset reading the tags back at its next `writeManifest`, each refusal leaving the file as it was |
 | `test_addToManifest` | `addToManifest`: a dataset, folder or file as the target, fields added and replaced, only the `custom` block and `updated` changed in the file's text (a list of one and a `null` stay as they were), the dataset's `Custom` property and the block kept by `writeManifest`, `writeJsonFile(Text=true)`, the viewer's row, each refusal leaving the file as it was |
 | `test_ChannelMapper` | the channel mapper: parsing vendor rows, the shipped hardware bank and saving entries, mating (both orientations, GND / REF safety, one-way connectors), the golden chains (H32 + RHD2132 = probeinterface's `H32>RHD2132`; H64LP + RHD2164 = `H64LP_4x16lin_probemap.json`; H16 + the 16-channel RHD2132), two headstages, a dataset's channel numbers, the Kilosort4 export and its sidecar, text output, saved mappings, the site-order templates, and `ChannelMapperApp` headless (selection, orientation, export, Save to probe folder, mappings, a two-port dataset, other banks, the entry editor, preferences), and the name and notes `ProbeDesignerApp` gives a second probe |
@@ -759,6 +762,7 @@ suite's temporary preferences, so close it before the run ends.
 | `test_EphysDatasetBrowser` (analysis/) | `EphysDatasetBrowser`, headless and with its window: scan, filter, ticks, the settings form, `compute` against `epochMatrix`, `forEach`, the progress strip and cancel, the result file, tags (the tag window and `setTags`, written to the manifests), the trial rasters (`epochMatrixRaster`, `TrialRaster`), FieldTrip structures of the epochs and sessions (`epochMatrixFieldTrip`, `sessionDataFieldTrip`), mTRF packages of the epochs, sessions, trials, an AUX stimulus and spikes (`epochMatrixMTRF`, `sessionDataMTRF`), `EphysDatasetBrowser.open` finding the open window, closing keeping the object, the **Cache** menu (`Caching`, `DatasetCache`: data kept in memory between computes) |
 | `test_TrialMeasure` (analysis/) | `trialMeasure` on a hand-built dataset (delays equal to `stopTimes`, before / after, the gap, which, durations, counts cut at the trial's end, trial parameters, labels), `trialGrouping`, `trialStats` against `ranksum` / `kruskalwallis` / `ttest2` / `anova1` / `pAdjust` and the fits against `polyfit` / `fitlm` / `movmean`, and the trial panels' compute |
 | `test_RippleStrf` (analysis/) | `rippleStrf` on hand-made TORC and DMR records and envelopes (no stimgen): a TORC's STRF equal to a direct sum and to the closed form of a neuron following one pixel, its RTF peak at the stimulus ripple, a DMR's STRF, threshold, CRH, energy and phase-locking index, TORC sets averaged or summed, two sets compared, the refusals; on the synthetic dataset `rippleStimuli` matching a presentation log to the Stim onsets (count, intervals, a bank item) and reading the variant from a trial column, and an STRF figure computed and drawn in its three views |
+| `test_FigureDataTips` (analysis/) | what a data tip says of a map's row: the frequency of an ITPC map's row, linear, log and stacked, an STRF stack's octaves and ripple density, the channel of a heat map of 60, the group of a PSTH heat map of 50, a correlation map's two units; never the row's number |
 | `test_FirstSpikeLatency` (analysis/) | `firstSpikeLatency` on planted spike trains (known latencies, both window ends included, none NaN, groups, the stop mask, the errors) and the latency box plot's statistics against `prctile` and Tukey's fences |
 | `test_PopulationAnalysis` (analysis/) | `populationAnalysis` against the per-dataset calls, the auROC calls pooled over the family, `populationSummary`, the files `writePopulation` writes |
 | `test_ReadNewLines` | `readNewLines` (the run monitor's log tail): whole lines from a byte offset, a partial line left for the next call, CRLF and carriage-return progress lines as a terminal shows them; a missing file or no name reads nothing and keeps the offset |

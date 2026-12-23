@@ -13,7 +13,8 @@ function S = gatherSourceSection(obj)
 %   tickConfigSelection; the listing is older than the config) are kept
 %   after the ticked ones until a scan, so a Save does not drop them. A change of Mode (project <->
 %   folders) starts the selection again at "all": the other mode's keys
-%   name nothing here. Filter is the filter above the datasets table as
+%   name nothing here. A folder listed twice (compared as paths,
+%   EphysDataset.pathKey) is taken once, so no dataset counts twice. Filter is the filter above the datasets table as
 %   set (each field "" when off: blank or "(any)").
 S = obj.Config.Source;
 S.Mode = string(obj.SourceModeDropDown.Value);
@@ -23,7 +24,12 @@ S.NamePattern = strtrim(string(obj.NamePatternField.Value));
 S.Recordings = string(obj.RecordingsDropDown.Value);
 lines = strtrim(string(obj.FoldersArea.Value));
 lines = lines(lines ~= "");
-if isempty(lines); lines = string.empty(1, 0); end
+if isempty(lines)
+    lines = string.empty(1, 0);
+else
+    [~, first] = unique(EphysDataset.pathKey(lines), 'stable');   % a folder listed twice would be two sessions
+    lines = lines(first);
+end
 S.Folders = reshape(lines, 1, []);
 if S.Mode ~= obj.Config.Source.Mode   % the other mode's selection means nothing in this one
     S.Selection = "all";

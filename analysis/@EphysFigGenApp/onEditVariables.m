@@ -7,7 +7,10 @@ function dlg = onEditVariables(obj, idx)
 %   offers the variables in use on the scanned datasets. On OK each changed
 %   dataset's set is written to its manifest (writeManifestVariables: the
 %   manifest in effect, else the dataset's own; every change is logged with
-%   the time and the user in variable_history), the sources loaded already
+%   the time and the user in variable_history). Only what was edited in the
+%   dialog changes: the manifest's variables are read again first, so those
+%   recorded or changed elsewhere since the dataset was read stay
+%   (VariableDialog.mergeEdits). The sources loaded already
 %   take the new values (src.variables, src.variableInfo), the table
 %   follows, the figure preview too (autoFigurePreview: a label naming a
 %   variable, {probeDepth}, prints its value; figureViewKey holds the
@@ -45,13 +48,13 @@ if isempty(idx)
 end
 sets = obj.datasetVariableSets();   % each dataset's: its loaded source's, else its manifest's
 dlg = VariableDialog(sets(idx), DatasetVariables.vocabulary(sets), Labels=reshape(r.Names(idx), 1, []), ...
-    Parent=obj.Fig, Visible=obj.Fig.Visible == "on", OnDone=@(res) applyVariables(obj, idx, res));
+    Parent=obj.Fig, Visible=obj.Fig.Visible == "on", OnDone=@(res) applyVariables(obj, idx, sets(idx), res));
 obj.VariableDialog = dlg;
 end
 
 
-function applyVariables(obj, idx, res)
-%applyVariables  The dialog closed: write each changed dataset's new set, update the loaded sources and the table.
+function applyVariables(obj, idx, opened, res)
+%applyVariables  The dialog closed: write what was edited in each changed dataset's set (OPENED: the sets it was opened with), update the loaded sources and the table.
 obj.VariableDialog = [];
 if isempty(res) || ~isvalid(obj); return; end
 r = obj.Runner;
@@ -67,12 +70,18 @@ for j = 1:numel(idx)
         target = out.ManifestFile;   % string.empty when there is none
         if ~isempty(target) && target(1) ~= ""
             target = target(1);
+            [m, why] = EphysDataset.readManifest(target);
+            if why ~= ""; error('EphysFigGenApp:UnreadableManifest', 'cannot read %s: %s', target, why); end
+            now = struct();
+            if isfield(m, 'variables'); now = DatasetVariables.parse(m.variables); end
         elseif ~isempty(out.Dataset)
             target = out.Dataset;
+            now = target.Variables;
         else
             error('EphysFigGenApp:NoManifest', 'it has no manifest');
         end
-        [s, added{j}] = writeManifestVariables(target, Set=res.sets{j}, Renamed=res.renamed{j});
+        new = VariableDialog.mergeEdits(now, DatasetVariables.parse(opened{j}), res.sets{j}, res.renamed{j});
+        [s, added{j}] = writeManifestVariables(target, Set=new, Renamed=res.renamed{j});
     catch ME
         failed(end+1) = r.Names(k) + ": " + string(ME.message); %#ok<AGROW>
         continue

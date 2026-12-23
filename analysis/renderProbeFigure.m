@@ -20,7 +20,10 @@ function [h, how] = renderProbeFigure(PF, spec, target, opts)
 %   Title    the figure's (figureAutoTitle: SPEC.title, else "<id>: <n>
 %            units at their sites — <event> (<n> epochs)") on a hidden
 %            titleHost axes; the dataset as its subtitle, and a line
-%            "<k> of <n> drawn; left out: ..." when PF.left counts any.
+%            "<k> of <n> drawn; left out: ..." when PF.left counts any,
+%            and a line per panel with an event, a window or trials of its
+%            own ("psth_1: aligned to Stim offset": ownAlignmentWords; the
+%            tiles have no panel titles to say it).
 %   Probe    the probe axes (Tag and role "probeAxes", appdata ProbeAxes
 %            true) fill the area, x and y 0 to 1, no x axis; the depth
 %            ticks (L.depthTicks) on the right, labeled "Probe y (µm)".
@@ -64,6 +67,12 @@ function [h, how] = renderProbeFigure(PF, spec, target, opts)
 %            to one y range on every tile: BatchYLim's range for that id
 %            (figureBatchYLim; it wins), else the union of the tiles' y
 %            limits as drawn. So one tile's axes tell every tile's.
+%   Color    each tile's map keeps its own color range, as drawn alone.
+%            The scale tile's color bar is its own range's: a tile of
+%            another range (automatic color limits, or ends from the data)
+%            has a color bar of its own inside its axes, at the right, with
+%            its two limits; one on the scale tile's range (fixed color
+%            limits) has none.
 %   Scale tile with probe.scaleTile (default), the drawn tile lowest on
 %            the page (leftmost of those) keeps its ticks (tileTicks'
 %            sizes), color bars, its time panels' x label where
@@ -237,7 +246,7 @@ end
 [txt, ~] = figureAutoTitle(PF, spec, titleVars);
 sub = "";
 if isfield(PF, 'dataset'); sub = string(PF.dataset); end
-lines = [sub; leftLine(PF, o)];
+lines = [sub; leftLine(PF, o); ownLines(panels, spec)];
 lines = lines(lines ~= "");
 pt = 96 / 72;
 px = pt * style.FontSize;
@@ -273,6 +282,7 @@ hks1 = {};   % the first drawn tile's draw results: the legend
 stacked = false(n, np);
 tileAxes = repmat({gobjects(1, np)}, 1, n);
 hkOf = cell(n, np);
+hadBar = cell(n, np);   % which of a panel's axes had a color bar before they were stripped
 for i = find(placed)
     tb = tileBox(area, L.box(i, :));
     D.px(i, :) = tb;   % (placeProbe places it at TARGET's size)
@@ -329,7 +339,10 @@ for i = find(placed)
         hkOf{i, k} = hk;
         stacked(i, k) = numel(ax.YAxis) > 1 || (isfield(hk, 'yExtent') && numel(hk.yExtent) == 2 && all(isfinite(hk.yExtent)));
         axsOf{k} = [axsOf{k} parts];
-        if i ~= scaleI; stripAxes(parts); end
+        if i ~= scaleI
+            hadBar{i, k} = arrayfun(@hasColorbar, parts);
+            stripAxes(parts);
+        end
         clearTitle(parts);
     end
     if isempty(hks1); hks1 = hkOf(i, :); end
@@ -372,6 +385,7 @@ if scaleI > 0
     for ax = all1
         set([ax.XAxis(1).Label reshape([ax.YAxis.Label], 1, [])], 'FontSize', labelSize);
     end
+    ownColorbars(D.parts, hadBar, scaleI, max(6, style.FontSize - 3));   % the scale tile's color bar is not theirs
 end
 
 % the title, and one legend
@@ -637,7 +651,7 @@ end
 
 
 function stripAxes(A)
-%stripAxes  A tile's axes without ticks, tick labels, axis labels or color bar (the scale tile tells them).
+%stripAxes  A tile's axes without ticks, tick labels, axis labels or color bar (the scale tile tells them; ownColorbars for a tile on another color range).
 for a = reshape(A, 1, [])
     if ~isgraphics(a); continue; end
     a.XTick = [];
@@ -650,6 +664,35 @@ for a = reshape(A, 1, [])
     end
     cb = a.Colorbar;
     if ~isempty(cb) && isvalid(cb); delete(cb); end
+end
+end
+
+
+function tf = hasColorbar(a)
+%hasColorbar  The axes A has a color bar.
+tf = ~isempty(a.Colorbar) && isvalid(a.Colorbar);
+end
+
+
+function ownColorbars(parts, had, scaleI, fs)
+%ownColorbars  A color bar inside each tile whose color range is not the scale tile's, with its two limits: the scale tile's bar is not its scale.
+%   PARTS: each tile's axes per panel (tiles x panels); HAD: which of them
+%   had a color bar before stripAxes; SCALEI: the scale tile; FS: the font
+%   size. A panel without a color bar on the scale tile gets none.
+for k = 1:size(parts, 2)
+    S = parts{scaleI, k};
+    for j = 1:numel(S)
+        if ~hasColorbar(S(j)); continue; end
+        shown = double(S(j).CLim);
+        for i = setdiff(1:size(parts, 1), scaleI)
+            if numel(had{i, k}) < j || ~had{i, k}(j); continue; end
+            a = parts{i, k}(j);
+            lim = double(a.CLim);
+            if all(abs(lim - shown) <= 1e-6 * diff(shown)); continue; end
+            cb = tagPart(colorbar(a, 'east'), "colorbar");   % inside: beside the axes it would lie on the next tile
+            set(cb, 'AxisLocation', 'in', 'Ticks', lim, 'TickLabels', cellstr(compose("%.3g", lim)), 'FontSize', fs);
+        end
+    end
 end
 end
 
@@ -692,6 +735,19 @@ tf = ~ismember(t, ["raster" "heatmap" "eventTrace" "waveforms" "probemap" "corrm
     && ~(t == "psth" && isfield(o, 'display') && string(o.display) == "heatmap") ...
     && ~(ismember(t, ["coherence" "itpc"]) && isfield(o, 'overTime') && isequal(o.overTime, true)) ...
     && ~(isfield(o, 'yLimMode') && string(o.yLimMode) == "fixed");
+end
+
+
+function s = ownLines(panels, spec)
+%ownLines  "<panel>: aligned to ..." for each panel with an event, a window or trials of its own (0x1 without one), by its title, else its id.
+s = strings(0, 1);
+for k = 1:numel(panels)
+    w = ownAlignmentWords(panels(k), spec);
+    if w == ""; continue; end
+    name = string(panels(k).title);
+    if name == ""; name = string(panels(k).id); end
+    s(end+1, 1) = name + ": " + w; %#ok<AGROW>
+end
 end
 
 

@@ -249,6 +249,14 @@ d = app.currentDataset();
 check(~isempty(Tc) && app.Project.NumDatasets == n0 + 1 && ~isempty(d) && EphysProject.normalizeKey(d.Folder) == EphysProject.normalizeKey(Tc.folder) ...
     && d.BehaviorFile == Tc.behaviorFile && contains(app.SynthStatusLabel.Text, "scanned"), ...
     'written under the project root: the project is scanned again and the new dataset is active');
+app.SynthOutputField.Value = fullfile(proj, 'synth2');
+app.RunActive = true;   % as while a blocking run is under way: a scan is refused
+Td = app.generateSynthetic();
+said = string(app.SynthStatusLabel.Text);
+app.RunActive = false;
+check(~isempty(Td) && app.currentDataset() == d && app.Project.NumDatasets == n0 + 1 ...
+    && ~contains(said, "scanned again") && contains(said, "once the run has finished"), ...
+    'written during a run: the project is not scanned, and the status line says to scan it after the run');
 app.SynthSineField.Value = 0;
 app.savePreferences();
 v = AppPrefs.getpref(g, 'SynthOptions');

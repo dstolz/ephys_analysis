@@ -1769,7 +1769,7 @@ datasets of the same name in one run). The default folder is `{OutputRoot}\analy
   contents and over its section, and its recording table says **Starred**
   and lists its starred channels and units.
 - **PDF**: a title page (with the code version, MATLAB and machine), a summary page per dataset (listing skipped and
-  failed figures; a starred dataset is named *&lt;name&gt; (starred)* there and on the title page) and every figure's pages as vector pages
+  failed figures; a starred dataset is named *&lt;name&gt; (starred)* there and on the title page; a title or summary page's text too long for one page goes on over further pages, headed *(continued)*, long lines wrapped) and every figure's pages as vector pages
   (`exportgraphics(ContentType="vector")`), made from the figures that were
   exported (an exported `.pdf` is reused) and joined in that order with the
   Apache PDFBox library MATLAB ships.

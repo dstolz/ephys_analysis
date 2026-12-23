@@ -847,6 +847,9 @@ classdef LabCapture
             %   a file already there (IfExists "overwrite") says so. Once a
             %   move is "done", each source it removed is recorded as moved to
             %   its copy. A file no record names is not registered (counted).
+            %   A copy counts as noted (copyRecorded: its source may go) only
+            %   once every record of the batch is in the outbox: when one
+            %   cannot be kept this throws, and the batch's sources stay.
             %   Nothing when the database is off here.
             if ~LabCapture.enabled(); return; end
             copied = (b.State == "done" && X.Method == "copy") || (b.State == "copied" && X.Method == "move");
@@ -854,12 +857,16 @@ classdef LabCapture
             if ~copied && ~moved; return; end
             key = X.Uid + "/" + b.Id + "/" + LabCapture.ternary(copied, "copied", "moved");
             if LabCapture.ledger(key) ~= ""; return; end   % noted already
-            s = LabCapture.settings();
             F = b.Files;
+            if copied   % before anything can fail: an earlier copy's entry (a file copied again) does not stand for this one
+                for m = find(F.State == "copied").'; LabCapture.ledger(X.Uid + "|" + lower(F.Src(m)), ""); end
+            end
+            s = LabCapture.settings();
             [known, evs] = LabCapture.knownFiles(ds);
             if copied
                 rows = find(F.State == "copied").';
                 groups = struct("event", {}, "items", {});
+                noted = strings(0, 2);   % ledger key, value: written once the records are in the outbox
                 untracked = 0;
                 for m = rows
                     src = F.Src(m);
@@ -889,7 +896,7 @@ classdef LabCapture
                     else
                         groups(g).items(end + 1) = it;
                     end
-                    LabCapture.ledger(X.Uid + "|" + lower(src), it.artifact_id + " " + known(j).artifact_id);
+                    noted(end + 1, :) = [X.Uid + "|" + lower(src), it.artifact_id + " " + known(j).artifact_id]; %#ok<AGROW>
                 end
                 ids = strings(1, 0);
                 for g = 1:numel(groups)
@@ -901,6 +908,7 @@ classdef LabCapture
                     LabCapture.startLarge(fb, s);
                     ids(end + 1) = fb.bundle_id; %#ok<AGROW>
                 end
+                for n = 1:size(noted, 1); LabCapture.ledger(noted(n, 1), noted(n, 2)); end   % every put succeeded: the sources may go
                 LabCapture.ledger(key, strjoin([ids, "-"], " "));
             else
                 rows = find(F.State == "removed").';
@@ -1245,11 +1253,28 @@ classdef LabCapture
             %knownOutputs  Every output the dataset's records list, newest record last (DS: an EphysDataset or a processing block).
             %   Fields path, bytes, mtime, artifact_id, sha256, step (the
             %   record's kind) and event_id (the event that wrote it).
+            %   Newest by the records' created_at, not by the order of the
+            %   steps: two records may list one file (the behavior step adds
+            %   its events to the Signals step's extract files), and findKnown
+            %   takes the last. A record without a created_at counts as oldest.
             known = struct("path", {}, "bytes", {}, "mtime", {}, "artifact_id", {}, "sha256", {}, ...
                 "step", {}, "event_id", {});
             if isa(ds, "EphysDataset"); P = ds.Processing; else; P = ds; end
             if ~isstruct(P) || ~isscalar(P); return; end
-            for k = string(fieldnames(P)).'
+            kinds = string(fieldnames(P)).';
+            at = NaT(1, numel(kinds), "TimeZone", "UTC");
+            for n = 1:numel(kinds)
+                r = P.(kinds(n));
+                if ~isstruct(r) || ~isscalar(r); continue; end
+                t = LabCapture.fieldText(r, "created_at");
+                if t == ""; continue; end
+                try
+                    at(n) = datetime(t, "InputFormat", "yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx", "TimeZone", "UTC");   % LabBridge.timeText
+                catch
+                end
+            end
+            [~, order] = sort(at, "ascend", "MissingPlacement", "first");   % stable: equal times keep the steps' order
+            for k = kinds(order)
                 r = P.(k);
                 if ~isstruct(r) || ~isscalar(r) || ~isfield(r, "outputs"); continue; end
                 o = r.outputs;
@@ -1376,13 +1401,17 @@ classdef LabCapture
         end
 
         function v = ledger(key, value)
-            %ledger  What this MATLAB noted under KEY ("" when nothing); with VALUE, note it.
+            %ledger  What this MATLAB noted under KEY ("" when nothing); with VALUE, note it ("" forgets KEY).
             persistent m
             if isempty(m); m = containers.Map('KeyType', 'char', 'ValueType', 'char'); end
             key = char(key);
             if nargin > 1
-                m(key) = char(value);
                 v = string(value);
+                if v ~= ""
+                    m(key) = char(v);
+                elseif isKey(m, key)
+                    remove(m, key);
+                end
                 return
             end
             v = "";

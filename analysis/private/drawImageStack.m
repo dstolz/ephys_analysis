@@ -8,7 +8,8 @@ function [L, hLegend] = drawImageStack(ax, x, y, Z, names, colors, spacing, role
 %   bin either side; SPACING is the block step x the block's height
 %   (stackLayout with Image: never below 1, no overlap). Every image is
 %   tagged ROLE (default "image") with its group's name NAMES(g); where it
-%   is NaN it is transparent. Each block gets a thin strip of its group's
+%   is NaN it is transparent; its appdata 'StackMap' = [offset 1] lets a data
+%   tip read a row's own Y back (FigureDataTips). Each block gets a thin strip of its group's
 %   color (COLORS(g, :)) along its left edge (role "rasterBand", as a heat
 %   map of trials marks its groups) and a thin gray line along its bottom
 %   (role "stackBase", carrying 'StackMap' for the data tips:
@@ -43,7 +44,8 @@ L = stackLayout(repmat(lo, 1, n), repmat(hi, 1, n), spacing, Image=true);
 hLegend = gobjects(1, n);
 for g = 1:n
     M = Z(:, :, g);
-    tagPart(imagesc(ax, x, y + L.offset(g), M, 'AlphaData', double(isfinite(M))), role, names(g));
+    hIm = tagPart(imagesc(ax, x, y + L.offset(g), M, 'AlphaData', double(isfinite(M))), role, names(g));
+    setappdata(hIm, 'StackMap', [L.offset(g) 1]);   % (not stackMark: an offset of 0 marks the image as a stack's too)
     if g == 1; hold(ax, 'on'); end   % imagesc resets an axes it does not hold
 end
 if n == 0; hold(ax, 'on'); end

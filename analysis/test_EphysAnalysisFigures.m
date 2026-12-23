@@ -231,7 +231,8 @@ function test_EphysAnalysisFigures(opts)
 %   repeated over the 8 sites) drawn by renderProbeFigure: the tiles' axes
 %   (ProbeTile, FigurePanel), inside the canvas and apart, the probe axes
 %   under them, one legend and title, the scale tile's ticks, each tile's
-%   panels at their rects in it, sharedY, the
+%   panels at their rects in it, sharedY, a color bar of its own on a tile
+%   of another color range, a panel's own event under the title, the
 %   tile labels, a skipped tile's note, renderFigure's dispatch, a resize,
 %   every component a known role, a uipanel and a grid layout, Scale 0.5,
 %   the time it takes.
@@ -2687,6 +2688,26 @@ if S.sec("7", "compute: observations, bindings, panels and layers")
         && contains(capU, "panels: raster, PSTH") && contains(capU, "aligned to Stim onset") && contains(capU, "window [-0.2 0.8] s") ...
         && contains(capU, "groups by Depth") && startsWith(capD, "pm: 1 observation (the dataset); panels: probe map") ...
         && ~contains(capD, "aligned") && endsWith(capD, "."), "figureCaption: " + capU + " / " + capD);
+    % ... panels with an event, a window or trials of their own (raster_1, psth_1)
+    sOwn = spec;
+    sOwn.panels(2).ref.edge = "offset";
+    capO1 = figureCaption(sOwn, Tu);
+    check(contains(capO1, "aligned to Stim onset; window [-0.2 0.8] s; groups by Depth; psth_1: aligned to Stim offset") ...
+        && ~contains(capU, "psth_1:"), "figureCaption names the panel with an event of its own: " + capO1);
+    sOwn.panels(1).ref.edge = "offset";
+    capO2 = figureCaption(sOwn, Tu);
+    check(~contains(capO2, "Stim onset") && contains(capO2, "raster_1: aligned to Stim offset; psth_1: aligned to Stim offset"), ...
+        "figureCaption leaves out the figure's event when no panel uses it: " + capO2);
+    sOwn = spec;
+    sOwn.panels(1).window.pre = -0.1;
+    sOwn.panels(1).window.post = 0.3;
+    sOwn.panels(1).selection.response = "Hit";
+    sOwn.panels(1).selection.filter = "Depth > 0";
+    sOwn.panels(1).selection.groupBy = string.empty(1, 0);
+    capO3 = figureCaption(sOwn, Tu);
+    check(contains(capO3, "aligned to Stim onset; window [-0.2 0.8] s; groups by Depth; " + ...
+        "raster_1: window [-0.1 0.3] s, its own trials (Hit, filter Depth > 0, not grouped)"), ...
+        "figureCaption names the panel with a window and trials of its own: " + capO3);
 
     % firing rate and tuning curve panels, an auROC PSTH, a stacked PSTH, the waveforms' probe layout
     m3 = min(3, nU);
@@ -3807,12 +3828,48 @@ if S.sec("8", "render: renderFigure, its layout, the draw functions")
     check(h1.title == want && t1 == want && s1 == src.name ...
         && isequal([h1.panels.type], ["raster" "psth"]) && isequal(h1.panels(2).axes, h1.axes(2)), ...
         sprintf('the title names the figure, the observation, the event and the epochs ("%s"); the dataset is the subtitle', want));
+    sOwnT = F1.spec;
+    sOwnT.panels(2).ref.edge = "offset";
+    oneOwn = figureAutoTitle(F1, sOwnT);
+    sOwnT.panels(1).ref.edge = "offset";
+    check(oneOwn == want && figureAutoTitle(F1, sOwnT) == "rp: " + F1.observation.label, ...
+        'the title leaves out the figure''s event and epochs when every panel has an event of its own');
     sT = F1.spec;
     sT.title = "My figure";
     hT = renderFigure(F1, sT, fig);
     check(hT.title == "My figure" && figTitle(hT) == "My figure" ...
         && string(hT.axes(1).Title.String) == F1.observation.label && string(hT.axes(2).Title.String) == "", ...
         'a title of the figure''s own: the top-left panel names the observation');
+    % a panel with an event, a window or trials of its own says so in its title, in the caption's words
+    titleOf = @(a) strjoin(string(a.Title.String), " ");
+    sMk = F1.spec;
+    sMk.panels(2).ref.edge = "offset";
+    sMk.panels(2).window.pre = -0.1;
+    sMk.panels(2).window.post = 0.3;
+    hMk = renderFigure(F1, sMk, fig);
+    markT = [titleOf(hMk.axes(1)) titleOf(hMk.axes(2))];
+    check(isequal(markT, ["" "aligned to Stim offset, window [-0.1 0.3] s"]), ...
+        "a panel with an event and a window of its own says so in its title, the others say nothing: " + strjoin(markT, " / "));
+    sMk.title = "My figure";
+    sMk.panels(1).selection.response = "Hit";
+    sMk.panels(1).selection.filter = "Depth > 0";
+    sMk.panels(1).selection.groupBy = string.empty(1, 0);
+    sMk.panels(2).window = F1.spec.window;
+    sMk.panels(2).title = "Rate";
+    hMk = renderFigure(F1, sMk, fig, Reuse=true);
+    markT = [titleOf(hMk.axes(1)) titleOf(hMk.axes(2))];
+    sMk.panels(2).title = "Firing";
+    [hMk, howMk] = renderFigure(F1, sMk, fig, Reuse=true);
+    check(isequal(markT, [F1.observation.label + " (its own trials (Hit, filter Depth > 0, not grouped))", "Rate (aligned to Stim offset)"]) ...
+        && howMk == "inplace" && titleOf(hMk.axes(2)) == "Firing (aligned to Stim offset)", ...
+        "... after the observation's name or the panel's own title, also when that title is edited in place: " + strjoin(markT, " / "));
+    hMk = renderFigure(Fh, Fh.spec, fig);
+    plainMk = titleOf(hMk.axes(1));
+    sMk = Fh.spec;
+    sMk.panels(1).ref.edge = "offset";
+    hMk = renderFigure(Fh, sMk, fig);
+    check(plainMk ~= "" && ~contains(plainMk, "aligned") && titleOf(hMk.axes(1)) == plainMk + " (aligned to Stim offset)", ...
+        "a heat map with an event of its own keeps its type's title: " + titleOf(hMk.axes(1)));
     % epochs kept with an artifact period (excludeArtifacts off): a line under the subtitle, by panel when their counts differ
     cfgA = cfg;
     cfgA.Defaults.Selection.excludeArtifacts = false;
@@ -4688,6 +4745,20 @@ if S.sec("8", "render: renderFigure, its layout, the draw functions")
         && (acA.cutoff == "none" || (contains(capA, capCalls) && contains(capA, sprintf("(of %d units)", acA.nUnits)))) ...
         && ~contains(figureCaption(cfg.figureFor("rp"), Tu(1, :)), "auROC"), ...
         'an auROC figure''s caption: how the auROC is made, and with the calls (figureAurocCalls) what the cutoff called');
+    % one figure per trial group: a unit tested on two pages is one unit; pages that repeat a fixed layer's units count them once
+    sFx = cfg.figureFor("auroc");
+    sFx.panels(2).options.auroc.cutoff = "fixed";
+    cA = acA;
+    cA.labels = "A"; cA.nIncrease = 1; cA.nDecrease = 0; cA.nUnits = 1; cA.pool = "unit 1";
+    cB = cA; cB.labels = "B"; cB.nIncrease = 0; cB.nDecrease = 1;
+    cA2 = cA; cA2.pool = "unit 2";
+    cB2 = cB; cB2.pool = "unit 2"; cB2.nDecrease = 0;
+    capPg = figureCaption(sFx, Tu, Auroc={cA, cB, cA2, cB2});
+    cF = cA; cF.labels = ["A"; "B"]; cF.nIncrease = [2; 1]; cF.nDecrease = [0; 1]; cF.nUnits = 5; cF.pool = "fixed 2.1";
+    capFx = figureCaption(sFx, Tu, Auroc={cF, cF, cF});
+    check(acA.pool == "unit " + Tu.unitId(1) && contains(capPg, "A 2 up, 0 down; B 0 up, 1 down (of 2 units)") ...
+        && contains(capFx, "A 2 up, 0 down; B 1 up, 1 down (of 5 units)"), ...
+        "an auROC caption counts each unit once over the trial groups' pages, and a fixed layer's units once: " + capPg + " / " + capFx);
     if acA.cutoff ~= "none"
         fShuf = cfg.figureFor("auroc");
         for k = 1:numel(fShuf.panels)
@@ -5601,6 +5672,14 @@ if S.sec("9", "spectral panels (Chronux)")
             && numel(rlL) == size(imL.CData, 1) && rlL(r20) == sprintf("%.3g Hz", Rg.f(b20)) && string(aL.YLabel.String) == "Frequency (Hz)", ...
             ['a spectrogram with freqScale "log": the same compute (figureDataSpec), rows evenly spaced in log10 Hz from the first ' ...
             'bin above 0 Hz, the row at 20 Hz the 20 Hz bin''s dB, ticks at 2, 5, 10, 20 ... labeled in Hz, each row''s frequency for the data tips']);
+        prefsL = AppPrefs.useTemporary();   % the default tip fields
+        hTl = renderFigure(Fs, specS, fig, DataTips=true);   % freqScale "linear"
+        imT = findobj(hTl.panels([hTl.panels.id] == "sgram").axes, 'Tag', 'image');
+        bT = numel(Rg.f) - 1;   % a frequency bin
+        LTl = FigureDataTips.tipText(imT, [Rg.t(1) Rg.f(bT)]);
+        clear prefsL
+        check(any(LTl == sprintf("Frequency: %.4g Hz", Rg.f(bT))), ...
+            sprintf('a spectrogram''s data tip on a linear frequency axis: the row''s frequency, not its number (%s)', strjoin(LTl, " | ")));
         kfL = find([cs.Figures.id] == "spectral", 1);
         cBad = cs;
         cBad.Figures(kfL).panels([cBad.Figures(kfL).panels.id] == "sgram").options.freqScale = "ln";
@@ -5864,6 +5943,28 @@ if S.sec("10", "session figures: one figure across datasets")
     check(all(Tc2.kind == "channel") && all(Tc2.nSessions == 2) && resC(1).status == "done" && Rc.kind == "evoked" && size(Rc.mean, 2) == 1 ...
         && height(Rc.groups) == 2 && Rc.sessionSeries.match == "channel" && numel(srcC) == 2, ...
         sprintf('a continuous session figure by channel: "%s" across both sessions, one channel, a series each', Tc2.label(1)));
+
+    % a member session's trace in a stack of channels: its data tip gives its own amplitude, not its place on the axis
+    sk = sc; sk.Figures(2).sessions.series = "all"; sk.Figures(2).sessions.showMembers = true;
+    sk.Figures(2).panels(1).options.stack = "items";
+    spk = sk.figureFor("sct");
+    rmk = EphysAnalysisRunner(sk, LogFcn=[]);
+    resK = rmk.computeSessionFigure("sct", [], Observation=Tc2(1, :));
+    Mk = double(reshape(resK(1).F.panels(1).layers(1).R.members.mean, [], 2));   % [nTime x 2 sessions]
+    [~, iK] = max(abs(Mk(:, 1)));
+    prefsK = AppPrefs.useTemporary();   % the default tip fields
+    clf(fgS);
+    renderFigure(resK(1).F, spk, fgS, Editable=false, DataTips=true);
+    mlK = findall(fgS, 'Tag', 'memberLine');
+    gotK = NaN(1, numel(mlK));
+    for q = 1:numel(mlK)
+        LK = FigureDataTips.tipText(mlK(q), iK);
+        gotK(q) = str2double(extractBefore(extractAfter(LK(2), ": ") + " ", " "));   % the lines: the time, the amplitude, ...
+    end
+    clear prefsK
+    check(numel(gotK) == 2 && all(abs(sort(gotK) - sort(Mk(iK, :))) <= 1e-3 * max(abs(Mk(iK, :)))), ...
+        sprintf('a stacked member session''s data tip: its own amplitude (%s; the sessions'' means there: %s)', ...
+        mat2str(gotK, 4), mat2str(Mk(iK, :), 4)));
 
     % facet "subject" and trialGroups "each": several figures
     se = sc; se.Figures(1).sessions.trialGroups = "each"; se.Figures(1).sessions.facet = "subject";
@@ -7129,6 +7230,30 @@ if S.sec("16", "probe figures: layout and render (probeTileLayout, renderProbeFi
     YF = cell2mat(arrayfun(@(t) t.axes(iPsth).YLim, hF.tiles, 'UniformOutput', false).');
     check(all(abs(YL - YL(1, :)) < 1e-9, 'all') && max(abs(YL(1, :) - [min(YF(:, 1)) max(YF(:, 2))])) < 1e-9, ...
         sprintf('sharedY: every PSTH tile on one y range [%g %g], the union of the tiles'' own (sharedY false keeps each its own)', YL(1, :)));
+    % the PSTH as a heat map, every tile one unit's but one at twice its rates: that one is on another color range
+    sC = spP;
+    sC.panels(iPsth).options.display = "heatmap";
+    sC.panels(iPsth).ref.edge = "offset";
+    PFc = PF8;
+    for i = 1:nS; PFc.tiles(i).F = PFu.tiles(1).F; end
+    i2 = others(1);
+    PFc.tiles(i2).F.panels(iPsth).layers(1).R.rate = 2 * PFc.tiles(i2).F.panels(iPsth).layers(1).R.rate;
+    hC = renderProbeFigure(PFc, sC, fgF);
+    barOn = arrayfun(@(t) ~isempty(t.axes(iPsth).Colorbar), hC.tiles);
+    cl1 = hC.tiles(iS).axes(iPsth).CLim;
+    cl2 = hC.tiles(i2).axes(iPsth).CLim;
+    ownBar = hC.tiles(i2).axes(iPsth).Colorbar;
+    check(isequal(reshape(find(barOn), 1, []), sort([iS i2])) && max(abs(cl2 - 2 * cl1)) < 1e-9 * max(cl2) ...
+        && string(ownBar.Location) == "east" && isequal(double(ownBar.Ticks), double(cl2)), ...
+        sprintf(['color bars on the scale tile (tile %d, [%g %g]) and on the one tile of another color range (tile %d, [%g %g]), ' ...
+        'its ticks its own limits; none on the tiles the scale tile''s bar is true for (bars on %s)'], iS, cl1, i2, cl2, mat2str(find(barOn))));
+    subC = strjoin(string(hC.titleHost.Subtitle.String), " | ");
+    check(contains(subC, spP.panels(iPsth).id + ": aligned to Stim offset") && ~contains(strjoin(string(th.Subtitle.String), " "), "aligned"), ...
+        "a probe page names the panel with an event of its own under its title: " + subC);
+    sC.panels(iPsth).options.cLim = [0 50];
+    hC = renderProbeFigure(PFc, sC, fgF);
+    barOn = arrayfun(@(t) ~isempty(t.axes(iPsth).Colorbar), hC.tiles);
+    check(isequal(find(barOn), iS), 'with fixed color limits every tile is on the scale tile''s color bar: no other tile has one');
     nLab = numel(findall(fgP, 'Tag', 'tileLabels'));
     sN = spP;
     sN.probe.labels = "none";

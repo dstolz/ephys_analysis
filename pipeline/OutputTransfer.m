@@ -1210,7 +1210,7 @@ classdef OutputTransfer < handle
                 msg = "moved" + extractAfter(erase(b.Message, OutputTransfer.LaterNote), "copied") + ...
                     sprintf(" (%d removed here)", removed);
                 if left > 0
-                    msg = msg + sprintf("; %d not removed here (changed since they were copied, or in use)", left);
+                    msg = msg + sprintf("; %d not removed here (changed since they were copied, in use, or their copy could not be recorded for the lab database)", left);
                 end
                 obj.setState(i, "done", msg + note);
             end

@@ -31,8 +31,9 @@ function refreshDatasetsTable(obj, opts)
 %
 %   A probe, sorted-output folder or Epsych2 session that is associated but
 %   not there now (a disk or share not connected) reads "missing: <name>";
-%   a dataset without a probe of its own shows the config's default probe
-%   as "default: <name>" (EphysPipeline.probeFor).
+%   a dataset without a probe of its own shows the probe a run would use
+%   (EphysPipeline.resolveProbe): a probe rule's as "rule: <name>", else the
+%   config's default probe as "default: <name>".
 %
 %   What each dataset's files say (its sort, the files a step or a
 %   prefetch kept: datasetFileFacts) is read once per rebuild, for every
@@ -242,8 +243,9 @@ if ~isnan(d.Duration); c.DurationMin = round(d.Duration / 60, 2); end
 if d.ProbeFile ~= ""
     c.Probe = fileName(d.ProbeFile);
     if ~isfile(d.ProbeFile); c.Probe = "missing: " + c.Probe; end
-elseif obj.Config.Probe.DefaultProbeFile ~= ""
-    c.Probe = "default: " + fileName(obj.Config.Probe.DefaultProbeFile);
+else
+    [pf, src] = EphysPipeline.resolveProbe(obj.Config.Probe, d);   % a matching probe rule's, else the default
+    if pf ~= ""; c.Probe = src + ": " + fileName(pf); end
 end
 if ~isempty(d.ExcludeChannels)
     c.Exclude = EphysDataset.formatChannelList(d.ExcludeChannels);

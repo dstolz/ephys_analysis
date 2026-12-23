@@ -55,7 +55,10 @@ without listing the recordings; press **Scan** when you want them.
 ## The window
 
 - **Top row:** the project folder (**Project root**), the dataset name
-  **Pattern**, and **Scan** to list the recordings again.
+  **Pattern**, and **Scan** to list the recordings again. For another project,
+  change the folder and press **Scan**: the project's own pattern, ticks and
+  result come back, unless you type another pattern. A folder that cannot be
+  found changes nothing.
 - **Left:** the filter, and the table of recordings. The window calls each
   processed recording a dataset. Tick **Use** for each
   recording to include. **Tick shown only** ticks what the filter shows;
@@ -79,7 +82,9 @@ without listing the recordings; press **Scan** when you want them.
   - **Channels**: which shanks or channels to keep, picked on the probe. For
     `CSD`, a channel keeps the CSD point at its site, and a shank keeps every
     point on it; a point between sites (a CSD estimated every N µm) has no
-    channel, so leave **Channels** blank to keep those.
+    channel, so leave **Channels** blank to keep those. If the note under the
+    fields says *The picks differ*, the spikes and the signals you ticked would
+    be computed with different channels: edit the fields to give them one pick.
   - **Measure**: firing rate, count or auROC, the bin size, and an optional
     normalization against the baseline. For sorted `units`, **Unit
     classes** picks which units count: tick **su** for single units only.
@@ -106,7 +111,9 @@ without listing the recordings; press **Scan** when you want them.
    copies the numbers, to paste into a spreadsheet or your methods notes.
 4. **Compute.** The text at the bottom of the **Settings** panel, below
    **Post-processing script**, sums up the result: *812 units × 200 bins × 5
-   groups from 32 of 34 datasets*. If some recordings gave
+   groups from 32 of 34 datasets*. When it starts with *Out of date:*, the
+   settings, the ticks or (after a **Scan**) the recordings' files changed since:
+   press **Compute** again. If some recordings gave
    nothing, the line at the very bottom names them and why (*2 not computed:
    recA (no sorted units), recB (error: ...)*) and **Details...** lists
    them all.

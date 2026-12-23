@@ -29,6 +29,7 @@ d.ReferenceExclude = ch;
 d.ReferenceExcludeSource = "manual";
 obj.saveManifests(d);
 obj.refreshReferencePanel();
+obj.drawArtifactView();          % a preview made with the old list is out of date
 obj.setStatus(sprintf("%s: %d channel(s) left out of the common reference.", d.Name, numel(ch)), ...
     "Press Detect / Preview to see the artifacts with this reference.");
 end

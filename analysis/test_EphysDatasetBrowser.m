@@ -112,6 +112,13 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             B = EphysDatasetBrowser(tc.Root, args{:});
             tc.addTeardown(@() delete(B));
         end
+
+        function other = copyOfRoot(tc)
+            %copyOfRoot  The fixture's project copied to a folder of its own: another root.
+            tmp = tc.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            other = string(fullfile(tmp.Folder, "other"));
+            copyfile(tc.Root, other);
+        end
     end
 
     methods (Test)
@@ -751,6 +758,16 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             B.pickProbe("site", 8);
             tc.verifyEqual(B.Settings.signal.channels, 8);
             tc.verifyEqual(B.Settings.units.channels, 2, 'The units'' pick stays.');
+            % both ticked, each with a pick of its own: the note beside the fields says so, until an edit makes it one
+            B.formEdit("Data", ["units" "LFP"]);
+            tc.verifyEqual(string(c.Channels.Value), "2", 'The fields show the units''.');
+            note = string(c.ProbeNote.Text);
+            tc.verifySubstring(note, "The picks differ. units: shanks all, channels 2. LFP: shanks all, channels 8.");
+            B.formEdit("Channels", "2 3");
+            tc.verifyEqual([B.Settings.units.channels; B.Settings.signal.channels], [2 3; 2 3]);
+            tc.verifyFalse(contains(string(c.ProbeNote.Text), "picks differ"), 'One pick: nothing to say.');
+            tc.verifyNotEmpty(char(c.ProbeNote.Text), 'The note about the probe is still there.');
+            B.formEdit("Data", "LFP");
             % All: both fields blank
             B.formEdit("Shanks", "1");
             c.ProbeAll.ButtonPushedFcn(c.ProbeAll, []);
@@ -1847,6 +1864,49 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             tc.verifyFalse(isvalid(dlg.Fig));
         end
 
+        function variablesChangedElsewhereStay(tc)
+            % the manifest edited elsewhere (the pipeline app, a script) after the scan: only what is changed here is written
+            B = tc.open();
+            k = tc.Keys(1);
+            f = string(B.Runner.Outputs(B.Runner.index(k)).ManifestFile);
+            txt = string(fileread(f));
+            tc.addTeardown(@() putTexts(f, txt));   % the shared fixture's manifest as it was
+            now0 = @() DatasetVariables.values(DatasetVariables.parse(EphysDataset.readManifest(f).variables));
+            B.setVariables(k, Name="probeDepth", Value=1200, Units="µm");
+            % the dialog: a variable added elsewhere stays, and shows in the table afterwards
+            writeManifestVariables(f, Name="cohort", Value=3);
+            dlg = B.editVariables(k);
+            dlg.setValue(1, "probeDepth", "1300");
+            dlg.ok();
+            v = now0();
+            tc.verifyEqual(sort(string(fieldnames(v))), ["cohort"; "probeDepth"]);
+            tc.verifyEqual([v.probeDepth v.cohort], [1300 3]);
+            tc.verifySubstring(B.Datasets.variables(B.Datasets.key == k), "cohort = 3");
+            % one taken off elsewhere does not come back
+            writeManifestVariables(f, Remove="cohort");
+            B.setVariables(k, Name="probeDepth", Value=1400);
+            tc.verifyEqual(now0(), struct('probeDepth', 1400));
+            % a value given in a script is written, also when it is the one last seen here
+            writeManifestVariables(f, Name="probeDepth", Value=1500);
+            B.setVariables(k, Name="probeDepth", Value=1400);
+            tc.verifyEqual(now0(), struct('probeDepth', 1400));
+            % a rename keeps the value changed elsewhere
+            writeManifestVariables(f, Name="probeDepth", Value=1600);
+            dlg = B.editVariables(k);
+            dlg.select(1);
+            dlg.setName("tipDepth");
+            dlg.ok();
+            tc.verifyEqual(now0(), struct('tipDepth', 1600));
+            % one changed here and elsewhere: this window's, its value and units together
+            writeManifestVariables(f, Name="tipDepth", Value=1.6, Units="mm");
+            dlg = B.editVariables(k);
+            dlg.setValue(1, "tipDepth", "1700");
+            dlg.ok();
+            m = EphysDataset.readManifest(f);
+            tc.verifyEqual(m.variables.tipDepth.value, 1700);
+            tc.verifyEqual(string(m.variables.tipDepth.units), "µm");
+        end
+
         function downsampleDialog(tc)
             S = epochMatrixSettings(tc.Spike, data=["LFP" "MUA"], signal=struct('channels', 1:4));
             B = tc.open(Settings=S);
@@ -1941,6 +2001,73 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             tc.verifyTrue(contains(string(c.Status.Text), "Tick at least one"), c.Status.Text);
         end
 
+        function rootTypedWrongChangesNothing(tc)
+            other = tc.copyOfRoot();
+            f = string(fullfile(tc.Root, "EphysDatasetBrowser_results.mat"));   % the default result file: it follows the root
+            tc.addTeardown(@() delete(f));
+            B = EphysDatasetBrowser(tc.Root, Visible=false, Settings=tc.Spike);
+            tc.addTeardown(@() delete(B));
+            B.Selected = tc.Keys(2);
+            B.loadSessions(TrialsOnly=true);
+            R = B.compute();
+            % a root that is not there: refused, and what is listed stays
+            typed = tc.Root + "_typo";
+            B.Ctl.Root.Value = char(typed);
+            B.Ctl.Scan.ButtonPushedFcn(B.Ctl.Scan, []);
+            tc.verifyTrue(contains(string(B.Ctl.Status.Text), "Cannot scan"), B.Ctl.Status.Text);
+            tc.verifyError(@() B.scan(Root=typed), 'EphysDatasetBrowser:NoRoot');
+            tc.verifyEqual(B.Root, tc.Root);
+            tc.verifyEqual(B.ResultFile, f);
+            tc.verifyEqual(sort(B.Datasets.key), sort(tc.Keys), 'The datasets stay listed.');
+            tc.verifyNotEmpty(B.Result, 'The result stays.');
+            tc.verifyNumElements(B.Sessions, 1, 'The sessions stay.');
+            tc.verifyEqual(B.Selected, tc.Keys(2), 'The ticks stay.');
+            % the same root with a separator after it is not another root
+            B.scan(Root=tc.Root + filesep);
+            tc.verifyEqual(B.Root, tc.Root);
+            tc.verifyNumElements(B.Sessions, 1);
+            tc.verifyNotEmpty(B.Result);
+            tc.verifyEqual(B.Result.data, R.data);
+            % another root: ticks made since the last save go to the old root's file first
+            B.Selected = tc.Keys(1);
+            B.scan(Root=other);
+            tc.verifyEqual(B.Root, other);
+            tc.verifyEmpty(B.Result);
+            L = load(f, 'browser');
+            tc.verifyEqual(L.browser.root, tc.Root);
+            tc.verifyEqual(L.browser.ticked, tc.Keys(1), 'The ticks were saved.');
+        end
+
+        function scanTakesTheNewRootsPattern(tc)
+            other = tc.copyOfRoot();
+            pattern = "{SubjectID}_*_{Time:HHmmss}";
+            B0 = EphysDatasetBrowser(other, Visible=false, Scan=false, NamePattern=pattern);
+            tc.addTeardown(@() delete(B0));
+            tc.verifyTrue(B0.save(), 'The other root''s result file, with its pattern.');
+            f = string(fullfile(tc.Root, "EphysDatasetBrowser_results.mat"));
+            tc.addTeardown(@() delete(f));
+            B = EphysDatasetBrowser(tc.Root, Visible=false, NamePattern=EphysDataset.DefaultNamePattern);
+            tc.addTeardown(@() delete(B));
+            c = B.Ctl;
+            % the Pattern field left as it was: the new root's saved pattern is used
+            c.Root.Value = char(other);
+            c.Scan.ButtonPushedFcn(c.Scan, []);
+            tc.verifyEqual(B.Root, other);
+            tc.verifyEqual(B.NamePattern, pattern);
+            tc.verifyEqual(string(c.Pattern.Value), pattern);
+            tc.verifyEqual(string(B.Runner.Config.Source.NamePattern), pattern, 'Subject and date are read with it.');
+            % a pattern typed with the root wins over the saved one
+            typed = "{SubjectID}_{Date:yyMMdd}_*";
+            c.Root.Value = char(tc.Root);
+            c.Pattern.Value = char(typed);
+            c.Scan.ButtonPushedFcn(c.Scan, []);
+            tc.verifyEqual(B.Root, tc.Root);
+            tc.verifyEqual(B.NamePattern, typed);
+            % so does one given in a script
+            B.scan(Root=other, NamePattern=typed);
+            tc.verifyEqual(B.NamePattern, typed);
+        end
+
         function changedOutputsReadOld(tc)
             B = tc.open(Settings=tc.Spike);
             B.compute();
@@ -1955,11 +2082,21 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             jf.setLastModified(t0 - 120 * 1000);
             T = B.Table;
             tc.verifyTrue(all(startsWith(T.Cached, "✓")), 'The stamps are the last scan''s.');
+            tc.verifyTrue(B.ResultCurrent);
             B.scan();
             T = B.Table;
             tc.verifyEqual(T.Cached(T.Key == k), "old");
             tc.verifyTrue(all(startsWith(T.Cached(T.Key ~= k), "✓")), 'The other dataset is still cached.');
+            tc.verifyFalse(B.ResultCurrent, 'The result is of the outputs before.');
+            tc.verifyTrue(startsWith(B.Ctl.Summary.Text, "Out of date: outputs changed"), B.Ctl.Summary.Text);
+            % the same for the result restored from its file (saved by the compute, before the change)
+            B2 = tc.open(ResultFile=B.ResultFile, Scan=false);
+            tc.verifyTrue(B2.ResultCurrent, 'Not scanned: nothing known to have changed.');
+            B2.scan();
+            tc.verifyFalse(B2.ResultCurrent);
+            tc.verifyTrue(startsWith(B2.Ctl.Summary.Text, "Out of date: outputs changed"), B2.Ctl.Summary.Text);
             B.compute();
+            tc.verifyTrue(B.ResultCurrent, 'Computed again from the new outputs.');
             L = B.Runs.Last;
             tc.verifyEqual(L.status(L.key == k), "done");
             tc.verifyTrue(all(L.status(L.key ~= k) == "cached"));

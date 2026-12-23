@@ -5,7 +5,9 @@ function onAssignProbe(obj, scope)
 %   scope = "all"      -> every dataset in the project
 %
 %   "all" also replaces every dataset's excluded channels with the Exclude
-%   channels field. When that would replace a dataset's own probe or change
+%   channels field: the active dataset's channels, which the others take at
+%   their own rows, matched by hardware channel number (channelsByHardware).
+%   When that would replace a dataset's own probe or change
 %   its excluded channels, it asks first (Replace / Cancel).
 
 if obj.refuseWhileRunning("Assign probe"); return; end
@@ -40,6 +42,8 @@ switch scope
 end
 
 ch = zeros(1, 0);
+lists = {};    % the excluded channels each target gets (scope "all")
+said = "";     % what the status bar adds about them
 if scope == "all"
     try
         ch = reshape(unique(EphysPipelineConfig.parseOrderedList(obj.ExcludeChannelsField.Value, "Exclude channels")), 1, []);
@@ -47,29 +51,33 @@ if scope == "all"
         uialert(obj.Fig, string(ME.message) + newline + "Nothing was assigned.", "Assign probe");
         return
     end
+    [lists, nTrim, note] = channelsByHardware(obj.currentDataset(), ch, targets, "excluded");
+    if nTrim > 0
+        said = sprintf(" (%d out-of-range channel entr(y/ies) ignored.)", nTrim);
+    end
+    said = said + note;
 end
-if scope == "all" && wouldReplace(targets, pf, ch)
+if scope == "all" && wouldReplace(targets, pf, lists)
     list = EphysDataset.formatChannelList(ch);
     if list == ""; list = "none"; end
+    if note ~= ""; list = list + " (matched by hardware channel on recordings with other channels)"; end
     [~, pn, pe] = fileparts(pf);
     AppDialog.alert(obj.Fig, sprintf("Replace the probe and excluded channels of %d dataset(s)? Probe becomes: %s. Excluded channels become: %s.", ...
         numel(targets), pn + pe, list), "Assign probe", "Icon", "warning", "Options", ["Replace" "Cancel"], ...
-        "DefaultOption", 2, "CancelOption", 2, "CloseFcn", @(~, evt) replaceAnswered(obj, evt, targets, pf, scope, ch));
+        "DefaultOption", 2, "CancelOption", 2, "CloseFcn", @(~, evt) replaceAnswered(obj, evt, targets, pf, scope, ch, lists, said));
     return
 end
-assignProbe(obj, targets, pf, scope, ch);
+assignProbe(obj, targets, pf, scope, ch, lists, said);
 end
 
 
-function tf = wouldReplace(targets, pf, ch)
-%wouldReplace  True when a target has another probe of its own, or other excluded channels than it would get.
+function tf = wouldReplace(targets, pf, lists)
+%wouldReplace  True when a target has another probe of its own, or other excluded channels than it would get (LISTS).
 tf = false;
 for k = 1:numel(targets)
     own = string(targets(k).ProbeFile);
-    keep = ch;
-    if ~isnan(targets(k).NumChannels); keep = ch(ch <= targets(k).NumChannels); end
     if (own ~= "" && EphysDataset.pathKey(own) ~= EphysDataset.pathKey(pf)) ...
-            || ~isequal(reshape(unique(targets(k).ExcludeChannels), 1, []), reshape(keep, 1, []))
+            || ~isequal(reshape(unique(targets(k).ExcludeChannels), 1, []), lists{k})
         tf = true;
         return
     end
@@ -77,20 +85,20 @@ end
 end
 
 
-function replaceAnswered(obj, evt, targets, pf, scope, ch)
+function replaceAnswered(obj, evt, targets, pf, scope, ch, lists, said)
 %replaceAnswered  CloseFcn of the "Replace ...?" question: assign when Replace was pressed.
 if string(evt.SelectedOption) == "Replace" && ~obj.refuseWhileRunning("Assign probe")
-    assignProbe(obj, targets, pf, scope, ch);
+    assignProbe(obj, targets, pf, scope, ch, lists, said);
 end
 end
 
 
-function assignProbe(obj, targets, pf, scope, ch)
-%assignProbe  Give TARGETS the probe PF (scope "all": and the excluded channels CH), and save their manifests.
+function assignProbe(obj, targets, pf, scope, ch, lists, said)
+%assignProbe  Give TARGETS the probe PF (scope "all": and the excluded channels CH, LISTS{k} at the rows of
+%   TARGETS(k)), and save their manifests. SAID goes at the end of the status bar's message.
 nProbe = localProbeCount(pf);
 probe = readJsonFile(pf, ErrorOnFail=false);
 mismatch = 0;
-nTrim = 0;
 for k = 1:numel(targets)
     targets(k).ProbeFile = pf;
     if ~isnan(nProbe) && ~isnan(targets(k).NumChannels) && nProbe ~= targets(k).NumChannels
@@ -99,12 +107,7 @@ for k = 1:numel(targets)
         mismatch = mismatch + ~info.remapped;
     end
     if scope == "all"
-        keep = ch;
-        if ~isnan(targets(k).NumChannels)
-            keep = ch(ch <= targets(k).NumChannels);
-            nTrim = nTrim + (numel(ch) - numel(keep));
-        end
-        targets(k).ExcludeChannels = keep;
+        targets(k).ExcludeChannels = lists{k};
     end
 end
 
@@ -122,9 +125,7 @@ end
 if mismatch > 0
     msg = msg + sprintf(" Warning: %d have a channel-count mismatch.", mismatch);
 end
-if nTrim > 0
-    msg = msg + sprintf(" (%d out-of-range channel entr(y/ies) ignored.)", nTrim);
-end
+msg = msg + said;
 obj.ScanStatusLabel.Text = msg;
 obj.setStatus(msg);
 end

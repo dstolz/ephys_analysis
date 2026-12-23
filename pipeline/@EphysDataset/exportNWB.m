@@ -998,7 +998,7 @@ switch nm
     case "shank",            d = "Probe shank of the peak channel (kcoords)";
     case "x_um",             d = "Template center, amplitude-weighted site position x (um)";
     case "y_um",             d = "Template center, amplitude-weighted site position y (um)";
-    case "amplitude",        d = "Kilosort amplitude (cluster_Amplitude.tsv)";
+    case "amplitude",        d = "Unit amplitude, not in uV: cluster_Amplitude.tsv where the sorter wrote one (Kilosort4), else the median of the unit's amplitudes.npy (Kilosort4: from the whitened data; SpikeInterface sorters: spike magnitudes of the 300 Hz high-passed .bin, in its units)";
     case "contam_pct",       d = "Kilosort contamination estimate, percent (cluster_ContamPct.tsv)";
     case "firing_rate",      d = "Spikes per second over the sorted span (SpikeInterface firing_rate)";
     case "isi_violations_ratio", d = "ISI violations ratio, 1.5 ms threshold (SpikeInterface isi_violations_ratio, Hill et al. 2011)";

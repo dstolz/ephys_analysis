@@ -113,7 +113,11 @@ The rows:
 1. **Project root** (a field and **Browse...**) and **Pattern**, with **Scan**.
    **Scan** lists the root's datasets. It reads each one's outputs and tags
    but loads no dataset. The **Root** of a new scan takes that root's own
-   result file, when the result file follows the root. **Keep on top**
+   result file, when the result file follows the root; the root before is
+   saved to its own first (the **Raw Data** sessions are not kept). A root
+   that cannot be reached is refused, and what is listed stays. The new root's
+   name pattern comes from its result file too, unless you typed another in
+   **Pattern**. **Keep on top**
    (`B.OnTop`, preference `OnTop`) holds the window above the other windows.
 2. On the left, the filter, the count and the datasets table. On the right,
    the **Settings** panel.
@@ -225,7 +229,10 @@ variables (ticked)...**. The window has a row per dataset and a column per
 variable (see the [pipeline app](EphysPipelineApp.md#dataset-variables));
 **OK** writes each changed dataset's set to its manifest
 (`writeManifestVariables`), the table and the sources loaded follow, and the
-status line says what changed. Only the latest values are kept; the
+status line says what changed. Only the variables you changed in the window
+are written: those added, changed or removed elsewhere since the last **Scan**
+(in the pipeline app, say) stay as they are. A variable changed in both places
+takes this window's value and units. Only the latest values are kept; the
 manifest notes when each variable changed. Every row of `R.rows` carries its
 dataset's values, a `var_<name>` column each.
 
@@ -447,7 +454,10 @@ fields are the settings of the **Data** chosen: for `units` and `detected`,
 `signal.shanks` and `signal.channels`. Each kind keeps its own picks, so
 switching **Data** shows the other kind's. With spikes and a probe signal
 ticked together, the fields are one pick for both: an edit sets `units.*` and
-`signal.*` alike (they show the first probe kind's). `AUX` ticked with other
+`signal.*` alike (they show the first probe kind's). Picks made before the
+second kind was ticked can differ; each kind is then computed with its own, and
+the note under the fields says *The picks differ* and lists both, until you
+edit them. `AUX` ticked with other
 kinds keeps all its columns (`epochMatrixSettings(S, Kind="AUX")` clears
 `signal.channels` and `signal.shanks` for it).
 
@@ -457,6 +467,8 @@ kinds keeps all its columns (`epochMatrixSettings(S, Kind="AUX")` clears
   which has no probe, they are the AUX columns, and **Shanks** and the probe
   are off. For `CSD` they pick points: see [The CSD](#the-csd).
 - **All** clears both fields: every shank and every channel.
+- Text that is not a list, or a range typed backwards (`32:17`), is not
+  applied: the field goes back and the status line says why.
 
 A site is computed with when both fields hold it (blank = all). This is how
 `selectUnits` and `epochMatrix` select: a unit by its own channel and shank, a
@@ -522,8 +534,11 @@ state.
 of **Data** ticked. The summary at the bottom of the **Settings** panel reads *812 units × 200 bins
 × 5 groups from 32 of 34 datasets; 1 computed, 33 reused* (a line per kind,
 each starting with its kind, when several are ticked). When the settings or
-ticks changed since the result, it begins *Out of date:* and says what
-differs.
+ticks changed since the result, or a **Scan** found that the outputs of one of
+its datasets changed (a new sort, phy curation, a tag edit), it begins *Out of
+date:* and says what differs. (The outputs are not compared for a result
+restored without its kept parts, **Save computed results in the result file**
+off.)
 
 ### Raw Data
 
@@ -810,7 +825,7 @@ R = B.Result;
 To use other datasets or settings, change them in the window, press
 **Compute** and run the script again: it finds the same window and reads the
 new result. `B.ResultCurrent` is false while the window's settings or ticks
-differ from the result's. The options are only for a new browser; an open
+differ from the result's, or the last **Scan** found changed outputs. The options are only for a new browser; an open
 one keeps its own. A root of `""` takes any open window, and a hidden browser
 (`Visible=false`) is never returned. The script's variables do not matter: a
 `clear` leaves the window, and its browser, open.
@@ -862,7 +877,7 @@ The properties: `Settings` (the whole struct; assigning checks it with
 `Shown` (the rows shown, and their keys), `Datasets` (every dataset found),
 `Result` (the first kind's), `Results` (a result per kind of data, by
 kind), `Sessions`, `ResultCurrent` (the results were computed with these
-settings on these ticks), `Computed` (when the result was computed, a `datetime`: the
+settings on these ticks, from the outputs the last **Scan** saw), `Computed` (when the result was computed, a `datetime`: the
 last Compute, or the one the result file holds; `NaT` before a result; a
 change of `Normalize` alone does not move it), `ResultName` (read-only: the
 result's default name, `R.name`; `""` before a result), `Definitions` (read-only: the [event & trial definitions](#event--trial-definitions)), `ResultFile`, `Workers` ([Workers](#workers)), `Runs` (the `DatasetRuns` with the kept parts),

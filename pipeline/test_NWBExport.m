@@ -67,6 +67,10 @@ classdef test_NWBExport < matlab.unittest.TestCase
             tc.verifyEqual(A.units_electrode, int64([1; 4]), 'the peak channels'' rows, 0-based');
             tc.verifyEqual(A.units_resolution, 1 / 30000);
             tc.verifyEqual(A.units_isi_violations_ratio, [0.1; NaN]);
+            uc = tc.asCell(st.units.columns);
+            uc = uc{cellfun(@(c) string(c.name) == "amplitude", uc)};
+            tc.verifyTrue(contains(string(uc.description), "not in uV") && contains(string(uc.description), "SpikeInterface"), ...
+                'the amplitude column says it is not in uV, and what it is for a SpikeInterface sort');
             % trials and pulses on the continuous clock
             on = D.B.trials.TrialOnset;
             keep = isfinite(on);

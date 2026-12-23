@@ -475,7 +475,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
         ResultFile                         % the result file ("" = none)
         Table                              % the rows shown (the filter's, in the table's sort)
         Shown                              % their keys
-        ResultCurrent                      % Result was computed with these settings on these ticks
+        ResultCurrent                      % Result was computed with these settings on these ticks, from the outputs of the last scan
         Computed                           % when Result was computed (Result.created; NaT before a compute): the last compute, or the result file's
         Workers                          % process workers compute and forEach use (0 = here; DatasetRuns.run's Workers)
         OnTop                              % the window stays above the other windows (WindowStyle "alwaysontop")
@@ -502,6 +502,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
         IdText (1,1) string = ""           % DatasetRuns.idText(Ids)
         PartNames (1,:) string = strings(1, 0)   % the Runs name of each kind's parts (epochMatrixSettings' NAME), in data's order
         ResultIdText (1,1) string = ""     % ... of Results'
+        ResultStamps table = table(strings(0, 1), strings(0, 1), 'VariableNames', {'key', 'stamp'})   % the outputs' stamp each dataset of Results was computed from (a dataset whose stamp is not known has no row)
         FilterS = struct()
         SelectedKeys (:,1) string = strings(0, 1)
         HasTicks (1,1) logical = false     % the ticks were set (restored, given, or by a scan)
@@ -831,18 +832,24 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             %scan  Find the root's datasets: which outputs each has and its tags (no source is loaded).
             %   scan(B, Root=, NamePattern=) first takes a new root (its result
             %   file, when ResultFile follows the root) or name pattern, as
-            %   the Scan button does with the fields above the table.
+            %   the Scan button does with the fields above the table. A new
+            %   root that cannot be reached changes nothing (NoRoot); the
+            %   root before keeps its ticks and results in its result file.
+            %   Without NamePattern a new root takes the pattern saved in
+            %   its result file, else the one in use stays.
             arguments
                 B
                 opts.Root (1,1) string
                 opts.NamePattern (1,1) string
             end
-            if isfield(opts, 'Root') && strtrim(opts.Root) ~= B.Root; B.switchRoot(strtrim(opts.Root)); end
-            if isfield(opts, 'NamePattern') && strtrim(opts.NamePattern) ~= ""; B.NamePattern = strtrim(opts.NamePattern); end
-            [ok, why] = folderReachable(B.Root, 5);
+            root = B.Root;
+            if isfield(opts, 'Root') && ~EphysDatasetBrowser.sameRoot(opts.Root, B.Root); root = strtrim(opts.Root); end
+            [ok, why] = folderReachable(root, 5);   % before switchRoot, which clears what is listed
             if ~ok
-                error('EphysDatasetBrowser:NoRoot', 'Cannot scan "%s": %s.', B.Root, why);
+                error('EphysDatasetBrowser:NoRoot', 'Cannot scan "%s": %s.', root, why);
             end
+            if root ~= B.Root; B.switchRoot(root); end
+            if isfield(opts, 'NamePattern') && strtrim(opts.NamePattern) ~= ""; B.NamePattern = strtrim(opts.NamePattern); end
             cfg = EphysAnalysisConfig();
             cfg.Source.Mode = "project";
             cfg.Source.Root = B.Root;
@@ -1326,7 +1333,9 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             %   and offers the variables in use on the root's datasets. On
             %   OK each changed dataset's set is written to its manifest
             %   (writeManifestVariables, which logs every change with the
-            %   time and the user) and the status line says what was done;
+            %   time and the user) and the status line says what was done.
+            %   Only the variables changed in the dialog are written: those
+            %   changed elsewhere since the scan (the pipeline app, ...) stay;
             %   Cancel writes nothing. DLG is the VariableDialog: its
             %   methods (newVariable, setLabel, setValue, fillColumn, ok,
             %   cancel, ...) drive it as the clicks do. With the dialog open
@@ -1358,9 +1367,10 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             [~, loc] = ismember(keys, D.key);
             parent = [];
             if B.uiOk(); parent = B.Fig; end
-            dlg = VariableDialog(reshape(D.varSet(loc), 1, []), DatasetVariables.vocabulary(reshape(D.varSet, 1, [])), ...
+            was = D.varSet(loc);
+            dlg = VariableDialog(reshape(was, 1, []), DatasetVariables.vocabulary(reshape(D.varSet, 1, [])), ...
                 Labels=reshape(D.name(loc), 1, []), Parent=parent, Visible=~B.headless(), ...
-                OnDone=@(r) B.uiRun(@() B.onVariablesDone(keys, r)));
+                OnDone=@(r) B.uiRun(@() B.onVariablesDone(keys, was, r)));
             B.VariableWindow = dlg;
         end
 
@@ -1447,10 +1457,11 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             end
             B.needRunner();
             keys = unique(B.keysOf(keys), 'stable');
-            D = B.Datasets;
             sets = cell(numel(keys), 1);
+            was = cell(numel(keys), 1);
             for j = 1:numel(keys)
-                s = D.varSet{D.key == keys(j)};
+                s = B.manifestVariables(keys(j));   % as they are now, not at the scan
+                was{j} = s;
                 for n = reshape(opts.Remove, 1, [])
                     if isfield(s, n); s = rmfield(s, n); end
                 end
@@ -1467,7 +1478,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
                 end
                 sets{j} = s;
             end
-            [failed, added] = B.writeVariables(keys, sets, repmat({strings(0, 2)}, numel(keys), 1));
+            [failed, added] = B.writeVariables(keys, sets, was, repmat({strings(0, 2)}, numel(keys), 1));
             if ~isempty(failed)
                 B.setStatus("Variables not written: " + strjoin(failed, "; "), true);
                 error('EphysDatasetBrowser:VariablesNotWritten', 'Variables not written: %s', strjoin(failed, "; "));
@@ -1597,6 +1608,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             kinds = B.SettingsS.data;
             n = numel(kinds);
             t0 = datetime('now');
+            stamps = B.Datasets(ismember(B.Datasets.key, keys), {'key', 'stamp'});   % the outputs this result is computed from (stampOf's)
             own = B.beginOwnRun(); %#ok<NASGU> cleared on return
             B.progressStart("Computing " + strjoin(kinds, ", "));
             stopper = onCleanup(@() B.endRun("Compute stopped."));
@@ -1631,7 +1643,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
                 B.recordFailures(kind, keys, R.datasets);
             end
             R = Rs.(kinds(1));
-            B.setResults(Rs);
+            B.setResults(Rs, stamps);
             B.progressFinish(B.summaryText());
             clear stopper
             B.afterRun(t0);
@@ -2475,8 +2487,8 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             c.Browse = uibutton(t, "Text", "Browse...", "Icon", buttonIcon("browse"), "ButtonPushedFcn", @(~, ~) B.onBrowse());
             uilabel(t, "Text", "Pattern");
             c.Pattern = uieditfield(t, "text", "Value", B.NamePattern, "Tooltip", "The project's name pattern: the subject and date of each dataset come from its name.");
-            c.Scan = uibutton(t, "Text", "Scan", "Icon", buttonIcon("scan"), "ButtonPushedFcn", @(~, ~) B.uiRun(@() B.scan(Root=string(B.Ctl.Root.Value), ...
-                NamePattern=string(B.Ctl.Pattern.Value))), "Tooltip", "List the root's datasets: which outputs each has and its tags (no dataset is loaded).");
+            c.Scan = uibutton(t, "Text", "Scan", "Icon", buttonIcon("scan"), "ButtonPushedFcn", @(~, ~) B.uiRun(@() B.onScan()), ...
+                "Tooltip", "List the root's datasets: which outputs each has and its tags (no dataset is loaded).");
             c.OnTop = uicheckbox(t, "Text", "Keep on top", "Value", B.OnTopS, "ValueChangedFcn", @(src, ~) B.uiRun(@() B.setOnTopFrom(src.Value)), ...
                 "Tooltip", "Keep this window above the other windows.");
 
@@ -2588,7 +2600,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             c.Channels = uieditfield(r, "text", "ValueChangedFcn", edit("Channels"), "Placeholder", "all");
             c.ProbeAll = uibutton(r, "Text", "All", "Icon", buttonIcon("probe"), "ButtonPushedFcn", @(~, ~) B.uiRun(@() B.onProbePick([], [])), ...
                 "Tooltip", "Every shank and every channel (both fields blank).");
-            c.ProbeNote = uilabel(P, "Text", "", "WordWrap", "on", "FontColor", B.TextColor);
+            c.ProbeNote = uilabel(P, "Text", "", "UserData", "", "WordWrap", "on", "FontColor", B.TextColor);
             c.Probe = ProbePicker(P);
             c.Probe.Axes.Layout.Row = 3;
             c.Probe.OnPick = @(ch, sh) B.uiRun(@() B.onProbePick(ch, sh));
@@ -2944,6 +2956,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             else
                 c.Probe.select(pick.channels, pick.shanks);
             end
+            B.showProbeNote();
             c.Merge.Value = logical(S.units.merge.enabled);
             [shown, extra] = classBoxes(S.units.classes, [c.Classes.Value]);
             for k = 1:numel(c.Classes); c.Classes(k).Value = shown(k); end
@@ -3093,7 +3106,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
         end
 
         function [tf, why] = resultState(B)
-            %resultState  Whether Results match the settings (every kind of Data) and the ticks, and what differs.
+            %resultState  Whether Results match the settings (every kind of Data), the ticks and the outputs at the last scan, and what differs.
             tf = false;
             why = "";
             R = B.Result;
@@ -3101,6 +3114,8 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             parts = strings(1, 0);
             if B.ResultIdText ~= B.IdText || ~sameNormalize(R.settings, B.SettingsS); parts(end+1) = "settings"; end
             if ~isequal(sort(string(R.datasets.key)), sort(B.SelectedKeys)); parts(end+1) = "ticks"; end
+            [listed, loc] = ismember(B.ResultStamps.key, B.Datasets.key);
+            if any(B.ResultStamps.stamp(listed) ~= B.Datasets.stamp(loc(listed))); parts(end+1) = "outputs"; end   % sorted, curated, tagged, ... since (seen at a scan): "old" in the Cached column
             tf = isempty(parts);
             if ~tf; why = strjoin(parts, " and ") + " changed"; end
         end
@@ -3118,6 +3133,16 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
                     B.setStatus(string(ME.message), true);
                 end
             end
+        end
+
+        function onScan(B)
+            %onScan  The Scan button: scan the root in its field, with the pattern in its field when that was changed.
+            %   A pattern left as it was is not passed on: it is the open
+            %   root's, and another root has its own (its result file's).
+            args = {'Root', string(B.Ctl.Root.Value)};
+            p = strtrim(string(B.Ctl.Pattern.Value));
+            if p ~= strtrim(B.NamePattern); args = [args, {'NamePattern', p}]; end
+            B.scan(args{:});
         end
 
         function onCompute(B)
@@ -3238,13 +3263,13 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
                 "Downsampled before Compute and Raw Data: " + d + " (the others at their rate on file)."));
         end
 
-        function onVariablesDone(B, keys, r)
-            %onVariablesDone  The variable dialog closed: write each changed dataset's new set and say what was done.
+        function onVariablesDone(B, keys, was, r)
+            %onVariablesDone  The variable dialog, opened on KEYS' sets WAS, closed: write what it changed on each dataset and say what was done.
             if ~isvalid(B); return; end
             B.VariableWindow = [];
             if isempty(r); return; end
             changed = reshape(logical(r.changed), 1, []);
-            [failed, added] = B.writeVariables(keys(changed), reshape(r.sets(changed), [], 1), reshape(r.renamed(changed), [], 1));
+            [failed, added] = B.writeVariables(keys(changed), reshape(r.sets(changed), [], 1), was(changed), reshape(r.renamed(changed), [], 1));
             if ~isempty(failed)
                 B.setStatus("Variables not written: " + strjoin(failed, "; "), true);
                 return
@@ -3253,8 +3278,28 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             B.setStatus(VariableDialog.describe(added, reshape(B.Datasets.name(loc), 1, [])));
         end
 
-        function [failed, added] = writeVariables(B, keys, sets, renamed)
-            %writeVariables  Write each dataset's new set (KEYS(j) gets SETS{j}, renames RENAMED{j}) to its manifest; Datasets, the table and loaded sources follow.
+        function [s, why] = manifestVariables(B, key)
+            %manifestVariables  Dataset KEY's variables as its manifest holds them now; the scan's when it cannot be read (WHY says why, else "").
+            why = "";
+            s = B.Datasets.varSet{find(B.Datasets.key == key, 1)};
+            i = B.Runner.index(key);
+            if i == 0; return; end
+            out = B.Runner.Outputs(i);
+            file = out.ManifestFile;   % string.empty when there is none
+            if ~isempty(file) && file(1) ~= ""
+                [m, why] = EphysDataset.readManifest(file(1));
+                if why ~= ""; return; end   % writeVariables then writes nothing
+                s = struct();
+                if isfield(m, 'variables'); s = DatasetVariables.parse(m.variables); end
+            elseif ~isempty(out.Dataset)
+                s = out.Dataset.Variables;
+            end
+        end
+
+        function [failed, added] = writeVariables(B, keys, sets, was, renamed)
+            %writeVariables  Write what was changed on each dataset (KEYS(j): from WAS{j} to SETS{j}, renames RENAMED{j}) to its manifest; Datasets, the table and loaded sources follow.
+            %   The other variables stay as the manifest holds them now, so an
+            %   edit made elsewhere since the scan is kept (VariableDialog.mergeEdits).
             %   The target is the manifest in effect (DatasetOutputs.ManifestFile),
             %   else the dataset itself when the outputs know it
             %   (writeManifestVariables writes it a manifest). FAILED holds a
@@ -3285,14 +3330,18 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
                     else
                         error('EphysDatasetBrowser:NoManifest', 'no manifest');
                     end
-                    [s, added{j}] = writeManifestVariables(target, Set=sets{j}, Renamed=renamed{j});
+                    [held, why] = B.manifestVariables(keys(j));
+                    if why ~= ""   % the scan's set is not merged onto: written, it would undo what was changed since
+                        error('EphysDatasetBrowser:UnreadableManifest', 'cannot read %s: %s', target, why);
+                    end
+                    new = VariableDialog.mergeEdits(held, was{j}, sets{j}, renamed{j});
+                    [s, added{j}] = writeManifestVariables(target, Set=new, Renamed=renamed{j});
                 catch ME
                     failed(end+1, 1) = B.Datasets.name(k) + ": " + string(ME.message); %#ok<AGROW>
                     continue
                 end
-                if isempty(added{j}); continue; end
-                wrote = true;
-                B.Datasets.varSet{k} = s;
+                if ~isempty(added{j}); wrote = true; end
+                B.Datasets.varSet{k} = s;   % with nothing written too: the manifest may hold newer ones
                 B.Datasets.variables(k) = DatasetVariables.toText(s);
                 out.clearCache("manifest");   % its manifest (CacheData) is read again; the loaded data stay
                 S = B.Runner.Sources;   % a source loaded already: its variables too
@@ -3559,9 +3608,13 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             B.changed("ticks");
         end
 
-        function setResults(B, Rs)
+        function setResults(B, Rs, stamps)
             %setResults  Rs (a result per kind, by kind) as Results, with their cache identity (to tell whether they are current).
+            %   STAMPS (key, stamp) are the outputs' stamps Rs was computed
+            %   from; without them (a result file's result) the kept parts'.
+            if nargin < 3; stamps = B.partStamps(Rs); end
             B.Results = Rs;
+            B.ResultStamps = stamps;
             B.ResultIdText = "";
             try
                 ids = struct();
@@ -3574,6 +3627,28 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             B.refreshTable();
             B.refreshSummary();
             B.refreshRasters();
+        end
+
+        function T = partStamps(B, Rs)
+            %partStamps  The outputs' stamps the results Rs were computed from, as Runs' parts hold them: a table, key and stamp.
+            %   Only the parts of a result's settings and datasets that are no
+            %   newer than the result (a newer one was computed after it). A
+            %   dataset without such a part has no row: not known.
+            T = B.ResultStamps([], :);
+            E = B.Runs.Entries;
+            if isempty(E); return; end
+            for f = string(fieldnames(Rs)).'
+                R = Rs.(f);
+                try
+                    [~, id, name] = epochMatrixSettings(R.settings);
+                    k = [E.name] == name & [E.idText] == DatasetRuns.idText(id) & [E.created] <= R.created ...
+                        & ismember([E.key], string(R.datasets.key));
+                    if ~any(k); continue; end
+                    T = [T; table([E(k).key].', [E(k).stamp].', 'VariableNames', {'key', 'stamp'})]; %#ok<AGROW>
+                catch
+                    % settings this version does not take, or a result without its time: not known
+                end
+            end
         end
 
         function s = nameOf(B, R)
@@ -3594,7 +3669,8 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
         end
 
         function switchRoot(B, root)
-            %switchRoot  Take another root: its own result file when ResultFile follows the root.
+            %switchRoot  Take another root: its own result file when ResultFile follows the root (the old root's is saved first).
+            if B.DefaultFile; B.saveIfChanged(); end
             B.Root = root;
             if ~B.DefaultFile; return; end
             B.ResultFileS = EphysDatasetBrowser.defaultFile(root);
@@ -3604,6 +3680,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             B.takeRuns(DatasetRuns());
             B.Results = [];
             B.ResultIdText = "";
+            B.ResultStamps = B.ResultStamps([], :);
             B.Sessions = [];
             B.SelectedKeys = strings(0, 1);
             B.HasTicks = false;
@@ -4345,7 +4422,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             if all(B.SettingsS.data == "AUX")
                 if B.ProbeKey ~= "<AUX>"
                     c.Probe.setProbe([], "AUX has no probe");
-                    c.ProbeNote.Text = "AUX has no probe: Channels are the AUX columns kept.";
+                    B.showProbeNote("AUX has no probe: Channels are the AUX columns kept.");
                     B.ProbeKey = "<AUX>";   % no dataset's key
                 end
                 return
@@ -4354,7 +4431,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             if key == ""
                 if B.ProbeKey ~= "<none>"
                     c.Probe.setProbe([], "No dataset yet");
-                    c.ProbeNote.Text = "Scan the root: the probe of the clicked row's dataset (else the first ticked) is drawn here.";
+                    B.showProbeNote("Scan the root: the probe of the clicked row's dataset (else the first ticked) is drawn here.");
                     B.ProbeKey = "<none>";   % no dataset's key
                 end
                 return
@@ -4374,13 +4451,21 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             c.Probe.setProbe(src.probe, src.name + " has no probe map");
             Sites = c.Probe.Sites;
             if height(Sites) == 0
-                c.ProbeNote.Text = src.name + " has no probe map: type the shanks and channels.";
+                B.showProbeNote(src.name + " has no probe map: type the shanks and channels.");
             else
                 [~, C] = probeColumns(Sites.x, Sites.shank);
-                c.ProbeNote.Text = sprintf("%s: %d sites on %d shank(s). Click a site to pick or drop its channel, " + ...
-                    "a shank to pick or drop the shank; filled sites are computed with.", src.name, height(Sites), numel(C.center));
+                B.showProbeNote(sprintf("%s: %d sites on %d shank(s). Click a site to pick or drop its channel, " + ...
+                    "a shank to pick or drop the shank; filled sites are computed with.", src.name, height(Sites), numel(C.center)));
             end
             B.ProbeKey = key;
+        end
+
+        function showProbeNote(B, text)
+            %showProbeNote  The Channels tab's note: TEXT (about the probe drawn; without it, the last one), after pickNote's when the picks differ.
+            h = B.Ctl.ProbeNote;
+            if nargin > 1; h.UserData = string(text); end
+            t = [pickNote(B.SettingsS), string(h.UserData)];
+            h.Text = strjoin(t(t ~= ""), newline);
         end
 
         function refreshRasters(B)
@@ -4719,6 +4804,23 @@ if ~isempty(probe) && ismember(probe(1), ["units" "detected"])
 else
     p = struct('shanks', S.signal.shanks, 'channels', S.signal.channels);
 end
+end
+
+
+function t = pickNote(S)
+%pickNote  What the Channels tab says when the spikes and the probe signals ticked have picks of their own ("" when they are one pick).
+%   The picks were made with other Data ticked: the fields show only the
+%   first kind's (pickOf), and each kind is computed with its own.
+t = "";
+isSpike = ismember(S.data, ["units" "detected"]);
+isSignal = ~isSpike & S.data ~= "AUX";
+if ~any(isSpike) || ~any(isSignal); return; end
+same = @(a, b) isequal(unique(a(:)), unique(b(:)));
+if same(S.units.shanks, S.signal.shanks) && same(S.units.channels, S.signal.channels); return; end
+say = @(v) ternary(isempty(v), "all", numbersText(v));
+pick = @(kinds, p) strjoin(kinds, ", ") + ": shanks " + say(p.shanks) + ", channels " + say(p.channels) + ".";
+t = "The picks differ. " + pick(S.data(isSpike), S.units) + " " + pick(S.data(isSignal), S.signal) + ...
+    " The fields show the first one's; a field you edit, or a click on the probe, then applies to all.";
 end
 
 

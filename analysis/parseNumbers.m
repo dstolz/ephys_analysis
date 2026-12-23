@@ -5,7 +5,9 @@ function v = parseNumbers(txt, name, opts)
 %   semicolons, brackets ignored. Blank text gives [] (= all, or none, as
 %   a settings file gives it back). Anything else raises
 %   parseNumbers:BadValue, its message starting with NAME (the field's
-%   name), e.g. 'Channels: "x" is not a number or a range a:b.'.
+%   name), e.g. 'Channels: "x" is not a number or a range a:b.'. So does a
+%   range that holds no number, such as one typed backwards ("32:17"): it
+%   would read as blank, all.
 %   ErrorId=ID raises ID instead (the dataset browser's
 %   EphysDatasetBrowser:BadValue).
 %
@@ -28,13 +30,17 @@ parts = split(strtrim(t));
 for p = reshape(parts(parts ~= ""), 1, [])
     q = split(p, ":");
     x = str2double(q);
-    if any(isnan(x)) || numel(q) > 3
+    if any(isnan(x)) || ~isreal(x) || numel(q) > 3 || (numel(q) > 1 && any(isinf(x)))
         error(char(opts.ErrorId), '%s: "%s" is not a number or a range a:b.', name, p);
     end
     switch numel(q)
-        case 1; v = [v x]; %#ok<AGROW>
-        case 2; v = [v x(1):x(2)]; %#ok<AGROW>
-        case 3; v = [v x(1):x(2):x(3)]; %#ok<AGROW>
+        case 1; r = x;
+        case 2; r = x(1):x(2);
+        case 3; r = x(1):x(2):x(3);
     end
+    if isempty(r)
+        error(char(opts.ErrorId), '%s: the range "%s" holds no number: write its low end first, e.g. 17:32.', name, p);
+    end
+    v = [v r]; %#ok<AGROW>
 end
 end

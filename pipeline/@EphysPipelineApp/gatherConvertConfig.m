@@ -1,7 +1,11 @@
 function cfg = gatherConvertConfig(obj)
 %gatherConvertConfig  The Signals tab as the config's Signals section.
 %   Channel lists are kept as typed text; EphysPipelineConfig.signalOptions
-%   parses them (order-preserving) when a run starts.
+%   parses them (order-preserving) when a run starts. Surface depth and
+%   Above (S/m) are text fields where blank means NaN: text that is not one
+%   number ("0,2", "0.2 mm"; DatasetVariables.parseValue) reads as blank,
+%   and the field is emptied and the status line says so, so the field never
+%   shows a value that is not used.
 %
 %   See also applyConvertConfig, EphysPipelineConfig.signalOptions.
 
@@ -60,12 +64,12 @@ cfg.CSD_Columns       = string(obj.ConvCSDColumnsDropDown.Value);
 cfg.CSD_Grid          = string(obj.ConvCSDGridDropDown.Value);
 cfg.CSD_StepUm        = obj.ConvCSDStepUmField.Value;
 cfg.CSD_Cond          = obj.ConvCSDCondField.Value;
-cfg.CSD_CondTop       = optionalNumber(obj.ConvCSDCondTopField.Value);   % blank = NaN
+cfg.CSD_CondTop       = optionalNumber(obj, obj.ConvCSDCondTopField, "Above (S/m)");   % blank = NaN
 cfg.CSD_DiamMm        = obj.ConvCSDDiamField.Value;
 cfg.CSD_SmoothMm      = obj.ConvCSDSmoothField.Value;
 cfg.CSD_ThreePoint    = logical(obj.ConvCSDThreePointCheckBox.Value);
 cfg.CSD_Vaknin        = logical(obj.ConvCSDVakninCheckBox.Value);
-cfg.CSD_SurfaceMm     = optionalNumber(obj.ConvCSDSurfaceField.Value);   % blank = NaN
+cfg.CSD_SurfaceMm     = optionalNumber(obj, obj.ConvCSDSurfaceField, "Surface depth (mm)");   % blank = NaN
 cfg.CSD_KSelect       = string(obj.ConvCSDKSelectDropDown.Value);
 cfg.CSD_KR            = obj.ConvCSDKRField.Value;
 cfg.CSD_KLambda       = obj.ConvCSDKLambdaField.Value;
@@ -120,11 +124,19 @@ cfg.ChannelRemap = string(obj.ConvRemapField.Value);
 end
 
 
-function v = optionalNumber(t)
-%optionalNumber  A number typed in a field where blank means NaN (the setting is left to its own default).
-%   Text that is not a number reads as blank.
-v = str2double(strtrim(string(t)));
-if isempty(v) || ~isscalar(v)
-    v = NaN;
+function v = optionalNumber(obj, field, name)
+%optionalNumber  A number typed in FIELD, where blank means NaN (the setting is left to its own default).
+%   Text that is not one number, a comma included (str2double would read
+%   "0,2" as 2), reads as blank: FIELD is emptied and the status line quotes
+%   what was typed. NAME is the field's label.
+[v, ok, why] = DatasetVariables.parseValue(field.Value, "number");
+if ok && ~isempty(v)
+    return
+end
+v = NaN;
+if ~ok
+    field.Value = '';
+    obj.setStatus("Signals, CSD, " + name + ": " + why + " The field is left blank (" + ...
+        string(field.Placeholder) + ").", "Type the value again, or leave it blank.");
 end
 end

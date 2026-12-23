@@ -128,6 +128,7 @@ try
     if obj.ArtView.settings.LocalReference   % the map it read through: another one makes the preview stale
         obj.ArtView.settings.LocalReferenceMap = d.LocalReferenceMap;
     end
+    obj.ArtView.fingerprint = d.detectionFingerprint(obj.ArtView.settings);   % and the dataset's channels and ICA choice it read with
     obj.ArtViewSpinner.Value = 1;
     obj.showArtifactView("artifact");
 

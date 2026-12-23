@@ -10,7 +10,8 @@ function [S, errMsg] = gatherSortingSection(obj)
 %   its defaults), and the good-unit criteria (Sorting.Quality) of the
 %   Review tab.
 %   ERRMSG names the first control whose text does not parse ("" when all
-%   parse); that parameter keeps the working config's value in S, and
+%   parse; a number with a comma does not, since str2double would read
+%   "4,5" as 45, but a list's commas separate its numbers); that parameter keeps the working config's value in S, and
 %   gatherConfig refuses the config (so do Run and Save).
 %
 %   See also applySortingSection, EphysPipelineConfig.ks4Settings.
@@ -77,6 +78,9 @@ for i = 1:numel(spec)
             S.KS4.(p.name) = double(v);
         otherwise
             [val, ok] = EphysPipelineConfig.ks4ParamFromText(p.kind, v);
+            if ~strcmp(p.kind, 'vector') && contains(string(v), ",")
+                ok = false;   % one number: str2double drops commas ("1,5" would be 15)
+            end
             if ~ok
                 if errMsg == ""
                     errMsg = string(p.label) + ": '" + string(v) + "' is not a " + ...
@@ -104,7 +108,7 @@ for f = string(fieldnames(F)).'
         continue
     end
     v = str2double(t);
-    if isnan(v) || v < 0
+    if isnan(v) || v < 0 || contains(t, ",")   % str2double drops commas: "0,5" would be 5
         if errMsg == ""
             errMsg = "Good-unit criterion """ + f + """ must be a number of at least 0, or blank (got """ + t + """).";
         end

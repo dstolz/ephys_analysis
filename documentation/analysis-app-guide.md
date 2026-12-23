@@ -147,7 +147,7 @@ and what it does.
 | draw a smooth line over a PSTH's bars | select the PSTH and, in its **Display** section, tick **Smoothed line: Draw**. **SD (ms)** sets how smooth the line is; clear **Legend** to leave the line out of the legend; **Smooth SD (ms)** in **Analysis** still sets the bars' own smoothing, apart from the line's |
 | write a label that follows the data, such as *Time (s) re Stim onset* or *Hit trials* | type a variable in braces in a title, an axis label, a layer's name or a note: **Time (s) re {Line} {Edge}**, **{Response} trials**. Each figure fills it in. The **{x}** button beside the field lists them, with what each means (see [Labels that follow the data](#labels-that-follow-the-data)) |
 | put µ, ±, Δ, ° or another symbol in a label | type a backslash and its name: **Amplitude (\muV)** shows *Amplitude (µV)*; **\pm**, **\Delta** and **^\circ** show ±, Δ and °. It works in every title, axis label, legend name and note (see [Symbols and Greek letters](#symbols-and-greek-letters)) |
-| give one figure its own event or window | for the whole figure, untick **Use default** under the event reference or epoch window in its **Alignment** section; for one panel, untick **Same as the figure** in its **Panel alignment** section. The Alignment tab is only the default |
+| give one figure its own event or window | for the whole figure, untick **Use default** under the event reference or epoch window in its **Alignment** section; for one panel, untick **Same as the figure** in its **Panel alignment** section. The panel's title then says what is different, such as *aligned to Stim offset*. The Alignment tab is only the default |
 | stop a sensor's brief blips from counting as new events (the animal touches the platform again as it leaves, or the beam drops out for a moment) | in the event reference, set **Refractory** to a time in seconds, such as 0.5: an interval that starts sooner than that after the one before ended is ignored. Or set **Stitch gaps (s)** to join intervals that close together into one visit, which then ends at the last offset. For a step of a sequence, the **Event sequence** window has the same two columns. The event rows above the plot are drawn the same way |
 | draw a figure across several recordings | in the figure's Observations section, set **Pages** to *Across datasets*; its settings are in the Sessions section that appears |
 | draw a small figure at every unit's place on the probe | in the figure's Observations section, set **Pages** to *On the probe*; its settings are in the Probe layout section that appears |
@@ -346,6 +346,11 @@ See [Lab database](database.md) for the details.
   unit or a channel, which a CSD estimated every N µm cannot do: make the
   layer fixed, or estimate the CSD at the electrode sites. *Their vector
   magnitude* is for an accelerometer, not the CSD: Validate says so.
+- **The channels I typed went back to what they were.** The app did not
+  understand them, so it kept the old ones; the line at the bottom of the
+  window says why. Type numbers with spaces between them (*1 3 5*) or a range
+  with a colon, low number first (*1:16*, not *1-16* or *16:1*). A blank row
+  means all. Unit ids, shanks and limits work the same way.
 - **The preview says *Out of date*.** The figure changed and was not drawn
   again: **Auto** is off, or the redraw would take longer than Auto allows
   (the line under the preview says *slow*), or you pressed **Cancel** over
@@ -399,6 +404,13 @@ See [Lab database](database.md) for the details.
 - **A failed or canceled row lists files.** Those are the figures it
   finished before it stopped; they are on disk, and the run's records
   name them.
+- **The run stopped and *Open report* or *Open figure folder* is off.** They
+  never show an earlier run's files after a run that stopped. The results
+  table lists the files this run wrote. Fix the cause and run again.
+- **A config will not open: an alert says a value cannot be shown.** A value
+  in the file is outside what the app's box takes, such as a report Dpi above
+  1200. The app keeps the config it had. Correct the value in the file, or
+  set the config up again and save it.
 - **A run** shows a bar, the time left and **Cancel** at the bottom of the
   window; you can look at the other tabs meanwhile, and keep editing: the
   run uses the settings it started with, and your changes are for the next

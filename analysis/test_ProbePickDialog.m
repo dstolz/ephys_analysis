@@ -91,6 +91,10 @@ classdef test_ProbePickDialog < matlab.unittest.TestCase
             tc.verifyEqual(tc.R, "unset");
             dlg.setChannels("0 2");
             tc.verifySubstring(dlg.ErrorText, "whole numbers from 1");
+            dlg.setChannels("4:2");
+            tc.verifySubstring(dlg.ErrorText, "Channels:", 'A range typed backwards is refused.');
+            tc.verifyEqual(string(dlg.Ctl.Channels.Value), "4:2");
+            tc.verifyEqual(dlg.Channels, 3, 'It does not become blank (all).');
             dlg.setShanks("1.5");
             tc.verifySubstring(dlg.ErrorText, "Shanks: whole numbers");
             dlg.setShanks("1");
@@ -177,6 +181,10 @@ classdef test_ProbePickDialog < matlab.unittest.TestCase
             tc.verifyEmpty(parseNumbers("  "));
             tc.verifyError(@() parseNumbers("1 x", "Channels"), 'parseNumbers:BadValue');
             tc.verifyError(@() parseNumbers("1 x", "Channels", ErrorId="EphysDatasetBrowser:BadValue"), 'EphysDatasetBrowser:BadValue');
+            tc.verifyEqual(parseNumbers("5:-2:1"), [5 3 1], 'A range down by a negative step.');
+            for bad = ["32:17" "32:17 40" "1:0:5" "1-16" "1:Inf" "3i"]
+                tc.verifyError(@() parseNumbers(bad, "Channels"), 'parseNumbers:BadValue', bad + " is refused.");
+            end
             tc.verifyEqual(numbersText([]), "");
             tc.verifyEqual(numbersText(1:4), "1:4");
             tc.verifyEqual(numbersText([1 2]), "1 2");
@@ -193,6 +201,28 @@ classdef test_ProbePickDialog < matlab.unittest.TestCase
             tc.verifyEqual(ProbePicker.toggleAll([1 5], [5 6]), [1 5 6], 'Some held: the rest added.');
             tc.verifyEqual(ProbePicker.toggleAll([1 5 6], [5 6]), 1, 'All held: dropped.');
             tc.verifyEqual(ProbePicker.toggleAll(3, []), 3);
+        end
+
+        function channelsOnlyShankOfSeveralGroups(tc)
+            % sites 4 and 8 in kcoords groups of their own, as a Kilosort map parks them: still on shanks 1 and 2
+            tc.Probe.kcoords = [1 1 1 3 2 2 2 4];
+            dlg = tc.open([], [], Shanks=false);
+            P = dlg.Picker;
+            tc.verifyEqual(P.BodyChannels, {1:4, 5:8}, 'Two shanks of four sites.');
+            P.clickBody(1);
+            tc.verifyEqual(dlg.Channels, 1:4, 'A click on shank 1 picks every channel on it, whatever its kcoords.');
+            P.clickBody(2);
+            tc.verifyEqual(dlg.Channels, 1:8);
+            P.clickBody(1);
+            tc.verifyEqual(dlg.Channels, 5:8, 'Again: its channels dropped, the other shank''s kept.');
+
+            tc.Probe.kcoords = zeros(1, 8);   % one group over both shanks
+            dlg = tc.open([], [], Shanks=false);
+            dlg.Picker.clickBody(2);
+            tc.verifyEqual(dlg.Channels, 5:8, 'One kcoords group over both shanks: only the shank clicked.');
+            bodies = findobj(dlg.Picker.Axes, 'Type', 'patch');
+            tc.assertNumElements(bodies, 2);
+            tc.verifyNotEqual(bodies(1).FaceColor, bodies(2).FaceColor, 'Only the shank picked is tinted.');
         end
 
         function pickerLabelsAndCrosses(tc)

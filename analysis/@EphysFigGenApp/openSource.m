@@ -11,10 +11,13 @@ function openSource(obj, source, opts)
 %
 %   For a folder the last config (preference LastConfigFile) opens again,
 %   its figures and defaults as they are, with that source in place of its
-%   own (its Data tab filter, Source.Filter, kept): the config is then unsaved (the status bar says so; Save writes
-%   the new source to its file). With no last config, or one that cannot
-%   be read, it is a new "<folder> quick look" config (one dataset of
-%   Datasets names it instead). Either way the datasets are scanned.
+%   own (its Data tab filter, Source.Filter, its signals' rates,
+%   Source.Downsample, and filters, Source.SignalFilter, kept): the config is
+%   then unsaved (the status bar says so; Save writes the new source to its
+%   file). With no last config, or one that cannot be read or shown (a value
+%   its control cannot take), it is a new "<folder> quick look" config (one
+%   dataset of Datasets names it instead). Either way the datasets are
+%   scanned.
 arguments
     obj (1,1) EphysFigGenApp
     source (1,1) string
@@ -59,6 +62,22 @@ else
     end
 end
 [last, file, why] = lastConfig(obj);
+if ~isempty(last)
+    saved = last.toStruct();   % what the file holds
+    src = cfg.Source;   % the new source, with what of the last one is not about which datasets
+    src.Filter = last.Source.Filter;                % its Data tab filter stays
+    src.Downsample = last.Source.Downsample;        % and the signals' rates
+    src.SignalFilter = last.Source.SignalFilter;    % and filters
+    switched = ~isequaln(last.Source, src);
+    last.Source = src;
+    obj.SelectedFigure = min(1, numel(last.Figures));
+    try
+        obj.applyConfig(last, MarkSaved=true);
+    catch ME   % a value a control cannot take: the app still opens
+        why = "the last config " + file + " cannot be shown (" + string(ME.message) + ")";
+        last = [];
+    end
+end
 if isempty(last)
     obj.SelectedFigure = 0;
     obj.applyConfig(cfg, MarkSaved=true);
@@ -69,12 +88,6 @@ if isempty(last)
     end
     return
 end
-saved = last.toStruct();   % what the file holds
-cfg.Source.Filter = last.Source.Filter;   % its Data tab filter stays
-switched = ~isequaln(last.Source, cfg.Source);
-last.Source = cfg.Source;
-obj.SelectedFigure = min(1, numel(last.Figures));
-obj.applyConfig(last, MarkSaved=true);
 obj.SavedConfigStruct = saved;   % the new source is not in the file: unsaved
 obj.addRecentConfig(file);
 for w = last.LoadWarnings

@@ -93,12 +93,20 @@ extract, no paired trials, ...): see
 The detection is in `openSource`. Opened on a folder, the app takes its
 last config again (preference `LastConfigFile`), its figures, defaults and
 export settings as they are, and puts the folder's source in place of the
-config's own: the title marks the config unsaved and the status bar says
-so, since **Save** would write the new source to that file (**Save As**
-leaves the file as it was). With no last config, or one that cannot be
-read (the status bar and the Log say why), it makes a new config named
-after the folder (`<folder> quick look`, or after the one dataset of
-`Datasets=`) with no figures yet.
+config's own. The Data tab's filter, **Downsample...** rates and
+**Filter...** settings stay with the config. The title marks the config
+unsaved and the status bar says so, since **Save** would write the new
+source to that file (**Save As** leaves the file as it was). With no last
+config, or one that cannot be read or shown (the status bar and the Log say
+why), it makes a new config named after the folder (`<folder> quick look`,
+or after the one dataset of `Datasets=`) with no figures yet.
+
+A config file that holds a value its control cannot take (`Export.Dpi`
+outside 10 to 2400, `Report.Dpi` outside 10 to 1200, `Export.FigureSizeCm`
+outside 2 to 200, for example) is not opened: an alert says so and the
+window keeps the config it had (at startup, a new one). Correct the value
+in the file and open it again. In a script, `cfg.validate()` warns of such
+a `Dpi` or `FigureSizeCm`.
 
 **Startup window.** While the app starts, a small window in the middle of
 the screen shows its name, its version (the release, the commit and the
@@ -159,7 +167,7 @@ active dataset.
 | **Output root**, **Browse...** | the project's output root; blank = outputs next to each recording | `Source.OutputRoot` |
 | **Name pattern** | dataset-name tokens, as in the pipeline config | `Source.NamePattern` |
 | Open Ephys drop-down | *join recordings*, *one dataset per recording* or *single recording*: what an Open Ephys session with several recordings is, as in the pipeline config's `Acquisition.OpenEphys.Recordings` | `Source.Recordings` |
-| **Output folders**, **Add...** | one dataset output folder per line (folders mode), for a machine that holds only the processed files | `Source.Folders` |
+| **Output folders**, **Add...** | one dataset output folder per line (folders mode), for a machine that holds only the processed files. A folder listed twice counts once | `Source.Folders` |
 | **Signals**, **Downsample...** | the rate each signal (LFP, MUA, SPIKE, AUX, CSD) is brought to before any figure reads it ([below](#downsampling-signals)). The row says the rates set (*every signal at its rate on file*, or *downsampled: LFP 250 Hz, AUX 100 Hz*), and the button is amber while one is | `Source.Downsample` |
 | **Filters**, **Filter...** | the filter each signal is read through by every figure: an EEG band, a line-noise notch, a low- or high-pass ([below](#filtering-signals)). The row says the filters on (*no signal filtered*, or *filtered: LFP Theta 4-8 Hz (the others as recorded)*), and the button is amber while one is | `Source.SignalFilter` |
 | **Scan** | builds a new runner, which finds the datasets (and holds the data it loads). A modal dialog shows it after startup (the splash does at startup): the root, dataset i of n and the time left, then the favorites, the notes and the first dataset. **Cancel** stops it while the datasets are read; the old list stays. Datasets the config ticks that the scan does not find are named on the status bar (*1 dataset(s) ticked in the config were not found, so they are not ticked: ...*) and in the Log. A config of output folders saved by an older version may hold a project's dataset keys as its selection (they name no folder; such a config ran every folder): every folder is ticked, as it ran, and the status bar and the Log say so. A root with no processed recordings says *No processed recordings under ...* on the line under **Scan**, also when the source comes back to it. After a change of the root, output root, name pattern, Open Ephys mode or output folders, the line under it reads *The source changed: Scan to list its datasets.*, and **Run**, **Plan**, **Generate selected figure** and **Test report** stop with an alert that says to press **Scan** first: the datasets listed are the old source's. The Run ticks, the filter, **Downsample...** and **Filter...** are no change of the source. The line comes back when the source is the one scanned again | |
@@ -178,7 +186,7 @@ copies them.
 | **Name**, **Key** | the dataset's name and key (the root-relative folder, or the output folder in folders mode) |
 | **Subject**, **Date** | the dataset's `SubjectID` from the name pattern, and the day it was recorded (a project's recording start, else the date in the name) |
 | **Tags** | the dataset's [tags](EphysDataset.md#tags), `, `-joined (read only: tags are edited in the pipeline app's Project tab). From the manifest beside the data, read once per dataset, not the whole source. They also appear in the report (after the dataset's name, and the *Recording* table's **Tags** row) and in the sessions and population exports ([Tags](EphysAnalysis.md#tags)) |
-| **Variables** | the dataset's [variables](EphysDataset.md#variables) in one line (`probeDepth = 1200 µm; cohort = 3`). Click the cell to edit them (`VariableDialog`, a row per dataset and a column per variable); right-click the table, **Variables...**, for the selected rows' (else the active dataset's). OK writes them to the manifests and the sources loaded take the new values (`src.variables`, `src.variableInfo`). **View manifest...** (same menu) opens the dataset's manifest in the manifest viewer, where its Variables tab says when each changed |
+| **Variables** | the dataset's [variables](EphysDataset.md#variables) in one line (`probeDepth = 1200 µm; cohort = 3`). Click the cell to edit them (`VariableDialog`, a row per dataset and a column per variable); right-click the table, **Variables...**, for the selected rows' (else the active dataset's). OK writes what you edited to the manifests (a variable recorded or changed elsewhere since the dataset was read stays) and the sources loaded take the new values (`src.variables`, `src.variableInfo`). **View manifest...** (same menu) opens the dataset's manifest in the manifest viewer, where its Variables tab says when each changed |
 | **LFP**, **MUA**, **Spike band**, **AUX**, **CSD** | ✓ when that signal's extract exists (**Spike band** is the `SPIKE` signal; **CSD** is the current source density the pipeline's Signals step estimated, which a dataset gets only when its probe has a column of 3 or more sites). Which files exist is checked once per scan (each check is a network round trip over a share, and the table is filled on every star, note, tick and filter edit): a file that appears or goes away is noticed at the next **Scan** |
 | **Units**, **Detected** | the sorting folder holds sorted units; the spikes file holds threshold detections |
 | **Behavior** | `<Name>_behavior.mat` exists |
@@ -853,7 +861,8 @@ still select the panel above, below, left or right.
 dashed box too: drag or resize it, or right-click it and choose **Make it a
 legend panel here**, and a legend panel takes that place (one undo step, *Add
 panel*), so the legend stays where you put it instead of following the free
-space; no plot area changes size.
+space; no plot area changes size. A click on the box, or a drag that ends
+where it began, adds nothing.
 
 A panel removed leaves its space free: New panel's *Largest empty space* fills
 it, or drag a neighbor over it with Arrange.
@@ -949,7 +958,9 @@ show the figure's event and window, locked (grayed out). Unticking the box
 copies the figure's current event reference and window into the panel as its
 own, both, and opens the rows to edit: its own epochs, cut with its trial
 selection (the figure's, unless the next box says otherwise), and an x axis of
-its own; ticking the box goes back and drops the panel's own. With the figure's
+its own; ticking the box goes back and drops the panel's own. The panel's title
+then says what differs from the figure (*aligned to Stim offset, window [-0.1
+0.3] s*), so nobody reads it as aligned like its neighbors. With the figure's
 selection the panel's groups must match the figure's by label, or it is
 skipped.
 
@@ -962,7 +973,9 @@ own, else the defaults') into the panel and opens the rows: the panel then cuts
 its own epochs and groups, which are not matched to the figure's (and not cut by
 **Per trial group**), colors them apart from the figure's and lists them in a
 legend of its own inside the panel, titled with its grouping (*by Depth*, *all
-trials* when it groups by nothing) when that differs from the figure's. It still
+trials* when it groups by nothing) when that differs from the figure's, or, with
+another response, filter or set of trials than the figure's, with those (*its own
+trials (Hit, groups by Depth)*). It still
 shares the time axis while **Same as the figure** is ticked: the selection does
 not change the event or window. Ticking the box again drops the panel's own;
 an edit in the rows while it is ticked is not taken. Two buttons sit above the
@@ -1144,19 +1157,28 @@ at its true site positions, as the dataset browser's
   this probe: channels 70 71."*): another dataset may have it, so it is kept.
 - A pick of a signal's channels (Observations' or a layer's **Signal
   channels**) has no Shanks field, since a signal's columns have no shank
-  filter: a click on a shank picks every channel of its sites, or drops them
+  filter: a click on a shank picks every channel of its sites (all the sites
+  drawn on it, whatever their kcoords groups), or drops them
   all when they are all picked already, and a shank whose sites are all
   picked is tinted.
 - **OK** writes the pick into the rows (a run of channels as `a:b`,
   *"1:16 33:48"*) and the figure, as one edit named after the row (*Undo On
   channels*, *Undo Probe layout: Channels*); with several panels selected a
   layer's goes to each, as a typed edit does. A bad field (*"Channels: "x" is
-  not a number"*, a channel under 1) shows why in red and keeps the window
-  open. **Cancel** changes nothing. Another figure, panel or layer shown
+  not a number"*, a range typed backwards such as `32:17`, a channel under 1)
+  shows why in red and keeps the window open. **Cancel** changes nothing. Another figure, panel or layer shown
   closes the window, as canceled.
 - With no dataset open (before a scan), or a dataset without a probe map,
   the window says so and the fields still take numbers typed. AUX has no
   probe, and the CSD's channels are its points: their **Probe...** is grayed out, and their columns are typed.
+
+Typed in the editor's own rows (channels, shanks, unit ids), a list is numbers
+and ranges: `1 3 5`, `1, 3, 5`, `[1 3 5]`, `1:16` or `1:2:15` (every second
+one). Only a blank row, or the word *all*, means all. Text that is not
+understood (`1-16`, `16:1`) is not applied: the row goes back to what it held,
+and the status bar says why. The other typed rows do the same: **Max units**,
+**Depth range**, a trial panel's bins, an STRF's skip, **X limits**, **Y
+limits** and **Color limits**.
 
 In a script, set the fields: `observe.units.shanks`, `observe.units.channels`,
 `observe.channels`, a layer's `units.shanks`, `units.channels` and `channels`,
@@ -1763,7 +1785,10 @@ any edit (drawn again with **Auto**, else *Out of date*).
 heat map cell) for a data tip that says what it is, not a bare X and Y: the time
 from the event (*Time from Stim onset: 0.125 s*), the panel's quantity in its unit
 (*Rate: 42.1 Hz*, a z-score, µV, power), a heat map cell's value and its row (the
-unit, channel or epoch), a raster tick's trial and trial group, a trial panel's
+unit, channel or epoch; in a spectrogram, a coherogram or an ITPC map the row's
+frequency, *Frequency: 28 Hz*, in every block of a stack too, with the block's
+trial group; a correlation map's cell both its units, on a map of any size; a
+row nothing names is left out), a raster tick's trial and trial group, a trial panel's
 point's trial, trial group, category and parameters, a significance bracket's test
 (*ranksum p = 0.004 (holm 0.012), n = 30 vs 12*), the unit or channel
 the trace draws, the layer, the panel (*psth_1 (PSTH)*), the observation and the
@@ -2327,14 +2352,14 @@ and what a page holds are under
 | **Lanes** | with *Lanes beside the shank*: how many lanes each shank's tiles alternate across | `lanes` |
 | **Shanks** (under **Sites laid out**) | the shanks (kcoords) whose sites are laid out, a list as the Observations section's **Shanks** (`1 2`, `1:3`); blank = all | `shanks` |
 | **Channels** | the recording channels whose sites are laid out, likewise; blank = all. **Probe...** at its right picks the shanks and channels by clicking the probe ([Picking channels on the probe](#picking-channels-on-the-probe)) | `channels` |
-| **Depth range (µm)** | the probe y kept, `lo hi` (lo below hi); blank, or anything else, = all | `depthRange` |
+| **Depth range (µm)** | the probe y kept, `lo hi` (lo below hi); blank = all | `depthRange` |
 | **Max tiles** (under **Tiles**) | the most tiles on the page: more observations keep every k-th in probe order | `maxTiles` |
 | **Per site** | the most units drawn on one recording channel's site (the first in probe order) | `maxPerSite` |
 | **Tile width**, **Tile height** | a tile's share (0.1-1) of its column's width and of its row's height (physical: of the median site pitch); a value under 0.1 set in the config is kept until the spinner is changed | `tileWidth`, `tileHeight` |
 | **Tile scale** | physical: multiplies the tiles' size | `tileScale` |
 | **Labels** | each tile's label: *Short* (the unit's short label, *ch 7*), *Full* (the observation's label) or *None* | `labels` |
 | **Shared y** | every tile's panel of one id on one y range | `sharedY` |
-| **Scale tile** | the bottom-left tile keeps its ticks and axis labels, as the page's scale | `scaleTile` |
+| **Scale tile** | the bottom-left tile keeps its ticks, axis labels and color bar, as the page's scale. A heat map or spectrogram tile on another color range has a small color bar of its own; type two numbers in the panel's **Color limits** to put every tile on one color scale | `scaleTile` |
 | **Show sites** | the shanks and their sites drawn pale behind the tiles | `showSites` |
 | **Leaders** | physical: a line from a moved tile to its site | `leaders` |
 
@@ -2469,7 +2494,7 @@ The report's **File name** takes no tokens, so it has no button.
 | **Run** | validates, then runs every enabled figure on every ticked dataset, and then every enabled [session figure](#sessions-in-the-figures-tab) over them, with its progress in the status bar (a bar, the message and **Cancel**, over any tab; nothing is modal): compute, export, report. The run uses the config as it was when you pressed **Run**: you can go on editing meanwhile, and the edits are for the next run (the figures, files, report, run record and the lab database's record are all the config the run started with). So does the plot design: every page of the run is drawn in the design and remembered looks as they were when it started, and a design chosen or a look remembered meanwhile is for the next run. What stops a run before it starts is an alert that names the first problem and takes you to the tab that fixes it: a source changed since the scan, or a config naming datasets the last scan did not list (the Data tab: press **Scan** first), a config error (the first one, on the Export tab's table), no dataset ticked or no project root (the Data tab). The config's warnings do not stop it: when it starts, the table lists them, the Log has each one, and an alert names them, those about where the files go first (*the datasets' pages get the same file names: a run writes the first dataset's and leaves the others' unwritten*), while the window stays usable, **Cancel** included; the status bar repeats the count when it ends. A warning about figure files counts only when the run writes them, one about the report only when it writes one. A run that fails part way still fills the results table with the rows it finished and says which dataset it stopped on. A figure is drawn once per observation (a unit, a channel or the dataset), a page each, and the status bar names the observation (`<dataset>: <figure> (3/12)`) and, once 1% of the run is done and 5 s have passed, the time left (`<dataset>: <figure> (3/12) · about 4 min left`); writing the report shows its sections and pages (*Writing the report: page 3/12*) in a share of the run of its own. A failing figure is an error row (its files those of the pages it wrote before it failed; a canceled one's likewise) and the rest still run. Two recordings whose figure files would have one name (no `{Name}` in the folder or file name) do not write over each other: the second row says *not written: this run already wrote a file at that path*. **File → Generate selected figure** is this run for one figure alone, with no report ([Figures tab](#figures-tab)); its rows land in this table |
 | **Workers** | right of **Cancel**: how many process workers draw and write a run's pages (Parallel Computing Toolbox; `EphysAnalysisRunner.Workers`). They start once a run has 20 pages, which takes about half a minute once, and stay open for the next runs; the figures are computed here meanwhile, and the status bar shows `<dataset>: <figure> drawing page 3/12` while it waits for them. 0 draws every page in this MATLAB. Each worker takes about 1-2 GB of memory. 4 by default, remembered (preference `ReportWorkers`) |
 | **Cancel** | stops before the next figure observation; what is left (the rest of that figure's observations too) is *canceled*. It also stops a Generate selected figure, which is a run, and the Figures tab's **Redraw All** |
-| **Open report**, **Open figure folder** | after a run: the report files written, and the first dataset's figure folder. After a run with session figures the button's tooltip names the sessions folder (`Export.SessionsFolder`) too; the button itself still opens the first dataset's folder |
+| **Open report**, **Open figure folder** | after a run: the report files written, and the first dataset's figure folder. After a run with session figures the button's tooltip names the sessions folder (`Export.SessionsFolder`) too; the button itself still opens the first dataset's folder. After a run that stopped with an error, **Open report** opens only a report that run wrote before it stopped (off when there is none) and **Open figure folder** is off; the results table lists the files it wrote |
 
 The results table has one row per dataset and figure: `Dataset`, `Subject`,
 `Date`, `Plot`, `Kind`, `Status` (`done`, `skipped`, `error`, `canceled`), `Message`,
@@ -2497,7 +2522,8 @@ to find again. Stars are kept **beside the data**, one small file per dataset,
 `<Name>_favorites.json` in its output folder (where its `<Name>_*.mat` outputs
 are; [the file](file-formats.md#favorites-name_favoritesjson)), so they travel
 with the data to the lab's share, another PC or another user, and the config
-holds none. **Scan** reads them; each toggle writes its file at once.
+holds none. **Scan** reads them; each toggle writes its file at once, and keeps
+the stars someone else set in it since.
 
 | Where | What it stars |
 | --- | --- |
@@ -2532,7 +2558,9 @@ A figure across sessions marks a matched observation **★** when it is starred
 on any of its sessions (for a site, any unit on it). **Starred only** in the
 Observations section draws a figure for the favorites alone, and the report
 captions say how many observations are starred (*12 observations (sorted
-units; 3 starred)*) or that the figure keeps the starred only.
+units; 3 starred)*) or that the figure keeps the starred only. A star set or
+cleared puts the preview of a **Starred only** figure on the probe *Out of
+date*, since its tiles are the starred ones.
 
 A dataset whose output folder cannot be written (a read-only share, a folder
 that is gone) keeps its stars as they were: the toggle goes back and the status
@@ -2550,6 +2578,8 @@ Like the stars, notes are kept **beside the data**, one small file per dataset,
 `<Name>_notes.json` in its output folder
 ([the file](file-formats.md#notes-name_notesjson)), so they travel with the
 data and the config holds none. **Scan** reads them; the notepad writes them.
+Opening a note reads the file again, and writing one changes that note only, so
+notes written meanwhile in the pipeline app or on another computer are kept.
 The pipeline app's Project tab shows and edits the note on the dataset itself
 in its **Notes** panel ([Dataset notes](EphysPipelineApp.md#dataset-notes)).
 They are not phy's notes: the pipeline app's Review tab writes those into
@@ -2566,7 +2596,9 @@ what the note is on (*subj1_day1 · unit 12*), holds the note in a text box and
 says under it where the note is kept and when it was last written. It follows
 the button that opened it: pick another dataset, or another observation (with
 **<** and **>** too), and it moves there, so you can step through the units of a
-dataset writing a line on each. The note is written when you leave the box,
+dataset writing a line on each. When there is nothing to move to (the dataset
+you pick lists no observation for the figure), it stays on the note it shows,
+named at its top. The note is written when you leave the box,
 press **Save** (or Ctrl+S), move to another note or close the window (or Esc):
 nothing is lost by moving on. Empty the box to remove a note.
 
@@ -2749,7 +2781,7 @@ A run writes, for each ticked dataset and enabled figure:
   over every dataset (or one per dataset). The HTML is one self-contained
   file with a contents list, each dataset's summary tables and every figure
   with its caption, parameters and links to its files; the PDF has a title
-  page, a summary page per dataset and every figure as vector pages
+  page, a summary page per dataset (more than one when its text is long) and every figure as vector pages
   ([Report files](file-formats.md#report-files)).
 - **Session figures**, for each enabled [session figure](#sessions-in-the-figures-tab): one
   file per matched observation and format in the sessions folder

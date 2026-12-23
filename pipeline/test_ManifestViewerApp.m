@@ -371,6 +371,22 @@ check(numel(findobj(v2.ProbeAxes, 'Type', 'scatter')) == 1 && contains(v2.ProbeA
     'no probe of its own: the default probe is drawn');
 delete(v2);
 
+fprintf('\n== hardware channel 0 disabled at acquisition ==\n');
+fGap = fullfile(root, 'gap_manifest.json');
+writeJsonFile(fGap, struct('schema', "intan-dataset-manifest/2", 'name', "gap", 'folder', string(root), ...
+    'metadata', struct('fs', 30000, 'num_channels', 15, 'channel_numbers', 1:15), ...
+    'probe', struct('file', probeFile, 'num_channels', 16), ...
+    'exclude_channels', "3", 'reference_exclude', struct('channels', "1", 'source', "manual")));
+v2 = ManifestViewerApp(fGap);
+sc = findobj(v2.ProbeAxes, 'Type', 'scatter');
+yOf = @(marker) reshape([sc(strcmp({sc.Marker}, marker)).YData], 1, []);
+% the example probe: hardware channel h at y = 20 h; row 3 holds hardware 3, row 1 hardware 1
+check(isequal(yOf('x'), 60) && isequal(yOf('o'), 20), ...
+    'channels disabled: the excluded channel 3 and the reference-excluded 1 are marked on the sites of hardware 3 and 1');
+check(contains(v2.ProbeAxes.Title.String, "15 contacts, 1 excluded, 1 not recorded") ...
+    && ~contains(v2.ProbeAxes.Title.String, "not on the probe"), 'channels disabled: the title counts the site not recorded');
+delete(v2);
+
 fprintf('\n== not JSON ==\n');
 f4 = fullfile(root, 'bad_manifest.json');
 fid = fopen(f4, 'w'); fprintf(fid, '{ not json'); fclose(fid);

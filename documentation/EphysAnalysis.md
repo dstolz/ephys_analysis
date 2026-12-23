@@ -1159,7 +1159,7 @@ result (see [Chronux analyses](#chronux-analyses)):
 | Renderer | Draws |
 | --- | --- |
 | `renderFigure(F, spec, target)` | a computed figure: every panel at its place on the page (see the [config page](EphysAnalysisConfig.md#renderfigure)) |
-| `renderProbeFigure(PF, spec, target)` | a probe figure (`figureProbeCompute`'s `PF`; `renderFigure` hands one over): the figure's panels drawn once per unit or channel, each copy a small tile at its site on the probe, on one page (a figure, panel, tab or grid layout). `probeTileLayout` places the tiles (pure, normalized): `layout` `"schematic"` (each shank a column band, the sites clustered into rows by y within half the median pitch, rows equally spaced, depth in µm at each row; nothing overlaps) or `"physical"` (y in proportion to the µm, bands by the shanks' µm, tiles `tileHeight` x `tileScale` of the median pitch tall) with an `overlap` strategy: `"nudge"` (tiles slide apart along the shank, keeping their order), `"lanes"` (alternate tiles in `lanes` lanes beside the shank, then nudged), `"shrink"` (every tile shrunk to the largest size that clears), `"allow"`; a leader from each moved tile to its site. Behind the tiles the probe axes (role `probeAxes`: the depth ticks on the right) with each shank's pale body (`probeBody`), the sites (`probeSites`, included ones darker) and *Shank k* over each column (`shankLabels`); leaders `tileLeaders`; each tile's label (`labels` `"short"`, `"full"`, `"none"`) `tileLabels`. Each panel is drawn by its type's draw function into a tile's axes placed by arithmetic (no label measuring), then left without tick labels, axis labels, titles, color bars, notes and overlays; one legend and one title (the dataset under it, and how many observations were left out) serve the page. With `sharedY` each panel with a value axis (not a raster, heat map, event trace, waveforms, map, spectrogram, stack or a fixed `yLim`) has one y range on every tile (a run's `BatchYLim`, else the union of the tiles'), so the **scale tile** (bottom left, `scaleTile`) that keeps its ticks and axis labels reads for all. A tile whose compute was skipped shows a "cannot draw" sign (point at it or click it for why). Aesthetics are applied once per panel over all its tiles; a resize places everything again without redrawing |
+| `renderProbeFigure(PF, spec, target)` | a probe figure (`figureProbeCompute`'s `PF`; `renderFigure` hands one over): the figure's panels drawn once per unit or channel, each copy a small tile at its site on the probe, on one page (a figure, panel, tab or grid layout). `probeTileLayout` places the tiles (pure, normalized): `layout` `"schematic"` (each shank a column band, the sites clustered into rows by y within half the median pitch, rows equally spaced, depth in µm at each row; nothing overlaps) or `"physical"` (y in proportion to the µm, bands by the shanks' µm, tiles `tileHeight` x `tileScale` of the median pitch tall) with an `overlap` strategy: `"nudge"` (tiles slide apart along the shank, keeping their order), `"lanes"` (alternate tiles in `lanes` lanes beside the shank, then nudged), `"shrink"` (every tile shrunk to the largest size that clears), `"allow"`; a leader from each moved tile to its site. Behind the tiles the probe axes (role `probeAxes`: the depth ticks on the right) with each shank's pale body (`probeBody`), the sites (`probeSites`, included ones darker) and *Shank k* over each column (`shankLabels`); leaders `tileLeaders`; each tile's label (`labels` `"short"`, `"full"`, `"none"`) `tileLabels`. Each panel is drawn by its type's draw function into a tile's axes placed by arithmetic (no label measuring), then left without tick labels, axis labels, titles, color bars, notes and overlays; one legend and one title (the dataset under it, and how many observations were left out) serve the page. With `sharedY` each panel with a value axis (not a raster, heat map, event trace, waveforms, map, spectrogram, stack or a fixed `yLim`) has one y range on every tile (a run's `BatchYLim`, else the union of the tiles'), so the **scale tile** (bottom left, `scaleTile`) that keeps its ticks and axis labels reads for all. Each map keeps its own color range: the scale tile's color bar reads for the tiles without one, and a tile on another range has a small color bar of its own inside it (fixed `cLim`: none). A panel with an event, window or trials of its own is named in a line under the title. A tile whose compute was skipped shows a "cannot draw" sign (point at it or click it for why). Aesthetics are applied once per panel over all its tiles; a resize places everything again without redrawing |
 | `renderHeatmap` | units (psth) or channels (evoked) × time, a tile per group, one color scale; `Order="probe"` (the style's sort options), `"peak"` (by the time of each row's maximum over the groups' mean) or, for an auROC result, `"modulation"` (the first group's mean auROC in the call window, highest first; the other tiles keep that order). An auROC result is colored on `[0 1]` (`CLim` overrides); with a cutoff and `auroc.marks`, a bar over the call window and a red up or blue down triangle by each modulated row |
 | `renderProbeMap(values, probe, target)` | a value per unit or per site, every site at its own place on the probe (`xc`, `yc`: no shank is moved) and one color scale (`CLim`, else the values' range; `HeatColormap`, default parula). The probe is drawn behind its sites: each shank a pale body with a pointed tip, named *Shank k* under the tip (by the `kcoords` group holding most of its sites) and given an x tick. A shank is the sites a wide gap in x apart (`probeColumns`), so a site that a Kilosort map parks on a `kcoords` group of its own, above a shank, is drawn on that shank. Sites with a value are filled circles in the color scale, sites without one open circles; units per site (`nUnits`) draw a site with no unit as one without a value and a few counts get a color step each. Channel numbers sit on the outer side of each site when no shank has more than 64 (`SiteLabels=`). The color bar names the value (*Firing rate (Hz)*, *Spikes*, *Units*). `values` is per recording channel (the sites colored), or a `probeMapValues` result (then `probe` may be `[]`): a rate or spike count colors each unit, a filled circle at its own position (open where it has no value) over open sites; units per site color the sites, each unit's position a dark dot ringed in the ground's color. `Waveforms=` (`unitWaveforms` of the result's units) with `Waveform=` settings whose `mode` is not `"off"` draws each unit as its waveform instead, a glyph centered on its position (`waveformGlyphs`, as `renderWaveforms`' probe layout: the mean with its `band`, the spikes, both or the template; no color bar unless the sites carry the values). `UnitLabels=true` writes each unit's name in a column beside its shank, a leader and an arrowhead from each to its unit, stopping short of its dot or glyph (one shank: both sides, by which side of the middle the unit is; several: the first shank's left, the others' right), spread apart in points where they would overlap; the x limits widen to hold them and the channel numbers are left off. `H.glyph` is a glyph's `[width height]` (µm; `[0 0]` for dots) |
 | `renderCorrMap` | a `unitCorrelation` result: a square units × units matrix per group on `[-1 1]` (`CLim` overrides) in `blueWhiteRed` (`HeatColormap` overrides), titled with the epochs used and the mean r (a `FisherZ` result draws z, on a scale symmetric about 0); units in the style's sort order and labels (`SortShank`, `SortDepth`, `LabelShank`, `LabelDepth`). `blueWhiteRed(n)` is that diverging color map, for any axes: `colormap(gca, blueWhiteRed(256))` |
@@ -1175,12 +1175,15 @@ own: `clim(ax, colorLimits("0 90%max", M, [0 1]))`.
 `figureCaption(spec, T, Dataset=, Auroc=)` makes the one-sentence caption the
 reports print under a figure, e.g. *unit_card: 12 observations (sorted units:
 su, mua) of RAT1_260918; panels: raster, PSTH; aligned to Stim onset; window
-[-0.2 0.8] s; groups by Depth.* A figure with an auROC PSTH or heat map says how
+[-0.2 0.8] s; groups by Depth.* A panel with an event, window or trial selection
+of its own is named with it (*psth_1: aligned to Stim offset, window [-0.1 0.3]
+s*; [Reports](EphysAnalysisConfig.md#report)). A figure with an auROC PSTH or heat map says how
 the auROC was made (the baseline window, from the PSTH's bins or each epoch's
 count, the window length, tiled or sliding) and, given `Auroc=CALLS` (one
 `figureAurocCalls(F)` result per observation: the first auROC result a figure's
-panels hold), what the cutoff called, summed over the observations (*units called
-over [0 0.5] s by the 95% CI cutoff (+/-0.043): Hit 5 up, 2 down; ... (of 6
+panels hold), what the cutoff called, summed over the units: a unit drawn once
+per trial group, or a fixed layer's units repeated on every page, count once
+(*units called over [0 0.5] s by the 95% CI cutoff (+/-0.043): Hit 5 up, 2 down; ... (of 6
 units)*; none with the cutoff `"none"`). A figure with trial panels says what
 each measures, how it groups, summarizes and tests (*trial measure: Stim onset
 → Platform offset (ms); categories by Depth; mean ± SEM; rank-sum or
@@ -1746,6 +1749,9 @@ T = notes.list(AllSorts=true)                  % level, id, label, text, updated
 in use; `AllSorts=true` adds the notes on units of other sorts (`current`
 false). The errors are the stars': `DatasetNotes:Unreadable`, `:CannotWrite`,
 `:NoSort`, `:BadLevel`, `:BadId`. The last note removed deletes the file.
+`setNote` (and a star's `star`) reads the file again before it writes, so what
+another window or computer wrote since is kept; `notes.refresh()` reads it
+again without writing.
 Notes are not in the exports or reports.
 
 ## Export and reports
@@ -1875,7 +1881,9 @@ report's folder (a `file://` URL on another drive or share), worked out
 from absolute paths, each path segment percent-encoded (UTF-8). The PDF
 has a title page and a summary page per dataset and for the *Across sessions*
 section (which lists the figures
-that failed), drawn when it is written, and each figure's pages, joined in
+that failed), drawn when it is written (a title or summary page's text too
+long for one page goes on over further pages, headed *(continued)*, and a
+long line is wrapped), and each figure's pages, joined in
 that order with the Apache PDFBox library MATLAB ships
 (`PDFMergerUtility`); the MATLAB Report Generator is not needed. See
 [file formats](file-formats.md#report-files).
@@ -1899,7 +1907,8 @@ ReaderOptions=)` only lists the recording folders (no header is read;
 recordings is one dataset or one per recording; `Selection="list"` keeps
 the `Datasets` keys) and each dataset's `outputs(CacheData=true)` finds its
 files; in folders mode each folder is a `DatasetOutputs(folder,
-CacheData=true)` (`Selection="list"` keeps the folders `Datasets` names:
+CacheData=true)`, a folder listed twice only once, which the log says
+(`Selection="list"` keeps the folders `Datasets` names:
 `EphysAnalysisRunner.selectedFolders(cfg.Source)`, the analysis app's Run
 ticks; a list that names no folder and holds no absolute path, the
 folders all absolute, is a project's keys saved before folders mode had a

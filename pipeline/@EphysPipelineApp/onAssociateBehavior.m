@@ -1,7 +1,9 @@
 function onAssociateBehavior(obj)
 %onAssociateBehavior  Pick an Epsych2 session file for the active dataset.
 %   A <Name>_behavior.mat written for another session stays on disk; the
-%   status bar says so.
+%   status bar says so. Another session than before empties the Trials tab
+%   (clearTrialsView), so the pairing shown there, made for the session
+%   before, is never approved or written with this one.
 if obj.refuseWhileRunning("Associate file"); return; end
 d = obj.currentDataset();
 if isempty(d)
@@ -27,6 +29,7 @@ changed = d.BehaviorFile ~= string(file);
 d.BehaviorFile = string(file);
 obj.saveManifests(d);
 obj.refreshDatasetsTable();
+if changed; obj.clearTrialsView(); end   % its pairing is of the session before
 msg = string(sprintf("%s: associated %s (%s, %d trials).", d.Name, f, meta.subject, meta.nTrials));
 if changed && isfile(fullfile(d.outputFolder(), d.Name + "_behavior.mat"))
     msg = msg + " The " + d.Name + "_behavior.mat on disk was written before this; when it is of another session, " ...

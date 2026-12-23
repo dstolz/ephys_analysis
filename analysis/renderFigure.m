@@ -29,7 +29,11 @@ function [h, how] = renderFigure(F, spec, target, opts)
 %            panel or tab (brokenGraphicTips: a clear image over the sign
 %            with the reasons as its tooltip). SPEC.panels(k).title, when set, titles the panel;
 %            with a title of the figure's own (SPEC.title, which names no
-%            observation), the top-left panel names the observation.
+%            observation), the top-left panel names the observation. A panel
+%            with an event, a window or trials of its own says so in its
+%            title, in the caption's words (ownAlignmentWords): "aligned to
+%            Stim offset, window [-0.1 0.3] s", in parentheses after a title
+%            it has (its own, its type's or the observation's).
 %   Axes     once the type has drawn, the panel's own axis sides and labels
 %            (panelAxes): its x axis' ticks and label on the bottom or the
 %            top (SPEC.panels(k).xSide; a coherence panel's on top of its
@@ -111,7 +115,9 @@ function [h, how] = renderFigure(F, spec, target, opts)
 %            ownSelection) colors its own groups (groupPalette of its
 %            groups) and lists its entries in a legend of its own inside
 %            it (placeLegend, "inside"); its title then says its grouping
-%            ("by <parameter>", "all trials") when it is not the figure's.
+%            ("by <parameter>", "all trials") when it is not the figure's
+%            (one that also keeps other trials: "its own trials (Hit,
+%            groups by Level)").
 %   Style    SPEC.style: FontSize, LineWidth, ShowZeroLine, ShowStop,
 %            ShowArtifactNote, Grid, Legend*, Colormap, HeatColormap,
 %            SortShank / SortDepth, LabelShank / LabelDepth, SiteSize
@@ -438,6 +444,8 @@ colors = zeros(0, 3);
 if istable(G) && height(G) > 0; colors = groupPalette(G, style); end
 isTime = false(1, np);
 own = false(1, np);         % a panel with a trial selection of its own
+marks = strings(1, np);     % what a panel's title says it has of its own: its event, window, trials
+regrouped = false(1, np);   % a panel whose own selection only groups the trials otherwise (groupingTitle)
 colorsOf = cell(1, np);     % each panel's group colors: such a panel colors its own groups
 for k = 1:np
     row = PT.Type == types(k);
@@ -446,13 +454,15 @@ for k = 1:np
     own(k) = isfield(P, 'ownSelection') && P.ownSelection && istable(P.groups) && height(P.groups) > 0;
     colorsOf{k} = colors;
     if own(k); colorsOf{k} = groupPalette(P.groups, style); end
+    [marks(k), ownTrials] = ownAlignmentWords(panels(k), spec, Grouping=false);
+    regrouped(k) = own(k) && ~ownTrials;   % (MARKS has the grouping with its trials)
 end
 isLeg = types == "legend";   % a legend panel: its hidden axes hold the figure's legend
 kept = false(1, np);   % the panels whose drawing is kept from the last one (Reuse)
 prior = [];
 if opts.Reuse
     keys = drawingKeys(F, spec, style, design, opts, colorsOf, isTime, isLeg, target);
-    h = inPlace(F, spec, target, keys, opts, own, design, follows, raw, titleVars);
+    h = inPlace(F, spec, target, keys, opts, regrouped, marks, design, follows, raw, titleVars);
     if ~isempty(h)   % only text changed: set on what is drawn
         how = "inplace";
         return
@@ -544,7 +554,9 @@ for k = 1:nDraw
     end
     if hk.yName ~= ""; ylabel(ax, hk.yName, 'Interpreter', 'none'); end
     ttl = p.title;
-    if own(k); ttl = groupingTitle(ttl, p, spec); end
+    if regrouped(k); ttl = groupingTitle(ttl, p, spec); end
+    if marks(k) ~= "" && ttl == ""; ttl = strjoin(string(titleAxes(hk).Title.String), " "); end   % (the type's own title is kept)
+    ttl = markedTitle(ttl, marks(k));
     if ttl ~= "" && ~isLeg(k); title(titleAxes(hk), ttl, 'FontWeight', 'normal', 'Interpreter', 'none'); end   % (over a scatter's top strip)
     if own(k)   % its groups are not the figure's: a legend of its own, inside it; the figure's legend serves the others
         if style.Legend
@@ -613,8 +625,9 @@ obs = F.observation;
 if spec.title ~= "" && named && any(drawn & ~isLeg) && ~any(ismember(["Unit" "Observation"], titleVars))
     k1 = firstPanel(spec, drawn & ~isLeg);
     t1 = titleAxes(hks{k1});
-    if panels(k1).title == "" && strjoin(string(t1.Title.String), "") == ""
-        title(t1, string(obs.label), 'FontWeight', 'normal', 'Interpreter', 'none');
+    now1 = strjoin(string(t1.Title.String), "");
+    if panels(k1).title == "" && (now1 == "" || now1 == marks(k1))   % (its title says only what it has of its own: after the observation)
+        title(t1, markedTitle(string(obs.label), now1), 'FontWeight', 'normal', 'Interpreter', 'none');
     end
 end
 sub = string(F.dataset);
@@ -930,7 +943,7 @@ end
 end
 
 
-function h = inPlace(F, spec, target, keys, opts, own, design, follows, raw, titleVars)
+function h = inPlace(F, spec, target, keys, opts, regrouped, marks, design, follows, raw, titleVars)
 %inPlace  Make the drawing TARGET keeps (Reuse) the one SPEC draws by setting text on it and laying it out again: H as renderFigure returns it; [] = it cannot be.
 %   Only when SPEC differs from the spec drawn in text and places alone --
 %   a panel's xLabel, yLabel, title or rect, the figure's own title, its
@@ -945,7 +958,8 @@ function h = inPlace(F, spec, target, keys, opts, own, design, follows, raw, tit
 %   else the type's (panelAxes' xAuto, yAuto), in the axes panelAxes set it
 %   in; a time panel's x label as figureTimeStack names it (nothing where
 %   the stack hides it); a panel's title of its own (with groupingTitle's
-%   words, as a drawing adds them: OWN, renderFigure's); the figure's
+%   words and what it has of its own, as a drawing adds them: REGROUPED
+%   and MARKS, renderFigure's); the figure's
 %   title. It cannot be when a text that changes shows nothing before or
 %   after (an empty label or title is no component: no looks were set on
 %   it and it has no menu), when a panel's title or the figure's is not its
@@ -1052,7 +1066,8 @@ for k = find(drawn)
     if p.title ~= q.title
         if p.title == "" || q.title == ""; return; end   % the type's title, or the observation's, before or after
         ttl = p.title;
-        if own(k); ttl = groupingTitle(ttl, p, spec); end
+        if regrouped(k); ttl = groupingTitle(ttl, p, spec); end
+        ttl = markedTitle(ttl, marks(k));
         T = titleAxes(D.hks{k}).Title;   % (over a scatter's top strip)
         sets(end+1, :) = {T, ttl, ""}; %#ok<AGROW>
         dress(end+1, :) = {k, T, ttl, "none"}; %#ok<AGROW>
@@ -1652,6 +1667,17 @@ if t == ""
     t = what;
 else
     t = t + " (" + what + ")";
+end
+end
+
+
+function t = markedTitle(t, mark)
+%markedTitle  The title T with what its panel has of its own (MARK, ownAlignmentWords) in parentheses after it; MARK alone without a title.
+if mark == ""; return; end
+if t == ""
+    t = mark;
+else
+    t = t + " (" + mark + ")";
 end
 end
 

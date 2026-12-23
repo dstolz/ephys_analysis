@@ -140,7 +140,7 @@ classdef DownsampleDialog < handle
                 error('DownsampleDialog:BadSignal', 'No signal "%s" (the signals are %s).', signal, strjoin(obj.Signals, ", "));
             end
             if isnumeric(v)
-                if isempty(v); txt = ""; else; txt = string(v); end
+                if isempty(v); txt = ""; else; txt = rateText(v); end
             else
                 txt = strtrim(string(v));
             end
@@ -261,7 +261,7 @@ classdef DownsampleDialog < handle
                 c.FileRate(k) = place(uilabel(t, "Text", "", "FontColor", gray), k + 1, 2);
                 v = obj.Rates.(s);
                 txt = "";
-                if ~isempty(v); txt = hzText(v); end
+                if ~isempty(v); txt = rateText(v); end   % every digit: OK reads the field back
                 c.Rate(k) = place(uieditfield(t, "text", "Value", char(txt), "Placeholder", "rate on file", ...
                     "ValueChangedFcn", @(~, ~) obj.readField(k), ...
                     "Tooltip", "The rate, Hz, to bring " + s + " to before " + obj.UsedBy + " read it; " + ...
@@ -358,8 +358,18 @@ if abs(reached - target) <= 1e-9 * target; reached = target; end
 end
 
 
+function t = rateText(v)
+%rateText  A rate as its field shows it: the fewest digits (15 to 17) that read back as exactly V (ok and readField read the field).
+v = double(v);
+for d = 15:17
+    t = compose("%." + d + "g", v);
+    if isequal(str2double(t), v); return; end
+end
+end
+
+
 function t = hzText(v)
-%hzText  A rate as short text: 250, 1017.25, 95 (4 significant digits past whole numbers).
+%hzText  A rate as short text, for the notes and labels: 250, 1017.25, 95 (2 decimals from 100 up, else 3 significant digits).
 if v >= 100
     t = string(round(v, 2));
 else

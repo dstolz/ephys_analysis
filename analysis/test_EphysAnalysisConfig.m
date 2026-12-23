@@ -214,6 +214,16 @@ bad = cfg; bad.Export.Folder = fullfile(root, "figs"); bad.Export.FilenamePatter
 ok = bad; ok.Source.Mode = "folders"; ok.Source.Folders = string(root);
 check(exportIssue(bad, "Folder") && ~exportIssue(ok, "Folder") && ~exportIssue(cfg, "Folder"), ...
     'an export folder and pattern that name no dataset warn, unless there is one dataset folder');
+ok.Source.Folders = [string(root), string(root) + "/"];
+check(~exportIssue(ok, "Folder"), 'one dataset folder listed twice is one dataset: no warning that the datasets'' pages share names');
+% values the analysis app's fields cannot show: warnings (a script can run them), none at the fields' own limits
+lo = cfg; lo.Export.Dpi = 10; lo.Export.FigureSizeCm = [2 200]; lo.Report.Dpi = 1200;
+hi = cfg; hi.Export.Dpi = 2401; hi.Export.FigureSizeCm = [18 201]; hi.Report.Dpi = 1201;
+Ilo = lo.validate(CheckPaths=false);
+Ihi = hi.validate(CheckPaths=false);
+sized = @(I) (I.Section == "Export" & ismember(I.Field, ["Dpi" "FigureSizeCm"])) | (I.Section == "Report" & I.Field == "Dpi");
+check(~any(sized(Ilo)) && nnz(sized(Ihi)) == 3 && all(Ihi.Severity(sized(Ihi)) == "warning"), ...
+    'Export.Dpi outside 10-2400, FigureSizeCm outside 2-200 cm and Report.Dpi outside 10-1200 warn: the analysis app cannot open the config');
 bad = cfg; bad.Export.SessionsFolder = "{Bogus}";
 check(hasIssue(bad, "SessionsFolder", "error"), 'Export.SessionsFolder: a folder pattern');
 bad.Export.SessionsFolder = "{OutputFolder}";

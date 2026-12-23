@@ -226,6 +226,13 @@ classdef EphysAnalysisRunner < handle
             obj.SourceStamps = containers.Map('KeyType', 'char', 'ValueType', 'any');
             if opts.Scan
                 obj.datasets();
+                if cfg.Source.Mode == "folders"
+                    [~, ~, ~, repeated] = EphysAnalysisRunner.selectedFolders(cfg.Source);
+                    if ~isempty(repeated)
+                        obj.logQuietly("Source.Folders lists a folder more than once; each counts as one dataset. Left out: %s", ...
+                            strjoin(repeated, ", "));
+                    end
+                end
             end
         end
 
@@ -469,7 +476,7 @@ classdef EphysAnalysisRunner < handle
                 'VariableNames', {'Dataset', 'Plot', 'Kind', 'Status', 'Message', 'Files', 'Seconds'});
         end
 
-        function [folders, missing, legacy] = selectedFolders(S)
+        function [folders, missing, legacy, repeated] = selectedFolders(S)
             %selectedFolders  The output folders a folders-mode Source runs: Folders, or with Selection "list" those Datasets names.
             %   [FOLDERS, MISSING] = EphysAnalysisRunner.selectedFolders(S)
             %   (a config's Source): every folder of S.Folders with Selection
@@ -478,7 +485,12 @@ classdef EphysAnalysisRunner < handle
             %   compared as paths (EphysDataset.pathKey: "\" or "/", a
             %   trailing separator, and on Windows case, alike), in Folders'
             %   order. MISSING: the entries of S.Datasets that name no folder
-            %   of S.Folders.
+            %   of S.Folders. A folder S.Folders lists more than once
+            %   (compared the same way) is in FOLDERS once, as first written:
+            %   twice, it would be two sessions of one recording.
+            %
+            %   [..., LEGACY, REPEATED] = ... also returns the later entries
+            %   left out of FOLDERS for that (the constructor logs them).
             %
             %   [..., LEGACY] = ... is true for a "list" written before folders
             %   mode had a selection of its own: a project's dataset keys
@@ -502,6 +514,14 @@ classdef EphysAnalysisRunner < handle
             %   EphysAnalysisScript.standalone, validate and the analysis app's
             %   ticks (selectionTicks) take it from here.
             folders = reshape(string(S.Folders), 1, []);
+            repeated = string.empty(1, 0);
+            if numel(folders) > 1
+                [~, first] = unique(EphysDataset.pathKey(folders), 'stable');
+                again = true(1, numel(folders));
+                again(first) = false;
+                repeated = folders(again);
+                folders = folders(~again);
+            end
             missing = string.empty(1, 0);
             legacy = false;
             if S.Selection ~= "list"; return; end
@@ -515,6 +535,7 @@ classdef EphysAnalysisRunner < handle
             end
             missing = want(~named);
             folders = folders(ismember(have, key));
+            repeated = repeated(ismember(EphysDataset.pathKey(repeated), key));
         end
 
         function m = keptText(n)

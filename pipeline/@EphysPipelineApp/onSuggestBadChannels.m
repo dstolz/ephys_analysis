@@ -5,9 +5,10 @@ function onSuggestBadChannels(obj)
 %   it is (EphysDataset.suggestReferenceExclude, as in Ludwig et al. 2009;
 %   only the Probe tab's exclusions count as already out). The suggestion
 %   replaces the dataset's list, marked "suggested", and is saved in its
-%   manifest; edit the Bad field to change it. Each channel's ratio goes to
-%   the log. The channels are left out of every step, as if they were not
-%   recorded.
+%   manifest; edit the Bad field to change it. A different list set by hand
+%   is replaced only after a question (askReplaceList). Each channel's ratio
+%   goes to the log. The channels are left out of every step, as if they
+%   were not recorded.
 %
 %   See also onBadChannelsEdited, refreshReferencePanel, EphysDataset.prepareBadChannels.
 
@@ -34,12 +35,6 @@ catch ME
 end
 if isvalid(dlg); close(dlg); end
 
-d.BadChannels = bad;
-d.BadChannelsSource = "suggested";
-obj.saveManifests(d);
-obj.drawArtifactView();          % the bad lanes gray
-obj.refreshArtChannelTable();
-
 names = info.channelNames;
 for k = 1:numel(info.ratio)
     if ismember(k, info.excluded)
@@ -51,6 +46,23 @@ for k = 1:numel(info.ratio)
             d.Name, k, names(k), info.sigma(k), info.ratio(k), mark);
     end
 end
+if d.BadChannelsSource == "manual" && ~isempty(setxor(d.BadChannels, bad))
+    askReplaceList(obj, d, "Bad channels", d.BadChannels, bad, @() useSuggestion(obj, d, bad, info));
+else
+    useSuggestion(obj, d, bad, info);
+end
+end
+
+
+function useSuggestion(obj, d, bad, info)
+% The suggestion becomes D's bad channels.
+if obj.refuseWhileRunning("Suggest"); return; end
+d.BadChannels = bad;
+d.BadChannelsSource = "suggested";
+obj.saveManifests(d);
+obj.refreshReferencePanel();
+obj.drawArtifactView();          % the bad lanes gray
+obj.refreshArtChannelTable();
 obj.setStatus(sprintf("%s: %s.", d.Name, info.summary), ...
     "Edit the Bad field to change it. Bad channels are left out of every step.");
 end

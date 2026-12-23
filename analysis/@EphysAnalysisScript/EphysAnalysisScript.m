@@ -157,7 +157,7 @@ classdef EphysAnalysisScript
                 elseif S.Selection == "list"
                     L(end+1, 1) = "folders = " + lit(selF) + ";   % the datasets' output folders ticked to run";
                 else
-                    L(end+1, 1) = "folders = " + lit(S.Folders) + ";   % the datasets' output folders";
+                    L(end+1, 1) = "folders = " + lit(selF) + ";   % the datasets' output folders (one listed twice is taken once, as the runner does)";
                 end
                 L(end+1, 1) = "outs = DatasetOutputs.empty(1, 0);";
                 if across

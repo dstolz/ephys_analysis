@@ -38,7 +38,9 @@ classdef ManifestViewerApp < handle
 %     Timeline & probe  the recording span with its manual artifact periods
 %                       (and the behavior start), and the probe geometry
 %                       with the excluded and reference-excluded channels
-%                       marked
+%                       marked, each site numbered with its recording
+%                       channel (sites of channels disabled at acquisition
+%                       left out: EphysDataset.probeOnChannels)
 %     Tree              the decoded JSON as an expandable tree
 %     JSON              the file's text
 %
@@ -593,6 +595,17 @@ classdef ManifestViewerApp < handle
                 return
             end
 
+            % Channels disabled at acquisition: the sites matched to the
+            % recording's rows by hardware number (as loadAnalysisSource
+            % does), the sites not recorded left out.
+            nLeft = 0;
+            hw = getf(m, 'metadata.channel_numbers', []);
+            if iscell(hw); hw = [hw{:}]; end
+            if isnumeric(hw)
+                [p, info] = EphysDataset.probeOnChannels(p, hw);
+                nLeft = numel(info.missing);
+            end
+
             xc = double(p.xc(:));
             yc = double(p.yc(:));
             n = numel(xc);
@@ -628,6 +641,9 @@ classdef ManifestViewerApp < handle
             ylabel(ax, 'y (\mum)');
             [~, nm, ext] = fileparts(pf);
             ttl = sprintf('%s: %d contacts, %d excluded', nm + ext, n, nnz(isEx));
+            if nLeft > 0
+                ttl = sprintf('%s, %d not recorded (not drawn)', ttl, nLeft);
+            end
             if any(isRef)
                 ttl = sprintf('%s, %d left out of the reference', ttl, nnz(isRef));
             end

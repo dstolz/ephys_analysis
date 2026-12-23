@@ -14,7 +14,13 @@ function txt = figureCaption(spec, T, opts)
 %   (eventRefLabel), the window ("from <event> to <stop>" for a "between"
 %   window) and the trial grouping, and "one figure per trial group" for a
 %   perGroup figure (T then has a row per observation and group, each
-%   counted as an observation). The stars follow the count: "starred
+%   counted as an observation). A panel with an event, a window or a trial
+%   selection of its own is named by its id with what it has: "psth_1:
+%   aligned to Stim offset, window [-0.1 0.3] s"; "psth_2: its own trials
+%   (Hit, filter Depth > 0, groups by Level)"; the figure's event (then
+%   with its shifts, eventRefLabel Detail), window and grouping are said
+%   only when a panel uses them, and its response words and filter then
+%   too ("trials: Hit"). The stars follow the count: "starred
 %   only" for a figure that keeps only the starred observations
 %   (observe.starred), else how many of them are starred (T.starred,
 %   figureObservations' and figureSessionObservations' column) when any
@@ -27,7 +33,8 @@ function txt = figureCaption(spec, T, opts)
 %   the auROC is made (the baseline window, from the PSTH's bins or each
 %   epoch's count, the window length, tiled or sliding); Auroc=CALLS (one
 %   figureAurocCalls result per observation, a struct array or a cell) adds
-%   what the cutoff called, summed over the observations: "units called
+%   what the cutoff called, summed over the units, one that several
+%   observations test (a trial group each, a fixed layer) counted once: "units called
 %   over [0 0.5] s by a fixed cutoff (+/-0.2): Hit 2 up, 1 down; ... (of 6
 %   units)" (none with the cutoff "none").
 %   A raster with its first-spike marks on (options.firstSpike) and a PSTH
@@ -179,18 +186,8 @@ for k = 1:numel(spec.panels)
     end
 end
 if ~isempty(types); parts(end+1) = "panels: " + strjoin(unique(types, 'stable'), ", "); end
-if aligned
-    parts(end+1) = "aligned to " + eventRefLabel(spec.ref);
-    w = spec.window;
-    if w.mode == "between" && ~isempty(w.stop)
-        parts(end+1) = "window from " + eventRefLabel(spec.ref) + offs(w.pre) + " to " + eventRefLabel(w.stop) + offs(w.post);
-    else
-        parts(end+1) = sprintf("window [%g %g] s", w.pre, w.post);
-    end
-    g = spec.selection.groupBy;
-    if ~isempty(g); parts(end+1) = "groups by " + strjoin(g, " x "); end
-    parts = [parts aurocText(spec, opts.Auroc) latencyText(spec)];
-end
+parts = [parts alignmentText(spec, PT, aligned)];
+if aligned; parts = [parts aurocText(spec, opts.Auroc) latencyText(spec)]; end
 parts = [parts trialSpecText(spec, across, opts.Results)];
 if across
     switch ss.series
@@ -221,6 +218,113 @@ end
 txt = strjoin(parts, "; ") + ".";
 stats = resultsText(opts.Results);
 if ~isempty(stats); txt = txt + " " + strjoin(stats + ".", " "); end
+end
+
+
+function parts = alignmentText(spec, PT, aligned)
+%alignmentText  The figure's event, window and grouping (ALIGNED: a panel is cut around events), then each panel with its own.
+%   Each of the figure's three is said only when a panel uses it.
+n = numel(spec.panels);
+[at, ownRef, ownWin, ownSel, takesSel] = deal(false(1, n));
+for k = 1:n
+    p = spec.panels(k);
+    if isempty(p.layers) || ~any([p.layers.enabled]); continue; end
+    row = PT.Type == p.type;
+    onRange = isfield(p.options, 'timeBase') && p.options.timeBase == "range";   % segments of the recording, no epochs
+    at(k) = any(row) && PT.Aligned(row) && ~onRange;
+    takesSel(k) = at(k) || ismember(p.type, EphysAnalysisConfig.TrialPanelTypes);
+    if at(k)
+        ownRef(k) = isstruct(p.ref) && ~isequaln(p.ref, spec.ref);
+        ownWin(k) = isstruct(p.window) && (~isequaln(windowKey(p.window), windowKey(spec.window)) ...
+            || (ownRef(k) && isBetween(p.window)));   % a "between" window starts at the panel's own event
+    end
+    if takesSel(k) && isstruct(p.selection)
+        s = p.selection;
+        s.groupOrder = spec.selection.groupOrder;   % how the groups are ordered and capped: the same trials
+        s.maxGroups = spec.selection.maxGroups;
+        ownSel(k) = ~isequaln(s, spec.selection);
+    end
+end
+parts = strings(1, 0);
+detail = any(ownRef);   % two events told apart by their shifts too
+if aligned
+    if ~any(at) || any(at & ~ownRef); parts(end+1) = "aligned to " + eventRefLabel(spec.ref, Detail=detail); end
+    if ~any(at) || any(at & ~ownWin); parts(end+1) = windowWords(spec.window, spec.ref, detail); end
+    if ~any(at) || any(at & ~ownSel)
+        r = trialWords(spec.selection);
+        if any(ownSel) && ~isempty(r); parts(end+1) = "trials: " + strjoin(r, ", "); end
+        g = spec.selection.groupBy;
+        if ~isempty(g); parts(end+1) = "groups by " + strjoin(g, " x "); end
+    end
+end
+for k = find(ownRef | ownWin | ownSel)
+    p = spec.panels(k);
+    has = strings(1, 0);
+    if ownRef(k)
+        lab = eventRefLabel(p.ref, Detail=true);
+        if lab == eventRefLabel(spec.ref, Detail=true); lab = lab + " with event settings of its own"; end
+        has(end+1) = "aligned to " + lab; %#ok<AGROW>
+    end
+    if ownWin(k); has(end+1) = windowWords(p.window, p.ref, true); end %#ok<AGROW>
+    if ownSel(k); has(end+1) = "its own trials (" + ownTrialWords(p.selection, spec.selection) + ")"; end %#ok<AGROW>
+    parts(end+1) = string(p.id) + ": " + strjoin(has, ", "); %#ok<AGROW>
+end
+end
+
+
+function tf = isBetween(w)
+tf = w.mode == "between" && ~isempty(w.stop);
+end
+
+
+function w = windowKey(w)
+%windowKey  An epoch window as the caption compares it: a fixed one without its stop event, which is not its end.
+if ~isBetween(w); w.stop = []; end
+end
+
+
+function s = windowWords(w, ref, detail)
+%windowWords  "window [-0.2 0.8] s", or "window from <REF> to <stop>" for a "between" window.
+if isBetween(w)
+    s = "window from " + eventRefLabel(ref, Detail=detail) + offs(w.pre) + " to " + eventRefLabel(w.stop, Detail=detail) + offs(w.post);
+else
+    s = sprintf("window [%g %g] s", w.pre, w.post);
+end
+end
+
+
+function w = trialWords(s)
+%trialWords  What a trial selection keeps, in words: its response words, its filter, trials picked by number (1x0: all).
+w = strings(1, 0);
+if ~isempty(s.response); w(end+1) = strjoin(s.response, " or "); end
+if s.filter ~= ""; w(end+1) = "filter " + s.filter; end
+if ~isempty(s.trials); w(end+1) = sprintf("%d trial%s picked by number", numel(s.trials), plural(numel(s.trials))); end
+end
+
+
+function t = ownTrialWords(s, f)
+%ownTrialWords  A panel's own selection S in words, with what else differs from the figure's, F.
+w = trialWords(s);
+if isempty(w); w = "all"; end
+if ~isempty(setxor(string(s.pairingFlags), string(f.pairingFlags)))
+    fl = "any pairing flag";
+    if ~isempty(s.pairingFlags); fl = "pairing flag " + strjoin(string(s.pairingFlags), " or "); end
+    w(end+1) = fl;
+end
+if s.excludeArtifacts ~= f.excludeArtifacts
+    a = "epochs that touch an artifact period kept";
+    if s.excludeArtifacts; a = "epochs that touch an artifact period left out"; end
+    w(end+1) = a;
+end
+if s.minArtifactSec ~= f.minArtifactSec
+    w(end+1) = sprintf("artifact periods of %g s or longer count", s.minArtifactSec);
+end
+if ~isempty(s.groupBy)
+    w(end+1) = "groups by " + strjoin(s.groupBy, " x ");
+elseif ~isempty(f.groupBy)
+    w(end+1) = "not grouped";
+end
+t = strjoin(w, ", ");
 end
 
 
@@ -402,7 +506,7 @@ function parts = aurocText(spec, calls)
 %aurocText  How the figure's auROC is made (its first PSTH or heat map panel with baseline Mode "auroc") and, given
 %   the observations' calls (figureAurocCalls), what they found, e.g. "auROC against the baseline [-0.5 0] s, from the
 %   PSTH's bins in 100 ms windows, tiled"; "units called over [0 0.5] s by a fixed cutoff (+/-0.2): Hit 5 up, 2 down;
-%   FA 3 up, 0 down (of 12 units)".
+%   FA 3 up, 0 down (of 12 units)". Calls with one pool tested the same units: they count once, per trial group.
 parts = strings(1, 0);
 P = [];
 for k = 1:numel(spec.panels)
@@ -452,15 +556,23 @@ end
 labels = strings(0, 1);
 for c = calls; labels = [labels; c.labels(~ismember(c.labels, labels))]; end %#ok<AGROW>
 up = zeros(numel(labels), 1); down = up;
-for c = calls
-    [~, at] = ismember(c.labels, labels);
-    up(at) = up(at) + c.nIncrease(:);
-    down(at) = down(at) + c.nDecrease(:);
+pool = "#" + (1:numel(calls));   % calls made without a pool: each its own units
+if isfield(calls, 'pool'); pool = [calls.pool]; end
+seen = strings(0, 1);
+for i = 1:numel(calls)
+    c = calls(i);
+    key = pool(i) + char(31) + c.labels(:);
+    new = ~ismember(key, seen);   % this group of these units not counted yet
+    seen = [seen; key(new)]; %#ok<AGROW>
+    [~, at] = ismember(c.labels(new), labels);
+    up(at) = up(at) + reshape(c.nIncrease(new), [], 1);
+    down(at) = down(at) + reshape(c.nDecrease(new), [], 1);
 end
+[~, once] = unique(pool, 'stable');
 counts = compose("%d up, %d down", up, down);
 if numel(labels) > 1; counts = labels + " " + counts; end
 txt = sprintf("units called over [%g %g] s by %s: %s (of %d units)", a.modulationWindow(1), a.modulationWindow(2), ...
-    by, strjoin(counts, "; "), sum([calls.nUnits]));
+    by, strjoin(counts, "; "), sum([calls(once).nUnits]));
 if a.modulatedOnly; txt = txt + ", only the modulated drawn"; end
 parts(end+1) = txt;
 end

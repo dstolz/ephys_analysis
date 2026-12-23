@@ -132,7 +132,9 @@ Three ideas make the rest easy:
    progress window), check that each recording has its behavior file (and,
    if you measured impedances, its impedance file in the **Impedance**
    column), press **Preview (dry run)**, then **Copy selected**. The copy runs in the
-   background; the copied sessions open as the project when it is done.
+   background; the copied sessions open as the project when it is done (if a
+   run is going then, the project stays, and the status bar says what to scan
+   once the run has finished).
    To spend less time waiting later, tick what to get ready on the
    **Precompute for curation** panel first (see the task below).
 2. **Project.** Set the **project root** (the folder that holds the
@@ -160,7 +162,9 @@ Three ideas make the rest easy:
    detection, but the Signals and Spikes files still have them unless you
    change **Manifest exclusions** (Signals tab) or **Channels** (Spikes
    tab). To exclude the same channels in several recordings, tick them on the
-   Project tab, type the channels and press **Apply to ticked datasets**.
+   Project tab, type the channels and press **Apply to ticked datasets**. Each
+   recording leaves out the same electrodes, even when some channels were
+   switched off while it was recorded.
 5. **Artifacts** (optional). The settings are on small tabs on the left:
    **Bad channels**, **Line noise**, **ICA**, **Reference** and **Detection**.
    Choose a common reference on **Reference** if you want one, turn on
@@ -189,7 +193,10 @@ Three ideas make the rest easy:
    no step uses it. **Find bad channels automatically** finds dead or noisy
    channels for you. To mark the same bad channels on several recordings,
    tick them on the Project tab, type the channels in **Bad** and press
-   **Apply to ticked datasets**. To reference each shank to one of its own
+   **Apply to ticked datasets**. Each recording marks the same electrodes,
+   even when some channels were switched off while it was recorded.
+   If you change the bad channels after **Detect / Preview**, the line above
+   the plot turns orange: press **Detect / Preview** again. To reference each shank to one of its own
    channels, tick **Local reference first** and press **Local reference...**
    (see the task below). To remove noise that many channels share, such as
    movement, tick **Enable ICA denoising** ([next section](#remove-shared-noise-with-ica)).
@@ -218,7 +225,9 @@ Three ideas make the rest easy:
 9. **Review.** Click a dataset in the table at the top, then press
    **Load dataset**. Clicking a row only picks it, so you can move between
    datasets without waiting. Look at the sorted units and their quality, add
-   notes, or open them in phy to curate them. The colored **Shanks** buttons above the units
+   notes, or open them in phy to curate them. If the recording was sorted
+   again, or saved in phy, since you loaded it, a note is not saved: press
+   **Refresh** and type it again. The colored **Shanks** buttons above the units
    table show or hide each shank's units, in the same colors as the Artifacts
    plot. The shanks you hid stay hidden when you switch to a dataset on the
    same probe.
@@ -610,6 +619,9 @@ If the recordings hold a value in different units (one in `µm`, one in
 recording has which. A value you leave alone keeps its own units; a value
 you type takes the **Units** shown on the right. Nothing is converted, so
 use one unit everywhere: the `var_` column of a table mixes them otherwise.
+In the same way, each recording keeps its own label and description until
+you edit that field on the right; what you type there goes to every
+recording in the window.
 
 You can change a value at any time. Only the latest value is kept; the
 recording's manifest notes when each variable was created, changed or
@@ -662,7 +674,7 @@ any processing.
 | see what ICA is taking out of the signal | Artifacts tab, with **ICA components...** open: set **Heatmap** to *What ICA removes*, or **ICA** to *What ICA removes*. [The task](#remove-shared-noise-with-ica) |
 | find where a component is active | Artifacts tab, with **ICA components...** open: pick the component. A teal line on the strip under the plot shows where it is active; press **Go to peak** in the window to see where it is largest. [The task](#remove-shared-noise-with-ica) |
 | filter the Artifacts plot another way, such as low-passed to see slow noise | Artifacts tab: set **Filter** above the plot to *Raw recording* (no filter), *As the ICA fit*, to an EEG band (*Delta*, *Theta*, *Alpha*, *Beta*, *Low gamma*, *High gamma*, *Ripple*) or to *Spike* (300-6000 Hz). Or type a **High-pass (Hz)** or **Low-pass (Hz)** next to it (0 = none). Only the plot changes; *As detected* draws it as before. [More](EphysPipelineApp.md#artifacts) |
-| look at one EEG band, such as theta, or the spike band on the Visualize tab | Visualize tab: pick the band in **Band** (*Spike* is 300-6000 Hz). It fills in **High-pass** and **Low-pass** for you. *Raw (no filter)* clears them. Only the plot changes. [More](EphysPipelineApp.md#visualize) |
+| look at one EEG band, such as theta, or the spike band on the Visualize tab | Visualize tab: pick the band in **Band** (*Spike* is 300-6000 Hz). It fills in **High-pass** and **Low-pass** for you. *Raw (no filter)* clears them. Only the plot changes. If a cut-off cannot be used on this signal, the line under **Show** says so in amber. [More](EphysPipelineApp.md#visualize) |
 | see the digital lines (TTL inputs, such as the stimulus) on the Artifacts plot, to tell an artifact that follows a stimulus | Artifacts tab: set **Events** above the plot to *Above the traces (TTL)*, *Over the traces* or *Both*, as on the Visualize tab. **Lines** picks which lines are drawn. If it says *none*, open it and press **Read events** to read them from the recording; this can take a while, and they are kept for next time. [More](EphysPipelineApp.md#artifacts) |
 | look at the raw signal around an event or an artifact | [Visualize](EphysPipelineApp.md#visualize) tab |
 | look at one shank of the probe | Visualize tab (or the Artifacts tab's plot): click a shank's button right of **Channels**, above the plot, to hide its lanes, **All** to show every shank again. The traces are drawn in their shank's color, as on the button, and a bar at the left of the plot with the shank's number spans its channels. The shanks you hid stay hidden for every recording on that probe, also the next time you open the app |
@@ -747,6 +759,15 @@ See [Lab database](database.md) for the details.
 - **You are not sure what a run still needs from you.** Read the end of the
   Run tab's **Log**: under *Needs attention* it names each dataset, what to do
   and on which tab.
+- **A run says "Stopped by an error".** It did not get to the end. The status
+  bar and the Run tab's **Log** say why, and the results table shows what
+  finished before it stopped. Fix the cause and press **Run pipeline** again.
+- **Scan says ticked datasets were not found.** Their folders were renamed or
+  moved, or another project root is set. Tick them again. Do not save the
+  config first if you want it to keep the old list.
+- **The window will not close, or New and Open do nothing but a message.** A
+  field holds text that cannot be read. Correct the field the message names,
+  then try again.
 - **The Sorting step wrote files but did not sort.** A red bar at the top of
   the Run tab's step list says the Sorting tab's **Dry run** box is ticked.
   Untick it.

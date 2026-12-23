@@ -99,6 +99,7 @@ if src.hasBehavior
     if src.respField ~= ""
         [bits, words] = respCodeBits();
         rc = double(T.(src.respField));
+        rc(~isfinite(rc)) = 0;   % no code (NaN): no response word, as selectTrials counts it
         for w = words
             rows(end+1, :) = {w, nnz(bitand(rc, bits.(w)) > 0)}; %#ok<AGROW>
         end

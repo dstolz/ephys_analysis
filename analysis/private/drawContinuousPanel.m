@@ -190,7 +190,8 @@ for pass = 1:2
         if pass == 2 && ~isempty(S(i).M)   % each member session, faint, under its series (in its row)
             if stacked
                 sr = arrayfun(@(g) rowOf(i, g), double(R.members.series(:)).');
-                memberLines(ax, S(i).t, S(i).M .* L.scale(sr) + L.offset(sr), R, colors, style);
+                hm = memberLines(ax, S(i).t, S(i).M .* L.scale(sr) + L.offset(sr), R, colors, style);
+                for s = 1:numel(hm); stackMark(hm(s), L.offset(sr(s)), L.scale(sr(s))); end   % (the data tips: its own values)
             else
                 memberLines(ax, S(i).t, S(i).M, R, colors, style);
             end

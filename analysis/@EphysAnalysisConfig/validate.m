@@ -218,7 +218,9 @@ function issues = validate(obj, opts)
 %               probe.enabled). Warnings: perGroup on a probe figure
 %               (ignored), a probe map panel or a waveforms panel in the
 %               probe layout (a probe drawn inside each tile)
-%     Export   formats are png / eps / svg / pdf; Dpi, FigureSizeCm; the
+%     Export   formats are png / eps / svg / pdf; Dpi, FigureSizeCm (above
+%               0; a warning outside the 10-2400 and 2-200 cm the
+%               analysis app's fields take: it cannot open the config); the
 %               folder and file-name patterns use known tokens; a warning
 %               when the files of two enabled figures, or of two datasets,
 %               would get the same names (no {Plot}: every figure's {Kind}
@@ -231,7 +233,8 @@ function issues = validate(obj, opts)
 %     Report    Format html / pdf / both; EmbedFormat png / svg; Order
 %               figure / unit; FiguresPerPage a whole number 1-16;
 %               PageSize letter / a4; PageOrientation auto / portrait /
-%               landscape; Dpi; FileName; the folder pattern
+%               landscape; Dpi (a warning outside the app's 10-1200);
+%               FileName; the folder pattern
 %
 %   Options: CheckPaths (default true) also checks that folders exist.
 %   DatasetVariables (a cell of the datasets' variable sets, DatasetVariables;
@@ -917,9 +920,17 @@ bad = setdiff(X.Formats, ["png" "eps" "svg" "pdf"]);
 if ~isempty(bad)
     add("Export", "Formats", "error", "Unknown format(s) " + strjoin(bad, ", ") + " (png, eps, svg, pdf).");
 end
-if ~(X.Dpi > 0); add("Export", "Dpi", "error", "Dpi must be positive."); end
+% (the limits the warnings name are those of the analysis app's fields: EphysFigGenApp.buildExportTab)
+if ~(X.Dpi > 0)
+    add("Export", "Dpi", "error", "Dpi must be positive.");
+elseif any(X.Dpi < 10 | X.Dpi > 2400)
+    add("Export", "Dpi", "warning", "The analysis app shows a Dpi from 10 to 2400: it cannot open this config (a script can run it).");
+end
 if ~(numel(X.FigureSizeCm) == 2 && all(X.FigureSizeCm > 0))
     add("Export", "FigureSizeCm", "error", "FigureSizeCm must be [width height] > 0.");
+elseif any(X.FigureSizeCm < 2 | X.FigureSizeCm > 200)
+    add("Export", "FigureSizeCm", "warning", "The analysis app shows a figure width and height from 2 to 200 cm: it cannot open " + ...
+        "this config (a script can run it).");
 end
 checkPattern(X.FilenamePattern, "file", "Export", "FilenamePattern");
 checkPattern(X.Folder, "folder", "Export", "Folder");
@@ -932,7 +943,7 @@ if nSes > 1 && ~contains(X.FilenamePattern, "{Plot}")
     add("Export", "FilenamePattern", "warning", sprintf("The file-name pattern has no {Plot}, so pages of the %d enabled session figures can get the same file name: a run writes the first such page and leaves the others unwritten (it never writes over a file it wrote); with Export.Overwrite off, a file there from an earlier run is kept for each.", nSes));
 end
 if ~contains(X.Folder, ["{OutputFolder}" "{Name}"]) && ~contains(X.FilenamePattern, "{Name}") ...
-        && ~(S.Mode == "folders" && numel(S.Folders) <= 1)
+        && ~(S.Mode == "folders" && numel(unique(EphysDataset.pathKey(S.Folders))) <= 1)   % (a folder listed twice is one dataset)
     add("Export", "Folder", "warning", "Neither the export folder nor the file-name pattern names the dataset ({OutputFolder} or {Name}), so the datasets' pages get the same file names: a run writes the first dataset's and leaves the others' unwritten (it never writes over a file it wrote); with Export.Overwrite off, a file there from an earlier run is kept for each.");
 end
 checkPattern(X.SessionsFolder, "folder", "Export", "SessionsFolder");
@@ -972,7 +983,11 @@ end
 if ~ismember(P.PageOrientation, ["auto" "portrait" "landscape"])
     add("Report", "PageOrientation", "error", "PageOrientation must be auto, portrait or landscape.");
 end
-if ~(P.Dpi > 0); add("Report", "Dpi", "error", "Dpi must be positive."); end
+if ~(P.Dpi > 0)
+    add("Report", "Dpi", "error", "Dpi must be positive.");
+elseif any(P.Dpi < 10 | P.Dpi > 1200)
+    add("Report", "Dpi", "warning", "The analysis app shows a report Dpi from 10 to 1200: it cannot open this config (a script can run it).");
+end
 if strtrim(P.FileName) == "" || ~isempty(regexp(P.FileName, '[\\/:*?"<>|]', 'once'))
     add("Report", "FileName", "error", "FileName must be a plain file name (no folder, no \ / : * ? "" < > |).");
 end

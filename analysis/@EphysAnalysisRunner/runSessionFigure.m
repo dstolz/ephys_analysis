@@ -388,10 +388,14 @@ end
 
 function K = keptPart(F)
 %keptPart  What the report reads of a page's figure (addReportFigure, figureCaption Sessions=, Results=): its kind,
+%   dataset, subject, nSessions (the label variables {Name}, {Subject} and {Sessions} of the entry's title),
 %   sessions and, in trial.panels, its trial panels (their statistics for the caption, trialStatsText; a trial
 %   panel's values are small). Not in K.panels: addReportFigure's label variables read panels by the spec's order.
 K = struct('kind', "figure", 'sessions', [], 'trial', struct('panels', []));
 if isfield(F, 'kind'); K.kind = F.kind; end
+for f = ["dataset" "subject" "nSessions"]
+    if isfield(F, f); K.(f) = F.(f); end
+end
 if isfield(F, 'sessions'); K.sessions = F.sessions; end
 if isfield(F, 'panels'); K.trial.panels = F.panels(ismember([F.panels.type], EphysAnalysisConfig.TrialPanelTypes)); end
 end

@@ -51,7 +51,8 @@ classdef ICAComponentsDialog < handle
     %     dlg = ICAComponentsDialog(st, Remove=ds.ICARemove, Source=ds.ICARemoveSource, ...
     %         Dataset=ds.Name, Probe=probe, NumChannels=ds.NumChannels, NumSamples=ds.NumSamples, ...
     %         ReadFcn=@(off, n) ds.readWindowUV(off, n, Until="ICA"), Rules=rules, ...
-    %         FitFcn=@() ds.prepareICA(Refresh=true), OnSave=@(remove) keep(remove), ...
+    %         FitFcn=@() ds.prepareICA(Refresh=true), ...
+    %         ChoiceFcn=@() deal(ds.ICARemove, ds.ICARemoveSource), OnSave=@(remove) keep(remove), ...
     %         OnChange=@() redraw(), Position=lastPos, OnClose=@(pos) keepPos(pos), Parent=fig, ...
     %         OnGoTo=@(k) showPeak(k), ArtifactsFcn=@() periods());
     %
@@ -89,6 +90,13 @@ classdef ICAComponentsDialog < handle
     %                  window during the fit deletes it, which
     %                  prepareICAInDialog takes as a Cancel too; the window
     %                  is then left alone (fitAgain).
+    %     ChoiceFcn    [REMOVE, SOURCE] = ChoiceFcn(): the choice the caller
+    %                  holds now, as Remove and Source. Asked after a fit
+    %                  again: a new model may come with a choice of its own
+    %                  (prepareICA stores new suggestions under ICA.Selection
+    %                  "auto"), which the window then shows, since the steps
+    %                  remove it even if the window is canceled ([] = none:
+    %                  a new model has no ticks)
     %     OnSave       OnSave(REMOVE): Save calls it with the ticked
     %                  component numbers (a sorted row vector), then closes;
     %                  an error it raises is shown and the window stays open
@@ -155,7 +163,9 @@ classdef ICAComponentsDialog < handle
     %   icaFit) is shown as any other, and the line under the table says so.
     %   Cancel or closing it saves nothing. Fit again replaces the model
     %   and clears the ticks, since component numbers do not carry over to a
-    %   new fit (a fit that gives the same model, the same key, keeps them).
+    %   new fit (a fit that gives the same model, the same key, keeps them);
+    %   the ticks are then those of the choice the caller holds for the new
+    %   model (ChoiceFcn), none without one.
     %   What Fit again does to the caller's model is FitFcn's: with the
     %   app's (EphysDataset.prepareICA(Refresh=true)) the new model is the
     %   dataset's at once, and a choice saved on the old one is void, even
@@ -191,7 +201,7 @@ classdef ICAComponentsDialog < handle
     %   (the share of a component's power at 300 Hz to min(6 kHz, Fs / 2) on
     %   the fit sample; NaN for a model fitted before that measure, which Fit
     %   again fills); the cells of the components in SpikeLike are amber.
-    %   Settable: OnSave, FitFcn, ReadFcn, Rules, OnChange, OnClose, OnGoTo,
+    %   Settable: OnSave, FitFcn, ChoiceFcn, ReadFcn, Rules, OnChange, OnClose, OnGoTo,
     %   ArtifactsFcn.
     %   Methods, the paths the controls take: tick(K, TF), toggleSelected
     %   (the R key: Remove flipped on the component shown), select(K),
@@ -238,6 +248,7 @@ classdef ICAComponentsDialog < handle
     properties
         OnSave = []                                % OnSave(REMOVE)
         FitFcn = []                                % ST = FitFcn() | FitFcn(PROGRESSDLG)
+        ChoiceFcn = []                             % [REMOVE, SOURCE] = ChoiceFcn(): the choice the caller holds now
         ReadFcn = []                               % X = ReadFcn(SAMPLEOFFSET, NSAMP), as stored
         Rules = []                                 % icaSuggest's rules
         OnChange = []                              % OnChange(): the ticks, the component shown or the model changed, or the window closed
@@ -254,7 +265,8 @@ classdef ICAComponentsDialog < handle
         Sort = struct('column', "", 'direction', "")   % the table's sort (TableSort)
         SuggestError (1,1) string = ""             % why the rules could not be applied
         Refitted (1,1) string = ""                 % "" | "new" | "same": what Fit again gave
-        Changed (1,1) logical = false              % the ticks differ from those the window opened with
+        HeldShown (1,1) logical = false            % the ticks were taken from ChoiceFcn after Fit again
+        Changed (1,1) logical = false              % the ticks differ from the choice the window last took (at open, or from ChoiceFcn)
         NumChannels (1,1) double = Inf
         NumSamples (1,1) double = NaN
         Done (1,1) logical = false
@@ -288,6 +300,7 @@ classdef ICAComponentsDialog < handle
                 opts.ReadFcn = []
                 opts.Rules = []
                 opts.FitFcn = []
+                opts.ChoiceFcn = []
                 opts.OnSave = []
                 opts.OnChange = []
                 opts.Time (1,1) double = NaN
@@ -310,6 +323,7 @@ classdef ICAComponentsDialog < handle
             obj.ReadFcn = opts.ReadFcn;
             obj.Rules = opts.Rules;
             obj.FitFcn = opts.FitFcn;
+            obj.ChoiceFcn = opts.ChoiceFcn;
             obj.OnSave = opts.OnSave;
             obj.OnChange = opts.OnChange;
             obj.OnClose = opts.OnClose;
@@ -321,12 +335,7 @@ classdef ICAComponentsDialog < handle
             if why ~= ""
                 error('ICAComponentsDialog:BadFilter', '%s', why);
             end
-            obj.loadRemove(opts.Remove);
-            switch lower(opts.Source)
-                case "suggested"; obj.How = "suggested";
-                case "manual";    obj.How = "manual";
-                otherwise;        obj.How = "none";
-            end
+            obj.loadChoice(opts.Remove, opts.Source);
             obj.computeSuggestion();
             obj.computeSpikeLike();
             Fs = obj.fs();
@@ -554,6 +563,10 @@ classdef ICAComponentsDialog < handle
 
         function fitAgain(obj)
             %fitAgain  FitFcn's new model in place of the one shown; the ticks are cleared unless it is the same model.
+            %   Then the choice the caller holds now (ChoiceFcn) is ticked: a
+            %   refit may have stored new suggestions, which every step
+            %   removes even if the window is canceled. Ticks changed here
+            %   and not saved stay when the model is the same.
             %   The window may be closed or deleted while FitFcn runs (it
             %   draws, so the app stays usable): its progress dialog goes
             %   with it, which stops a fit that watches the dialog
@@ -608,6 +621,14 @@ classdef ICAComponentsDialog < handle
                 obj.Selected = [];
                 obj.Changed = obj.Changed || ~isempty(kept);
                 obj.Refitted = "new";
+            end
+            obj.HeldShown = false;
+            if ~isempty(obj.ChoiceFcn) && ~(same && obj.Changed)
+                [held, source] = obj.ChoiceFcn();
+                held = reshape(double(held), 1, []);
+                obj.HeldShown = ~isempty(held) && ~(same && isequal(unique(held), sort([kept obj.Missing])));
+                obj.loadChoice(held, source);
+                obj.Changed = false;   % the window shows what the caller holds
             end
             obj.showMessage("");
             obj.refresh();
@@ -766,7 +787,9 @@ classdef ICAComponentsDialog < handle
                 "With the same settings, channels and recording files this gives the same model, and the ticks " + ...
                 "are kept. If the ICA settings, the channels fitted or the recording changed, it gives a new model, " + ...
                 "which replaces this one at once (even if you then cancel), and the ticks are cleared: component " + ...
-                "numbers do not carry over to a new model." + newline + "Script name: ds.prepareICA(Refresh=true)");
+                "numbers do not carry over to a new model. With the components picked automatically (suggestion " + ...
+                "rules), the new suggestions are then ticked, and every step removes them until you save " + ...
+                "another choice." + newline + "Script name: ds.prepareICA(Refresh=true)");
             c.FitAgain.Layout.Column = 3;
             c.GoToPeak = uibutton(fg, "Text", "Go to peak", "ButtonPushedFcn", @(~, ~) obj.goToPeak(), ...
                 "Visible", matlab.lang.OnOffSwitchState(~isempty(obj.OnGoTo)), "Enable", "off", ...
@@ -803,6 +826,16 @@ classdef ICAComponentsDialog < handle
             obj.Ticked = false(n, 1);
             obj.Ticked(r(ok)) = true;
             obj.Missing = unique(r(~ok));
+        end
+
+        function loadChoice(obj, r, source)
+            %loadChoice  The ticks from R (loadRemove) and how they came about from SOURCE (as the option Source).
+            obj.loadRemove(r);
+            switch lower(string(source))
+                case "suggested"; obj.How = "suggested";
+                case "manual";    obj.How = "manual";
+                otherwise;        obj.How = "none";
+            end
         end
 
         function computeSuggestion(obj)
@@ -1114,8 +1147,13 @@ classdef ICAComponentsDialog < handle
                 case "new";  t = t + " Fitted again, a new model (the settings, the channels fitted or the " + ...
                         "recording changed): the ticks were cleared, because component numbers do not carry " + ...
                         "over to a new fit; a choice saved on the old model no longer applies, even if you cancel.";
-                case "same"; t = t + " Fitted again: the same settings, channels and recording give the same " + ...
-                        "model, so the ticks are kept.";
+                case "same"
+                    t = t + " Fitted again: the same settings, channels and recording give the same model";
+                    if obj.HeldShown; t = t + "."; else; t = t + ", so the ticks are kept."; end
+            end
+            if obj.HeldShown && ~obj.Changed
+                t = t + " The components ticked now are the choice the dataset holds for this model: every step " + ...
+                    "removes them, even if you cancel.";
             end
             if obj.Changed
                 t = t + " Not saved yet: press Save to keep this choice.";

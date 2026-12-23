@@ -99,9 +99,11 @@ switch kind
         end
         return
     case "down"
+        obj.ArtView.pressed = true;
         tf = startBound(obj) || startMark(obj) || startPan(obj);
         return
     case "up"
+        obj.ArtView.pressed = false;
         tf = finishBound(obj) || finishMark(obj) || finishPan(obj);
         return
     case "strip"
@@ -409,12 +411,14 @@ setTime(obj, xl + frac * diff(xl));
 end
 
 
-function setTime(obj, xl)
-% Show XL (s), moved inside the recording (win.reach); past the window drawn,
+function drew = setTime(obj, xl)
+% Show XL (s), moved inside the recording (win.reach); DREW: whether that took
+% a redraw, not just new axis limits. Past the window drawn,
 % the recording there is read (moveWindow). A zoom finer than the envelope
 % drawn is redrawn (drawArtifactView keeps the XLim set here). The view
 % stays inside the window drawn when the recording's length is not known,
 % and after a canceled ICA fit, which every read would start again.
+drew = false;
 D = obj.ArtView.drawn;
 w = obj.ArtView.win;
 reach = w.reach;
@@ -424,6 +428,7 @@ end
 wid = min(diff(xl), diff(D.span));
 a = min(max(xl(1), reach(1)), reach(2) - wid);
 if a < D.span(1) - 1 / w.Fs || a + wid > D.span(2) + 1 / w.Fs
+    drew = ~obj.ArtView.reading;         % (a read asked for during another is left out)
     moveWindow(obj, [a, a + wid]);
     return
 end
@@ -433,6 +438,7 @@ EphysTraceViewer.placeShankLabels(findobj(obj.ArtViewAxes.Children, 'flat', '-re
 syncArtPosition(obj);
 if D.decimated && 2 ^ ceil(log2(diff(D.span) / wid) - 1e-9) > D.factor
     obj.drawArtifactView();
+    drew = true;
 end
 end
 
@@ -449,15 +455,22 @@ end
 
 
 function setLane(obj, k)
-% Show the lanes from K on (kept in range), the voltage kept; nothing when
-% every channel has its lane already.
+% Show the lanes from K on (pickLane).
+if pickLane(obj, k); obj.drawArtifactView(); end
+end
+
+
+function tf = pickLane(obj, k)
+% The next draw shows the lanes from K on (kept in range), the voltage kept;
+% false when that changes nothing, or every channel has its lane already.
+tf = false;
 D = obj.ArtView.drawn;
 last = numel(D.all) - numel(D.ch) + 1;
 k = min(max(round(k), 1), last);
 if last <= 1 || k == obj.ArtView.lane; return; end
 obj.ArtView.lane = k;
 obj.ArtView.hold = true;
-obj.drawArtifactView();
+tf = true;
 end
 
 
@@ -483,41 +496,65 @@ end
 
 function tf = startStrip(obj)
 % The strip pressed (its click has shown that time already): a drag from
-% here centers the view on the pointer's time.
+% here centers the view on the pointer's time. None when the button was let
+% go while the click was still being shown: its release has passed, and
+% nothing would end the drag.
 tf = false;
 w = obj.ArtView.win;
-if isempty(w) || isfield(w, 'error'); return; end
+if ~obj.ArtView.pressed || isempty(w) || isfield(w, 'error'); return; end
 beginDrag(obj, struct('strip', true, 'p0', obj.Fig.CurrentPoint, 'moved', false));
 tf = true;
 end
 
 
 function beginDrag(obj, P)
+P.busy = false;                          % a motion being drawn (panMotion)
+P.at = P.p0;                             % the pointer the view was last drawn for (panTo)
 obj.ArtView.pan = P;
 obj.Fig.WindowButtonMotionFcn = @(~, ~) panMotion(obj);
 end
 
 
 function panMotion(obj)
-% The view follows the pointer; under three pixels it is still a click.
+% The pointer moved during a drag. What came in while the last motion was
+% drawn runs first (drawnow): motions waiting are passed over (busy), and a
+% release ends the drag there, so a plot slow to draw does not go on moving
+% after the button was let go.
+if isempty(obj.ArtView.pan) || obj.ArtView.pan.busy; return; end
+obj.ArtView.pan.busy = true;
+drawnow;
+if ~isvalid(obj) || isempty(obj.ArtView.pan); return; end   % let go
+panTo(obj);
+if isvalid(obj) && ~isempty(obj.ArtView.pan); obj.ArtView.pan.busy = false; end
+end
+
+
+function panTo(obj)
+% The view where the pointer is, in one redraw at most, and none when it is
+% there already; under three pixels it is still a click.
 P = obj.ArtView.pan;
 w = obj.ArtView.win;
-if isempty(P) || isempty(w) || isfield(w, 'error') || obj.ArtView.reading; return; end
-d = obj.Fig.CurrentPoint - P.p0;
+at = obj.Fig.CurrentPoint;
+if isempty(P) || isempty(w) || isfield(w, 'error') || obj.ArtView.reading || isequal(at, P.at); return; end
+obj.ArtView.pan.at = at;
+d = at - P.p0;
 if ~P.moved
     if all(abs(d) < 3); return; end
     obj.ArtView.pan.moved = true;
 end
 wid = diff(obj.ArtViewAxes.XLim);
+lanes = false;
 if P.strip
     a = pointerTime(obj, obj.ArtOverviewAxes) - wid / 2;
 else
     if P.lane0 > 0
-        setLane(obj, P.lane0 + d(2) * P.lanesPerPix);
+        lanes = pickLane(obj, P.lane0 + d(2) * P.lanesPerPix);
     end
     a = P.t0 - d(1) * P.secPerPix;
 end
-setTime(obj, [a, a + wid]);
+if ~setTime(obj, [a, a + wid]) && lanes
+    obj.drawArtifactView();
+end
 end
 
 
@@ -525,7 +562,7 @@ function tf = finishPan(obj)
 % The button let go: the view where the pointer is now, and the drag over.
 tf = ~isempty(obj.ArtView.pan);
 if ~tf; return; end
-panMotion(obj);
+panTo(obj);
 dropPan(obj);
 end
 

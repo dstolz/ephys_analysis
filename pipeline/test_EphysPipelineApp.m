@@ -3725,6 +3725,24 @@ if S.sec("3a0f2", "Artifacts tab: the plot pans through the recording, scrolls i
     app.onArtViewInput("key", kEvt('r', {}));
     app.Fig.CurrentPoint = centre;
 
+    % A release that came in while a motion waited (a plot slow to draw): the
+    % motion ends the drag there, and nothing moves the plot afterwards.
+    app.Fig.WindowButtonDownFcn(app.Fig, []);
+    app.Fig.CurrentPoint = centre - [way * box(3) / 8, 0];
+    motion = app.Fig.WindowButtonMotionFcn;
+    letGo = timer('StartDelay', 0, 'TimerFcn', @(~, ~) app.Fig.WindowButtonUpFcn(app.Fig, []));
+    start(letGo);
+    tWait = tic; while toc(tWait) < 0.2; end                 % queued, not run: nothing here lets it in
+    motion(app.Fig, []);
+    ended = isempty(app.ArtView.pan) && isempty(app.Fig.WindowButtonMotionFcn);
+    delete(letGo);
+    at = ax.XLim;
+    app.Fig.CurrentPoint = centre;
+    motion(app.Fig, []);                                     % one more that was waiting
+    check(ended && max(abs(at - (home1 + way * wid / 8))) <= 1.5 / Fs && isequal(ax.XLim, at), ...
+        'a release waiting behind a motion ends the drag where the pointer is, and the plot moves no more');
+    app.onArtViewInput("key", kEvt('r', {}));
+
     % The lanes: from the two largest to neighbors in lane order.
     ally = app.ArtView.drawn.all;
     app.onArtViewInput("key", kEvt('uparrow', {'shift'}));
@@ -3760,6 +3778,13 @@ if S.sec("3a0f2", "Artifacts tab: the plot pans through the recording, scrolls i
     app.Fig.WindowButtonUpFcn(app.Fig, []);
     check(abs(mean(ax.XLim) - 0.012) <= 1.5 / Fs && abs(diff(ax.XLim) - wid) <= 2 / Fs ...
         && isempty(app.Fig.WindowButtonMotionFcn), 'a drag on the strip centers the plot on the pointer''s time');
+    app.Fig.CurrentPoint = onStrip(0.005);
+    app.Fig.WindowButtonDownFcn(app.Fig, []);
+    early = addlistener(ax, 'XLim', 'PostSet', @(~, ~) app.Fig.WindowButtonUpFcn(app.Fig, []));   % let go while the click is shown
+    sv.ButtonDownFcn(sv, struct('IntersectionPoint', [0.005 0.5 0]));
+    delete(early);
+    check(isempty(app.ArtView.pan) && isempty(app.Fig.WindowButtonMotionFcn), ...
+        'a button let go while the strip''s click is still being drawn starts no drag');
     app.showArtifactView([0.002 0.004]);
     app.Fig.CurrentPoint = centre;
     app.onArtViewInput("key", kEvt('rightarrow', {}));

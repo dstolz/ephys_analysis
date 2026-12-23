@@ -159,6 +159,10 @@ says how to cut a release.
 
 ### Fixed
 
+- **A drag on the pipeline app's Artifacts plot ends when you let go of the button.** On a plot slow to draw, the moves
+  still waiting were drawn after the release, so the plot went on moving. The plot now goes to where the button was let
+  go, in one redraw, and stops. A click on the strip under the plot let go while the signal was still being read could
+  also start a drag that nothing ended; it no longer does.
 - **With the reference before ICA, the signals that take ICA are referenced first.** In a **Denoise order** with
   **Reference** before **ICA**, the ICA model is fitted on the referenced recording, but a signal ticked for ICA and
   not for the reference (the LFP and the CSD, by default) had the components removed from its unreferenced data, so

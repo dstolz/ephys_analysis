@@ -6,8 +6,9 @@ function T = generateSynthetic(obj, opts)
 %   formats: the GUI's <Subject>_<yyyy-MM-dd>_<HH-mm-ss>), named from the
 %   recording's start, with a progress dialog. When that folder lies under
 %   the project root the project is scanned again and the new dataset made
-%   active. T is the makeSyntheticRecording result, [] when nothing was
-%   written (the status line says why).
+%   active; while a run is under way it is not, and the status line says to
+%   scan once the run has finished. T is the makeSyntheticRecording
+%   result, [] when nothing was written (the status line says why).
 %
 %   Options
 %     Replace  false: an existing, non-empty folder is refused; true
@@ -65,15 +66,23 @@ obj.SynthStatusLabel.FontColor = [0.16 0.45 0.25];
 P = obj.Project;
 root = strtrim(string(obj.RootPathField.Value));
 under = root ~= "" && startsWith(lower(EphysProject.normalizeKey(folder)), lower(EphysProject.normalizeKey(root)) + "/");
-if opts.Scan && under
+if opts.Scan && under && obj.RunActive   % a scan is refused during a run
+    obj.SynthStatusLabel.Text = msg + " Scan the project once the run has finished to see it.";
+    obj.setStatus("Synthetic dataset written into the project: " + folder, "Scan the project once the run has finished to see it.");
+elseif opts.Scan && under
+    k = [];
     obj.onScan();
     P = obj.Project;
     if ~isempty(P)
         k = find(arrayfun(@(d) EphysProject.normalizeKey(d.Folder) == EphysProject.normalizeKey(folder), P.Datasets), 1);
         if ~isempty(k); obj.selectDataset(k); end
     end
-    obj.SynthStatusLabel.Text = msg + " The project was scanned again; it is the active dataset.";
-    obj.setStatus("Synthetic dataset written into the project: " + folder, "Trials tab: Load it to check the pairing.");
+    if ~isempty(k)
+        obj.SynthStatusLabel.Text = msg + " The project was scanned again; it is the active dataset.";
+        obj.setStatus("Synthetic dataset written into the project: " + folder, "Trials tab: Load it to check the pairing.");
+    else   % the scan failed or was canceled, or does not look that deep
+        obj.SynthStatusLabel.Text = msg + " It is not in the project's list: press Scan on the Project tab, with Recursive ticked when the folder lies deeper.";
+    end
 else
     obj.setStatus("Synthetic dataset written: " + folder, ...
         "Open its folder as a project (Project tab: root, Scan) to run the pipeline on it.");

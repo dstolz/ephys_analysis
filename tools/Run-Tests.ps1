@@ -8,8 +8,8 @@ Starts MATLAB R2025a (bin\matlab.exe -wait: MATLAB.exe started directly ends eve
 "Error on flush" once a table is displayed) with -logfile and
 -batch "cd('<repo>\pipeline'); run_all_tests({...}, ExcludeTag={'Slow','Benchmark'}, ResultsCSV=...)",
 its preferences in %LOCALAPPDATA%\ephys_analysis\prefdir (never yours), echoes the log as it grows, and
-exits with MATLAB's exit code (0 = every test passed; 1 = a test failed; 3 = a dialog waits for a person,
-see below; 124 = killed at the timeout; 2 = usage).
+exits with MATLAB's exit code (0 = every test passed; 1 = a test failed, or MATLAB crashed, was ended or
+left no exit code; 3 = a dialog waits for a person, see below; 124 = killed at the timeout; 2 = usage).
 A cold start costs about 9 s on the owner's machine (measured 2026-10-21), so there is no warm session.
 
 Every suite's row of the results table is appended to %LOCALAPPDATA%\ephys_analysis\test_timings.csv
@@ -48,7 +48,8 @@ Split the suites over this many MATLABs (at most the two slots), longest first b
 
 .PARAMETER Each
 Run every section of each named suite on its own (one MATLAB, one run_all_tests call per section),
-to check that each section can run alone after the fixture; prints the sections that failed alone.
+to check that each section can run alone after the fixture; prints the sections that failed alone. A suite
+that takes no sections runs whole and counts as one.
 
 .PARAMETER Visible
 Run MATLAB on your desktop, so the windows the tests open can be watched (they come over your other windows).
@@ -238,9 +239,12 @@ function New-BatchCommand($names, $csv) {
         $suiteList = "{'" + (($names | ForEach-Object { ($_ -split ':')[0] }) -join "','") + "'}"
         $optText = ''
         if ($opts.Count -gt 0) { $optText = ', ' + ($opts -join ', ') }
-        return "cd('$pipeline'); addpath(fullfile(fileparts(pwd), 'analysis')); failed = {}; n = 0; for s = $suiteList, f = which(s{1}); ids = TestSections.list(f); " +
-            "for id = ids, n = n + 1; try, run_all_tests({[s{1} ':' char(id)]}$optText, ResultsCSV=sprintf('%s_%s_%s.csv', '$base', s{1}, strrep(char(id), '.', '_'))); " +
-            "catch ME, failed{end+1} = [s{1} ':' char(id)]; fprintf(2, 'SECTION FAILED ALONE %s:%s: %s\n', s{1}, id, ME.message); end, end, end; " +
+        # a suite that takes no sections runs whole, as one entry (its id is the empty string)
+        return "cd('$pipeline'); addpath(fullfile(fileparts(pwd), 'analysis')); failed = {}; n = 0; for s = $suiteList, f = which(s{1}); " +
+            "ids = string.empty(1, 0); if TestSections.accepts(f), ids = TestSections.list(f); end; if isempty(ids), ids = string(''); end; " +
+            "for id = ids, n = n + 1; entry = s{1}; tag = s{1}; if strlength(id) > 0, entry = [s{1} ':' char(id)]; tag = [s{1} '_' strrep(char(id), '.', '_')]; end; " +
+            "try, run_all_tests({entry}$optText, ResultsCSV=sprintf('%s_%s.csv', '$base', tag)); " +
+            "catch ME, failed{end+1} = entry; fprintf(2, 'SECTION FAILED ALONE %s: %s\n', entry, ME.message); end, end, end; " +
             "fprintf('\nEACH: %d of %d sections failed alone', numel(failed), n); if ~isempty(failed), fprintf(': %s', strjoin(failed, ', ')); end; fprintf('\n'); " +
             "if ~isempty(failed), error('RunTests:Each', '%d of %d sections failed alone.', numel(failed), n); end"
     }
@@ -424,7 +428,11 @@ if (-not ('EphysTestDesktop' -as [type])) { Add-Type -TypeDefinition $HiddenDesk
 function Start-Matlab($argList) {
     # MATLAB on the hidden desktop (default) or on the user's, hidden console either way; the environment
     # (MATLAB_PREFDIR) is this process's
-    if ($Visible) { return Start-Process -FilePath $exe -ArgumentList $argList -PassThru -WindowStyle Hidden }
+    if ($Visible) {
+        $p = Start-Process -FilePath $exe -ArgumentList $argList -PassThru -WindowStyle Hidden
+        $null = $p.Handle   # held while the process runs, or ExitCode can read $null once it has ended
+        return $p
+    }
     return [EphysTestDesktop]::Start('ephys_analysis_tests', "`"$exe`" " + ($argList -join ' '))
 }
 
@@ -633,6 +641,12 @@ if (-not $NoLedger) {
 $code = 0
 foreach ($r in $runs) {
     if ($r.Needs -and -not $Interactive -and $r.ExitCode -ne 124) { $r.ExitCode = 3 }   # a dialog nobody could answer
+    # a crash (0xC0000005) or a forced end (-1) leaves a negative code, and a code that could not be read is
+    # $null: neither is greater than 0, and neither is a pass
+    if ($null -eq $r.ExitCode -or $r.ExitCode -lt 0) {
+        Write-Host "MATLAB did not end normally (exit code '$($r.ExitCode)'): counted as failed. Log: $($r.Log)"
+        $r.ExitCode = 1
+    }
     if ($r.ExitCode -gt $code) { $code = $r.ExitCode }
 }
 $verdict = switch ($code) { 0 { 'Passed' } 3 { 'ACTION NEEDED (a dialog waits for a person; see above)' } 124 { 'Timed out' } default { 'Failed' } }

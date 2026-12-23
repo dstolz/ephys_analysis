@@ -33,7 +33,8 @@ function onArrangeMoved(obj, id, evt)
 %   ID ":legend", the floating legend's box (dragged or resized, or its
 %   menu's Make it a legend panel here, EVT []): a legend panel is added
 %   at the box (onNewPanel, Type "legend", Where "rect": "Add panel"), so
-%   the legend stays where it was put.
+%   the legend stays where it was put; a click that wobbled or a drag that
+%   leaves the box as it was adds none ("The legend is where it was.").
 %
 %   See also EphysFigGenApp.onArrangeMoving, EphysFigGenApp.syncArrangeOverlay, commitFigureEdit.
 arguments
@@ -96,7 +97,7 @@ rect(1:2) = min(max(rect(1:2), 0), 1 - rect(3:4));
 R = zeros(0, 4);
 if ~isempty(G); [rect, R] = arrangeGroup(C.rect0, rect, vertcat(G.rect0)); end
 u = obj.FigureRectUnits;
-if id == ":legend"
+if id == ":legend" && (isempty(evt) || any(abs(rect - C.rect0) >= 1e-12))   % (a click that wobbled, or a drag back, adds none)
     finishPendingSelect(obj, "");   % (before the editor is read back)
     obj.onNewPanel(Type="legend", Where="rect", Rect=rect);
     return
@@ -109,7 +110,9 @@ if all(abs(rect - C.rect0) < 1e-12)
         if ~isempty(G(i).parts); arrangePartsAt(G(i).parts, G(i).parts.box0); end
     end
     showPanelPlace(obj);
-    obj.setStatus(id + " is where it was.");
+    what = id;
+    if id == ":legend"; what = "The legend"; end
+    obj.setStatus(what + " is where it was.");
     fillSelectLater(obj, "");   % (a press that selected the box: the editor's rows in a moment; last, so no paint above runs it)
     return
 end

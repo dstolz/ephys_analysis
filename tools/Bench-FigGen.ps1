@@ -55,7 +55,8 @@ $p = [EphysTestDesktop]::Start('ephys_analysis_tests', $cmd)
 $t0 = Get-Date
 while (-not $p.HasExited) {
     Start-Sleep -Seconds 5
-    if (((Get-Date) - $t0).TotalMinutes -gt $TimeoutMin) { Stop-Process -Id $p.Id -Force; Write-Host 'TIMEOUT'; break }
+    # /T: the MATLAB.exe the launcher started too, which would go on running on the hidden desktop
+    if (((Get-Date) - $t0).TotalMinutes -gt $TimeoutMin) { & taskkill.exe /T /F /PID $p.Id | Out-Null; Write-Host 'TIMEOUT'; break }
 }
 Write-Host "exit $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalSeconds) s"
 if (Test-Path $matlabLog) { Get-Content $matlabLog -Tail 60 }

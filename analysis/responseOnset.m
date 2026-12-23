@@ -18,6 +18,12 @@ function O = responseOnset(R, opts)
 %   inside the Baseline window (default: the part before the event), their
 %   mean m and standard deviation s (a baseline without a spike has s = 0:
 %   s is then the rate one spike in one bin makes, 1 / (nEpochs x BinSec)).
+%   When the PSTH masks after the stop event (R.params.MaskAfterStop), each
+%   bin is averaged over the epochs still going, as spikePSTH does, and a
+%   bin over n epochs is measured against the SD such a bin has,
+%   s x sqrt(n0 / n), n0 the epochs of the baseline's bins; from where no
+%   epoch is left C is NaN. In a result merged across sessions the epochs
+%   counted are those of the sessions that have the unit.
 %   The cumulative sum (CUSUM) of the bins in the search window
 %   [MinSec, MaxSec] is Page's one-sided form (Page 1954, Biometrika
 %   41:100-115), as Ellaway (1978, Electroencephalogr Clin Neurophysiol
@@ -43,10 +49,11 @@ function O = responseOnset(R, opts)
 %   A found onset is kept only when the unit responds, by the test of
 %   responseStats' evoked response: across the epochs (every epoch of R for
 %   the unit's onset, each group's for its onset), each epoch's rate in the
-%   search window against its rate in the baseline window, Wilcoxon's signed
-%   rank test (signrank, Statistics and Machine Learning Toolbox), two-sided,
-%   p at most GateAlpha, the rate moving the way Direction says (the median of
-%   the epochs' changes above 0 for "up", below for "down"). Otherwise the
+%   search window (up to its stop, when masked after it; an epoch with no
+%   whole bin before it is left out) against its rate in the baseline
+%   window, Wilcoxon's signed rank test (signrank, Statistics and Machine
+%   Learning Toolbox), two-sided, p at most GateAlpha, the rate moving the
+%   way Direction says (the median of the epochs' changes above 0 for "up", below for "down"). Otherwise the
 %   onset is NaN (the curve C is still returned). p is not corrected for the
 %   number of units asked for. Gate "none" gives the onset of the CUSUM
 %   alone.
@@ -186,14 +193,17 @@ for k = 1:nU
     bin = discretize(t + tol, edges);   % [a, b): a spike on an edge in the bin starting there
     ok = ~isnan(bin) & ep >= 1 & ep <= nE & ep == round(ep);
     C = accumarray([bin(ok) ep(ok)], 1, [nB max(nE, 1)]);
+    [held, stop] = rasterEpochs(R, units(k));
+    V = held.' & right <= stop.' + tol;   % [nB x nE] the bins counted: those of the unit's epochs before each one's stop, as spikePSTH
+    C(~V) = 0;
     gate = [];
-    if opts.Gate == "evoked"; gate = @() evokedGate(C, 1:nE, base, det, b, opts); end
-    [onset(k), cusum(:, k), mu(k), sd(k), gateP(k)] = onsetOf(sum(C, 2), nE, b, base, det, left, opts, sustain, gate);
+    if opts.Gate == "evoked"; gate = @() evokedGate(C, V, 1:nE, base, det, b, opts); end
+    [onset(k), cusum(:, k), mu(k), sd(k), gateP(k)] = onsetOf(sum(C, 2), sum(V, 2), b, base, det, left, opts, sustain, gate);
     for g = 1:nG
         in = grp == g;
         if ~any(in); continue; end
-        if opts.Gate == "evoked"; gate = @() evokedGate(C, find(in).', base, det, b, opts); end
-        [groupOnset(g, k), ~, ~, ~, groupGateP(g, k)] = onsetOf(sum(C(:, in), 2), nnz(in), b, base, det, left, opts, sustain, gate);
+        if opts.Gate == "evoked"; gate = @() evokedGate(C, V, find(in).', base, det, b, opts); end
+        [groupOnset(g, k), ~, ~, ~, groupGateP(g, k)] = onsetOf(sum(C(:, in), 2), sum(V(:, in), 2), b, base, det, left, opts, sustain, gate);
     end
 end
 labels = strings(1, nU);
@@ -208,12 +218,12 @@ end
 
 
 function [onset, S, m, s, p] = onsetOf(counts, nEp, b, base, det, left, opts, sustain, gate)
-%onsetOf  The CUSUM onset of one histogram (COUNTS per bin over NEP epochs); S the CUSUM over the searched bins.
+%onsetOf  The CUSUM onset of one histogram (COUNTS per bin, over NEP epochs each: [nBins x 1]); S the CUSUM over the searched bins.
 %   GATE (a function with no input, or []) gives the p of the evoked test and whether the unit passes; an onset it does not clear is NaN (P is its p).
 onset = NaN;
 p = NaN;
 [S, m, s] = cusumCurve(counts, nEp, b, base, det, opts);
-if nEp == 0; return; end
+if ~any(nEp); return; end
 n = numel(S);
 t = left(det);
 h = opts.Threshold;
@@ -233,15 +243,19 @@ end
 
 
 function [S, m, s] = cusumCurve(counts, nEp, b, base, det, opts)
-%cusumCurve  The CUSUM over the searched bins of each column of COUNTS (histograms over NEP epochs): S, with the baseline's mean M and SD S.
+%cusumCurve  The CUSUM over the searched bins of the histogram COUNTS (over NEP epochs in each bin): S, with the baseline's mean M and SD S.
 %   z = (x - m) / s (Direction "down": the negative; "both": its absolute value), C = max(0, C + z - Drift) as
-%   Z = cumsum(z - Drift), C = Z - min(0, cummin(Z)).
-x = counts / (max(nEp, 1) * b);   % spikes/s
-m = mean(x(base, :), 1);
-s = zeros(1, size(x, 2));
-if nnz(base) > 1; s = std(x(base, :), 0, 1); end
-s(~(s > 0)) = 1 / (max(nEp, 1) * b);   % no spread in the baseline: the rate of one spike in one bin
-z = (x(det, :) - m) ./ s;
+%   Z = cumsum(z - Drift), C = Z - min(0, cummin(Z)). A bin over fewer epochs than the baseline's (the others stopped)
+%   has the larger SD s sqrt(n0 / n), n0 the baseline's epochs; one over none is NaN, and so is S from there on.
+x = counts ./ (max(nEp, 1) * b);   % spikes/s
+x(nEp == 0) = NaN;
+base = base & nEp > 0;
+n0 = max([nEp(base); 1]);
+m = mean(x(base), 1);
+s = 0;
+if nnz(base) > 1; s = std(x(base), 0, 1); end
+if ~(s > 0); s = 1 / (n0 * b); end   % no spread in the baseline: the rate of one spike in one bin
+z = (x(det) - m) ./ s .* sqrt(nEp(det) / n0);
 switch opts.Direction
     case "down", z = -z;
     case "both", z = abs(z);
@@ -251,14 +265,15 @@ S = Z - min(0, cummin(Z, 1));
 end
 
 
-function [p, pass] = evokedGate(C, cols, base, det, b, opts)
+function [p, pass] = evokedGate(C, V, cols, base, det, b, opts)
 %evokedGate  The gate: do the epochs COLS (columns of the counts C [nBins x nEpochs]) respond? Signed rank test of rates, search window against baseline.
-%   P is signrank's two-sided p of the epochs' changes (1 when no epoch changes); PASS needs P <= GateAlpha and the median of the
-%   changes to go the way Direction says.
-cb = sum(C(base, cols), 1) / (nnz(base) * b);   % each epoch's baseline rate
-cr = sum(C(det, cols), 1) / (nnz(det) * b);     % and its rate in the search window
+%   Each rate is over the epoch's own bins counted (V, sized as C: false from its stop on); an epoch with none in either window
+%   is left out. P is signrank's two-sided p of the epochs' changes (1 when no epoch changes); PASS needs P <= GateAlpha and
+%   the median of the changes to go the way Direction says.
+cb = sum(C(base, cols), 1) ./ (sum(V(base, cols), 1) * b);   % each epoch's baseline rate (NaN: no bin counted)
+cr = sum(C(det, cols), 1) ./ (sum(V(det, cols), 1) * b);     % and its rate in the search window
 d = cr - cb;
-d = d(d ~= 0);
+d = d(isfinite(d) & d ~= 0);
 p = 1;
 pass = false;
 if isempty(d); return; end

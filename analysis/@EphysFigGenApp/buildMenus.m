@@ -12,7 +12,7 @@ function buildMenus(obj)
 %   refreshDesigns). Help: the wiki page of the tab shown, the keyboard
 %   shortcuts and right-click menus (onFigureKeys), the label variables
 %   ({Line}, {Response}, ...: onLabelVariables), the
-%   documentation home and the analysis quick start (helpURL), Report an
+%   documentation home, the app guide and the analysis quick start (helpURL), Report an
 %   issue and Request a feature, which file against the repository itself
 %   (onReportIssue), and About (showAbout): the version of the code.
 
@@ -69,7 +69,9 @@ uimenu(obj.HelpMenu, "Text", "Label variables", "Tooltip", "The variables a figu
     "and notes may use, such as {Line} or {Response}: what each means, and its value on the figure previewed.", ...
     "MenuSelectedFcn", @(~,~) obj.onLabelVariables());
 uimenu(obj.HelpMenu, "Text", "Documentation home", "MenuSelectedFcn", @(~,~) obj.onHelp(""));
-uimenu(obj.HelpMenu, "Text", "Analysis quick start", "Separator", "on", ...
+uimenu(obj.HelpMenu, "Text", "App guide", "Separator", "on", "Tooltip", "How to use the app, in plain words.", ...
+    "MenuSelectedFcn", @(~,~) obj.onHelp("Analysis-App-Guide"));
+uimenu(obj.HelpMenu, "Text", "Analysis quick start", ...
     "MenuSelectedFcn", @(~,~) obj.onHelp("Analysis-App#quick-start"));
 uimenu(obj.HelpMenu, "Text", "Analysis configs", "MenuSelectedFcn", @(~,~) obj.onHelp("Analysis-Configs"));
 

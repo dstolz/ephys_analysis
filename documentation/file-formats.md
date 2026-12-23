@@ -44,7 +44,7 @@ the readers take both. Probe maps are the exception
 │                                       (prepareICA; ICA.Enabled)
 ├─ <Name>_ica_<key>.mat                 an older ICA model, kept with the components chosen on it by hand when a refit replaced it
 ├─ <Name>_envelope_<what>.dat           min / max envelope of one signal for the Visualize tab (EphysTraceEnvelope):
-│                                       <what> recording[_ica][_local][_car / _cmr], bin, LFP, MUA, SPIKE, AUX or CSD;
+│                                       <what> recording[_ln][_ica][_local][_car / _cmr], bin, LFP, MUA, SPIKE, AUX or CSD;
 │                                       components: the ICA components' activity, for the Artifacts tab's strip
 ├─ <Name>.nwb, <Name>_nwbinspector.json NWB export and its nwbinspector findings (exportNWB; the Export step)
 ├─ analysis/                            analysis figures (an analysis config's default Export.Folder)
@@ -130,7 +130,7 @@ Kilosort4 layout, and what `EphysDataset.toBin` writes.
   "n_chan":        64,
   "fs":            30000,
   "n_samples":     18000000,                    (optional; else from the file size)
-  "byte_order":    "little-endian",             (optional; default)
+  "byte_order":    "little-endian",             little-endian (optional; default) | big-endian
   "gain_to_uV":    0.195,                       microvolts = (raw - offset) * gain_to_uV
   "offset":        0,                           raw units subtracted before the gain
   "channel_names": ["ch1", ...],                (optional; default "ch1".."chN")
@@ -146,7 +146,11 @@ Kilosort4 layout, and what `EphysDataset.toBin` writes.
 `BinaryReader.writeDescriptor(folder, spec)` writes a validated descriptor.
 `schema` (exactly `"ephys-recording/1"`), `data_file`, `dtype`, `n_chan` and
 `fs` are required (`BinaryReader:BadDescriptor` otherwise); `gain_to_uV` and
-`offset` default to 1 and 0. A `dig_in_file` takes precedence over `events`:
+`offset` default to 1 and 0. A `byte_order` other than `"little-endian"` or
+`"big-endian"` is refused (`BinaryReader:BadDescriptor`). A data file that
+holds fewer samples than `n_samples` (an incomplete copy) warns
+`BinaryReader:ShortDataFile`, and the recording is as long as the whole
+samples in the file. A `dig_in_file` takes precedence over `events`:
 with both, the events are decoded from the file. Without a readable
 `acq_date` the data file's modified time is the recording start.
 Only `recording.json` marks a folder as a recording, so the `.bin` + sidecar
@@ -225,7 +229,10 @@ folder, named from the recording's start (see
 
 A part folder is a dataset like any other: its manifest and (without an output
 root) its outputs are written into it, and its `Files`, relative to it, start
-with `..`. The scan creates missing part folders
+with `..`. A part folder stays with its `record_node`: when
+`Acquisition.OpenEphys.RecordNode` later chooses another node, the scan makes
+new part folders for it, named `<part name>_node<id>`, and leaves the old
+ones and their outputs alone. The scan creates missing part folders
 and warns (`OpenEphysReader:PartFolder`) when the session is read-only. The
 other modes ignore part folders.
 
@@ -336,7 +343,8 @@ appends a run.
 }
 ```
 
-A raw file is only removed while its `source` holds a file of the same size,
+A raw file is only removed while its `source` is another file with the same
+size and modified time (to 2 s),
 so the record says where to copy each one back from. A moved file is at
 `<destination>/<dataset key>/<its path in the dataset's recording or output
 folder>`, as `to` says, or below `<destination>/<dataset key>_v<n>` when
@@ -526,6 +534,8 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
   different `updated` value or size): tags, manual periods, probe, exclusions,
   pairing, sorting folder, `custom` and the `processing` records stay as the
   other session saved them, unless this dataset changed the same thing since.
+  A probe, sorting folder or behavior file the other session cleared stays
+  cleared.
   The variables are merged one by one, and `variable_history` keeps the rows
   of both sessions.
 - `options_hash` of a `processing` record is a hash of the options the output
@@ -976,7 +986,9 @@ choice is not kept this way.
 Path: `<outputFolder>/<Name>_envelope_<what>.dat`, one file per signal the
 Visualize tab shows: `<what>` is `recording` (as stored), `recording_car` /
 `recording_cmr` (with the dataset's common reference, as every
-step reads it), with `_ica` after `recording` (`recording_ica`, `recording_ica_car`)
+step reads it), with `_ln` right after `recording` (`recording_ln`,
+`recording_ln_ica_car`) while the read removes the
+[line noise](EphysDataset.md#line-noise-removelinenoise), `_ica` next (`recording_ica`, `recording_ica_car`)
 while the read takes out, or will take out, [ICA components](EphysDataset.md#ica-denoising), and
 `_local` next (`recording_ica_local_car`) while it takes the local reference,
 `bin` (the Sorting `.bin`), or `LFP` / `MUA` / `SPIKE` / `AUX` / `CSD`. A bare `.bin`
@@ -1013,7 +1025,7 @@ AUX): the reference, and in the `.bin` the filled artifact periods, are those
 of the full-rate view. `fingerprint` is `jsonencode` of the schema, the
 signal's stamp (`EphysTraceSource.stamp`: the files read with their sizes and
 modified times, rows, channels, rate, the reference and the channels it is
-taken over, the ICA choice while components are, or will be, taken out (a hash of the model's key and the components, with the choice's source, the ICA options that decide the model, as its fingerprint takes them, the distance taper while `TaperUm` is above 0, and the channels fitted; while the first read is still to suggest the components, also `LineHz` and the `Suggest_*` rules. Not `MaxIterations`, `KeepUnconverged`, `Device`, `Selection`, or once a choice is made `LineHz` and the rules: changing them keeps the model and the choice, and so the envelope; a model kept though it did not converge is fitted again when the first two change, and its new key then changes the envelope's), the `.bin`'s
+taken over, the ICA choice while components are, or will be, taken out (a hash of the model's key and the components, with the choice's source, the ICA options that decide the model, as its fingerprint takes them, the distance taper while `TaperUm` is above 0, and the channels fitted; while the first read is still to suggest the components, also `LineHz` and the `Suggest_*` rules. Not `MaxIterations`, `KeepUnconverged`, `Device`, `Selection`, or once a choice is made `LineHz` and the rules: changing them keeps the model and the choice, and so the envelope; a model kept though it did not converge is fitted again when the first two change, and its new key then changes the envelope's), the line noise's options while it is removed, the reader options that pick or scale the samples while they are not the defaults (`TDT.Stream`, `TDT.GainToMicrovolts`, `OpenEphys.RecordNode`, `OpenEphys.Stream`), the `.bin`'s
 type / scale / offset) and the block sizes; a file
 whose fingerprint differs, or that is not whole, is never read, and a new one
 is built in its place. A build writes `<file>.<token>.partial` and renames it
@@ -1061,7 +1073,9 @@ the shape `kilosort.io.load_probe` accepts (checked against Kilosort 4.1.7):
 }
 ```
 
-- `chanMap`: **0-based** channel per site, integers. Throughout the MATLAB code (sorting,
+- `chanMap`: **0-based** channel per site, integers. A map that runs from 1
+  to the channel count (`1..64` for 64 channels) was counted from 1 and is
+  reported as a problem: subtract 1 from every value. Throughout the MATLAB code (sorting,
   `readPhyUnits`, `channelLayout` and the analysis probe maps), the 1-based
   `.bin` channel of a site is `chanMap + 1`; sites are not matched to
   channels by hardware number (see
@@ -1334,6 +1348,7 @@ that holds `params.py`:
 - Spike waveforms: `EphysDataset.readPhyWaveforms` (the Review tab's shank
   plot) reads the binary file `params.py` names (`dat_path`, `n_channels_dat`,
   `dtype`, `offset`, `hp_filtered`), with `nt`, `nt0min`, `do_CAR`,
+  `sorter` (a SpikeInterface sort: no median is subtracted),
   `highpass_cutoff` and `bin_scale` from `settings.json` when it has them.
 
 ### Unit notes (`cluster_notes.tsv`)
@@ -1429,7 +1444,7 @@ is rewritten as a whole. Sorted units are not in it; they stay in the sorting fo
 
 | Variable | Contents |
 | --- | --- |
-| `detected` | `ts {1 x nChan}` spike times (s, `(index-1)/Fs`, recording-relative, `double`); `wf {1 x nChan}` `[nSpikes x nWin]` µV (`single`) or `[]`; `info` (`detectSpikes` info filtered to the kept events: `index {1 x nChan}` the 1-based sample of each event as `int32` - `double` for a recording of 2^31 samples or more - and `amplitude` `double`, so a reader that does arithmetic on `index` or `wf` casts with `double()`; `chunkThreshold`: per chunk the start time, threshold, noise, event count and rate, for a QC plot of the threshold over time; `info.coincidence`: one spike's copies on neighboring sites, `mode` (`"remove"`, `"tag"` or `"none"`), `radiusUm`, `jitterMs`, `positions` (the sites, µm), `neighbors`, `nCopies` per channel; with `"tag"` also `info.eventId {1 x nChan}` (each event's spike number, shared by its copies) and `info.primary {1 x nChan}` (true for the deepest copy)); `channels` (1-based recording channels); `channelNames`; `reference` (the common reference detection ran on: `mode`, `channels`, and `ica` while ICA is on, as in the [`.bin` sidecar](#bin-json-sidecar)); `detection` (options used, `artifactMode` (`"reject"`, `"erase"` or `"none"`), artifact intervals applied, `nRejectedArtifact` per channel, `coincidence` (`requested`, `probeFile` the sites came from, `note` when it could not run, e.g. `"no probe"`); after an erase `info.artifacts` gives the periods and the samples erased) |
+| `detected` | `ts {1 x nChan}` spike times (s, `(index-1)/Fs`, recording-relative, `double`); `wf {1 x nChan}` `[nSpikes x nWin]` µV (`single`) or `[]`; `info` (`detectSpikes` info filtered to the kept events: `index {1 x nChan}` the 1-based sample of each event as `int32` - `double` for a recording of 2^31 samples or more - and `amplitude` `double`, so a reader that does arithmetic on `index` or `wf` casts with `double()`; `chunkThreshold`: per chunk the start time, threshold, noise, event count and rate, for a QC plot of the threshold over time (`plotThresholdStability`); `info.coincidence`: one spike's copies on neighboring sites, `mode` (`"remove"`, `"tag"` or `"none"`), `radiusUm`, `jitterMs`, `positions` (the sites, µm), `neighbors`, `nCopies` per channel; with `"tag"` also `info.eventId {1 x nChan}` (each event's spike number, shared by its copies) and `info.primary {1 x nChan}` (true for the deepest copy)); `channels` (1-based recording channels); `channelNames`; `reference` (the common reference detection ran on: `mode`, `channels`, and `ica` while ICA is on, as in the [`.bin` sidecar](#bin-json-sidecar)); `detection` (options used, `artifactMode` (`"reject"`, `"erase"` or `"none"`), artifact intervals applied, `nRejectedArtifact` per channel, `coincidence` (`requested`, `probeFile` the sites came from, `note` when it could not run, e.g. `"no probe"`); after an erase `info.artifacts` gives the periods and the samples erased) |
 | `conversion` | `tool`, `created`, `dataset`, `tags`, `variables`, `variableInfo` (as in the extract's `conversion`), `sourceFolder`, `recordingFormat`, `fs`, `matFileVersion`, `matlabVersion`, `provenance` ([Provenance](#provenance)) |
 
 ## Behavior `.mat` (`EphysDataset.behaviorToMat`; the behavior step)
@@ -1736,7 +1751,8 @@ default `{Name}_{Plot}` gives:
 
 `<Report.Folder>/<Report.FileName>.html` and / or `.pdf`
 (`Report.Format`); with `Report.PerDataset` one pair per dataset,
-`<FileName>_<dataset>.html`. The default folder is `{OutputRoot}\analysis`.
+`<FileName>_<dataset>.html` (`<FileName>_<dataset>_2.html`, ... for further
+datasets of the same name in one run). The default folder is `{OutputRoot}\analysis`.
 
 - **HTML**: one self-contained file. Under the title, when it was made and
   the code version, MATLAB and machine that made it. A contents list; per dataset its
@@ -1753,7 +1769,7 @@ default `{Name}_{Plot}` gives:
   contents and over its section, and its recording table says **Starred**
   and lists its starred channels and units.
 - **PDF**: a title page (with the code version, MATLAB and machine), a summary page per dataset (listing skipped and
-  failed figures; a starred dataset is named *&lt;name&gt; (starred)* there and on the title page) and every figure's pages as vector pages
+  failed figures; a starred dataset is named *&lt;name&gt; (starred)* there and on the title page; a title or summary page's text too long for one page goes on over further pages, headed *(continued)*, long lines wrapped) and every figure's pages as vector pages
   (`exportgraphics(ContentType="vector")`), made from the figures that were
   exported (an exported `.pdf` is reused) and joined in that order with the
   Apache PDFBox library MATLAB ships.
@@ -1840,9 +1856,12 @@ cellB,8,
 cellC,3 7,5
 ```
 
-An id is a number (`meta.unitId`), or text such as `3 7` for two units that
-are averaged; an empty field means the cell was not found in that dataset. A
-field holding a comma, a quote or a line break is quoted. Read back, a key
+An id is a number (`meta.unitId`), or text such as `3 7` or `"3,7"` for two
+units (a comma parts two ids; it is never a thousands separator). A session
+figure does not average them: it draws the first of the two, in probe order,
+that the session keeps. `combineSessions(..., Match="mapping", Mapping=)`
+called from a script averages them. An empty field means the cell was not
+found in that dataset. A field holding a comma, a quote or a line break is quoted. Read back, a key
 column of only numbers (and empty fields) is numeric with NaN for an empty
 field; one with any text is a string column with `missing`. A file without
 a `cell` column is `readUnitMapping:NoCell`. `writeUnitMapping` writes to a
@@ -1873,7 +1892,9 @@ ignored and replaced.
 ## `sorting_record.json`
 
 Path: the sort's run folder (`kilosort4/`, `si_<sorter>/`). Written by
-`EphysDataset.launchSorting`: `status_file`, `sorter` and `record`, the
+`EphysDataset.launchSorting`: `status_file`, `sorter`, `host` (the computer
+the run was launched on, the only one that can tell that its processes are
+gone; files written before this field have none) and `record`, the
 `processing.sorting` record `runKilosort` / `runSpikeInterface` made,
 stamped at launch with its `event_id`, `started_at`, `performer` and
 `code_version` (`LabCapture.launchStamp`), so the computer that settles the

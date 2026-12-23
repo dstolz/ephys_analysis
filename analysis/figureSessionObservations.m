@@ -20,7 +20,10 @@ function T = figureSessionObservations(sources, spec, opts)
 %                            Mapping=) held by at least minSessions
 %                            sessions, labeled with the cell; a session's
 %                            ids are looked up in its column (its dataset
-%                            key, SRC.key) among the units it keeps
+%                            key, SRC.key) among the units it keeps; when
+%                            a cell names several of them ("3 7") the
+%                            session draws the first (probe order), not
+%                            their average; unitIds lists them all
 %     channel                one row per recording channel of the observed
 %                            extract present in at least minSessions
 %                            sessions (an AUX channel or a CSD point between sites, which have none, by

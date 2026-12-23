@@ -71,6 +71,11 @@ function R = run(obj, opts)
 %   such a row as "skip: in use by another session". A background sort
 %   keeps its own sort lock until it ends.
 %
+%   Needs attention: after the finishing line of a run that was not
+%   canceled, the log lists, one line per dataset, the rows that need the
+%   user and the app tab for each (needsAttention, which gives them as a
+%   table); nothing is logged when none does.
+%
 %   See also EphysPipeline.checkRun, EphysPipeline.plan, EphysPipelineConfig.validate.
 
 arguments
@@ -217,6 +222,9 @@ obj.log("=== finished in %.1f s: %d ok, %d skipped, %d error(s), %d canceled ===
     nnz(startsWith(obj.Results.Status, "skipped")), nnz(startsWith(obj.Results.Status, "error")), ...
     nnz(obj.Results.Status == "canceled"));
 if n == 0; obj.log("(no results)"); end
+for line = EphysPipeline.attentionLines(obj.needsAttention())   % nothing when no row needs the user
+    obj.log("%s", line);
+end
 R = obj.Results;
 end
 

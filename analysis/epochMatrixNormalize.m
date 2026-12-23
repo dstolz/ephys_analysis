@@ -28,8 +28,13 @@ function R = epochMatrixNormalize(R, N)
 %   Where b is 0 (ratio, percent), SD is 0 (zscore) or the trace is flat
 %   (minmax), or no baseline value is finite, the row's values are NaN in
 %   that group (with scope "row": in every group); R.normalization.undefined
-%   marks them. A result of measure "auroc" is not normalized (method
-%   "none" is used; R.settings.normalize keeps what was asked).
+%   marks them. "0" is to rounding: b, SD or max - min no larger than 1e-10
+%   times the largest absolute value of the row (scope "group": of the row
+%   in that group). A signal whose baseline was subtracted before
+%   (signal.baseline) has such a b, about 1e-16 of the signal, over the same
+%   span: its ratio and percent are undefined. A result of measure "auroc"
+%   is not normalized (method "none" is used; R.settings.normalize keeps
+%   what was asked).
 %
 %   Fields of R it sets
 %     R.data           the normalized values (the raw ones with "none")
@@ -132,6 +137,13 @@ else
         end
     end
     bad = ~isfinite(center) | ~isfinite(scale) | scale == 0;
+    if method ~= "subtract"   % a divisor at the rounding level of the row's values is a 0 that rounding hid
+        big = abs(pool(raw));
+        big(~isfinite(big)) = 0;
+        div = abs(scale);
+        if method == "percent"; div = abs(mu); end
+        bad = bad | div <= 1e-10 * max(big, [], 2);
+    end
     scale(bad) = NaN;
     R.data = (raw - center) ./ scale;
     R.raw = raw;

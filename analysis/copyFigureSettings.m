@@ -24,7 +24,9 @@ function [F, changed, copied] = copyFigureSettings(F, D, from, to, keys)
 %     that id in the figure copied onto (none: it shows on nothing there)
 %   - then each panel setting goes to the panels of each figure (after the
 %     panels, when copied) that take it: an option the panel has and its
-%     type takes (EphysAnalysisConfig.panelTakes). A panel takes them from
+%     type takes (EphysAnalysisConfig.panelTakes), an event reference,
+%     window or trial selection of its own only where the type can have
+%     one (changeTargets). A panel takes them from
 %     the panel of FROM with its id and type, else the first of its type,
 %     else from the first panel of FROM that gives it a setting
 %   Error: copyFigureSettings:BadSetting (an unknown key),

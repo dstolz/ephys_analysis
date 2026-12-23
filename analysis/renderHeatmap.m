@@ -16,7 +16,9 @@ function h = renderHeatmap(R, target, opts)
 %                other tiles keep that order (as the paper's Fig 3A). Other
 %                results: as "probe"
 %   Style.LabelShank / Style.LabelDepth append the shank / depth to the row
-%   labels. A result merged across sessions (combineSessions: R.sessions,
+%   labels; every image carries its rows' labels as RowLabels (appdata), so a
+%   data tip names the row also where there are too many rows (over 40) to
+%   label each on the axis. A result merged across sessions (combineSessions: R.sessions,
 %   R.meta.session) keeps each session's rows together, in session order,
 %   each session's rows in the Order chosen, with a thin line in the
 %   ground's color between sessions (role "sessionDivider"); its row
@@ -135,7 +137,7 @@ for j = 1:numel(idx)
     M = V(:, order, g).';
     tagPart(ax, "axes", "", R.groups.label(g));
     hi = tagPart(imagesc(ax, t, 1:nR, M, 'AlphaData', double(isfinite(M))), "image", R.groups.label(g));
-    if csd; setappdata(hi, 'RowLabels', labels(order)); end   % each row's point, for the data tips
+    setappdata(hi, 'RowLabels', labels(order));   % its rows' units or channels (the CSD's points), for the data tips
     set(ax, 'YDir', 'reverse');
     colormap(ax, cmap);
     clim(ax, clim0);

@@ -259,7 +259,9 @@ end
 copyfile(template, scriptPath, 'f');
 
 if condaEnv ~= ""
-    command = sprintf('conda run -n %s "%s" "%s" "%s"', condaEnv, pythonExe, scriptPath, settingsPath);
+    % --no-capture-output: conda run otherwise holds the output back until
+    % the run ends, and the log stays empty while it sorts.
+    command = sprintf('conda run --no-capture-output -n %s "%s" "%s" "%s"', condaEnv, pythonExe, scriptPath, settingsPath);
 else
     command = sprintf('"%s" "%s" "%s"', pythonExe, scriptPath, settingsPath);
 end

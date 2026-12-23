@@ -60,6 +60,10 @@ classdef ProbeDesignerApp < handle
         % Geometry from the last Fetch/Build (contact order)
         Built = struct('xc', [], 'yc', [], 'kcoords', [], 'n_chan', 0, 'n', 0)
         Wiring double = []   % 1-based device channel per contact
+        % What the last Fetch/Build wrote in NameField and NotesField: the
+        % next one replaces it, text the user typed stays
+        AutoName (1,1) string = ""
+        AutoNotes (1,1) string = ""
     end
 
     methods
@@ -287,11 +291,9 @@ classdef ProbeDesignerApp < handle
                 obj.App.runProbeTool("get-library", man, prb, outPath, "--name", prb);
                 d = jsondecode(fileread(outPath));
             catch ME
-                obj.setStatus(ME.message, true); return
+                obj.toolFailed(ME); return
             end
-            if obj.NameField.Value == ""
-                obj.NameField.Value = char(matlab.lang.makeValidName(prb));
-            end
+            obj.fillAuto('NameField', 'AutoName', matlab.lang.makeValidName(prb));
             obj.loadBuilt(d, sprintf('Fetched %s (%d contacts).', prb, numel(d.chanMap)));
         end
 
@@ -320,6 +322,9 @@ classdef ProbeDesignerApp < handle
             end
             spec.name = char(obj.NameField.Value);
             spec.notes = char(obj.NotesField.Value);
+            if obj.NotesField.Value == obj.AutoNotes
+                spec.notes = '';   % the last probe's own notes, not this one's
+            end
 
             specPath = string(tempname) + ".json";
             outPath  = string(tempname) + ".json";
@@ -328,11 +333,9 @@ classdef ProbeDesignerApp < handle
                 obj.App.runProbeTool("generate", specPath, outPath);
                 d = jsondecode(fileread(outPath));
             catch ME
-                obj.setStatus(ME.message, true); return
+                obj.toolFailed(ME); return
             end
-            if obj.NameField.Value == ""
-                obj.NameField.Value = defName;
-            end
+            obj.fillAuto('NameField', 'AutoName', defName);
             obj.loadBuilt(d, sprintf('Built %s (%d contacts).', t, numel(d.chanMap)));
         end
 
@@ -348,9 +351,9 @@ classdef ProbeDesignerApp < handle
             end
             obj.Built.n = n;
             if isfield(d, 'n_chan'); obj.Built.n_chan = double(d.n_chan); else; obj.Built.n_chan = n; end
-            if isfield(d, 'notes') && obj.NotesField.Value == ""
-                obj.NotesField.Value = char(string(d.notes));
-            end
+            notes = "";
+            if isfield(d, 'notes') && ~isempty(d.notes); notes = string(d.notes); end
+            obj.fillAuto('NotesField', 'AutoNotes', notes);
             obj.Wiring = double(d.chanMap(:))' + 1;   % show 1-based device channels
             obj.fillWiringTable();
             obj.renderPreview();
@@ -360,6 +363,21 @@ classdef ProbeDesignerApp < handle
                 hint = sprintf('  (note: dataset has %d channels)', obj.NChanHint);
             end
             obj.setStatus([statusMsg, char(hint)], false);
+        end
+
+        function fillAuto(obj, field, auto, txt)
+            %fillAuto  Put TXT in the name or notes field, unless the user typed their own text there.
+            now = string(obj.(field).Value);
+            if now == "" || now == obj.(auto)
+                obj.(field).Value = char(txt);
+                obj.(auto) = string(obj.(field).Value);
+            end
+        end
+
+        function toolFailed(obj, ME)
+            %toolFailed  A Fetch or Build failed: say why, and keep the probe still shown from being saved in its place.
+            obj.SaveButton.Enable = 'off';
+            obj.setStatus(ME.message, true);
         end
 
         function fillWiringTable(obj)

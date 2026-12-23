@@ -8,11 +8,13 @@ function [fcn, names] = tableFilterFcn(expr, columns, opts)
 %   "&&" / "||" the row-wise "&" / "|",
 %   "!=" "~=" and a single "=" "=="; functions must be on the allow-list.
 %   The text is compiled with str2func, never eval, from these tokens only.
-%   Two shapes MATLAB would read otherwise than written are refused: a
+%   Three shapes MATLAB would read otherwise than written are refused: a
 %   chained comparison ("0 < Depth < 5" is (0 < Depth) < 5: write
-%   "0 < Depth & Depth < 5") and "&&" / "||" mixed with "&" / "|" (row by
-%   row they bind differently). A trial whose response code is missing
-%   (NaN) matches no response word.
+%   "0 < Depth & Depth < 5"), a "!" / "~" before a comparison
+%   ("!Type == 1" is (!Type) == 1: write "Type != 1" or "!(Type == 1)")
+%   and "&&" / "||" mixed with "&" / "|" outside parentheses of their own
+%   (row by row they bind differently). A trial whose response code is
+%   missing (NaN) matches no response word.
 %   With COLUMNS = [] only the syntax is checked (any name counts as a
 %   column). The analysis trial filters (selectTrials) and the pipeline's
 %   derived events (deriveEvents) share it.
@@ -113,38 +115,52 @@ end
 function checkOperators(toks, nm, txt)
 %checkOperators  Refuse the shapes MATLAB would read otherwise than they are written.
 %   A chained comparison ("0 < Depth < 5") is (0 < Depth) < 5, the same for
-%   every trial; "&&" / "||" beside "&" / "|" change their precedence once
-%   they are made row-wise. Both are refused, with the way to write them.
+%   every trial; "!Type == 1" is (!Type) == 1, the trials whose Type is 0;
+%   "&&" / "||" beside "&" / "|" change their precedence once they are made
+%   row-wise. All are refused, with the way to write them. Each pair of
+%   parentheses is looked at on its own.
 rel = ["==" "~=" "!=" "<" ">" "<=" ">=" "="];
 shortOps = ["&&" "||"];
 longOps = ["&" "|"];
-seen = false;          % a comparison since the last boolean operator, comma or parenthesis at this depth
-stack = false(1, 0);
-hasShort = false;
-hasLong = false;
+% At this depth: a comparison, and a "!" / "~", since the last boolean
+% operator, comma or parenthesis; "&&" / "||", and "&" / "|", since the last
+% comma or parenthesis.
+fresh = struct('seen', false, 'negated', false, 'short', false, 'long', false);
+at = fresh;
+stack = fresh([]);
 for k = 1:numel(toks)
     if isempty(nm(k).op); continue; end
     t = string(toks{k});
     if t == "(" || t == "["
-        stack(end+1) = seen; %#ok<AGROW>
-        seen = false;
+        stack(end+1) = at; %#ok<AGROW>
+        at = fresh;
     elseif t == ")" || t == "]"
-        if ~isempty(stack); seen = stack(end); stack(end) = []; end
-    elseif any(t == [shortOps longOps ","])
-        seen = false;
-        hasShort = hasShort || any(t == shortOps);
-        hasLong = hasLong || any(t == longOps);
+        if ~isempty(stack); at = stack(end); stack(end) = []; end
+    elseif t == ","
+        at = fresh;
+    elseif any(t == [shortOps longOps])
+        at.seen = false;
+        at.negated = false;
+        at.short = at.short || any(t == shortOps);
+        at.long = at.long || any(t == longOps);
+        if at.short && at.long
+            error('trialSelection:BadFilter', ['The filter "%s" mixes && / || with & / |, which bind differently once ' ...
+                'they are taken row by row: use one kind, or parentheses.'], txt);
+        end
+    elseif t == "!" || t == "~"
+        at.negated = true;
     elseif any(t == rel)
-        if seen
+        if at.negated
+            error('trialSelection:BadFilter', ['The filter "%s" has a "!" (or "~") before a comparison, which MATLAB ' ...
+                'reads as (!a) == b, not as !(a == b): write "a != b" or "!(a == b)" for the trials where the ' ...
+                'comparison is false, or "(!a) == b" if you mean that.'], txt);
+        end
+        if at.seen
             error('trialSelection:BadFilter', ['The filter "%s" chains comparisons, which MATLAB reads as ' ...
                 '(a < b) < c, the same for every trial: write "a < b & b < c".'], txt);
         end
-        seen = true;
+        at.seen = true;
     end
-end
-if hasShort && hasLong
-    error('trialSelection:BadFilter', ['The filter "%s" mixes && / || with & / |, which bind differently once ' ...
-        'they are taken row by row: use one kind, or parentheses.'], txt);
 end
 end
 

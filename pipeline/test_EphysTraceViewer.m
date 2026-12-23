@@ -340,6 +340,9 @@ so.setView([]);
 so.Caption = "another";
 check(strcmp(sbox.Visible, 'off') && isempty(so.View) && string(scap.String) == "another", ...
     'setView([]) hides the box; the caption can change');
+sfr = findall(sax, 'Tag', 'OverviewFrame');
+check(numel(sfr) == 2 && isequal(sortrows(vertcat(sfr.XData)), [0 10; 10 10]), ...
+    'the strip''s frame follows its duration: the top edge over its whole width, the right edge at the recording''s end');
 rateOn = @() findall(sax, 'Tag', 'OverviewRate', 'Visible', 'on');
 so.setRate(struct('x', [0 5 10], 'y', [0.1 0.9 0.2]));
 r1 = rateOn();
@@ -537,6 +540,26 @@ er.build();
 check(isequal(m1, m2) && isequal(x1, x2), 'the recording''s envelope is exactly the min / max of what it reads');
 check(EphysTraceEnvelope(rec, Blocks=[16 64]).State == "ready" && EphysTraceEnvelope(rec, Blocks=[16 64 256]).State == "missing", ...
     'the cache is found again, and other block sizes do not match its fingerprint');
+aBack = d.ArtifactConfig;
+aLn = EphysDataset.normalizeArtifactConfig(aBack);
+aLn.LineNoise.Enabled = true;
+d.ArtifactConfig = aLn;
+lnFile = EphysTraceEnvelope.fileFor(rec);
+rawFile = EphysTraceEnvelope.fileFor(EphysTraceSource.recording(d, Reference="none"));
+aLn.Reference = "car";
+d.ArtifactConfig = aLn;
+lnCarFile = EphysTraceEnvelope.fileFor(rec);
+d.ArtifactConfig = aBack;
+check(lnFile == fullfile(folder, name + "_envelope_recording_ln.dat") ...
+    && lnCarFile == fullfile(folder, name + "_envelope_recording_ln_car.dat") ...
+    && rawFile == fullfile(folder, name + "_envelope_recording.dat"), ...
+    'the recording with its line noise removed has a cache file of its own, apart from the recording as stored');
+shared = fullfile(root, "shared_recording.dat");   % two envelopes of the recording that take the same file
+e1 = EphysTraceEnvelope(rec, Blocks=[16 64], File=shared);
+e1.build();
+wasReady = e1.isReady();
+e2 = EphysTraceEnvelope(rec, Blocks=[16 64 256], File=shared);
+e2.build();                                   % writes over it
 raw2 = raw;
 raw2(101:200, 2) = 4000;                      % a new stretch in the .bin, written again
 fid = fopen(d.BinFile, 'w');
@@ -547,6 +570,8 @@ pause(1.05);                                  % isReady looks at the .bin at mos
 eb2 = EphysTraceEnvelope(bin, Blocks=[16 64 256]);
 check(~eb.isReady() && eb.State == "stale" && eb2.State == "missing", ...
     'a .bin written again: its envelope goes stale and the cache file no longer matches (never shown)');
+check(wasReady && ~e1.isReady() && e1.State == "stale" && e2.isReady(), ...
+    'a cache file another envelope was written over: the recording''s old one goes stale (never read from it), the new one is ready');
 eb2.build();
 [~, x1] = eb2.read(1, 6, 1, 2);
 check(eb2.State == "ready" && abs(x1 - 4000) < 1e-3, 'it is built again from what the .bin holds now');
@@ -579,6 +604,14 @@ ec.cancel();
 pause(0.2);
 check(ec.State == "missing" && ec.Message == "canceled" && isempty(dir(fullfile(root, "cancel_recording.dat*"))), ...
     'cancel stops a build and deletes its partial file');
+blocker = fullfile(root, "blocker.txt");      % a file where the folder should be: it cannot be made
+writelines("x", blocker);
+nDone = 0;
+ef = EphysTraceEnvelope(rec, Blocks=[16 64], File=fullfile(blocker, "sub", "x.dat"));
+ef.DoneFcn = @(e) countDone();
+idStart = errorId(@() ef.start());
+check(idStart == "" && ef.State == "failed" && ef.Message ~= "" && nDone == 1, ...
+    'start() with a folder that cannot be made: no error, State "failed" with why (DoneFcn once)');
 
 % The viewer: a whole-recording view from the envelope, the overview's signal.
 v.setLayers([]);

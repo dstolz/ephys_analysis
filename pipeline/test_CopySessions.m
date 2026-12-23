@@ -550,6 +550,27 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifyEqual(tc.listTree(fullfile(tc.Root, "nas")), before);
         end
 
+        function neverCopiesASessionOntoItself(tc)
+            % With Destination the recording root, the session folder is the
+            % recording folder: every file would count as its own copy, and
+            % Clean up would then remove the only one.
+            [~, i] = tc.addPair("260916T110742", "260916_110907");
+            T = tc.find(tc.Subj, "260916");
+            before = tc.listTree(fullfile(tc.Root, "nas"));
+            roots = [tc.Intan, fullfile(tc.Intan, ".", ""), i];   % the last: inside the recording folder
+            if ispc; roots(end+1) = upper(tc.Intan); end
+            for root = roots
+                for dry = [true false]
+                    R = copySessions(T, DestRoot=root, DryRun=dry, LogFcn=@(~) []);
+                    tc.verifyEqual(R.CopyStatus, "failed", root);
+                    tc.verifySubstring(char(R.Message), 'the recording folder itself, or inside it');
+                end
+            end
+            tc.verifyEqual(tc.listTree(fullfile(tc.Root, "nas")), before, "nothing is written into the source");
+            R = copySessions(T, DestRoot=tc.Intan + "2", LogFcn=@(~) []);
+            tc.verifyEqual(R.CopyStatus, "planned", "a root whose name only starts the same is another folder");
+        end
+
         function copyVerifiesAndWritesManifest(tc)
             tc.assumeTrue(ispc, "robocopy needs Windows");
             [e, i] = tc.addPair("260916T110742", "260916_110907");
@@ -810,6 +831,41 @@ classdef test_CopySessions < matlab.unittest.TestCase
             amp = m.recording.files(strcmp({m.recording.files.relativePath}, 'amplifier.dat'));
             tc.verifyNotEmpty(amp.sha256Source);
             tc.verifyNotEqual(amp.sha256Destination, amp.sha256Source);
+        end
+
+        function aFileThatFailedItsChecksumIsCopiedAgain(tc)
+            % A corrupt copy has its source's size and time, so only the
+            % manifest of the copy that failed says it is bad: the next copy
+            % replaces it, whichever check it uses, and never calls the
+            % session complete before.
+            tc.assumeTrue(ispc, "robocopy needs Windows");
+            tc.addPair("260916T110742", "260916_110907");
+            T = tc.find(tc.Subj, "260916");
+            src = dir(fullfile(T.RecordingDir, "amplifier.dat"));
+            corrupt = @(f) tc.overwriteIf(f, "amplifier.dat", zeros(1, src.bytes, 'uint8'), true);
+            for verify = ["size" "hash"]
+                R = copySessions(T, DestRoot=tc.Dest, DryRun=false, Verify="hash", BeforeVerifyFcn=corrupt, LogFcn=@(~) []);
+                tc.assertEqual(R.CopyStatus, "failed", R.Message);
+                bad = fileread(R.ManifestFile);
+                manifestFile = R.ManifestFile;
+
+                R = copySessions(T, DestRoot=tc.Dest, LogFcn=@(~) []);
+                tc.verifyEqual(R.CopyStatus, "planned", "not already present");
+                tc.verifySubstring(char(R.Message), '4 of 5 file(s) already there');
+                tc.verifySubstring(char(R.Message), 'amplifier.dat SHA-256 differed');
+                R = copySessions(T, DestRoot=tc.Dest, DryRun=false, IfExists="skip", LogFcn=@(~) []);
+                tc.verifyEqual(R.CopyStatus, "skipped");
+                tc.verifyEqual(fileread(manifestFile), bad, "the record of the bad file stays");
+
+                R = copySessions(T, DestRoot=tc.Dest, DryRun=false, Verify=verify, LogFcn=@(~) []);
+                tc.verifyEqual(R.CopyStatus, "copied", R.Message);
+                fid = fopen(fullfile(R.DestDir, "amplifier.dat"));
+                got = fread(fid, inf, '*uint8');
+                fclose(fid);
+                tc.verifyEqual(got.', uint8(mod(0:300000, 256)), "the copy holds the source's bytes");
+                m = jsondecode(fileread(R.ManifestFile));
+                tc.verifyEqual(string(m.copy.status), "copied");
+            end
         end
 
         function oneFailureDoesNotStopTheBatch(tc)
@@ -1170,6 +1226,7 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifyEqual(R.CopyStatus, "planned", "not already present");
             tc.verifySubstring(char(R.Message), 'would complete a partial copy');
             tc.verifySubstring(char(R.Message), '4 of 5 file(s) already there, 293.0 KB to copy (amplifier.dat modified');
+            tc.verifySubstring(char(R.Message), 'also one newer than its source', "the preview says a newer file here is replaced");
             R = copySessions(T, DestRoot=tc.Dest, DryRun=false, LogFcn=@(~) []);
             tc.verifyEqual(R.CopyStatus, "copied", R.Message);
             fid = fopen(amp);

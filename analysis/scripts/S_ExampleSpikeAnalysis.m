@@ -94,12 +94,18 @@ for k = 1:P.NumDatasets
     end
 
     % Epochs around each event, then the histograms
-    [E, G] = epochTable(src, ref, Window=win, Selection=sel);
-    if height(E) == 0
-        fprintf(2,'  %s: no %s events, skipped\n', ds.Name, alignLine);
-        continue
-    elseif height(E) == 1
+    try
+        [E, G] = epochTable(src, ref, Window=win, Selection=sel);
+    catch ME
+        if startsWith(ME.identifier, 'epochTable:')   % e.g. no event gives a usable epoch
+            fprintf(2,'  %s: skipped (%s)\n', ds.Name, ME.message);
+            continue
+        end
+        rethrow(ME)
+    end
+    if height(E) == 1
         fprintf(2,'  %s: only 1 %s event, skipped\n', ds.Name, alignLine)
+        continue
     end
     R = spikePSTH(st, E, Window=windowSec, BinSec=binSec, Measure=measure, ...
         Raster=false, Groups=G, Meta=meta);
@@ -143,15 +149,18 @@ Hist.units = units;                      % 1 x nUnits struct
 Hist.created = datetime('now');
 if isempty(units); nDs = 0; else; nDs = numel(unique([units.dataset])); end
 fprintf('%d %s(s) from %d dataset(s)\n', numel(units), unitWord, nDs);
+if isempty(units); return; end
 
 %% Arrange the data to a single response matrix, R
 
 grps = arrayfun(@(a) a.groups,units,'uni',0).';
 ugrps = unique([grps{:}]);
 
-sessionDate = arrayfun(@(a) a.sessionDate, units).';
-uSessionDate = unique(sessionDate);
-sessionNum = 1:numel(uSessionDate);
+% One session per recording (dataset), in date order (a recording without a date last)
+unitKey = [units.datasetKey];
+[sessionKey, first] = unique(unitKey, 'stable');
+[~, order] = sort([units(first).sessionDate]);
+sessionKey = sessionKey(order);
 
 depth = str2double(extractAfter(ugrps, "Depth = "));
 [depth,i] = sort(depth,'descend');
@@ -163,7 +172,7 @@ nUnits = numel(units);
 R = nan(length(Hist.t),length(ugrps),nUnits); % preallocate
 
 for i = 1:nUnits
-    gind = ismember(ugrps,units(i).groups);
+    [~,gind] = ismember(units(i).groups,ugrps);   % where each column of rate (ascending) goes in ugrps (descending)
 
     R(:,gind,i) = units(i).rate;
 end
@@ -172,9 +181,9 @@ end
 
 
 tiledlayout('flow');
-for i = 6:length(sessionNum)
+for i = 1:numel(sessionKey)
 
-    sind = sessionDate == uSessionDate(i);
+    sind = unitKey == sessionKey(i);
 
     R_mean = mean(R(:,:,sind),3,'omitnan');
 
@@ -188,10 +197,13 @@ for i = 6:length(sessionNum)
     yticklabels(depth);
     ylabel("depth");
 
-    xlabelf("time re %s",alignLine)
+    xlabel(sprintf("time re %s",alignLine))
     xline(0,LineWidth=2,Color = 'w')
 
-    titlef('Session #%d; n = %d',sessionNum(i),sum(sind))
+    u1 = units(find(sind,1));
+    dayText = "no date";   % (not "day": a second run in the same workspace calls the function day)
+    if ~isnat(u1.sessionDate); dayText = string(u1.sessionDate); end
+    title(sprintf('Session #%d: %s, %s (%s); n = %d',i,u1.subject,dayText,u1.dataset,sum(sind)), 'Interpreter','none')
     colorbar
 
     shading interp

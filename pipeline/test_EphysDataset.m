@@ -353,6 +353,9 @@ check(isfield(settR, 'do_CAR') && isequal(settR.do_CAR, false), ...
 check(contains(res.command, '"C:\miniconda3\python.exe"'), 'command quotes python path');
 check(contains(res.command, '"'+string(res.scriptPath)+'"') || contains(res.command, res.scriptPath), ...
     'command references script');
+resC = ds.runKilosort(DryRun=true, CondaEnv="ksenv");
+check(startsWith(string(resC.command), 'conda run --no-capture-output -n ksenv "C:\miniconda3\python.exe"'), ...
+    'with a conda env the command runs through conda run, its output not held back (the log fills while it sorts)');
 
 fprintf('\n== 8b. explicit artifact intervals in the .bin ==\n');
 ds.ManualArtifacts = [0.001 0.002];
@@ -656,6 +659,16 @@ BS = reshape(typecast(readBin(binSub), 'int16'), 2, []);
 check(isequal(BS, BD([3 1], nPer+1:2*nPer)) && numel(iDs.autoArtifact.channelCounts) == 2 ...
     && iDs.nAutoBlanked == nnz(all(BD(:, nPer+1:2*nPer) == 0, 1)), ...
     'a Files and ChannelOrder subset erases the recording''s periods (seen in the part written)');
+% The detection over some of the files: its times are the recording's.
+ivF2 = dsD.artifactIntervals(Files=dsD.Files(2));
+smF2 = dsD.analyzeArtifacts(Files=dsD.Files(2));
+iF2 = dsD.toBin(BinFile=fullfile(root, 'det_sub2.bin'), Files=dsD.Files(2), ArtifactIntervals=ivF2, WriteMeta=false);
+check(isequal(ivF2, [nPer, nPer + 39] / Fs) && isequal(smF2.intervals, ivF2) && smF2.nSamples == nPer ...
+    && iF2.nManualBlanked == 39, ...
+    'artifactIntervals and analyzeArtifacts with a Files subset give the times in the recording, and toBin erases those samples');
+ivF31 = dsD.artifactIntervals(Files=dsD.Files([3 1]), MergeGapMs=1000, PadMs=1e3 * 10 / Fs);
+check(isequal(ivF31, [nPer - 51, nPer; 2*nPer + 89, 3*nPer - 90] / Fs), ...
+    'files that do not touch, in any order: sorted, never stitched across the file left out, padding clipped at the file''s end');
 dsD.setArtifactAdjustment(ivD(1, :), ivD(1, :) + [-5 5] / Fs);
 binAdj = fullfile(root, 'det_adj.bin');
 lastwarn('');
@@ -1432,6 +1445,14 @@ bad = good; bad.yc = [0 20 40]; bad.chanMap = [0 1.5]; bad.n_chan = 0;
 pr = probeMapProblems(bad);
 check(numel(pr) == 3 && any(contains(pr, "differ in length")) && any(contains(pr, "0-based integer")) ...
     && any(contains(pr, "n_chan")), 'mismatched lengths, a fractional chanMap and a bad n_chan are each named');
+from1 = good; from1.chanMap = [1 2];
+pr = probeMapProblems(from1);
+check(isscalar(pr) && contains(pr, "subtract 1"), 'a chanMap counted from 1 is a problem');
+short = good; short.n_chan = 1;                       % n_chan written from the 0-based map's largest value
+part = good; part.chanMap = [1 3]; part.n_chan = 4;   % two of four rows, row 0 not on the probe
+high = good; high.chanMap = [64 65];                  % rows past n_chan, but not past a larger recording's .bin
+check(isempty(probeMapProblems(short)) && isempty(probeMapProblems(part)) && isempty(probeMapProblems(high)), ...
+    'an n_chan one short, a map without row 0 and a map of higher rows are not taken for one counted from 1');
 prNone = probeMapProblems(fullfile(root, 'nope.json'));
 noProbe = fullfile(root, 'noprobe.json');   % a JSON file, but no probe: every field is missing
 writeJsonFile(noProbe, struct('b', 3));
@@ -1708,6 +1729,46 @@ dN.Tags = {'fresh2'};
 dN.writeManifest();
 check(isequal(readJsonFile(dN.manifestFile()).custom, struct('surgeon', 'DS', 'depth', 1200)) && dN.Custom.depth == 1200, ...
     'a block added behind the object''s back survives its write');
+clearDir = fullfile(root, 'cleared');
+mkdir(clearDir);
+clearName = "cleared_260101_120000";
+kA = EphysDataset(clearDir, AutoMetadata=false, Name=clearName);
+kA.ProbeFile = "S:\p\probe1.json";
+kA.SortingDir = "S:\p\sort1";
+kA.BehaviorFile = "S:\p\session1.mat";
+kA.writeManifest();
+kB = EphysDataset(clearDir, AutoMetadata=false, Name=clearName);   % another session clears the three links
+kB.applyManifest();
+tookLinks = kB.ProbeFile == kA.ProbeFile && kB.SortingDir == kA.SortingDir && kB.BehaviorFile == kA.BehaviorFile;
+kB.ProbeFile = "";
+kB.SortingDir = "";
+kB.BehaviorFile = "";
+kB.writeManifest();
+kA.Tags = {'run'};                       % the run that held the dataset all along writes
+kA.writeManifest();
+mk = readJsonFile(kA.manifestFile());
+check(tookLinks && kA.ProbeFile == "" && kA.SortingDir == "" && kA.BehaviorFile == "" ...
+    && isempty(mk.probe.file) && string(mk.sorting.source) == "auto" && isempty(mk.behavior.file) && isequal(kA.Tags, {'run'}), ...
+    'a probe, sorting folder and behavior file another session cleared are not put back by this object''s write');
+kA.BehaviorFile = "S:\p\session2.mat";
+kA.writeManifest();
+kB.applyManifest();
+kB.BehaviorFile = "";
+kB.Tags = {'run', 'clearedagain'};
+kB.writeManifest();
+kA.BehaviorFile = "S:\p\session3.mat";
+kA.writeManifest();
+check(string(readJsonFile(kA.manifestFile()).behavior.file) == "S:\p\session3.mat", ...
+    'a session this object associated since is saved, though the other session had cleared the old one');
+kP = EphysDataset(clearDir, AutoMetadata=false, Name=clearName, ProbeFile="S:\p\given.json");
+kP.applyManifest();                      % the file has no probe: the one given stays
+kB.applyManifest();
+kB.Tags = {};
+kB.writeManifest();
+kP.writeManifest();
+check(kP.ProbeFile == "S:\p\given.json" && string(readJsonFile(kP.manifestFile()).probe.file) == "S:\p\given.json" ...
+    && isequal(kP.Tags, {}), ...
+    'a probe the constructor was given, which the file never held, is not taken for a cleared one');
 
 fprintf('\n== 16b. a sort record is taken into Processing.sorting once the run is done ==\n');
 delete(dsm.manifestFile());               % the unknown-schema one above
@@ -2334,6 +2395,19 @@ check(Lg.hasProbe && isequal(Lg.y, [0 10 30 50]) && isequal(Lg.shank, [1 1 2 2])
     'channelLayout places each channel at the site of its hardware number');
 [Pa, ia] = EphysDataset.probeOnChannels(gapProbe, 0:5);
 check(~ia.remapped && isequal(Pa.chanMap(:).', 0:5), 'probeOnChannels: a full recording gets the probe as it is');
+% A probe with fewer sites than the headstage has channels (n_chan 6: written for the full recording).
+small = struct('chanMap', [1; 2; 5], 'xc', zeros(3, 1), 'yc', [10; 20; 50], 'kcoords', [1; 1; 1], 'n_chan', 6);
+[Ps, is] = EphysDataset.probeOnChannels(small, [0 1 3 5]);   % hardware 2 and 4 off: 0 and 3 are recorded and not on the probe
+check(is.remapped && isequal(is.missing, 2) && isequal(Ps.chanMap(:).', [1 3]) && isequal(Ps.yc(:).', [10 50]) && Ps.n_chan == 4, ...
+    'probeOnChannels: a probe smaller than the headstage is matched by hardware number (hardware 5 is row 4, not row 6)');
+[Ps, is] = EphysDataset.probeOnChannels(small, [0 1 2 3 5]);   % only hardware 4 off, which has no site
+check(is.remapped && isempty(is.missing) && isequal(Ps.chanMap(:).', [1 2 4]) && Ps.n_chan == 5, ...
+    'a disabled channel without a site still moves the rows of the sites after it');
+rowsProbe = small; rowsProbe.chanMap = [1; 2; 3]; rowsProbe.n_chan = 4;   % written in this recording's rows
+[Pr, ir] = EphysDataset.probeOnChannels(rowsProbe, [0 1 3 5]);
+check(~ir.remapped && isequal(Pr.chanMap(:).', [1 2 3]), 'a probe whose n_chan is the recording''s channel count keeps its rows');
+[Pr, ir] = EphysDataset.probeOnChannels(small, [0 1 3 9]);
+check(~ir.remapped && isequal(Pr.chanMap(:).', [1 2 5]), 'a recorded number at or above n_chan leaves the probe as it is');
 dg.OutputDir = fullfile(root, 'out_gap');
 dg.PythonExe = "C:\envs\kilosort\python.exe";
 resG = dg.runKilosort(DryRun=true);

@@ -898,6 +898,10 @@ end
 if ~isequaln(rmfield(cur, 'Enabled'), rmfield(V.settings, 'Enabled'))
     s = "Detection settings changed since this preview: press Detect / Preview to update. " + s;
     color = [0.8 0.35 0];
+elseif ~isempty(d) && d.detectionFingerprint(V.settings) ~= V.fingerprint   % what the detection read of the dataset itself
+    s = "The bad channels, the reference channels or the ICA components changed since this preview: " + ...
+        "press Detect / Preview to update. " + s;
+    color = [0.8 0.35 0];
 end
 end
 

@@ -155,7 +155,7 @@ has plots is version 1: [below](#loading-a-version-1-config)).
 | `SignalFilter` | every field off | the filter each signal is read through by every figure: a field per signal (`LFP`, `MUA`, `SPIKE`, `AUX`, `CSD`), each a [`SignalFilter`](#filtered-signals) (`enabled false` = none). Each channel's whole recording is filtered before the epochs are cut ([Filtered signals](#filtered-signals)) |
 | `Selection` | `"all"` | `"all"` datasets (under the root, or every folder of `Folders`), or the `"list"` in `Datasets`: the analysis app's **Run** ticks, in either mode |
 | `Datasets` | none | for `"list"`: in project mode root-relative [dataset keys](EphysPipeline.md#dataset-keys) (matched as `EphysProject.findByKey` matches them: `\` or `/`, and on Windows case, alike); in folders mode the folders to run, each one of `Folders` (compared as paths, `EphysAnalysisRunner.selectedFolders`). A key or folder not found is warned about (`EphysAnalysisRunner:UnknownDataset`) and skipped; the analysis app says so on its status bar and in its Log when it scans. In folders mode a list that names no folder of `Folders` and holds no absolute path, while every entry of `Folders` is absolute (as the analysis app writes them), is a project's keys, saved before folders mode had a selection of its own (the analysis app carried them over when the source became output folders, and folders mode then ran every folder): every folder runs, as it did then, with the warning `EphysAnalysisRunner:LegacySelection`; `validate` lists it as a warning, and the analysis app ticks every folder and says so. Tick the folders to run and save the config to replace it |
-| `Folders` | none | dataset output folders (`"folders"` mode) |
+| `Folders` | none | dataset output folders (`"folders"` mode). A folder listed twice (compared as paths) is one dataset |
 | `Filter` | off | the analysis app's [Data tab filter](EphysFigGenApp.md#data-tab), saved so the config opens with it: `Subjects`, `ExcludeSubjects`, `Tags`, `TagMode` (`"any"` or `"all"` of `Tags`), `ExcludeTags` and `Search`, each text as typed (several values comma-separated; `""` = off), the options of [`datasetFilter`](../pipeline/datasetFilter.m). It only chooses which datasets the app's table shows: what runs is `Selection` and `Datasets`, and the runner and scripts ignore it |
 
 Project mode only lists the recording folders (`EphysProject`, no header
@@ -517,14 +517,15 @@ groups), on the panel's one x axis. One vocabulary serves every such type
 | `tuning` | `groups` | a row per series (`seriesParam`), every item in each |
 | `heatmap` | `groups` (rows `"items"`) | a block of the layer's units or channels per group, every block in the same row order and on one color scale; not used for rows `"trials"` (they list the groups in blocks already: a validation warning) |
 | `spectrogram`, `coherence` and `itpc` over time | `groups` | an image row per group sharing the time axis, one color scale and one color bar for all, y label `<parameters> (<f1>-<f2> Hz per row)` |
-| `strf` | `groups` | an image row per set (trial group or bank item) of the view drawn, sharing its x axis, one color scale and one color bar, when the sets' grids agree |
+| `strf` | `groups` | an image row per set (trial group or bank item) of the view drawn, sharing its x axis, one color scale and one color bar, when the sets' grids agree: the same x and y values, and for the STRF the same lowest carrier (else the one set `group` picks is drawn, with a note) |
 | `raster`, `rate`, `waveforms`, `probemap`, `corrmap`, `eventTrace` | — | none: a raster lists its groups in blocks already and an event trace has a row per line; a rate panel puts its groups along x; waveforms and the probe map have no trial groups, and a unit correlation map is a units-by-units matrix (draw one panel per group with `options.group`) |
 
 - **Line rows** (PSTH, continuous, spectrum, coherence, ITPC, tuning): a thin gray line
   along each row (role `stackBase`; at the row's zero, else its bottom), the
   rows' names on the left axis (the group's value, `0.5` or `0.5, 1` for two
   `groupBy` parameters, the parameters naming the axis), each row's top value
-  (a PSTH: its peak, also when `normalize` scaled the rows) on the right axis.
+  (a PSTH: its peak; a unit's is its raw peak rate, in the rate's unit, also when
+  `normalize` scaled the rows) on the right axis.
   A stacked line panel has a y axis on each side, so its `ySide` is not used;
   its rows' scale is its `yLimMode` ([Y limits](#y-limits): by default each row
   fits itself, *rows* puts them on one scale). Each group's mean
@@ -649,7 +650,7 @@ the auROC from 0.5 on a 0-1 axis, a heatmap colors it on `[0 1]`
 | `modulationWindow` | `[0 0.5]` | the call window, s from the event: the auROC windows wholly inside it give each unit's mean auROC and phasic modulation (mean \|auROC - 0.5\|) per group |
 | `cutoff` | `"ci"` | how a unit is called modulated (up or down, per group): `"ci"`, the paper's: its mean auROC beyond 0.5 +/- the upper bound of the 95% confidence interval of the mean phasic modulation over every unit and group (it depends on the units in the figure and needs many of them; a warning says when it is too wide to call any; `populationAnalysis`, which takes these settings as its `Auroc`, pools every dataset's units for it: [population analysis](EphysAnalysis.md#population-analysis)); `"fixed"`, beyond 0.5 +/- `threshold`; `"shuffle"`, the rule of `"ci"` with a cutoff calibrated by shuffling: the `1 - alpha` quantile (the 95th percentile at `alpha` 0.05) of the phasic modulation of the shuffled data (each epoch's bins shifted circularly, `nResamples` draws per unit and group) pooled over every unit and group, because the `"ci"` cutoff sits barely above the mean phasic modulation, so many units with no response exceed it, while about `alpha` of them exceed the shuffle cutoff (it also depends on the units in the figure; `populationAnalysis` pools every dataset's draws; the unit's `p` is the share of shuffles reaching its phasic modulation); `"test"`, the adjusted p of `test` at most `alpha`; `"none"`, no call |
 | `threshold` | 0.1 | `"fixed"`: the distance from 0.5, at least 0 and below 0.5 |
-| `test` | `"bootstrap"` | `"test"`: `"bootstrap"` (the epochs resampled `nResamples` times; p from how often the mean auROC lands across 0.5), `"ranksum"` (the call window's values against the baseline's; they share epochs, so p runs small) or `"shuffle"` (each epoch's bins shifted circularly at random `nResamples` times; p from how often the phasic modulation reaches the observed one) |
+| `test` | `"bootstrap"` | `"test"`: `"bootstrap"` (the epochs resampled `nResamples` times; p from how often the mean auROC lands across 0.5; a trial group of one epoch gets no p and no call), `"ranksum"` (the call window's values against the baseline's; they share epochs, so p runs small) or `"shuffle"` (each epoch's bins shifted circularly at random `nResamples` times; p from how often the phasic modulation reaches the observed one) |
 | `nResamples` | 1000 | bootstrap, shuffle (the `test`, or the `"shuffle"` cutoff) |
 | `correction`, `alpha` | `"bh"`, 0.05 | `"test"`: `pAdjust` (`"bh"`, `"holm"`, `"bonferroni"`, `"none"`) over every unit and group; modulated when the adjusted p is at most `alpha`; `"shuffle"`: the cutoff is the `1 - alpha` quantile. `populationAnalysis` uses its own `Correction` and `Alpha` instead |
 | `marks` | `true` | draw the calls (with a cutoff): the PSTH shades the call window and puts each group's call (up / down arrow, n.s.) by the unit's title, in the group's color (overlay: each group's count of units called up and down); the heatmap draws a bar over the call window and a red up or blue down triangle by each modulated row. The caption counts them either way |
@@ -779,7 +780,8 @@ and only the epochs the panel draws. Three rules (`method`):
 The baseline rate r of the Poisson rules is the spike count in the baseline
 window over its length: `baseline "pre"` the part of the panel's window before
 the event, `"window"` the window `baselineWindow` (s from the event), clipped to
-the panel's; counted over every epoch together (`baselineRate "unit"`) or in
+the panel's; counted over every epoch together (`baselineRate "unit"`; in a
+session figure, every epoch of the sessions that have the unit) or in
 each epoch alone (`"trial"`: an epoch with no baseline spike has r = 0, and then
 any spike, or any `minSpikes` spikes, are improbable). A window with no time
 before the event has no baseline: those rules then find nothing and the panels
@@ -815,6 +817,12 @@ epoch's rate in the window against its rate in the baseline, Wilcoxon's signed
 rank test (`signrank`, the test of `responseStats`' evoked response), two-sided,
 p at most `cusumGateAlpha`, and the rate moving the way `cusumDirection` says;
 the curve is drawn either way. `cusumGate "none"` gives the CUSUM's onset alone.
+With **Mask after the stop event** on (`maskAfterStop`), the time after an
+epoch's stop does not count as silence: each bin's rate is over the epochs
+still going, as in the PSTH, and is measured against the SD of a bin over that
+many epochs (s times the square root of the baseline's epochs over the bin's),
+since a rate over few epochs is noisier; no onset is looked for once every
+epoch has stopped, and the gate takes each epoch's rate up to its own stop.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -1587,8 +1595,8 @@ What each draws:
   (see [auROC](#auroc)); `normalize` does not apply to it, and it can be
   stacked too. With `options.display "heatmap"` the first item (the observed
   unit, or a layer's mean) is drawn as an image instead: a row per trial
-  group, the first on top, labeled with the groups' values (the y label
-  names the group-by parameters), x the PSTH's bins, each bin colored by its
+  group, the first on top, labeled with the groups' values (past 40 rows,
+  every few rows; the y label names the group-by parameters), x the PSTH's bins, each bin colored by its
   rate after `measure`, smoothing, `baseline` and `normalize`. The color
   scale spans that item's rows only, never other units' (`cLim` fixes it; an
   auROC is on 0 to 1 with the modulation window as a bar over the image), in
@@ -1736,7 +1744,8 @@ not matched to the figure's groups by label, and a per-group observation does
 not cut them. `renderFigure` colors the panel's groups apart from the
 figure's, lists them in a legend of its own inside the panel, and titles the
 panel with its grouping, `by <parameter>` or `all trials` (no `groupBy`), when
-that differs from the figure's; the figure's legend keeps the groups of the
+that differs from the figure's, or, when it keeps other trials than the
+figure, with those: `its own trials (Hit, groups by Level)`; the figure's legend keeps the groups of the
 panels on its selection. The panel still shares the time axis while its `ref`
 and `window` are the figure's. `figureSkipReason` checks the panel against its
 own selection (`no trial parameter X`), and Validate as the figure's
@@ -1779,9 +1788,9 @@ vector magnitude (*Accelerometer magnitude* below); a spike layer's is not used.
 
 | Type | Layers | Draws |
 | --- | --- | --- |
-| `spectrum` | any number, point (`units`, `detected`) and continuous (`LFP`, `MUA`, `SPIKE`, `AUX`); each may follow the observation | the power spectrum of each layer's channels (`chronuxSpectrum`) or spike trains (`chronuxSpikeSpectrum`, on the `spikeFs` grid, with the mean rate as a dotted line the spectrum tends to at high frequencies): a trace and an error band per item and trial group, the groups overlaid, a layer of several items colored along the sequential colormap with the groups told apart by line style. The x axis is frequency, so it shares no time axis |
+| `spectrum` | any number, point (`units`, `detected`) and continuous (`LFP`, `MUA`, `SPIKE`, `AUX`); each may follow the observation | the power spectrum of each layer's channels (`chronuxSpectrum`) or spike trains (`chronuxSpikeSpectrum`, on the `spikeFs` grid, with the mean rate as a dotted line the spectrum tends to at high frequencies): a trace and an error band per item and trial group, the groups overlaid, a layer of several items colored along the sequential colormap with the groups told apart by line style (when no one-item layer lists the groups, the legend has a gray line per group, *Hit (line style)*). The x axis is frequency, so it shares no time axis |
 | `spectrogram` | one continuous or point layer (`LFP`, `MUA`, `SPIKE`, `AUX`, `units`, `detected`: the first enabled one that is not events marks; a further map layer is skipped, `A spectrogram draws its first enabled layer only`); it may follow the observation | `chronuxSpecgram` of the layer's first channel, or `chronuxSpikeSpecgram` of its first spike train (on the `spikeFs` grid, in spikes/s): an image over time from the event and frequency, for the trial group `options.group`, in dB or as is, or against a baseline in the diverging colormap. It shares the figure's time axis (always the aligned time base), takes events layers (latency lines and a rug) and puts its color bar inside the axes when another time panel shares the column |
-| `coherence` | exactly two enabled layers, the seed then its partner | the coherence magnitude (0 to 1) of the seed's first item with each item of the partner layer, a dashed line at the level independent signals stay under, a jackknife band, and with `showPhase` the phase in a strip under it |
+| `coherence` | exactly two enabled layers, the seed then its partner | the coherence magnitude (0 to 1) of the seed's first item with each item of the partner layer, a dashed line at the level independent signals stay under, a jackknife band, and with `showPhase` the phase in a strip under it. Several pairs are colored along the sequential colormap, the groups told apart by line style (the legend then adds a gray line per group, *Hit (line style)*) |
 
 **Pairing in a coherence panel.** The pair is the seed layer's first channel or
 unit with each item of the partner layer, labeled `<seed> x <partner>`. A
@@ -1927,7 +1936,7 @@ always on the aligned time base (no `timeBase`).
 
 | View | Option | Draws |
 | --- | --- | --- |
-| by frequency | `overTime false` (default) | one ITPC over the panel's whole window: a trace per channel and trial group, the groups overlaid (a layer of several channels colored along the sequential colormap, the groups told apart by line style), a dashed line at the level random phases stay under, and the jackknife band. x is frequency, so it shares no time axis |
+| by frequency | `overTime false` (default) | one ITPC over the panel's whole window: a trace per channel and trial group, the groups overlaid (a layer of several channels colored along the sequential colormap, the groups told apart by line style, the legend adding a gray line per group, *Hit (line style)*), a dashed line at the level random phases stay under, and the jackknife band. x is frequency, so it shares no time axis |
 | time/frequency coherogram | `overTime true` | the ITPC over the moving window (`movingwin`): an image of the first channel over time from the event and frequency, 0 to 1 (`cLim`), for the trial group `group`, in the design's heat colormap with a color bar `ITPC`. It shares the figure's time axis while the panel's `ref` and `window` are the figure's (`figureFor` sets `sharesTime`) |
 
 **The level of random phases.** The ITPC is biased up with few trials (by about
@@ -2235,6 +2244,11 @@ A up to the trial's end (the first low row after the trial is still the
 trial's own) or to `maxGapSec`; a line with no event counts 0. A **param** is
 the trial column's value, a trial without a finite value left out.
 
+Several layers are several measures of the same trials. Each is drawn on its
+own when the series (the default) or a distribution's categories are `"layer"`.
+With any other grouping their values are not pooled: the panel draws
+its first measure, and a sign in its corner says that the others are not drawn.
+
 `trialMeasureLabel(m)` names a measure: its `label` when set, else *Stim onset →
 Platform offset (ms)* (a delay after), *Platform offset before Stim onset (ms)*
 (before), *Platform duration (ms)*, *Trough onsets after Stim onset* (a count),
@@ -2247,7 +2261,7 @@ it.
 #### The distribution panel
 
 `trialDist` puts its categories along x, each labeled (with `showN "ticks"` its
-trial count, *Hit (n = 12)*; past 8 categories the labels turn 45 degrees; with
+trial count, *Hit (n = 12)*, across sessions every session's trials; past 8 categories the labels turn 45 degrees; with
 `ordinalX` a line's or points' numeric categories at their values), and the
 series side by side in each category's slot. `display`: `"swarm"` (the points
 spread by their density, `swarmchart`), `"points"` (jittered over `jitter` of
@@ -2383,6 +2397,16 @@ above); `testAlpha` decides which pairs count as significant: the ones
 `bracketPairs "significant"` draws, and the overall p drawn in bold. The tests
 need the Statistics and Machine Learning Toolbox.
 
+These tests are for independent groups of trials. When the levels to compare
+are the layers (categories `"layer"`, or one category and series `"layer"`),
+they are measures of the same trials, perhaps in different units, so no test is
+run whatever `test` says: every p is NaN, no p or bracket is drawn, the
+panel's corner reads *no test (same trials)* where the p would be, and the
+caption says *no test: the series are measures of the same trials, not
+independent groups*. To test whether two measures of the same trials differ,
+compare them trial by trial in a script (`signrank` for two, `friedman` for
+more), with the values from [the data table](#the-data-table).
+
 With `testShow "brackets"` the pairs (`bracketPairs "significant"`: those below
 `testAlpha` after the adjustment; `"all"`: every pair with a p) are drawn as
 brackets over the data, each with its stars (`n.s.` a point smaller): two
@@ -2497,9 +2521,11 @@ A figure with trial panels says in its report caption what each measures and how
 it groups, summarizes and tests: *trial measure: Stim onset → Platform offset
 (ms); categories by Depth; mean ± SEM; rank-sum or Kruskal-Wallis test (all
 pairs, holm, alpha 0.05)*, and on a scatter *linear fit, Pearson correlation*.
+Where the levels compared are the panel's layers it says *no test between the
+measures (same trials)* instead of naming a test.
 Then come the numbers, a line per trial panel (`trialStatsText`, appended by
-`figureCaption`'s `Results=`): each category's center ± error with its unit and
-n, the overall p, each pair's adjusted p with its stars, a scatter's r and fit
+`figureCaption`'s `Results=`): each category's center ± error with its unit (each
+measure's own) and n, the overall p (or why no test was run), each pair's adjusted p with its stars, a scatter's r and fit
 R², and what was left out (*3 trials without a Platform offset*, *2
 unpaired*), e.g. *td: Hit 412 ± 18.3 ms (n = 12), Miss 655 ± 40.1 ms (n = 9);
 Rank-sum p = 0.000123; Hit vs Miss p = 0.000123 (holm)\*\*\**. Numbers have
@@ -2513,7 +2539,10 @@ label's variables; a scatter's delay to every B warns) and each trial panel's
 options (the enumerations, a parameter named where `"param"` groups, the bins,
 categories and series not alike, the numbers' ranges, the toolbox for the tests
 and for the bootstrap or IQR error); in a session figure it warns of a
-`"groups"` grouping under `trialGroups "pool"`. A layer whose compute fails is
+`"groups"` grouping under `trialGroups "pool"`. With several layers it warns
+when neither the series nor a distribution's categories are `"layer"` (only the
+first measure is drawn), and when the levels compared are the layers while
+`test` is not `"none"` (no test is run between them). A layer whose compute fails is
 skipped with the reason (`no paired trials`, `trialMeasure:NoParam`, `no trial
 parameter X`), as other panels are ([Observations and skip
 reasons](#observations-and-skip-reasons)).
@@ -2659,7 +2688,7 @@ panels** and **Re-link all panels** buttons call them):
 
 | Call | Does |
 | --- | --- |
-| `[fig, changed] = EphysAnalysisConfig.adoptPanelOptions(fig, panelId, Fields=names)` | `Fields` (a string array of option names, and the pseudo-names `"xSide"` and `"ySide"` for the axis sides) limits what is copied to those names, each still going where this call's rules send it (a section of the Figures tab passes the names of its rows); left out it is everything this call copies, `Fields=["xSide" "ySide"]` the sides alone, `Fields=string.empty` nothing. The panel's values of its shared options go to every other panel whose type has them, the `baseline` (with its `auroc`) only where the type takes its `Mode` (a PSTH or a heat map of spikes: `none`, `subtract`, `zscore`, `percent`, `auroc`; a rate or tuning panel: `none`, `subtract`, `ratio`, `zscore`; a continuous, unit correlation or signal heat map panel: `none`, `subtract`); its other options go to the other panels of its own type, and panels of other types keep theirs; its axis sides (`xSide`, `ySide`) go to every other panel, while its label texts (`xLabel`, `yLabel`), like its `title`, stay its own. `changed` is a struct array, one entry per other panel that changed or kept its baseline: `id`, `fields` (the options, and `xSide` / `ySide`, whose values changed) and `kept` (`"baseline"` when its type does not take the `Mode`, `"stack"` when it does not take the `stack` value, e.g. a continuous panel's `"items"`) |
+| `[fig, changed] = EphysAnalysisConfig.adoptPanelOptions(fig, panelId, Fields=names)` | `Fields` (a string array of option names, and the pseudo-names `"xSide"` and `"ySide"` for the axis sides) limits what is copied to those names, each still going where this call's rules send it (a section of the Figures tab passes the names of its rows); left out it is everything this call copies, `Fields=["xSide" "ySide"]` the sides alone, `Fields=string.empty` nothing. The panel's values of its shared options go to every other panel whose type has them, the `baseline` (with its `auroc`) only where the type takes its `Mode` (a PSTH or a heat map of spikes: `none`, `subtract`, `zscore`, `percent`, `auroc`; a rate or tuning panel: `none`, `subtract`, `ratio`, `zscore`; a continuous, unit correlation or signal heat map panel: `none`, `subtract`), a trial panel's series only to a trial distribution whose categories are not that same grouping; its other options go to the other panels of its own type, and panels of other types keep theirs; its axis sides (`xSide`, `ySide`) go to every other panel, while its label texts (`xLabel`, `yLabel`), like its `title`, stay its own. `changed` is a struct array, one entry per other panel that changed or kept its baseline: `id`, `fields` (the options, and `xSide` / `ySide`, whose values changed) and `kept` (`"baseline"` when its type does not take the `Mode`, `"stack"` when it does not take the `stack` value, e.g. a continuous panel's `"items"`, `"series"` when the series would repeat a trial distribution's categories) |
 | `fig = EphysAnalysisConfig.adoptPanelAlignment(fig, panelId)` | the panel's own `ref`, `window` and `selection` (the ones that are structs) become the figure's, a `"default"` part leaving the figure's as it is; every panel's `ref`, `window` and `selection` are then `"default"` |
 | `fig = EphysAnalysisConfig.relinkPanels(fig)` | every panel's `ref`, `window` and `selection` are `"default"`; the panels' options stay as they are |
 
@@ -2702,7 +2731,7 @@ A layer that **follows the observation** reads (the private
 
 | Layer | Under a unit observation | Under a channel observation |
 | --- | --- | --- |
-| `units` or `detected`, of the observed source (`observe.data`) | that unit alone, whatever its class, with no quality or response filter (it passed `observe.units` already) | the layer's `units` on the observed channel's recording channel (`units.channels` set to it, `units.ids` ignored) |
+| `units` or `detected`, of the observed source (`observe.data`) | that unit alone, whatever its class, with no quality or response filter (it passed `observe.units` already); a detected unit joined from several channels (`observe.units.merge`) with every spike of the group | the layer's `units` on the observed channel's recording channel (`units.channels` set to it, `units.ids` ignored) |
 | `units` or `detected`, of the other spike source | the layer's `units` on the unit's recording channel | as above |
 | `LFP`, `MUA`, `SPIKE` | the column of the extract whose recording channel is the unit's | the observed column when the layer's signal is the observed one (`observe.data`), else the column of its own extract that records the same channel (validate warns) |
 | `AUX` | skipped: `AUX has no recording channel: bind it to fixed channels` | the observed column when AUX is the observed signal, else skipped with the same reason |
@@ -2808,6 +2837,12 @@ A panel shares the figure's time axis when its type does (`SharesTime`) and its
   lower one's at the bottom) both keep theirs.
 - A time panel with a `ref` or `window` of its own keeps its own x axis and
   label, and the stack above it is labeled at its own bottom.
+- A panel with an event, a window or a trial selection of its own says so in
+  its title, in the caption's words: *aligned to Stim offset, window [-0.1 0.3]
+  s*, or *its own trials (Hit, not grouped)*; after a title it has already, in
+  parentheses (*Rate (aligned to Stim offset)*). On a [probe
+  figure](#probe-figures), whose tiles have no titles, a line under the page's
+  title says it for each such panel.
 - A panel narrower than its rect (a note band left or right of it) keeps its
   time tick labels, and so does the panel it sits on.
 - Events layers go only on the panels of these types, since marks need a time
@@ -3154,7 +3189,13 @@ renderers never create figures. `Design` names a [plot design](EphysAnalysis.md#
   bar's from the axes' labels: rate in Hz, z-score, µV, power), and from `F` and the
   part's tags (`tagPart`'s role and group) the trial and trial group of a raster
   tick, stop dot or mark (found by its times in the panel's raster layers) or of a
-  heat map row of trials, the trial's parameter values, a heat map row's label, the
+  heat map row of trials, the trial's parameter values, a heat map row's label (the
+  image's appdata `RowLabels`, else its y tick labels), the value of a row of a
+  spectrogram, coherogram, ITPC map or STRF with its unit (the image's y data less
+  its stack block's offset; on a log axis the row's bin's frequency; a row without
+  a name or value is left out, never shown as its number), both units of a
+  correlation map's cell (its `RowLabels`, on a map of any size), the trial group of a
+  stacked spectrogram's, coherogram's or ITPC map's block, the
   unit, channel or event the part draws, its layer, the panel's id and type, the
   observation and the dataset. Nothing is computed for it; a new panel type gets
   these tips without code of its own. A part with a `DataTipTemplate` (lines drawn
@@ -3505,7 +3546,7 @@ R = r.run(Figures=id, SessionFigures=string.empty(1, 0));   % or the page of eve
 | `tileScale` | `1` | physical: multiplies the tiles' size (> 0, finite) |
 | `labels` | `"short"` | each tile's label: `"short"` (the unit's short label, `ch 7`), `"full"` (the observation's label) or `"none"` (`ProbeTileLabels`) |
 | `sharedY` | `true` | each panel on one y range across the tiles (the union of their extents) |
-| `scaleTile` | `true` | the bottom-left tile keeps its tick and axis labels: the page's scale, valid for every tile while `sharedY` |
+| `scaleTile` | `true` | the bottom-left tile keeps its tick and axis labels: the page's scale, valid for every tile while `sharedY`. Its color bar is that of every tile without one: a heat map or spectrogram tile whose automatic color range is another has a small color bar of its own inside it, with its two limits. Set the panel's [`cLim`](#color-limits) to two numbers to have every tile on one color scale |
 | `showSites` | `true` | the shank bodies and sites drawn pale behind the tiles |
 | `leaders` | `true` | physical: a line from a moved tile to its site |
 
@@ -3789,7 +3830,11 @@ them, and `figureSessionSpec` applies it to the compute and the render alike:
   and each dataset's own figures, `<Data.Folder>/<Data.FilenamePattern>.mat`
   with `{Name}` `all`, `{Plot}` the figure's id and `{Kind}` `figure`
   ([Session figure data](file-formats.md#session-figure-data-mat)); its path is
-  added to the first row's `Files`, and a failure goes into its `Message`.
+  added to the first row's `Files`, and a failure goes into its `Message`. A
+  run never writes one session figure's data over another's: with a
+  `Data.FilenamePattern` without `{Plot}` the first figure's file is written and
+  the others' rows say *"; data file not written: this run already wrote a file
+  at that path ..."* (`validate` warns).
 
 The standalone script carries the same calls
 ([Generated scripts](EphysAnalysis.md#session-figures-in-a-standalone-script)),
@@ -4106,6 +4151,13 @@ the window and the trial grouping (and `one figure per trial group` for a
 > rp: 12 observations (sorted units: su, mua) of RAT1_260918; panels: raster,
 > PSTH; aligned to Stim onset; window [-0.2 0.8] s; groups by Depth.
 
+A panel with an event, a window or a trial selection of its own follows by its
+id, with what it has: *psth_1: aligned to Stim offset, window [-0.1 0.3] s*, or
+*raster_1: its own trials (Hit, filter Depth > 0, not grouped)*. The figure's own
+event, window and grouping are said only when a panel uses them. A figure without
+a title of its own likewise leaves its event and epoch count out of the title
+when every panel has an event of its own.
+
 When some observations are starred the count says how many
 (*12 observations (sorted units: su, mua; 3 starred)*), and a figure with
 `observe.starred` says *starred only*; one observation of a session figure that
@@ -4219,6 +4271,9 @@ With the defaults, the figure `unit_card` of dataset `SYNTH-01_260918_101500` wi
 `issues = cfg.validate()` returns a table `Section`, `Field`, `Severity`,
 `Message`; empty means clean. The app refuses to run a config with errors
 (warnings do not stop it); `EphysAnalysisRunner.run` does not validate.
+A problem of a figure that is off (`enabled` false) is a warning, its message
+ending *(this figure is off: it is not drawn)*, so an unfinished figure does not
+stop the others; only two ids that name the same files stay an error.
 `CheckPaths=false` skips the checks that folders exist.
 
 | Section | Rule | Severity |
@@ -4232,12 +4287,14 @@ With the defaults, the figure `unit_card` of dataset `SYNTH-01_260918_101500` wi
 | Defaults, Figures | the event reference, window and selection are valid: known values, `n` a whole number >= 1, `0 <= minDurationSec <= maxDurationSec`, `timeRange` ordered, a finite `offsetSec`, `offsetParamUnit` ms or s, each sequence step's relation, line, edge, `n`, positive `maxGapSec` and lengths, an `alignStep` of 0, `Inf` or a followedBy step (the stop's and each raster-mark sequence's too), finite `pre` and `post`, `pre <= post` in a fixed window, a stop event in a `"between"` window, known response words and pairing flags, at most 2 distinct `groupBy` parameters, `maxGroups` and `trials` whole numbers >= 1 | error |
 | Defaults, Figures | a filter that does not parse | warning (it is checked against each dataset's trials when it runs) |
 | Figures | at least one figure or session figure enabled (`No figure is enabled.`); the figure id is not empty, file-name safe and distinct once sanitized from the other figures' (`{Plot}` fills the files' names, case-blind); the figure's alignment is valid; `observe` (`data`, channels, `maxUnits`; on a figure that observes units, an enabled `units.response` test at `<figure>.observe.units.response.<field>` and each spike layer's at `<figure>.<panel>.layers(<j>).units.response.<field>`: the test, `param` for tuning / either / both, ordered `baseline` and `window`, direction, correction, `alpha` in (0, 1], the `"auroc"` test's settings and the Statistics and Machine Learning Toolbox the tests need), `sessions` (the known values, `minSessions`; with `sessions.enabled` no probe map, unit correlation or spectral panel, no auROC baseline, a mapping file for `match "mapping"` and a unit observation for it: [rules](#validating-session-figures)), `probe` (`layout`, `overlap`, `labels` known values, `lanes` / `maxTiles` / `maxPerSite` whole >= 1, `tileWidth` / `tileHeight` in (0, 1], `tileScale` > 0, whole `shanks` and `channels`, `depthRange` `[]` or `[lo hi]`; with `probe.enabled` not a session figure too and not observing the dataset: [rules](#probe-figures)) and `layout` (`boxesMean`, `padding`) hold known values; each panel has an id of its own, a known type and a `rect` inside the page with a width and height (overlapping rects: a warning), a figure one legend panel at most, and each panel its own `ref` / `window` / `selection` only when its type is aligned; each enabled layer's source, binding, aggregate, channels, events (`eventsAs`, event reference, marker, size, a span's look; only events layers on an event-trace panel) and line style fit its panel type; a raster has rows, not marks or spans alone; each type's options; the style ([rules](#validating-figures)) | error |
-| Figures | no panels; a panel's rect outside the page or without a size, a panel id used twice, more than one legend panel (errors); two panels whose rects overlap (the later is drawn on top); a panel with no enabled layer, or with several on a type that draws one; a unit or channel observation with no layer following it; a session figure's `datasets "list"` with no keys, `showMembers` with `series "session"`, `trialGroups "pool"` over grouped trials, `"combine"` over PSTH bars, a heat map of trials ([rules](#validating-session-figures)); `observe.perGroup` while the figure's selection groups by nothing (not on a session or probe figure); a probe figure's `observe.perGroup` (ignored), probe map panel or waveforms panel in the probe layout ([rules](#probe-figures)); a signal layer following another signal's channel; a waveforms panel in the probe layout whose first layer follows the observation; a fixed raster, PSTH, rate or tuning layer that may keep more than 8 units; a layer, mark, style, note or overlay color that is not a color; two overlays of a figure with one name ([rules](#validating-figures)) | warning |
+| Figures | no panels; a panel's rect outside the page or without a size, a panel id used twice, more than one legend panel (errors); two panels whose rects overlap (the later is drawn on top); a panel with no enabled layer, or with several on a type that draws one; a unit or channel observation with no layer following it; a session figure's `datasets "list"` with no keys, `showMembers` with `series "session"`, `trialGroups "pool"` over grouped trials, `"combine"` over PSTH bars, a heat map of trials ([rules](#validating-session-figures)); `observe.perGroup` while the figure's selection groups by nothing (not on a session or probe figure); a probe figure's `observe.perGroup` (ignored), probe map panel or waveforms panel in the probe layout ([rules](#probe-figures)); a signal layer following another signal's channel; a waveforms panel in the probe layout whose first layer follows the observation; a fixed raster, PSTH, rate or tuning layer that may keep more than 8 units; several measures in a trial panel that are not drawn or not tested ([rules](#validating-trial-panels)); a baseline or bin with which the compute skips the layer (a PSTH's or spike heat map's z-score baseline of fewer than two whole bins, or probability baseline of none; a firing rate or tuning curve's probability baseline not as long as its fixed window; a peak unit correlation's bin longer than its fixed window); a layer, mark, style, note or overlay color that is not a color; two overlays of a figure with one name ([rules](#validating-figures)) | warning |
 | Export | formats are png / eps / svg / pdf (and at least one when enabled); `Dpi` positive; `FigureSizeCm` two positive numbers; the folder and file-name patterns use known tokens, and the file-name pattern is not empty; `SessionsFolder` and `Data.Folder` are folder patterns, `Data.FilenamePattern` a file-name pattern, and `Data.MatVersion` is `-v7.3` or `-v7` | error |
 | Export | a file-name pattern without `{Plot}` while several figures are enabled (every figure's `{Kind}` is `figure`, so only `{Plot}`, the figure's id, tells their files apart); neither the folder nor the file-name pattern names the dataset (`{OutputFolder}` or `{Name}`), unless the source is a single folder: pages that can get the same file name (where nothing else in the name tells them apart). A run writes the first such page and leaves the others unwritten, their rows saying so (it never writes over a file it wrote); with `Overwrite` off, a file there from an earlier run is kept for each | warning |
+| Export | with two or more [session figures](#session-figures) enabled, `FilenamePattern` without `{Plot}` or, with `Data.Enabled`, `Data.FilenamePattern` without it: their pages, or their data files, get the same names, and only the first is written | warning |
 | Export | `{OutputFolder}` in `SessionsFolder` or `Data.Folder`: it is one dataset's folder, so the session figures' files go to the first dataset's | warning |
 | Report | Format html / pdf / both, EmbedFormat png / svg, Order figure / unit, `FiguresPerPage` a whole number from 1 to 16, PageSize letter / a4, PageOrientation auto / portrait / landscape, `Dpi` positive, a plain `FileName`, the folder pattern | error |
 | Report | `{OutputFolder}` in a report over every dataset | warning |
+| Export, Report | a value the analysis app's fields do not take, so the app cannot open the config (a script can run it): Export `Dpi` outside 10 to 2400, a `FigureSizeCm` value outside 2 to 200, Report `Dpi` outside 10 to 1200 | warning |
 
 Whether a dataset can draw a figure (units, signals, trials, lines,
 parameters, a probe) is not a config error: the runner skips that figure on

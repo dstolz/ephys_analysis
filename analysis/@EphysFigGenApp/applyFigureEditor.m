@@ -452,7 +452,7 @@ if isfinite(st.tolerance) && st.tolerance > 0; E.strfTolerance.Value = st.tolera
 E.strfSplit.Value = char(pickFrom(op.split, string(E.strfSplit.ItemsData), "groups"));
 if isfinite(op.rate) && op.rate > 0; E.strfRate.Value = op.rate; end
 if isfinite(op.maxLag) && op.maxLag > 0; E.strfMaxLag.Value = 1000 * op.maxLag; end
-if isnan(op.skip); E.strfSkip.Value = ''; else; E.strfSkip.Value = char(string(1000 * op.skip)); end
+if isnan(op.skip); E.strfSkip.Value = ''; else; E.strfSkip.Value = sprintf('%.15g', 1000 * op.skip); end
 if op.sigAlpha > 0 && op.sigAlpha < 1; E.strfAlpha.Value = op.sigAlpha; end
 E.strfPad.Value = min(E.strfPad.Limits(2), max(1, round(op.rtfPad)));
 if numel(op.crhBins) == 2 && all(op.crhBins > 0)
@@ -753,11 +753,24 @@ end
 
 
 function t = listText(v)
+%listText  A list of numbers (or text, as it is) as a field shows it, '' for []: each number with the digits it takes to read back exactly.
+%   gatherFigureEditor reads every field on every edit: a number shown
+%   rounded (string(v) keeps about 4 decimals) would be stored rounded.
 if isempty(v)
     t = '';
-else
-    t = char(strjoin(string(v), " "));
+    return
 end
+if ~isnumeric(v)
+    t = char(strjoin(string(v), " "));
+    return
+end
+v = reshape(double(v), 1, []);
+s = compose("%.15g", v);   % 0.1 as "0.1"
+for d = 16:17   % more digits only where 15 do not give the number back
+    short = str2double(s) ~= v;
+    if any(short); s(short) = compose("%." + d + "g", v(short)); end
+end
+t = char(strjoin(s, " "));
 end
 
 

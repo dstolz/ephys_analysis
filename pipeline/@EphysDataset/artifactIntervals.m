@@ -26,8 +26,8 @@ function [iv, detected] = artifactIntervals(obj, opts)
 %   Auto intervals are found with the same streamPlan + artifactChunk loop the
 %   Artifacts-tab preview uses (analyzeArtifacts), one chunk in memory at a time
 %   (per worker with UseParallel), so the preview and the actual run agree.
-%   Each chunk's intervals are shifted by the running sample offset so they are
-%   global (recording-relative), then stitched (MergeGapMs) and padded (PadMs)
+%   Each chunk's intervals are shifted by the chunk's place in the recording
+%   (its sampleOffset) so they are global (recording-relative), then stitched (MergeGapMs) and padded (PadMs)
 %   once over the whole list. Each chunk is read as the detection reads it:
 %   through the denoising steps placed before "Detection" in
 %   ArtifactConfig.DenoiseOrder (readChunkUV's Until="Detection"; by default

@@ -64,7 +64,9 @@ classdef DatasetFavorites < handle
     %                                  the dataset by its own star; a row
     %                                  of another kind ("": none) is not
     %     star(LEVEL, IDS, TF)         star (TF true, the default) or unstar
-    %                                  IDS and write the file at once. When it
+    %                                  IDS and write the file at once. The
+    %                                  file is read again first, so stars set
+    %                                  elsewhere since are kept. When it
     %                                  cannot be written (a read-only share,
     %                                  a folder not there) nothing changes and
     %                                  DatasetFavorites:CannotWrite says why;
@@ -239,6 +241,8 @@ classdef DatasetFavorites < handle
 
         function star(obj, level, ids, tf)
             %star  Star (TF true) or unstar IDS at LEVEL and write the file at once; nothing changes when it cannot be written.
+            %   The file is read again first, so IDS are all that changes in
+            %   it: stars set elsewhere since stay.
             arguments
                 obj (1,1) DatasetFavorites
                 level (1,1) string
@@ -246,16 +250,19 @@ classdef DatasetFavorites < handle
                 tf (1,1) logical = true
             end
             level = checkLevel(level);
+            before = {obj.Dataset, obj.Channels, obj.Units, obj.Updated, obj.Problem};
+            obj.refresh();
             if obj.Problem ~= ""
+                why = obj.Problem;
+                [obj.Dataset, obj.Channels, obj.Units, obj.Updated, obj.Problem] = before{:};
                 error('DatasetFavorites:Unreadable', 'The stars of %s are not changed: %s. Fix or delete the file first.', ...
-                    obj.Name, obj.Problem);
+                    obj.Name, why);
             end
             ids = reshape(double(ids), 1, []);
             if level ~= "dataset" && (any(~isfinite(ids)) || any(ids ~= round(ids)) || any(ids < (level == "channel")))
                 error('DatasetFavorites:BadId', 'A %s is a whole number%s.', level, ...
                     ternary(level == "channel", " from 1", " from 0"));
             end
-            before = {obj.Dataset, obj.Channels, obj.Units, obj.Updated};
             switch level
                 case "dataset"
                     obj.Dataset = tf;
@@ -277,7 +284,7 @@ classdef DatasetFavorites < handle
             try
                 obj.save();
             catch ME
-                [obj.Dataset, obj.Channels, obj.Units, obj.Updated] = before{:};
+                [obj.Dataset, obj.Channels, obj.Units, obj.Updated, obj.Problem] = before{:};
                 rethrow(ME);
             end
         end
@@ -345,6 +352,14 @@ classdef DatasetFavorites < handle
     end
 
     methods (Access = private)
+        function refresh(obj)
+            %refresh  Take what was written to the file elsewhere since it was read (the sort in use stays; nothing changes without the folder).
+            if ~isfolder(obj.Folder); return; end
+            s = obj.SortCache;   % a unit's id is one of the sort it was read with: never moved onto a newer sort here
+            obj.reload();
+            obj.SortCache = s;
+        end
+
         function s = sortInUse(obj)
             %sortInUse  The sort the dataset uses now (sortIdentity: its phy folder and spike_times.npy's size), looked up once.
             if ~isempty(obj.SortCache); s = obj.SortCache; return; end

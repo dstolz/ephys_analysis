@@ -136,13 +136,27 @@ S3 = findEpsychSessions(root);
 mAmb = matchEpsychSession(S3, dsA);
 check(mAmb.file == "" && mAmb.ambiguous && height(mAmb.candidates) == 2, 'two sessions with the same stem are ambiguous');
 % Longest stem wins.
-fA3 = fullfile(root, 'subjA', 'subjA_2601.mat');
+fA3 = fullfile(root, 'subjA', 'subjA_260101.mat');
 copyfile(fA, fA3);
 delete(fA2);
 S4 = findEpsychSessions(root);
 mL = matchEpsychSession(S4, dsA);
 check(mL.file == string(fA) && mL.method == "prefix", 'the longest matching stem wins');
 check(matchEpsychSession(S4([], :), dsA).file == "", 'an empty table matches nothing');
+% A short stem or subject does not match a name whose number goes on (M1, M12).
+SM = table(["M1.mat"; "M12.mat"], ["M1"; "M12"], ["M1"; "M12"], [t0; t0 + days(9)], ...
+    'VariableNames', {'File', 'Stem', 'Subject', 'StartTime'});
+dsM12 = struct('Name', "M12_260101_120000", 'Files', "info.rhd", 'AcqDate', t0);
+dsM1 = struct('Name', "M1_260101_120000", 'Files', "info.rhd", 'AcqDate', t0);
+mM = matchEpsychSession(SM(1, :), dsM12);
+check(mM.file == "" && contains(mM.reason, "another subject"), ...
+    'session M1.mat of subject M1 matches recording M12_... neither by name nor by time');
+m12 = matchEpsychSession(SM, dsM12);
+m1 = matchEpsychSession(SM, dsM1);
+check(m12.file == "M12.mat" && m12.method == "prefix" && m1.file == "M1.mat" && m1.method == "prefix", ...
+    '... while each animal''s own session still matches by its short name');
+Sd = SM(1, :); Sd.Stem = "M1_260101_1200";
+check(matchEpsychSession(Sd, dsM1).method == "prefix", 'a stem with a date may end inside the recording''s time');
 
 fprintf('\n== 4. stitchEpsychSessions ==\n');
 sdir = fullfile(root, 'stitch');

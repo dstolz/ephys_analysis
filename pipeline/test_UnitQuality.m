@@ -153,6 +153,7 @@ classdef test_UnitQuality < matlab.unittest.TestCase
             tc.verifyTrue(contains(html, "<table class=""sortable""><thead>") && contains(html, "<script>") ...
                 && contains(html, "data-v="""), "the units table sorts by a header click");
             tc.verifyEqual(count(html, "<figure class=""wf"""), nnz(good), "a waveform per good unit");
+            tc.verifyEqual(count(html, "<svg class=""rate"""), nnz(good), "and its firing rate over time under it");
             tc.verifyTrue(contains(html, "templates are drawn") && count(html, "&middot; template") == nnz(good), ...
                 "no sorted .bin: the templates, and the page says why");
             P = fileread(fullfile(units.resultsDir, 'params.py'));       % plant the sorted data (temp_wh.dat)
@@ -186,6 +187,85 @@ classdef test_UnitQuality < matlab.unittest.TestCase
             tc.verifyTrue(isfield(A, 'units_presence_ratio') && isfield(A, 'units_firing_rate') ...
                 && numel(A.units_presence_ratio) == numel(A.units_id), ...
                 "the NWB export carries the quality metrics");
+        end
+
+        function qcReportRateStrips(tc)
+            % The firing rate over time under each good unit's waveform. A
+            % 10 s recording at 1000 Hz in 5 bins of 2 s (2000 samples):
+            % unit 1 has 3, 1, 0, 0 and 2 spikes in them, unit 2 none, and
+            % unit 3 is not good. The plot is x 44 to 232 (37.6 a bin), y 48
+            % (0) to 6 (the highest bin).
+            root = string(tc.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture).Folder);
+            file = fullfile(root, "r.html");
+            U = struct();
+            U.unitId = [1; 2; 3];
+            U.label = ["a"; "b"; "c"];
+            U.group = ["good"; "good"; "mua"];
+            U.class = ["su"; "su"; "mua"];
+            U.channel = [1; 2; 3];
+            U.fs = 1000;
+            U.samples = {int64([0; 100; 1999; 2000; 8000; 9999]); zeros(0, 1, 'int64'); int64([5; 6])};
+            for m = ["firingRate" "isiViolationsRatio" "presenceRatio" "amplitudeCutoff" "snr" "driftPtp"]
+                U.(m) = nan(3, 1);
+            end
+            U.quality = struct('settings', struct('PresenceBinS', 60), 'numSamples', 10000, 'firstSample', 0, ...
+                'numSamplesSource', "given", 'snrNoise', "");
+            page = @(u, varargin) string(fileread(writeUnitQualityReport(u, file, 'WaveformSpikes', 0, varargin{:})));
+            strip = "<svg class=""rate""";
+            bar = "M44.00 48V6.00H81.60V48ZM81.60 48V34.00H119.20V48ZM194.40 48V20.00H232.00V48Z";
+
+            html = page(U, 'RateBins', 5);
+            tc.verifyEqual(count(html, strip), 2, "a strip per good unit, none for the others");
+            tc.verifyTrue(contains(html, "<path d=""" + bar + """ fill=""#5b8def""/>"), "bars to scale: 3, 1 and 2 spikes");
+            tc.verifyTrue(contains(html, "<path d=""M119.20 48V6.00H156.80V48ZM156.80 48V6.00H194.40V48Z"" fill=""#e3e6ec""/>"), ...
+                "the two empty bins are shaded");
+            tc.verifyTrue(contains(html, "rate: up to 1.5 spikes/s in bins of 2 s; 2 of 5 bins empty</span>"), ...
+                "3 spikes in 2 s");
+            tc.verifyTrue(contains(html, "text-anchor=""start"">0</text>") && contains(html, "text-anchor=""end"">10 s</text>") ...
+                && contains(html, "text-anchor=""end"">1.5</text>"), "the ends of the time axis and the top of the rate");
+            tc.verifyTrue(contains(html, "(0 to 10 s): its spikes in each of 5 equal bins of 2 s") ...
+                && contains(html, "whole bins of 60 s instead"), "the page says what the strips are");
+            tc.verifyEqual(count(html, "rate: no spikes to draw</span>"), 1, "a unit without spikes says so");
+
+            % 0 bins: the page without the strips, everything else the same
+            none = page(U, 'RateBins', 0);
+            bare = @(h) regexprep(h, 'Written \d{4}-\d\d-\d\d \d\d:\d\d', 'Written');
+            tc.verifyFalse(contains(none, "firing rate over") || contains(none, "class=""rate") || contains(none, "meta rate"));
+            cut = regexprep(html, '<svg class="rate".*?</svg>|<span class="rate">.*?</span>|<p class="meta rate">.*?</p>', '');
+            tc.verifyEqual(bare(cut), bare(none), "the strips are all that RateBins adds");
+
+            tc.verifyTrue(contains(page(U), "of 60 equal bins of 0.1667 s"), "60 bins by default");
+            html = page(U, 'RateBins', 1);
+            tc.verifyTrue(contains(html, "<path d=""M44.00 48V6.00H232.00V48Z"" fill=""#5b8def""/>") ...
+                && contains(html, "rate: up to 0.6 spikes/s in bins of 10 s; 0 of 1 bins empty"), "a single bin: the mean rate");
+
+            % a sort of part of the recording: its own time, spikes before it counted apart
+            V = U;
+            V.quality.firstSample = 5000;
+            V.samples{1} = [int64(4000); U.samples{1} + 5000];
+            html = page(V, 'RateBins', 5);
+            tc.verifyTrue(contains(html, bar), "the bins start where the sort does");
+            tc.verifyTrue(contains(html, "the sorted part of the recording (5 to 15 s)") ...
+                && contains(html, "text-anchor=""start"">5</text>") && contains(html, "text-anchor=""end"">15 s</text>"), ...
+                "the axis is the recording's time");
+            tc.verifyTrue(contains(html, "spikes outside this time, not drawn: 1</span>"));
+
+            % 10 min: the axis in minutes, the bins in seconds
+            V = U;
+            V.quality.numSamples = 600000;
+            html = page(V, 'RateBins', 5);
+            tc.verifyTrue(contains(html, "(0 to 10 min)") && contains(html, "text-anchor=""end"">10 min</text>") ...
+                && contains(html, "in bins of 120 s; 4 of 5 bins empty"));
+
+            % nothing to draw from: no strips, and the page says what is missing
+            for n = [NaN 0]
+                V = U;
+                V.quality.numSamples = n;
+                html = page(V);
+                tc.verifyTrue(~contains(html, strip) && contains(html, "length of the recording is unknown or zero"));
+            end
+            html = page(rmfield(U, 'samples'));
+            tc.verifyTrue(~contains(html, strip) && contains(html, "the units carry no spike times"));
         end
 
         function sweepComparesSorts(tc)

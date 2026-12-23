@@ -1,9 +1,15 @@
 function onProbeSelected(obj)
 %onProbeSelected  Show probe metadata, whether Kilosort4 can read the probe
-%   (probeMapProblems) and the simple channel-count check, and draw the
-%   probe (ProbePreview, a ProbePicker): its sites colored by kcoords
-%   group, the active dataset's excluded channels crossed out, labeled as
-%   Show channel numbers and Show kcoords say.
+%   (probeMapProblems) and the channel-count check, and draw the probe
+%   (ProbePreview, a ProbePicker): its sites colored by kcoords group, the
+%   active dataset's excluded channels crossed out, labeled as Show channel
+%   numbers and Show kcoords say.
+%
+%   The check is the run's (EphysPipeline.probeStatus): only a probe with
+%   more sites than the recording has channels is a MISMATCH, the sites of
+%   channels disabled at acquisition left out first
+%   (EphysDataset.recordedProbe). The sorted count is the recording's sites
+%   without the excluded channels.
 
 pf = obj.selectedProbeFile();
 if pf == "" || ~isfile(pf)
@@ -28,7 +34,18 @@ showKCoords = ~isempty(obj.ShowKCoordsCheckBox) ...
     && isvalid(obj.ShowKCoordsCheckBox) ...
     && logical(obj.ShowKCoordsCheckBox.Value);
 labels = ["none" "kcoords"; "channel" "both"];
-drawProbeArrangement(obj.ProbePreview, pf, exclude, labels(1 + showNumbers, 1 + showKCoords));
+% The excluded channels are recording rows; the picture's sites are the probe file's (chanMap + 1).
+% Where the recording's channels are matched to the sites by hardware number (channels disabled at
+% acquisition), a row's site is the one of its hardware number.
+shownExclude = exclude;
+if ~isempty(d) && ~isempty(exclude)
+    [~, m0] = d.recordedProbe(readJsonFile(pf, ErrorOnFail=false));
+    if m0.remapped
+        in = exclude(exclude >= 1 & exclude <= numel(m0.probeChannel) & exclude == round(exclude));
+        shownExclude = m0.probeChannel(in) + 1;
+    end
+end
+drawProbeArrangement(obj.ProbePreview, pf, shownExclude, labels(1 + showNumbers, 1 + showKCoords));
 [~, pn, pe] = fileparts(pf);
 ks4File = EphysPipelineConfig.ks4ParamsFile(pf);
 [~, kn, ke] = fileparts(ks4File);
@@ -54,25 +71,54 @@ if isempty(d) || isnan(d.NumChannels)
     return
 end
 
+% The probe as the recording's channels sit on it (the sites of channels
+% disabled at acquisition left out), as the sorters take it.
+[probe, match] = d.recordedProbe(readJsonFile(pf, ErrorOnFail=false));
+rows = zeros(0, 1);   % the .bin rows (0-based) with a site
+if isstruct(probe) && isfield(probe, 'chanMap')
+    rows = double(probe.chanMap(:));
+    rows = rows(rows >= 0 & rows < d.NumChannels);
+end
+
 % Excluded channels are dropped from the probe at run time; report how many
 % sites Kilosort will actually sort.
 exTxt = "";
 if ~isempty(exclude)
     exTxt = sprintf(" | %d excluded -> %d sorted", ...
-        numel(exclude), d.NumChannels - numel(exclude));
+        numel(exclude), nnz(~ismember(rows, exclude - 1)));
 end
 
 if isnan(nProbe)
     obj.ProbeCheckLabel.Text = "Could not read channel count from probe JSON." + exTxt;
     obj.ProbeCheckLabel.FontColor = [0.85 0.5 0];
-elseif nProbe == d.NumChannels
-    obj.ProbeCheckLabel.Text = sprintf("OK: probe %d ch matches '%s' (%d ch)%s.", ...
-        nProbe, d.Name, d.NumChannels, exTxt);
-    obj.ProbeCheckLabel.FontColor = [0 0.5 0];
-else
+elseif EphysPipeline.probeStatus(pf, d) == "probe-channel mismatch"
     obj.ProbeCheckLabel.Text = sprintf("MISMATCH: probe %d ch vs '%s' %d ch%s.", ...
         nProbe, d.Name, d.NumChannels, exTxt);
     obj.ProbeCheckLabel.FontColor = [0.8 0 0];
+else
+    if match.remapped
+        txt = sprintf("OK: probe %d ch on '%s' (%d ch), matched by channel number", ...
+            nProbe, d.Name, d.NumChannels);
+        if ~isempty(match.missing)
+            txt = txt + sprintf("; %d site(s) not recorded", numel(match.missing));
+        end
+    elseif nProbe == d.NumChannels
+        txt = sprintf("OK: probe %d ch matches '%s' (%d ch)", nProbe, d.Name, d.NumChannels);
+    else   % fewer sites than channels
+        txt = sprintf("OK: probe %d ch on '%s' (%d ch); %d channel(s) have no site", ...
+            nProbe, d.Name, d.NumChannels, d.NumChannels - numel(unique(rows)));
+    end
+    obj.ProbeCheckLabel.Text = txt + exTxt + ".";
+    obj.ProbeCheckLabel.FontColor = [0 0.5 0];
+    hw = reshape(double(d.ChannelNumbers), 1, []);
+    if ~match.remapped && numel(hw) == d.NumChannels && ~isequal(hw, 0:numel(hw) - 1)
+        % Channels were disabled or reordered at acquisition and the sites could not be matched by
+        % channel number (the recording has numbers the probe lacks): the chanMap is read as rows.
+        obj.ProbeCheckLabel.Text = replace(txt, "OK:", "CHECK:") + exTxt + ...
+            ". The recording's channel numbers are not 0.." + (numel(hw) - 1) + ...
+            " and not all on the probe, so its chanMap is read as rows: check that each site is on its channel.";
+        obj.ProbeCheckLabel.FontColor = [0.75 0.45 0];
+    end
 end
 end
 
@@ -104,7 +150,7 @@ end
 
 function drawProbeArrangement(P, pf, exclude, labels)
 %drawProbeArrangement  Draw the probe file PF in ProbePicker P, as the ICA window draws a probe, its sites colored by kcoords group.
-%   EXCLUDE (1-based recording channels): their sites white, crossed out.
+%   EXCLUDE (the probe file's channels, chanMap + 1, of the excluded recording channels): their sites white, crossed out.
 %   LABELS: what is written beside each site (ProbePicker.Labels:
 %   "channel", "kcoords", "both", "none"). When the probe has more than
 %   one kcoords group, a shank's body whose sites are all in one group is

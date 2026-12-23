@@ -43,7 +43,11 @@ function [data, params, t, info] = spikeTrials(obj, onsets, twin, opts)
 %     Incomplete  "drop" (default, with a warning) or "keep" for trials whose
 %                 window is not entirely inside the recording. A truncated
 %                 window holds fewer spikes than it should, which biases both
-%                 the rate and the spectrum
+%                 the rate and the spectrum. When no recording duration is known
+%                 (no EphysDataset, no loaded signal), the last spike is not
+%                 taken for the recording's end: only windows that start before
+%                 0 are incomplete, and a trial past the real end is kept
+%                 (with Spikes given and no duration known, none is incomplete)
 %     Spikes      a struct array from cx.spikes to epoch instead of reading the
 %                 source again (unit selection is then by index)
 %     Source, Times, ResultsDir, Units, Groups, DetectOptions   forwarded to
@@ -61,7 +65,8 @@ function [data, params, t, info] = spikeTrials(obj, onsets, twin, opts)
 %   ONSETS), onsets of the kept trials (as passed), onsetTimes (the same on the
 %   continuous clock the windows are cut on: the onsets less 1/EventFs), eventFs
 %   (EventFs, NaN when not given), droppedIncomplete, counts per trial,
-%   rate (mean count / window length), recordingRange, spikeFs, source.
+%   rate (mean count / window length), recordingRange (its end Inf when no
+%   duration is known), spikeFs, source.
 %
 %   See also ChronuxDataset.spikes, ChronuxDataset.trials,
 %   ChronuxDataset.binnedSpikes.
@@ -115,6 +120,9 @@ if isempty(opts.Spikes)
     unitIds = sinfo.unitIds;
     labels  = sinfo.labels;
     recRange = sinfo.timeRange;
+    if sinfo.timeRangeSource == "last spike"
+        recRange(2) = Inf;              % no duration known: a trial after the last spike is a silent one, not a cut one
+    end
     srcTxt   = sinfo.source;
 else
     S = ChronuxDataset.toPointProcess(opts.Spikes);
@@ -147,10 +155,7 @@ end
 times = S(u).times;
 
 % --- trials whose window is not fully inside the recording --------------
-inside = true(numel(onsets), 1);
-if all(isfinite(recRange))
-    inside = (onsets + twin(1)) >= recRange(1) & (onsets + twin(2)) <= recRange(2);
-end
+inside = (onsets + twin(1)) >= recRange(1) & (onsets + twin(2)) <= recRange(2);   % (an infinite end holds every window)
 droppedIncomplete = reshape(find(~inside), 1, []);
 keepTrial = true(numel(onsets), 1);
 if opts.Incomplete == "drop"

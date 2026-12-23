@@ -72,7 +72,9 @@ notch list are kept as typed text and parsed when a run starts
 (`parseOrderedList`, `parseFreqList`: order and repeats are kept, anything
 unparseable is an error). `KeepChannels`, `BadList`, `Spikes.ChannelList` and
 the manifest exclusions are recording channels (1-based, in header order);
-`ChannelRemap` indexes the kept channels. `signalOptions` maps `BadList` and
+`ChannelRemap` indexes the kept channels, those left once a dataset's bad (or
+dropped) channels are out; a remap past them is an error for that dataset,
+before its recording is read. `signalOptions` maps `BadList` and
 the `"interpolate"` exclusions to columns of the kept data, which is what
 `deriveSignals` takes, and drops the channels that are not kept.
 
@@ -111,7 +113,10 @@ there is no migration. Unknown fields are dropped and listed in
 `issues = cfg.validate()` returns a table (`Step`, `Field`, `Severity`,
 `Message`). `Project`, `Acquisition`, `Parallel`, `Probe`, `Reference` and `Denoise` are always checked, `LineNoise` while it is on; a step section only when
 it is enabled (`Signals.LabelField` and `Signals.LineNames` also when
-`Behavior` is, since they name the trial line). Severity `"error"` stops `run()`. Cross-step rule: a background
+`Behavior` is, since they name the trial line). Severity `"error"` stops `run()`. A choice must be spelled as
+listed, in that case: a `Project.Selection` other than `"all"` / `"list"`, or a `Signals.BadMode` other than
+`"none"` / `"manual"` / `"auto"`, is an error, as is a `Spikes.Band` (while `Filter` is on) or `Spikes.WindowMs`
+that is not two numbers. Cross-step rule: a background
 sorting run cannot feed the sorted-unit consumers (`Export.IncludeUnits`, and
 an enabled figure of sorted units in the Analysis step's config, a session figure included: one that observes sorted units or has a `units` layer) in
 the same run; set `Sorting.Execution = "blocking"` or run Export and Analysis later. When
@@ -419,7 +424,7 @@ starts a store of its own (`reset`).
 | `error: sorting folder missing` | the step reads sorted units but the dataset's hand-picked sorted-output folder (`SortingDir`) is not there; a sort is never read from anywhere else |
 | `error: unit identity` | the step reads sorted units but the name gives no subject and start (see [Unit labels](#unit-labels)) |
 | `error: unit label collision` | another selected or sorted dataset has the same subject and start minute |
-| `error: ICA` | `ICA.Enabled` is on and the dataset's recording must not be read yet (the Note says which): with `Selection` `"manual"`, its components were never reviewed, or a refit voided the choice; a choice made on another model than the one the run takes; with `Selection` `"auto"`, a choice made by hand that a refit voided (no suggestion replaces it: the dataset waits until a person reviews it); or its recording cannot be read from any sample, which the fit needs. An invalid ICA option is not a plan row: `validate` reports it once. On the rows of the steps that read the recording through ICA: artifacts (while detection is on and ICA comes before `"Detection"` in `Denoise.Order`; placed before ICA the detection reads without it, and the fit leaves its periods out), sorting, spikes, and signals when a signal takes ICA or erases periods detected on the denoised recording. It stops the run before any step, a dry run included. It clears when the dataset's components are chosen (the app's **ICA components...** window, or a script, see [ICA denoising](#ica-denoising)), when `Selection` is `"auto"` and the choice was a suggestion, or when ICA is turned off. Nothing is fitted to tell: a dataset with no model yet under `"auto"` is fitted and its components suggested when it runs |
+| `error: ICA` | `ICA.Enabled` is on and the dataset's recording must not be read yet (the Note says which): with `Selection` `"manual"`, its components were never reviewed, or a refit voided the choice; a choice made on another model than the one the run takes; with `Selection` `"auto"`, a choice made by hand that a refit voided (no suggestion replaces it: the dataset waits until a person reviews it); or its recording cannot be read from any sample, which the fit needs. An invalid ICA option is not a plan row: `validate` reports it once. On the rows of the steps that read the recording through ICA: artifacts (while detection is on and ICA comes before `"Detection"` in `Denoise.Order`; placed before ICA the detection reads without it, and the fit leaves its periods out), sorting, spikes, and signals when a signal takes ICA or erases periods detected on the denoised recording. It stops the run before any step, a dry run included. It clears when the dataset's components are chosen (the app's **ICA components...** window, or a script, see [ICA denoising](#ica-denoising)), when `Selection` is `"auto"` and the choice was a suggestion, or when ICA is turned off. Nothing is fitted to tell: a dataset with no model yet under `"auto"` is fitted and its components suggested when it runs. With ICA before the reference and a [local reference](EphysDataset.md#local-reference-a-channel-per-shank-or-probe) channel the model leaves out, nothing stops: the Note of the rows that take both says that what ICA removes comes back through that channel (`[p, notes] = icaProblems()`) |
 | `error: ...` | a setting cannot apply (for example `LFP_Fs` above the recording rate, or `error: CSD_Fs above the recording rate`) |
 | `error: analysis config` | the Analysis step's config cannot be loaded (`Note` says why) |
 | `error: figure folder`, `error: report folder` | an analysis config's folder pattern cannot be filled for this dataset |
@@ -558,7 +563,7 @@ for it before it writes the run record; see
 | `sorting` | `runSorting()` | `runKilosort(ProbeFile=probeFor(d), ExtraSettings=ks4Settings, ArtifactIntervals=, DryRun=, Launch=false)` (writes the `.bin` with the artifact periods erased; a dry run writes only `settings.json` and `run_ks4.py`, into `kilosort4\dryrun`, and detects nothing), then `launchSorting(res, Wait=, Device=)` and `writeManifest`. Background runs go at most `Sorting.MaxConcurrent` at a time, spread over `Sorting.Devices` ([below](#background-kilosort4-runs)), and are listed in `LaunchedRuns` with status `launched`; with `QueueFcn` set they are handed over with status `queued`. Skipped: a dataset with a Kilosort4 run queued or still going (`activeRun`), so its `.bin` is never rewritten under a running sort; one without a probe or whose probe file is not there; with `SkipExisting`, one already sorted (also when its hand-picked sorted-output folder is not there now). A cancel stops the datasets not started yet; a run already launched, queued or finished keeps its row. With background runs and the `artifacts` step in the same `run()`, the two steps go dataset by dataset ([below](#with-the-artifacts-step)) |
 | `signals` | `runSignals()` | `toMat(File=, SeparateFiles=, Types=, SignalOptions=, MatVersion=, Overwrite=, ProgressFcn=)` with the configured exclude handling. `Types` are the signals whose files are written (`signalsDecision`: missing, or their `<TYPE>_Overwrite` on, or stale with `OverwriteStale`); every computed signal is derived, but the CSD, which is derived only when its file is written (it feeds no other signal; the `_CSD` file is judged on its own hash). A file kept has a `skipped` result row with the reason, and a dry run says `would write LFP (derives LFP+MUA)`. When a file kept was not made with the config as it is (stale, or no record), the record written keeps the earlier hash (or none), so the plan never calls the kept file up to date. `SignalOptions.referenceSignals` lists the computed signals whose `<TYPE>_Reference` is on; with `Reference.Mode` set, the log says `common CAR reference over N channel(s), subtracted from MUA, SPIKE` and a dry run `MUA+SPIKE CAR referenced`. With `ICA.Enabled`, `SignalOptions.icaSignals` lists the computed signals whose `<TYPE>_ICA` is on: the dataset's ICA components are taken out of them first, before the references (see [ICA denoising](#ica-denoising)); the log says `ICA denoising (removes component(s) 1,4 (chosen by hand)), taken out of LFP, MUA first` and a dry run `LFP+MUA ICA denoised`. When bad channels are to be interpolated (`BadList`, or the manifest exclusions with `ExcludeHandling = "interpolate"`), `SignalOptions.probeFile` is `probeFor(d)`: the dataset's own probe, else `Probe.DefaultProbeFile`, whose geometry places them. With `Signals.BlankArtifacts`, the dataset's artifact periods (`artifactIntervalsForStep(d, Artifacts.ApplyToSignals, ...)`, as Sorting and Spikes take them) go in as `SignalOptions.artifactIntervals` and are erased before any signal is derived; the log says `N artifact period(s) erased before deriving (<source>, <samples> samples)` and each result message ends `, N artifact period(s) erased`. A dry run says `artifact periods erased (manual + automatic)` or `(manual)`. With `Signals.CSD`, `SignalOptions.dataTypeOut` holds `"CSD"`, `csd` the estimator's options and `probeFile` is `probeFor(d)`; the log says `CSD (spline) along the probe's columns, its potentials at 1000 Hz`, or, for a dataset whose kept channels give no column, `the kept channels give the CSD no column on the probe (3 or more channels with positions on a shank); CSD not written` (its `_CSD` result row is `skipped`); an estimator error (an iCSD method on a column with a gap or a bad channel, kCSD without Python) is the `_CSD` file's `error` row with the estimator's message, logged as `CSD ERROR <message>; the other signals are written`, and the other signals' files are written all the same (`toMat` returns it as `out.csdError`, `deriveSignals` as its fourth output). The CSD is derived only on a run that writes its file (one combined file is the exception) |
 | `spikes` | `runSpikeDetection()` | `spikesToMat(DetectOptions=, Channels=, ArtifactMode=, ArtifactIntervals=, ...)`: threshold detection only; the sorted units stay in the sorting folder (with `ArtifactMode` `"erase"` the result message ends `, N artifact period(s) erased before detection`) |
-| `export` | `runExport()` | `exportNWB(...)` per dataset (the `nwb` format), with the units and events as configured. `exportNWB` reads the extract files of `Export.Signals` (per-type files of other signals are not read), the sorted units and their quality metrics (`UnitQuality`) itself; `plan()` and `runExport` find the extract files by the same rule (`exportExtractFiles`). With `IncludeUnits`, a dataset whose hand-picked sorted-output folder is not there is skipped. It writes `<Name>.nwb` ([EphysDataset.exportNWB](EphysDataset.md#neurodata-without-borders-nwb)) with the probe `probeFor` gives, the trials of the behavior step's file, `Export.NWB`'s metadata and its Python (else the Sorting step's); its result message counts the electrodes, units, trials and lines and nwbinspector's findings (`..., N critical or above`) |
+| `export` | `runExport()` | `exportNWB(...)` per dataset (the `nwb` format), with the units and events as configured. `exportNWB` reads the extract files of `Export.Signals` (per-type files of other signals are not read), the sorted units and their quality metrics (`UnitQuality`) itself; `plan()` and `runExport` find the extract files by the same rule (`exportExtractFiles`), and the plan's Note says when the recorded trial pairing is not approved. With `IncludeUnits`, a dataset whose hand-picked sorted-output folder is not there is skipped. It writes `<Name>.nwb` ([EphysDataset.exportNWB](EphysDataset.md#neurodata-without-borders-nwb)) with the probe `probeFor` gives, the trials of the behavior step's file, `Export.NWB`'s metadata and its Python (else the Sorting step's); its result message counts the electrodes, units, trials and lines and nwbinspector's findings (`..., N critical or above`), and ends with `WARNING:` when there is something to check before you use the file: a trial pairing that is not approved or whose counts differ, trials left out, a behavior file of a session the dataset no longer names (its trials are not exported), or signal files made with different bad channels or artifact periods |
 | `analysis` | `runAnalysis()` | runs the analysis config `Analysis.ConfigFile` with [`EphysAnalysisRunner`](EphysAnalysis.md) over the selected datasets; see [Analysis step](#analysis-step) |
 
 Each step method can be called directly; it then runs even when the step is
@@ -570,6 +575,30 @@ has returned (a background Kilosort4 run) can restate its row with
 `pipe.updateResult(step, dataset, output, status, message, addSeconds)`; the
 static `EphysPipeline.restateResult(T, ...)` does the same to any results
 table.
+
+**Needs attention.** After the finishing line, `run()` (unless canceled)
+logs the rows that need you, one line per dataset (at most 10 datasets and 3
+things each, the rest counted), with the app tab for each; it logs nothing
+when no row needs you. `T = pipe.needsAttention()` gives every such row as a
+table (`Dataset`, `Step`, `Status`, `Needs`, `Tab`), and
+`pipe.needsAttention(R)` reads another Results table. Listed: errors;
+`needs review`, `count mismatch` and `no trial line`; a derived event left
+out; a behavior session that is `ambiguous`, `unmatched` (unless the trials
+came from TDT epocs) or whose file is missing; a probe file that is missing
+or does not fit; no probe, only when a step needed one (sorting or the CSD
+skipped, coincident spike copies kept); a step skipped because a sort is still
+going, another session uses the dataset, or the extract or the sorted-output
+folder is not there (a missing extract not when the Signals step ran, dry-ran
+or failed for that dataset in the same run); an output kept although it was
+made with other settings, a CSD file that cannot be made again among them;
+and a sorting `.bin` with clipped values. Rows that are `done`, skipped because the output exists or is up to
+date, or `canceled` are not listed.
+
+**Clipped values.** When values of the `.bin` a sort reads were beyond its
+integer limits and were clipped (large spikes may then be distorted), the
+sorting row's message ends `; clipping: N of M .bin values (P%, all
+channels) were clipped at the int16 limits`. Its status does not change, and
+`updateResult` / `restateResult` keep the note.
 
 Helpers: `f = pipe.probeFor(d)` is the probe file a dataset is sorted with,
 and whose geometry places its bad channels in the signals step (its own, else
@@ -881,7 +910,8 @@ is migrated as it is loaded, so its plots run as figures):
   dataset(s)`, or `across its N listed dataset(s)` with `sessions.datasets "list"`),
   and the log's counts include them;
 - with `Report`, one `analysis:report` row per report: `Dataset` `""` for one
-  report over every dataset, else the dataset (`Report.PerDataset`). After a
+  report over every dataset, else the dataset (`Report.PerDataset`), `Output` its
+  own report, also when two datasets have the same name. After a
   cancel, the report over every dataset is not written (`canceled`).
 
 The runner also writes its own run record,
@@ -942,7 +972,7 @@ own.
 | --- | --- |
 | `"version"` (default) | the run's copies of that dataset go to a new version folder, `<key>_v2` (`_v3`, ...: the first free one), decided at its first batch, so the earlier copy stays as it is and this one stays whole |
 | `"overwrite"` | the files already there are replaced (robocopy leaves one with the source's size and time) |
-| `"skip"` | the files already there are left as they are; only the missing ones are copied |
+| `"skip"` | the files already there are left as they are; only the missing ones are copied. A file this run copied itself and that changed here since is copied again |
 
 Files in the folder that the run does not copy are never touched. A
 version folder still reads as the dataset: `EphysProject` over a copy (no
@@ -953,8 +983,12 @@ key keeps the folder's name, so both copies are datasets of their own.
 
 **Move.** `Method = "move"` copies and checks first, then, once the run is
 over (the transfer closed: nothing reads or rewrites the outputs any more),
-removes each copied file here that has not changed since it was copied. The
-manifest stays. A sort folder that has gone this way becomes the dataset's
+removes each copied file here that has not changed since it was copied. A
+file another program has open stays, and the message counts it as not
+removed. So does a file whose destination is that same file under another
+name (the destination is the output folder itself, reached through a mapped
+drive or its `\\server` path): there is no second copy, so nothing is
+removed. The manifest stays. A sort folder that has gone this way becomes the dataset's
 sorting folder (`EphysPipeline.repointMovedSort`: `SortingDir`, saved in its
 manifest), so the units are read at the destination from then on.
 
@@ -973,7 +1007,8 @@ sees a folder a transfer is writing. Windows only (`platformSupport("copy")`).
 
 **Results.** Each dataset has one `transfer` row, `Output` its folder at the
 destination, restated as its batches go (`OutputTransfer.statusOf`):
-`queued`, `waiting` (for a background sort), `copying`, `copied` (a move,
+`queued`, `waiting` (for a background sort, also one that has not started
+yet because every slot is taken), `copying`, `copied` (a move,
 removed once the run is over), `done`, `error`, `canceled` or `skipped`.
 With `TransferWait`, `run()` waits for the transfer (logging where it is
 every 30 s) before it writes the run record; without it (the app), `run()`
@@ -994,9 +1029,10 @@ disp(X.table())  % Key, Dataset, Label, State, Message, DestDir, Files, Bytes
 
 | Method | Does |
 | --- | --- |
-| `add(key, paths, Base=, Dataset=, Label=, Keep=, WaitFor=, Since=, OnMoved=)` | queue a batch (`Keep`: copied, never removed; `WaitFor`: a sort's status file, `Since`: when that sort started; `OnMoved(folder, newFolder)`: once a move has taken a folder's files) |
+| `add(key, paths, Base=, Dataset=, Label=, Keep=, WaitFor=, Since=, OnMoved=)` | queue a batch (`Keep`: copied, never removed; `WaitFor`: a sort's status file, `Since`: when that sort was started or queued, `NaT` for one already going; `OnMoved(folder, newFolder)`: once a move has taken a folder's files) |
 | `poll()` | read the engine's progress, check a finished job, queue the batches whose sort has ended, start the next job; once closed, look at earlier batches again and remove what a move copied. Never waits |
 | `close()`, `cancel()`, `wait(LogEvery=30)` | no more batches; stop (the job in flight stops between files, what it copied stays, a move removes nothing more); poll until done |
+| `skipSort(resultsDir, why)` | the queued sort writing into that folder will not run: skip the batches waiting for it |
 | `progress()` | `Phase`, `Fraction`, `BytesDone`, `BytesTotal`, `Batches` (`[finished total]`), `Waiting`, `Failed`, `Current`, `Message` |
 | `statusOf(key)` | `[status, message, folder]` of one dataset, for a result row |
 | `datasetFolder(key)`, `OutputTransfer.versionFolder(dest, key, ifExists)` | where the transfer puts, or a new one would put, a dataset's files |
@@ -1075,7 +1111,8 @@ slots free, checked between datasets and every 2 s while the step reports
 progress; each row then says `launched`. Several `.bin` files can wait on
 disk at once this way. Once the last dataset's files are written, the step
 waits for slots for the runs still held, as above. A cancel drops the held
-runs (rows `canceled`, `canceled before launch`); runs already started carry
+runs (rows `canceled`, `canceled before launch`) and gives up their sort
+locks, so another session can sort those datasets; runs already started carry
 on. With `QueueFcn` set, nothing is held: each prepared run is handed over
 as soon as it is ready. Blocking runs hold MATLAB while they sort, so with
 `Execution = "blocking"` the steps go one after the other.
@@ -1204,7 +1241,7 @@ txt = EphysPipelineScript.standalone(cfg, File="run_subj1_standalone.m");
 
 | Form | Contents |
 | --- | --- |
-| `compact` | loads the JSON config, builds an `EphysPipeline`, calls `checkRun()` (`run()`'s checks: a config error or a blocking plan row stops the script) and prints the plan, then one `pipe.<step>()` line per step. Disabled steps are written commented out. Override hints for the output root, the selection, the execution mode and the background runs at once are included as comments. Keep the config file next to it |
+| `compact` | loads the JSON config, builds an `EphysPipeline`, calls `checkRun()` (`run()`'s checks: a config error or a blocking plan row stops the script) and prints the plan, gives the datasets their probe's default local reference as `run()` does (with `Reference.LocalAutoAssign`), then one `pipe.<step>()` line per step. Disabled steps are written commented out. Override hints for the output root, the selection, the execution mode and the background runs at once are included as comments. Keep the config file next to it |
 | `standalone` | every parameter written out as MATLAB literals, in `%%` sections; builds `EphysProject`, selects datasets by key, `refresh()`es them, pushes `ArtifactConfig` and `TrialConfig` onto them, and calls `artifactIntervals`, `runKilosort`, `toMat`, `spikesToMat`, `exportNWB` and the Epsych2 functions directly. Each step does what the runner's does: the behavior step pairs and approves trials as `checkBehavior` does, the default probe is used without being assigned (unless `WriteDefaultToManifest`), for sorting and to place the derived signals' bad channels, and the export passes `exportNWB` the extract files of `Export.Signals` only (it reads them, the units and their quality metrics itself). The Analysis step carries the analysis config as its JSON (as it was when the script was written; when it cannot be read then, the script loads the file), points it at the datasets above and runs `EphysAnalysisRunner`, leaving out a dataset whose outputs cannot be read. Signals, Spikes and Export keep or write again an output by the runner's rule (`Overwrite`, `OverwriteStale`; `EphysPipeline.outputDecision`) and record the same options hash, so a run of the script and a pipeline run judge each other's files. The runner's cache of artifact detections and its plan checks are left out. It never builds an `EphysPipeline`, only its static helpers, so it documents exactly what a run does and needs no config file. The config JSON is embedded in the header comment |
 
 Both scripts write to separate output folders when their config does. In
@@ -1239,7 +1276,7 @@ needed to read it.
 | `meta = epsychSessionMeta(file)` | the cheap summary (only `Info` is read) |
 | `[Data, Info] = stitchEpsychSessions(files, OutFile=)` | several sessions of one subject joined into one, always in chronological order (by `Info.StartTime`, else the first trial's `computerTimestamp`). `Data` gains `StitchPart` (session number) and `StitchPartTrial` (row in that session); `TrialIndex` is renumbered `1..N`; a parameter some sessions lack is `[]`. `Info` is the earliest session's plus `Info.Stitch.Parts` (`File`, `Name`, `Bytes`, `StartTime`, `NTrials`, each session's own `Info`). `OutFile` also saves `Data` and `Info` (`-v7`). Refuses overlapping sessions, different subjects and already stitched files. The Copy tab uses it for [stitched sessions](EphysPipelineApp.md#stitching-epsych-files) |
 | `T = findEpsychSessions(dirs, Recursive=true)` | table `File`, `Stem`, `Subject`, `StartTime`, `NTrials`, `FormatVersion`, sorted by start time |
-| `match = matchEpsychSession(T, ds, Match=, MaxStartOffsetMin=)` | `"prefix"`: the recording folder name or one of its files starts with the session file stem (how Epsych2 names Intan RHX recordings; the longest stem wins, ties are ambiguous); `"time"`: nearest `StartTime` to the recording's `AcqDate` within the tolerance, a session whose `Subject` (when it has one) is not contained, ignoring case, in the recording's name or file names being vetoed (two animals recorded at once start sessions within minutes of each other); `"prefix-then-time"` (default). `match` has `file`, `method`, `candidates`, `ambiguous`, `reason` |
+| `match = matchEpsychSession(T, ds, Match=, MaxStartOffsetMin=)` | `"prefix"`: the recording folder name or one of its files starts with the session file stem (how Epsych2 names Intan RHX recordings; the longest stem wins, ties are ambiguous; a stem without a date must not end inside a number, so `M1.mat` is not the session of `M12_260101_120000`); `"time"`: nearest `StartTime` to the recording's `AcqDate` within the tolerance, a session whose `Subject` (when it has one) is not contained, ignoring case, in the recording's name or file names being vetoed (`M1` is not contained in `M12_...`; two animals recorded at once start sessions within minutes of each other); `"prefix-then-time"` (default). `match` has `file`, `method`, `candidates`, `ambiguous`, `reason` |
 
 On a dataset: `ds.BehaviorFile`, `ds.readBehavior()` (the three outputs above),
 `ds.behaviorStruct()` (`trials`, `info`, `meta`, `file`, `subject`,
@@ -1342,8 +1379,10 @@ universal events struct:
   count mismatch the pairing is not trusted anyway, and the check runs again
   after the cuts). A trial paired one interval too early was logged after
   the next onset it was given; one paired too late, before its interval
-  ended. `timingChecked` counts the paired trials checked (0 for a session
-  without `computerTimestamp`, which is not checked).
+  ended. `timingChecked` counts the paired trials checked (a trial
+  without a timestamp is skipped; 0 for a session without
+  `computerTimestamp`, which is not checked: `summary` then says *timing not
+  checked*).
 - **Intervals at the recording edges.** An interval that begins at the first
   sample or ends at the last sample (`NumSamples`) is partial: the line was
   already on when the recording started (during a trial, or before Epsych2
@@ -1435,7 +1474,7 @@ They then reach:
   counts), each line in every trial's `TrialEvents` / `TrialEventSamples`, and
   for `InDataset` a logical trials column;
 - **the extract** (`InDataset` only): `toMat` adds them to `events`, and the
-  behavior step brings an existing extract up to date
+  behavior step brings the existing extract files up to date
   (`writeExtractEvents`: only `events` and `info` are rewritten);
 - **the NWB export**, `InDataset` or not, which describes each by its
   definition;
@@ -1461,6 +1500,7 @@ warning, and the rest are still made.
 | [`test_TrialPairing.m`](../pipeline/test_TrialPairing.m) | `pairEpsychTrials`: equal counts, a recording started late or stopped early (partial intervals at the edges, the count-mismatch warning, the cuts that resolve it), cut validation, a glitch pulse plus a missing last pulse (equal counts, the timing cross-check and the `DropIntervals` cut that resolves it), events on the first low row after a trial, inverted lines (one idle at the recording start, `NumSamples` needed, `digitalLinePolarity`), nested lines, derived-signal samples; `digitalEvents` cache; `pairTrials` / `setTrialPairing` manifest round trip with cuts and a dropped interval, `Cuts="none"` and staleness (another session with the same name and trial count does not inherit an approval), and whether the manifest was written; `autoApproveTrialPairing` (only matching counts without cuts, drops, a timing mismatch or a partial interval, the `auto_approved` mark, cleared by a hand approval); the behavior file written as `-v7` with its small `pairing` copy; `behaviorToMat(Pairing=)` and the behavior file brought up to date when the pairing's status changes; line polarity, label field and line names from `TrialConfig` in `toMat` events and `ChronuxDataset`; the behavior step records, reuses and reports pairings, `AutoApprove`, a count mismatch and a missing trial line included; `validate` requires a trial line |
 | [`test_EphysPipelineScript.m`](../pipeline/test_EphysPipelineScript.m) | `literal` round-trips; the compact script makes `run()`'s checks first (a plan error stops it before any step) and comments out disabled steps (`runAnalysis` among them); the standalone text never mentions the pipeline classes and carries probe rules only with `AutoAssign` and the tags for new datasets only with `Project.AutoTag`, background Kilosort4 runs waiting for a slot (`MaxConcurrent`) and shared over `Sorting.Devices`, the name pattern, `Project.Recursive` and `Acquisition`, the trial config and the default probe, the `Reference` section, the `Parallel` section in the chunked steps, the artifact periods in its signals step, interpolated channels on the probe in effect, the NWB export from `Export.Signals`' extract files, the probe in effect and the behavior file's trials (nothing for a config with no format ticked); both scripts are `checkcode`-clean, run, and produce identical spikes files, NWB files (with a Python that has pynwb and nwbinspector) and `settings.json`; with the behavior step both pair, auto-approve and write identical behavior files (also with `Behavior.Search` off) |
 | [`test_OutputTransfer.m`](../pipeline/test_OutputTransfer.m) | (Windows) `OutputTransfer`: the key's folders (paths below the output folder kept, hidden folders left out), `IfExists` (a version folder decided once per dataset, overwrite, skip), a move that removes only once closed and keeps `Keep` files, `OnMoved`, SHA-256 checks, a batch waiting for a sort (an earlier run's status ignored, a failed sort skipped), cancel, files changed after their batch was copied, progress, refusals; the `Transfer` section (defaults, round trip, validation), its plan rows, `run()` copying after each step and after the run, a second run's version folder, a move, a dry run copying nothing, `transferOutputs` after step methods, a moved sort folder becoming the sorting folder, the compact and standalone scripts |
+| [`test_RunAttention.m`](../pipeline/test_RunAttention.m) | `needsAttention`: which result rows it lists, grouped by dataset with their tabs; the log lines after a run's finishing line, capped; the note of clipped `.bin` values in the sorting row, also of a kept `.bin`, and kept by `restateResult` |
 | [`test_SortingConcurrency.m`](../pipeline/test_SortingConcurrency.m) | (Windows; stand-in "python" `.cmd` files, no Kilosort4 or GPU) `sortRunState`; `sortingSlot` / `waitForSortingSlot`; background runs `Sorting.MaxConcurrent` at a time (one and two slots, a run that exits without a status, `PriorRuns`, a cancel while waiting, blocking runs one at a time); `Sorting.Devices` (a free GPU per run, `--device`, the result rows); `QueueFcn` and `launchSorting`; `restateResult`; `stopSortRun` and `sortRunProcesses`; the shared-GPU warning in the run's log; paths with `&` `^` `( )` and spaces and non-ASCII run folders (`ks4_launch.cmd`); a new sort setting the earlier sort's curation aside (`previous_*`); the sort lock (`RunLock:Held`), a `.bin` kept for a second sort, the sort's record going into `Processing.sorting` only once the run is done, and a run whose launcher was killed freeing its slot (`sortRunLive`); a `run()` of the artifacts and sorting steps together (`overlapSorting`: the first sort starts after the first dataset's artifacts, the rest found while it sorts, a run held while the slot is taken, a cancel while one is held) |
 | [`test_OpenEphysReader.m`](../pipeline/test_OpenEphysReader.m) | Open Ephys sessions in every record engine; the `Acquisition` modes; `LineNames` validation and naming; a synthetic Open Ephys project through `EphysPipeline` |
 | [`test_TDTReader.m`](../pipeline/test_TDTReader.m) | TDT Synapse blocks: samples from TEV and SEV, stream choice and gain, epocs and their rows, `Acquisition.TDT`; trials from the epocs of a block without an Epsych2 session, through the behavior step; synthetic TDT recordings and projects |

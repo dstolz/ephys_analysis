@@ -54,7 +54,9 @@ classdef DatasetNotes < handle
     %     setNote(LEVEL, ID, TEXT)     TEXT (a string, or a text area's lines)
     %                                  becomes the note, written at once;
     %                                  blank TEXT removes it, the same text
-    %                                  writes nothing. When it cannot be
+    %                                  writes nothing. The file is read again
+    %                                  first (refresh), so notes written
+    %                                  elsewhere since are kept. When it cannot be
     %                                  written (a read-only share, a folder
     %                                  not there) nothing changes and
     %                                  DatasetNotes:CannotWrite says why;
@@ -71,7 +73,13 @@ classdef DatasetNotes < handle
     %                                  sort)")
     %     save()                       write the file (deleted when it holds
     %                                  no note, of any sort)
-    %     reload()                     read the file again
+    %     reload()                     read the file again, and look up the
+    %                                  sort in use again
+    %     refresh()                    read the file again: what another
+    %                                  window, app or computer wrote since. The
+    %                                  sort in use stays the one found first;
+    %                                  nothing changes while the output folder
+    %                                  cannot be reached
     %   Static
     %     file = DatasetNotes.fileFor(FOLDER, NAME)
     %
@@ -191,6 +199,14 @@ classdef DatasetNotes < handle
             end
         end
 
+        function refresh(obj)
+            %refresh  Take what was written to the file elsewhere since it was read (the sort in use stays; nothing changes without the folder).
+            if ~isfolder(obj.Folder); return; end
+            s = obj.SortCache;   % a unit's id is one of the sort it was read with: never moved onto a newer sort here
+            obj.reload();
+            obj.SortCache = s;
+        end
+
         function [txt, updated] = note(obj, level, id)
             %note  The note on ID at LEVEL and when it was written ("" and NaT when none; LEVEL "dataset": the dataset's, ID ignored).
             arguments
@@ -229,6 +245,8 @@ classdef DatasetNotes < handle
 
         function setNote(obj, level, id, text)
             %setNote  TEXT becomes the note on ID at LEVEL, written at once (blank TEXT: no note); nothing changes when it cannot be written.
+            %   The file is read again first, so the one note is all that
+            %   changes in it: notes written elsewhere since stay.
             arguments
                 obj (1,1) DatasetNotes
                 level (1,1) string
@@ -236,9 +254,13 @@ classdef DatasetNotes < handle
                 text
             end
             level = checkLevel(level);
+            before = {obj.Notes, obj.Updated, obj.Problem};
+            obj.refresh();
             if obj.Problem ~= ""
+                why = obj.Problem;
+                [obj.Notes, obj.Updated, obj.Problem] = before{:};
                 error('DatasetNotes:Unreadable', 'The notes of %s are not changed: %s. Fix or delete the file first.', ...
-                    obj.Name, obj.Problem);
+                    obj.Name, why);
             end
             if level == "dataset"
                 id = NaN;
@@ -257,7 +279,6 @@ classdef DatasetNotes < handle
             k = find(rowsOf(obj, level, id), 1);
             if isempty(k) && text == ""; return; end
             if ~isempty(k) && obj.Notes(k).text == text; return; end
-            before = {obj.Notes, obj.Updated};
             if text == ""
                 obj.Notes(k) = [];
             elseif isempty(k)
@@ -270,7 +291,7 @@ classdef DatasetNotes < handle
             try
                 obj.save();
             catch ME
-                [obj.Notes, obj.Updated] = before{:};
+                [obj.Notes, obj.Updated, obj.Problem] = before{:};
                 rethrow(ME);
             end
         end

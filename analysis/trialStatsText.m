@@ -15,9 +15,13 @@ function lines = trialStatsText(F)
 %                  both have several levels, else the measure's), the
 %                  center (mean or median, the panel's summary) ± the half
 %                  width of its error (or "[lo, hi]" when the error is not
-%                  symmetric: iqr, ci95), the measure's unit and n
+%                  symmetric: iqr, ci95), the measure's unit (each layer's
+%                  own when the layers are the categories or the series; ""
+%                  where measures of different units share a value) and n
 %     the tests    each omnibus test with a p value: "<test> p = <p>"
-%                  ("<series>: " first when there is one per series)
+%                  ("<series>: " first when there is one per series); a
+%                  test not run because the levels are measures of the same
+%                  trials says so instead (its note, trialPanelStats), once
 %     the pairs    each pair with a p value: "<a> vs <b> p = <adjusted p>
 %                  (<adjustment>)<stars>" (no adjustment named for "none";
 %                  no stars for n.s.)
@@ -53,7 +57,7 @@ for k = 1:numel(F.panels)
     R = P.layers(done(1)).R;
     id = string(P.type) + "_" + k;
     if isfield(P, 'id') && string(P.id) ~= ""; id = string(P.id); end
-    parts = [summaryText(R) testText(R) pairText(R) corrText(R) dropText(P.layers(done))];
+    parts = [summaryText(R, P.layers, done, string(P.type)) testText(R) pairText(R) corrText(R) dropText(P.layers(done))];
     parts = parts(parts ~= "");
     if isempty(parts); continue; end
     lines(end+1, 1) = id + ": " + strjoin(parts, "; "); %#ok<AGROW>
@@ -61,13 +65,11 @@ end
 end
 
 
-function s = summaryText(R)
+function s = summaryText(R, layers, done, type)
 %summaryText  "<label> <center> ± <err> <unit> (n = k)" per category and series with values.
 Tb = R.stats.table;
 nC = height(R.categories);
 nS = height(R.series);
-unit = "";
-if isfield(R, 'unit') && string(R.unit) ~= ""; unit = " " + string(R.unit); end
 items = strings(1, 0);
 for r = 1:height(Tb)
     if Tb.n(r) == 0; continue; end
@@ -94,23 +96,45 @@ for r = 1:height(Tb)
     else
         num = num3(v);
     end
-    items(end+1) = lab + " " + num + unit + " (n = " + Tb.n(r) + ")"; %#ok<AGROW>
+    items(end+1) = lab + " " + num + unitOf(R, layers, done, type, c, z) + " (n = " + Tb.n(r) + ")"; %#ok<AGROW>
 end
 s = joinOr(items, ", ");
 end
 
 
+function u = unitOf(R, layers, done, type, c, z)
+%unitOf  " <unit>" of the values of category C and series Z: their layer's when a grouping is the layers, else the unit
+%   every computed layer (DONE) has ("" when they differ).
+how = @(f) isfield(R, 'options') && isfield(R.options, f) && string(R.options.(f)) == "layer";
+if type == "trialDist" && how('categories')
+    from = R.categories.value(c);   % the layer's index in the panel (trialGrouping)
+elseif how('series')
+    from = R.series.value(z);
+else
+    from = done;
+end
+u = strings(1, 0);
+for j = reshape(from, 1, [])
+    if isfield(layers(j).R, 'unit'); u(end+1) = string(layers(j).R.unit); end %#ok<AGROW>
+end
+u = unique(u);
+if isscalar(u) && u ~= ""; u = " " + u; else; u = ""; end
+end
+
+
 function s = testText(R)
-%testText  "<test> p = <p>" for each omnibus test with a p value.
+%testText  "<test> p = <p>" for each omnibus test with a p value, then why others were not run (each note once).
 T = R.stats.test;
 items = strings(1, 0);
+notes = strings(1, 0);
 for t = reshape(T, 1, [])
+    if isfield(t, 'note') && t.note ~= "" && ~ismember(t.note, notes); notes(end+1) = t.note; end %#ok<AGROW>
     if ~isfinite(t.p); continue; end
     pre = "";
     if numel(T) > 1 && t.per >= 1 && t.per <= height(R.series); pre = R.series.label(t.per) + ": "; end
     items(end+1) = pre + string(t.label) + " p = " + num3(t.p); %#ok<AGROW>
 end
-s = joinOr(items, "; ");
+s = joinOr([items notes], "; ");
 end
 
 

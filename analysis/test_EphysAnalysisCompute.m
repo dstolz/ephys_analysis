@@ -243,6 +243,28 @@ check(strcmp(errorId(@() tableFilterFcn("system('dir')", string(Tt.Properties.Va
     && strcmp(errorId(@() tableFilterFcn("Depth.x > 1", string(Tt.Properties.VariableNames))), 'trialSelection:BadFilter') ...
     && strcmp(errorId(@() tableFilterFcn("Depth > 1; delete('x')", string(Tt.Properties.VariableNames))), 'trialSelection:BadFilter'), ...
     'system(), eval(), field access and ";" are rejected');
+% "!Depth == 1" is (!Depth) == 1 to MATLAB: the trials whose Depth is 0.
+vT = string(Tt.Properties.VariableNames);
+negErr = "";
+try
+    tableFilterFcn("!Depth == 1", vT);
+catch ME
+    negErr = string(ME.message);
+end
+check(contains(negErr, "(!a) == b") && contains(negErr, "!(a == b)") ...
+    && strcmp(errorId(@() tableFilterFcn("Hit & ~Depth + 1 > 1", vT)), 'trialSelection:BadFilter') ...
+    && strcmp(errorId(@() tableFilterFcn("!(Depth) = 1", [])), 'trialSelection:BadFilter'), ...
+    'a "!" / "~" before a comparison is refused, with both readings');
+f1 = tableFilterFcn("!(Depth == 1)", vT);
+f2 = tableFilterFcn("(!Depth) == 1", vT);
+f3 = tableFilterFcn("!Miss & Depth == 0", vT);
+check(isequal(f1(Tt), [true; false; true; true]) && isequal(f2(Tt), [false; false; true; true]) ...
+    && isequal(f3(Tt), [false; false; true; true]), 'the forms the message suggests, and "!" on another operand, are accepted');
+f = tableFilterFcn("(Hit && Depth > 0) | FA", vT);
+check(isequal(f(Tt), [true; false; true; false]) ...
+    && strcmp(errorId(@() tableFilterFcn("Hit && Depth > 0 | FA", vT)), 'trialSelection:BadFilter') ...
+    && strcmp(errorId(@() tableFilterFcn("Miss | (Hit && Depth > 0 | FA)", vT)), 'trialSelection:BadFilter'), ...
+    '&& beside | is accepted when one of them has parentheses of its own, refused otherwise');
 
 fprintf('\n== 6. the renderers the figures share ==\n');
 E3 = epochs(t0, 1 + mod((1:nE).', 3));
@@ -1063,6 +1085,11 @@ Rm2 = combineSessions(P(1:2), S(1:2, :), Match="mapping", Mapping=Mr);
 check(isequaln(Rm1.rate, Rm2.rate) && isequal(Rm1.tiles.key, Rm2.tiles.key) && isequal(Rm2.tiles.key, ["cellA"; "cellB"; "c,d"]) ...
     && isequal(Rm2.tiles.nUnits, [1 1; 2 0; 0 1]), ...
     'a written and read mapping gives the tiles the table does');
+M4 = table(["cellA"; "cellB"], ["1,2"; "3"], [11; 12], 'VariableNames', ["cell" keys(1) keys(2)]);   % the other ids plain numbers
+Mc = readUnitMapping(writeUnitMapping(fullfile(dxDir, 'comma.csv'), M4));
+Rmc = combineSessions(P(1:2), S(1:2, :), Match="mapping", Mapping=Mc);
+check(isequal(Mc.(keys(1)), ["1,2"; "3"]) && isequal(Mc.(keys(2)), [11; 12]) && isequal(Rmc.tiles.nUnits, [2 1; 1 1]), ...
+    'readUnitMapping: "1,2" is two units, kept as text, not the number 12');
 bad = fullfile(dxDir, 'bad.csv');
 writelines(["a,b"; "1,2"], bad);
 Mcase = readUnitMapping(writeUnitMapping(fullfile(dxDir, 'case.csv'), table("x", 1, 'VariableNames', ["cell" "k"])));

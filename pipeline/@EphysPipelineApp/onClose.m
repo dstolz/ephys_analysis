@@ -1,7 +1,8 @@
 function onClose(obj, opts)
 %onClose  Ask about unsaved changes, stop background work, persist prefs, close.
 %   With a Run under way it asks first ("A run is in progress (sorting 2/5).
-%   Closing cancels it after the current dataset."): Keep running leaves
+%   Closing cancels it: the dataset in progress may be left unfinished (marked
+%   canceled)."): Keep running leaves
 %   the app open, Cancel run and close asks the pipeline to stop (as the
 %   Cancel button does) and closes. onClose(Confirm=false) closes without
 %   that question (the tests).
@@ -24,7 +25,7 @@ if ~obj.confirmDiscard(); return; end
 if opts.Confirm && obj.RunActive && ~isempty(obj.Pipe)
     where = strtrim(string(obj.RunOverallText.Text));
     if where ~= ""; where = " (" + where + ")"; end
-    answer = uiconfirm(obj.Fig, "A run is in progress" + where + ". Closing cancels it after the current dataset.", ...
+    answer = uiconfirm(obj.Fig, "A run is in progress" + where + ". Closing cancels it: the dataset in progress may be left unfinished (marked canceled).", ...
         "Run in progress", "Options", ["Keep running", "Cancel run and close"], "DefaultOption", 1, "CancelOption", 1, "Icon", "warning");
     if answer ~= "Cancel run and close"; return; end
 end
@@ -79,6 +80,15 @@ try
     obj.keepKSRuns(keepQueue);
 catch ME
     warning('EphysPipelineApp:KeepRunsFailed', 'Could not keep the sorting runs for the next launch: %s', ME.message);
+end
+if ~keepQueue
+    for q = obj.KSQueue   % a dropped run never starts: its dataset is free for other sessions while MATLAB stays open
+        try
+            RunLock.release(q.dataset, "sort");
+        catch
+            % a dataset that is gone has no lock to give up
+        end
+    end
 end
 try
     obj.savePreferences();

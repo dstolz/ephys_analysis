@@ -24,7 +24,9 @@ classdef test_TrialMeasure < matlab.unittest.TestCase
     %   y = 2x + 1: r2 = 1, Pearson r = 1; movmean; Spearman on a monotone
     %   curve = 1; a log scale in log10 units). computeTrialPanel on a
     %   hand-made panel: the R contract, the statistics shared by the
-    %   layers, a missing line and a bad selection skipped, a scatter's
+    %   layers, the layers (measures of the same trials) neither tested
+    %   against each other (the panel's corner and the caption's header say
+    %   so) nor pooled and each with its own unit in trialStatsText, a missing line and a bad selection skipped, a scatter's
     %   pairing. The tests and fits need the Statistics and Machine
     %   Learning Toolbox.
     %
@@ -483,6 +485,143 @@ classdef test_TrialMeasure < matlab.unittest.TestCase
             tc.verifyEqual(R.stats.test(1).p, ranksum(v(R.values.TrialType == 0), v(R.values.TrialType == 1)), 'AbsTol', 1e-12, ...
                 'categories = the trial groups: the test of the first series is ranksum across them');
             tc.verifyEqual(R.stats.table.n, [4; 2; 3; 1]);
+        end
+
+        function layersAreNotTestedAgainstEachOther(tc)
+            % two measures of the same six trials, a delay (ms) and a count (no unit): no independent groups to test
+            src = tc.hand;
+            delay = tc.layer(tc.measure());
+            cnt = tc.layer(tc.measure(kind="count", to=eventRef(line="Trough")));
+            ctx = tc.context(trialSelection(groupBy="TrialType"));
+            P = computeTrialHistPanel(src, tc.panel("trialHist", [delay cnt], struct('series', "layer")), [], [], ctx);
+            S = P.layers(1).R.stats;
+            tc.verifyEqual([P.layers.skip], ["" ""]);
+            tc.verifyEqual(S.table.n, [6; 6], 'both measures are summarized');
+            tc.verifyEqual(S.test.name, "none");
+            tc.verifyTrue(isnan(S.test.p) && all(isnan(S.pairs.p)) && ~any(S.pairs.sig), 'series = the layers: no p');
+            tc.verifyEqual(S.test.note, "no test: the series are measures of the same trials, not independent groups");
+            txt = trialStatsText(struct('panels', struct('id', "h", 'type', "trialHist", 'layers', P.layers)));
+            tc.verifyTrue(contains(txt, S.test.note) && ~contains(txt, " p = "), 'the caption says why there is no p');
+            % the test named makes no difference; asked for none, there is nothing to explain
+            P = computeTrialHistPanel(src, tc.panel("trialHist", [delay cnt], struct('series', "layer", 'test', "ttest2")), [], [], ctx);
+            tc.verifyTrue(isnan(P.layers(1).R.stats.test.p) && P.layers(1).R.stats.options.Test == "ttest2");
+            P = computeTrialHistPanel(src, tc.panel("trialHist", [delay cnt], struct('series', "layer", 'test', "none")), [], [], ctx);
+            tc.verifyEqual(P.layers(1).R.stats.test.note, "");
+            % a distribution's categories = the layers, in each trial group: no p either, the note once in the caption
+            P = computeTrialDistPanel(src, tc.panel("trialDist", [delay cnt], struct('categories', "layer", 'series', "groups")), [], [], ctx);
+            S = P.layers(1).R.stats;
+            tc.verifyEqual(S.table.n, [4; 4; 2; 2]);
+            tc.verifyEqual(numel(S.test), 2);
+            tc.verifyTrue(all(isnan([S.test.p])) && all(isnan(S.pairs.p)));
+            txt = trialStatsText(struct('panels', struct('id', "d", 'type', "trialDist", 'layers', P.layers)));
+            tc.verifyEqual(count(txt, "the categories are measures of the same trials"), 1);
+            tc.verifyEqual(count(txt, " ms (n = "), 2, 'the delay''s two groups are in ms, the count''s have no unit');
+        end
+
+        function panelSaysNoTestOnce(tc)
+            % the corner's text where the p would be (statText)
+            src = tc.hand;
+            L = [tc.layer(tc.measure()), tc.layer(tc.measure(kind="count", to=eventRef(line="Trough")))];
+            ctx = tc.context(trialSelection(groupBy="TrialType"));
+            f = figure('Visible', 'off');
+            tc.addTeardown(@() delete(f));
+            ax = axes(f);
+            textOf = @(S) statText(ax, S, struct('FontSize', 10), zeros(2, 3), ["a"; "b"]);
+            want = "\color[rgb]{0.250,0.250,0.250}no test (same trials)";
+            P = computeTrialHistPanel(src, tc.panel("trialHist", L, struct('series', "layer")), [], [], ctx);
+            S = P.layers(1).R.stats;
+            h = textOf(S);
+            tc.verifyEqual(string(h.String), want);
+            old = S;   % a result made before the note existed
+            old.test = rmfield(old.test, 'note');
+            tc.verifyEmpty(textOf(old));
+            P = computeTrialDistPanel(src, tc.panel("trialDist", L, struct('categories', "layer", 'series', "groups")), [], [], ctx);
+            S = P.layers(1).R.stats;
+            tc.verifyEqual(numel(S.test), 2);
+            h = textOf(S);
+            tc.verifyEqual(string(h.String), want, 'two tests not run: said once');
+            P = computeTrialHistPanel(src, tc.panel("trialHist", L, struct('series', "layer", 'test', "none")), [], [], ctx);
+            tc.verifyEmpty(textOf(P.layers(1).R.stats), 'no test asked for: nothing to explain');
+        end
+
+        function captionHeaderNamesNoTestNotRun(tc)
+            named = "rank-sum or Kruskal-Wallis test (";
+            none = "no test between the measures (same trials)";
+            T = table("all", 'VariableNames', {'label'});
+            c = EphysAnalysisConfig();
+            c = c.addFigure("trialDist", Id="d");
+            c.Figures(1).panels(1).layers(2) = c.Figures(1).panels(1).layers(1);
+            c.Figures(1).panels(1).layers(2).measure.kind = "count";
+            c.Figures(1).panels(1).options.categories = "groups";
+            c.Figures(1).panels(1).options.series = "layer";
+            cap = figureCaption(c.figureFor("d"), T);   % no trial groups: one category, the series are the layers
+            tc.verifyTrue(contains(cap, none) && ~contains(cap, named), cap);
+            g = c;   % the trial groups are compared within each layer
+            g.Figures(1).selection = struct('groupBy', "TrialType");
+            cap = figureCaption(g.figureFor("d"), T);
+            tc.verifyTrue(contains(cap, named) && ~contains(cap, none), cap);
+            g.Figures(1).panels(1).options.categories = "layer";   % the layers are, in each trial group
+            g.Figures(1).panels(1).options.series = "groups";
+            cap = figureCaption(g.figureFor("d"), T);
+            tc.verifyTrue(contains(cap, none) && ~contains(cap, named), cap);
+            o = c;
+            o.Figures(1).panels(1).layers(2).enabled = false;
+            cap = figureCaption(o.figureFor("d"), T);
+            tc.verifyTrue(contains(cap, named) && ~contains(cap, none), 'one layer: as before');
+            o = c;
+            o.Figures(1).panels(1).options.test = "none";
+            cap = figureCaption(o.figureFor("d"), T);
+            tc.verifyTrue(contains(cap, "no test") && ~contains(cap, "between the measures"), cap);
+            % a parameter's levels are known from the result alone: its note decides
+            c.Figures(1).panels(1).options.categories = "param";
+            c.Figures(1).panels(1).options.categoryParam = "Depth";
+            spec = c.figureFor("d");
+            cap = figureCaption(spec, T);
+            tc.verifyTrue(contains(cap, named), cap);
+            L = [tc.layer(tc.measure()), tc.layer(tc.measure(kind="count", to=eventRef(line="Trough")))];
+            P = computeTrialDistPanel(tc.hand, tc.panel("trialDist", L, struct('categories', "groups", 'series', "layer")), [], [], tc.context());
+            F = struct('panels', struct('id', spec.panels(1).id, 'type', "trialDist", 'layers', P.layers));
+            cap = figureCaption(spec, T, Results={F});
+            tc.verifyTrue(contains(cap, none) && ~contains(cap, named) && contains(cap, "no test: the series are measures"), cap);
+        end
+
+        function captionUnitsAreTheLayersOwn(tc)
+            src = tc.hand;
+            delay = tc.layer(tc.measure(), [], "leave");
+            cnt = tc.layer(tc.measure(kind="count", to=eventRef(line="Trough")), [], "pokes");
+            for order = 1:2   % whichever layer is first
+                L = [delay cnt];
+                if order == 2; L = [cnt delay]; end
+                P = computeTrialHistPanel(src, tc.panel("trialHist", L, struct('series', "layer")), [], [], tc.context());
+                txt = trialStatsText(struct('panels', struct('id', "h", 'type', "trialHist", 'layers', P.layers)));
+                % the delays 400 600 300 1100 2500 8500 (mean 2233.3, SEM 1296.1), the counts 3 1 0 3 1 1 (mean 1.5, SEM 0.5)
+                tc.verifyTrue(contains(txt, "leave 2230 " + char(177) + " 1300 ms (n = 6)"), txt);
+                tc.verifyTrue(contains(txt, "pokes 1.5 " + char(177) + " 0.5 (n = 6)"), txt);
+            end
+        end
+
+        function measuresAreNotPooled(tc)
+            % neither grouping is the layer: the first computed measure alone, the other skipped and saying so
+            tc.assumeTrue(license('test', 'Statistics_Toolbox') == 1, 'needs the Statistics and Machine Learning Toolbox');
+            src = tc.hand;
+            delay = tc.layer(tc.measure());
+            cnt = tc.layer(tc.measure(kind="count", to=eventRef(line="Trough")));
+            ctx = tc.context(trialSelection(groupBy="TrialType"));
+            P = computeTrialHistPanel(src, tc.panel("trialHist", [delay cnt], struct('series', "groups")), [], [], ctx);
+            R = P.layers(1).R;
+            tc.verifyEqual(P.layers(1).skip, "");
+            tc.verifyTrue(startsWith(P.layers(2).skip, "not pooled") && isempty(P.layers(2).R));
+            tc.verifyEqual(R.stats.table.n, [4; 2], 'each trial once');
+            v = R.values.value;
+            g = R.values.TrialType;
+            tc.verifyEqual(R.stats.table.mean, [mean(v(g == 0)); mean(v(g == 1))], 'AbsTol', 1e-9, 'the delays alone');
+            tc.verifyEqual(R.stats.test.p, ranksum(v(g == 0), v(g == 1)), 'AbsTol', 1e-12, 'the trial groups are tested as before');
+            tc.verifyEqual(R.stats.test.note, "");
+            % a first layer that could not be computed leaves the second to be drawn
+            nope = tc.layer(tc.measure(to=eventRef(line="Nope")));
+            P = computeTrialHistPanel(src, tc.panel("trialHist", [nope cnt], struct('series', "groups")), [], [], ctx);
+            tc.verifyTrue(contains(P.layers(1).skip, "Nope") && P.layers(2).skip == "");
+            tc.verifyEqual(P.layers(2).R.stats.table.n, [4; 2]);
         end
 
         function computeScatterAndSkips(tc)

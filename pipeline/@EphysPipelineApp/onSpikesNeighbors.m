@@ -5,7 +5,8 @@ function onSpikesNeighbors(obj)
 %   rule's or the default: EphysPipeline.resolveProbe), with each site's
 %   neighbors at the tab's radius. Editing the radius there sets the tab's
 %   (Spikes.CoincidenceRadiusUm). An open window is shown again with the
-%   active dataset's sites.
+%   active dataset's sites. A Spikes field that does not read as a number
+%   (gatherSpikesSection) opens nothing, and an alert says why.
 %
 %   See also SpikeNeighborsDialog, siteNeighbors, buildSpikesTab.
 
@@ -26,7 +27,12 @@ if ~L.hasProbe
         "Assign a probe on the Probe tab.", "Spike neighbors", "Icon", "warning");
     return
 end
-K = obj.gatherSpikesSection();
+try
+    K = obj.gatherSpikesSection();
+catch ME   % a mistyped number
+    AppDialog.alert(obj.Fig, string(ME.message), "Spike neighbors", "Icon", "warning");
+    return
+end
 ch = EphysPipelineConfig.spikeChannels(K, d);
 if isempty(ch); ch = 1:numel(L.x); end
 ch = ch(ch <= numel(L.x));

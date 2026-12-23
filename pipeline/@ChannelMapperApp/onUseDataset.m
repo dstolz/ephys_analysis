@@ -30,10 +30,5 @@ else
         return
     end
 end
-if isempty(d.ChannelNumbers)
-    obj.setStatus("The dataset " + d.Name + " has no channel numbers yet (scan it first).", true);
-    return
-end
-obj.setRows("dataset", d.ChannelNumbers, d.Name);
-obj.setStatus(sprintf('Rows from %s: %d channels.', d.Name, numel(d.ChannelNumbers)), false);
+obj.useDataset(d);
 end

@@ -592,7 +592,7 @@ if S.sec("1a2", "Diagram: the data-flow overview")
     check(contains(ovNS, "associated by hand; no search") && contains(ovNS, "associated session") ...
         && ~contains(ovNS, "matched by name") && reads(M, "epsych", "behavior") ...
         && app.BehSearchDirsField.Enable == "off" && app.BehOverwriteCheckBox.Enable == "off" ...
-        && app.BehFindButton.Text == "Write behavior for selected" && ~app.gatherConfig().Behavior.Search, ...
+        && app.BehFindButton.Text == "Write behavior for ticked" && ~app.gatherConfig().Behavior.Search, ...
         'Behavior.Search off: the overview draws the associated sessions with no search, the search controls gray out and the step button writes');
     app.FlowViewDropDown.Value = "detail";
     app.onFlowViewChanged();
@@ -725,6 +725,14 @@ if S.sec("1b2", "messages, run confirmation, tab signs, banner, empty state")
     app.RunActive = false;
     A = AppDialog.captured(Clear=true);
     check(numel(A) == 1 && contains(A.Message, "already in progress"), 'a run refuses to start while one goes, by an alert');
+
+    workersWas = app.RunMaxWorkersField.Value;
+    app.RunMaxWorkersField.Value = 'abc';
+    go = app.confirmDiscard();
+    A = AppDialog.captured(Clear=true);
+    app.RunMaxWorkersField.Value = workersWas;
+    check(~go && isscalar(A) && A.Title == "Unsaved changes" && contains(A.Message, "Max workers ""abc"" is not a number."), ...
+        'with a field that does not parse, close / New / Open do not go on, and an alert names the field');
 
     AppPrefs.setpref(app.PrefGroup, 'ConfirmRun', false);
     check(app.confirmRun("spikes", 3) == "run", 'with Don''t ask again set, the run question is not asked');
@@ -911,14 +919,20 @@ if S.sec("1d", "a config with values the controls cannot show")
     bad.Artifacts.Threshold = NaN;            % detection is off: validate lets it pass
     bad.Behavior.MaxStartOffsetMin = 0;       % Behavior is off; the field wants more than 0
     bad.Spikes.Polarity = "nonsense";
+    bad.Spikes.Band = 500;                    % one number each, where the tab has two fields
+    bad.Spikes.WindowMs = 1;
+    shownBand = [app.SpkBandLoField.Value app.SpkBandHiField.Value];
     badFile = fullfile(root, 'cannot_show.json');
     bad.save(badFile);
     ok = app.openConfigFile(badFile);
-    check(ok && app.Config.Name == "cannot show" && numel(app.ApplyRejected) == 3 ...
+    check(ok && app.Config.Name == "cannot show" && numel(app.ApplyRejected) == 5 ...
         && contains(join(app.ApplyRejected), "Artifacts.Threshold = NaN") && contains(join(app.ApplyRejected), "Behavior.MaxStartOffsetMin = 0") ...
         && contains(join(app.ApplyRejected), "Spikes.Polarity") && app.Config.Artifacts.Threshold == app.ArtThresholdField.Value ...
         && app.Config.Behavior.MaxStartOffsetMin == app.BehMaxOffsetField.Value && startsWith(app.Fig.Name, "*"), ...
         'a config with values its fields cannot show opens: those are listed, the config holds what the fields show and is marked unsaved');
+    check(contains(join(app.ApplyRejected), "Spikes.Band = [500]") && contains(join(app.ApplyRejected), "Spikes.WindowMs = [1]") ...
+        && isequal(app.Config.Spikes.Band, shownBand) && numel(app.Config.Spikes.WindowMs) == 2, ...
+        'a one-number Spikes.Band or WindowMs is listed too, its two fields kept');
     ok = app.openConfigFile(cfgFile);
     check(ok && isempty(app.ApplyRejected) && ~startsWith(app.Fig.Name, "*") && app.Config.Spikes.Polarity == "negative", ...
         'the good config opens clean again');
@@ -989,6 +1003,12 @@ if S.sec("2", "edits and the unsaved marker")
     app.ConvCSDCondTopField.Value = 'abc';
     check(app.gatherConvertConfig().CSD_SurfaceMm == 0.25 && isnan(app.gatherConvertConfig().CSD_CondTop), ...
         'a number typed in those fields is kept, text that is not a number reads as blank');
+    app.ConvCSDSurfaceField.Value = '0,2';   % str2double would read 2 mm
+    app.ConvCSDCondTopField.Value = '0.3';
+    gk = app.gatherConvertConfig();
+    check(isnan(gk.CSD_SurfaceMm) && app.ConvCSDSurfaceField.Value == "" && gk.CSD_CondTop == 0.3 ...
+        && app.ConvCSDCondTopField.Value == "0.3" && contains(string(app.StatusBar.Text), '"0,2"'), ...
+        'a comma is not a decimal point: the field is emptied (NaN) and the status line quotes what was typed');
     % the method decides what is live
     live = @() reshape(arrayfun(@(c) string(c.Enable) == "on", [app.ConvCSDLayoutDropDown app.ConvCSDColumnsDropDown app.ConvCSDStepUmField ...
         app.ConvCSDCondTopField app.ConvCSDSurfaceField app.ConvCSDDiamField app.ConvCSDSmoothField app.ConvCSDThreePointCheckBox ...
@@ -1180,6 +1200,31 @@ if S.sec("2", "edits and the unsaved marker")
         && gK.MaxAmplitudeUV == 123.456789 && gK.EdgePadMs == 0.1, ...
         'numbers in the Spikes text fields are written in full and read back unchanged (0.1953125, not 0.19531)');
     app.applySpikesSection(K0);
+    % A comma is refused, never read as a thousands separator ("4,5" would be 45)
+    refused = false(1, 4);
+    fields = {app.SpkThresholdField, app.SpkMaxAmpField, app.SpkChunkField, app.SpkEdgePadField};
+    for k = 1:4
+        fields{k}.Value = '4,5';
+        try
+            app.gatherSpikesSection();
+        catch ME
+            refused(k) = strcmp(ME.identifier, 'EphysPipelineApp:SpikesNumber') && contains(ME.message, '"4,5" is not a number');
+        end
+        app.applySpikesSection(K0);
+    end
+    check(all(refused), 'a number with a comma in a Spikes text field is refused, not read as another number');
+    was = app.ReviewCriteriaFields.snrMin.Value;
+    app.ReviewCriteriaFields.snrMin.Value = '0,5';
+    [sQ, msg] = app.gatherSortingSection();
+    check(contains(msg, "snrMin") && isequaln(sQ.Quality.snrMin, app.Config.Sorting.Quality.snrMin), ...
+        'a good-unit criterion with a comma is reported and keeps the value in force ("0,5" is not 5)');
+    app.ReviewCriteriaFields.snrMin.Value = was;
+    was = app.ParamControls.tmax.Value;
+    app.ParamControls.tmax.Value = '1,5';
+    [sT, msg] = app.gatherSortingSection();
+    check(contains(msg, "tmax") && isequaln(sT.KS4.tmax, app.Config.Sorting.KS4.tmax), ...
+        'a one-number Kilosort4 text field with a comma is reported ("1,5" is not 15)');
+    app.ParamControls.tmax.Value = was;
     app.ArtMethodDropDown.Value = 'microvolts';
     app.onArtifactControlsChanged();
     check(app.ArtThresholdField.Value == 1500 && app.Config.Artifacts.Threshold == 1500, ...
@@ -1203,6 +1248,11 @@ if S.sec("2", "edits and the unsaved marker")
     gA = app.Config.Artifacts;
     check(gA.FilterType == "bandpass" && gA.FilterOrder == 2 && isequal(gA.FilterCutoff, [400 3000]), ...
         'the filter type, order and upper band edge (no control) are kept; the High-pass field sets the band''s lower edge');
+    app.ArtHighpassField.Value = 0;
+    gZ = app.gatherArtifactsSection();
+    check(isequal(gZ.FilterCutoff, [400 3000]) && app.ArtHighpassField.Value == 400 ...
+        && contains(app.StatusBar.Text, 'High-pass (Hz)'), ...
+        '0 Hz in the High-pass field is not a cut-off: the one in force is kept and shown, and the status line says so');
     A3 = A0; A3.Filter = true; A3.FilterType = "lowpass"; A3.FilterCutoff = 250;
     app.applyArtifactsSection(A3);
     app.Config.Artifacts = A3;
@@ -1676,6 +1726,38 @@ if S.sec("3a0", "Artifacts tab: the artifact viewer")
     app.ArtThresholdField.Value = 6300;
     app.onArtifactControlsChanged();
     check(startsWith(app.ArtViewNoteLabel.Text, "Red is what"), 'setting it back clears the mark');
+    app.ArtBadField.Value = '4';
+    app.onBadChannelsEdited();
+    noteBad = string(app.ArtViewNoteLabel.Text);
+    app.ArtBadField.Value = '';
+    app.onBadChannelsEdited();
+    check(startsWith(noteBad, "The bad channels,") && contains(noteBad, "changed since this preview") ...
+        && startsWith(app.ArtViewNoteLabel.Text, "Red is what"), ...
+        'a channel marked bad since the preview (a run would detect without it) marks it stale; unmarking it clears the mark');
+    app.currentDataset().BadChannelsSource = "";
+    app.saveManifests(app.currentDataset());
+    % The channels left out of the reference: as if the preview had been made with a common average.
+    dRef = app.currentDataset();
+    refWas = app.ArtRefDropDown.Value;
+    previewWas = app.ArtView;
+    app.ArtRefDropDown.Value = 'car';
+    app.onArtifactControlsChanged();
+    app.ArtView.settings = EphysDataset.normalizeArtifactConfig(dRef.ArtifactConfig);
+    app.ArtView.fingerprint = dRef.detectionFingerprint(app.ArtView.settings);
+    app.drawArtifactView();
+    noteCar = string(app.ArtViewNoteLabel.Text);
+    app.ArtRefExcludeField.Value = '4';
+    app.onReferenceExcludeEdited();
+    noteRef = string(app.ArtViewNoteLabel.Text);
+    dRef.ReferenceExclude = double.empty(1, 0); dRef.ReferenceExcludeSource = "";
+    app.saveManifests(dRef);
+    app.ArtView.settings = previewWas.settings;
+    app.ArtView.fingerprint = previewWas.fingerprint;
+    app.ArtRefDropDown.Value = refWas;
+    app.onArtifactControlsChanged();
+    check(startsWith(noteCar, "Red is what") && startsWith(noteRef, "The bad channels, the reference channels") ...
+        && startsWith(app.ArtViewNoteLabel.Text, "Red is what"), ...
+        'typing in Left out marks a preview made with the old list stale at once');
 
     % Moving a bound: Ctrl arms it (the pointer shows which bound), Ctrl+drag
     % moves the nearer one on the sample grid, the release keeps it for the dataset.
@@ -2274,6 +2356,7 @@ if S.sec("3a0c", "Artifacts tab: marking manual periods on the plot")
         'on a stretch PgDn shows the next one as wide, and Go to (s) shows its start');
     app.Fig.WindowKeyPressFcn(app.Fig, kEvt('end', {}));
     check(abs(app.ArtView.free(2) - (nSamp - 1) / Fs) < 1e-12, 'End: the end of the recording');
+    check(abs(diff(app.ArtView.free) - diff(f)) < 1.5 / Fs, 'End keeps the width of the stretch');
     app.Fig.WindowKeyPressFcn(app.Fig, kEvt('home', {}));
     check(app.ArtView.free(1) == 0, 'Home: its start');
     f0 = app.ArtView.free;
@@ -3042,6 +3125,11 @@ if S.sec("3a0e", "Artifacts tab: the ICA settings tab")
     end
     check(strcmp(id, 'prepareICAInDialog:Canceled') && isequaln(dA.ICAState, st0), ...
         'a fit whose progress dialog is gone stops at its first report, as a Cancel: the model kept');
+    dA.ICARemove = 2; dA.ICARemoveSource = "suggested";   % as a refit under Selection "auto" stores them
+    [heldNow, heldSource] = dlg.ChoiceFcn();
+    dA.ICARemove = double.empty(1, 0); dA.ICARemoveSource = "";
+    check(isequal(heldNow, 2) && heldSource == "suggested", ...
+        'the window asks for the choice the dataset holds now (ChoiceFcn: what Fit again ticks), not the one it opened with');
 
     % Fit ticked with the window open after an ICA setting changed: the window on the old model is closed
     dlg.tick(1);
@@ -3238,6 +3326,26 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
     % and Cancel close the window but leave its object in app.ICADialog.
     scanned();
     app.selectDataset(1, Reset=true);
+    % a mistyped Spikes number: Preview says why on its label, Neighbors in an alert (neither does nothing)
+    was = app.SpkThresholdField.Value;
+    probeWas = dA.ProbeFile;
+    nbProbe = fullfile(root, 'neighbors4.json');
+    writeJsonFile(nbProbe, struct('chanMap', (0:3).', 'xc', [0; 25; 0; 25], 'yc', [0; 0; 25; 25], 'kcoords', zeros(4, 1)));
+    dA.ProbeFile = nbProbe;
+    app.SpkThresholdField.Value = 'five';
+    app.SpkPreviewLabel.Text = "";
+    app.onSpikesPreview();
+    check(contains(string(app.SpkPreviewLabel.Text), "Preview failed") && contains(string(app.SpkPreviewLabel.Text), "five") ...
+        && strcmp(app.SpkPreviewButton.Enable, 'on'), 'Spikes preview with a mistyped Threshold: the label says why');
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onSpikesNeighbors();
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(numel(A) == 1 && A(1).Title == "Spike neighbors" && contains(A(1).Message, "five"), ...
+        'Spike neighbors with a mistyped Threshold: an alert says why');
+    app.SpkThresholdField.Value = was;
+    dA.ProbeFile = probeWas;
     app.selectTab(app.TabArtifacts);
     c0 = app.Config;
     ticked0 = app.tickedDatasetIndices();
@@ -3267,6 +3375,8 @@ if S.sec("3a0e2", "Spikes preview with ICA on; the ICA components window closed 
         && ~strcmp(wid, 'MATLAB:class:DestructorError') && strcmp(app.SpkPreviewButton.Enable, 'on'), ...
         ['Spikes preview, ICA on and no model kept: the model fitted first (its progress dialog closed without a ' ...
          'cleanup warning) and kept, the rules'' choice settled, then the block previewed']);
+    check(contains(string(app.SpkPreviewLabel.Text), "Artifact periods are not applied in this preview"), ...
+        'Spikes preview: the label says the artifact periods the step applies are not applied here');
 
     % Selection by hand, components chosen on that model, the ICA components window open on it with a tick not
     % saved; then a fit setting changed. The choice made by hand locks its model: the preview reads it with
@@ -3939,6 +4049,31 @@ if S.sec("2z", "probe rules")
     app.onConfigChanged();
     sP = app.gatherProbeSection();
     app.applyProbeSection(sP);
+    dA.ProbeFile = "";
+    app.refreshDatasetsTable();
+    T = app.DatasetsTable.Data;
+    check(T.Probe(T.Name == dA.Name) == "rule: twoShank.json", 'a dataset without a probe of its own shows the matching rule''s probe');
+    app.syncTabStrip();
+    app.syncArtProbeControls();
+    kP = find(app.TabList == app.TabProbe);
+    check(app.TabState(kP) == "ok" && contains(app.TabReason(kP), "probe rule") ...
+        && ~startsWith(app.suggestNextStep(), "Assign a probe"), ...
+        'the Probe tab''s sign and the next-step hint count a probe rule''s probe');
+    check(app.ArtView.layoutProbe == string(probe2) && app.ArtView.layout.hasProbe, ...
+        'the Artifacts tab lays such a dataset out on the rule''s probe');
+    app.ProbeRulesTable.Data = {'rec*', char(probe4)};
+    app.onConfigChanged();
+    T = app.DatasetsTable.Data;
+    check(T.Probe(T.Name == dA.Name) == "rule: probe4.json" && app.ArtView.layoutProbe == string(probe4), ...
+        'an edited rule shows in the Project table and the Artifacts viewer at once');
+    cfgR = app.Config;
+    cfgR.Probe.RuleProbes = string(probe2);
+    app.applyConfig(cfgR);
+    T = app.DatasetsTable.Data;
+    check(T.Probe(T.Name == dA.Name) == "rule: twoShank.json" && app.ArtView.layoutProbe == string(probe2), ...
+        'and so do the rules of a config applied');
+    dA.ProbeFile = string(probe2);
+    app.refreshDatasetsTable();
     check(app.Config.Probe.AutoAssign && height(app.ProbeRulesTable.Data) == 1 && app.ProbeAutoAssignCheckBox.Value, ...
         'the auto-assign option and the rules round-trip through the config');
     app.ProbeAutoAssignCheckBox.Value = false;
@@ -3946,6 +4081,7 @@ if S.sec("2z", "probe rules")
     app.onConfigChanged();
     dA.ProbeFile = "";
     dA.writeManifest();
+    app.syncArtProbeControls();   % the Artifacts viewer back without a probe
     check(isempty(app.Config.Probe.RuleSubjects) && isempty(app.Config.Probe.RuleProbes), 'an empty rules table is an empty rule list');
 end
 
@@ -4047,6 +4183,36 @@ if S.sec("3a2", "recursive scan")
         && isequal([dX.DroppedChannels.native], "A-001") ...
         && strcmp(warning('query', 'IntanReader:refreshMetadata:ChannelsDropped').state, 'on'), ...
         'a scan does not print the channels a recording leaves out (DroppedChannels keeps them), and the warning is on again after');
+
+    % A header that cannot be read: Refresh metadata says which dataset.
+    writelines("not an Intan header", fullfile(fx, 'recX_260101_100001.rhd'));
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onRefreshMetadata();
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(isscalar(A) && A.Title == "Refresh metadata" && contains(A.Message, "recX_260101_100000") ...
+        && contains(app.StatusBar.Text, "1 of 1 dataset(s) could not be read"), ...
+        'a dataset Refresh metadata cannot read is named in an alert and counted in the status bar');
+    app.RootPathField.Value = rootWas;
+    app.onConfigChanged();
+    app.onScan();
+
+    % A ticked dataset the scan of another root does not find: named, and no
+    % longer counted as ticked.
+    app.onSelectDatasets("all");   % recA
+    app.RootPathField.Value = char(projX);
+    app.onConfigChanged();         % not scanned yet: the selection is kept
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onScan();
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    named = arrayfun(@(a) contains(a.Message, "were not found by this scan") && contains(a.Message, "recA_260101_120000"), A);
+    check(nnz(named) == 1 && app.Config.Project.Selection == "all" && isempty(app.Config.Project.Datasets) ...
+        && contains(app.StatusBar.Text, "1 ticked dataset(s) were not found") ...
+        && startsWith(app.RunSelectionLabel.Text, "Selection: all 1 dataset(s)"), ...
+        'ticked datasets a scan does not find are named, and the config and the Run tab follow the ticks');
     app.RootPathField.Value = rootWas;
     app.onConfigChanged();
     app.onScan();
@@ -4405,6 +4571,143 @@ if S.sec("3e4", "Project tab: status filter")
     check(app.Project.NumDatasets == 1, 'the second recording removed again');
 end
 
+if S.sec("3e5", "Artifacts tab: bad channels matched by hardware channel; Suggest beside a list set by hand")
+    % recB beside recA, its third channel (A-002) disabled at acquisition: its
+    % rows 1-3 are recA's channels 1, 2 and 4. Removed at the end.
+    fB = fullfile(proj, 'recB_260102_120000'); mkdir(fB);
+    writeSyntheticRHD(fullfile(fB, 'recB.rhd'), ampRaw([1 2 4], :), digRaw, Fs, spb, AmpNative=["A-000" "A-001" "A-003"]);
+    app.onScan();
+    nameA = "recA_260101_120000"; nameB = "recB_260102_120000";
+    names = [app.Project.Datasets.Name];
+    dA = app.Project.Datasets(names == nameA);
+    dB = app.Project.Datasets(names == nameB);
+    app.onSelectDatasets("all");
+    app.selectDataset(find(names == nameA));
+    app.ArtBadField.Value = '3,4';
+    app.onBadChannelsEdited("ticked");
+    said = string(app.StatusBar.Text);
+    check(isequal(dB.ChannelNumbers, [0 1 3]) && isequal(dA.BadChannels, [3 4]) && isequal(dB.BadChannels, 3) ...
+        && dB.BadChannelsSource == "manual" && contains(said, "2 bad channel(s) set on 2 ticked dataset(s)") ...
+        && contains(said, "matched by hardware channel") && contains(said, nameB + " (ch 3)"), ...
+        'Apply to ticked: channel 4 is row 3 of a recording without channel 3, and the status bar names the channel it did not record');
+    app.selectDataset(find(names == nameB));
+    app.ArtBadField.Value = '3';
+    app.onBadChannelsEdited("ticked");
+    check(isequal(dA.BadChannels, 4) && isequal(dB.BadChannels, 3) && ~contains(app.StatusBar.Text, "Not recorded"), ...
+        'and the other way: row 3 of that recording is channel 4 of the full one');
+
+    % Every channel marked by hand (the rule never suggests all of them): Suggest asks first.
+    app.selectDataset(find(names == nameA));
+    dA.BadChannels = 1:4; dA.BadChannelsSource = "manual";
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onSuggestBadChannels();
+    A = AppDialog.captured(Clear=true);
+    check(isscalar(A) && A.Title == "Bad channels" && contains(A.Message, "Set by hand: 1-4") ...
+        && any(string(A.Options) == "Use the suggestion") ...
+        && isequal(dA.BadChannels, 1:4) && dA.BadChannelsSource == "manual", ...
+        'Suggest asks before it replaces bad channels set by hand, showing both lists; unanswered, the list stays');
+    dA.BadChannels = double.empty(1, 0); dA.BadChannelsSource = "";
+    dA.ReferenceExclude = 1:4; dA.ReferenceExcludeSource = "manual";
+    app.onSuggestBadChannels();
+    A = AppDialog.captured(Clear=true);
+    check(isempty(A) && dA.BadChannelsSource == "suggested" && ~isequal(dA.BadChannels, 1:4), ...
+        'a list never set takes the suggestion without a question');
+    app.onSuggestReferenceExclude();
+    A = AppDialog.captured(Clear=true);
+    check(isscalar(A) && A.Title == "Left out" && contains(A.Message, "Set by hand: 1-4") ...
+        && isequal(dA.ReferenceExclude, 1:4) && dA.ReferenceExcludeSource == "manual", ...
+        'the reference''s Suggest asks too');
+    AppDialog.capture(capWas);
+
+    % The Probe tab's channel check is the run's (EphysPipeline.probeStatus):
+    % a disabled channel, or fewer sites than channels, is no mismatch.
+    folderWas = app.ProbeFolderField.Value;
+    app.ProbeFolderField.Value = char(root);
+    probe2site = fullfile(root, 'two_site.json');
+    writeJsonFile(probe2site, struct('chanMap', [0; 1], 'xc', [0; 0], 'yc', [0; 20], 'kcoords', [0; 0], 'n_chan', 2));
+    app.refreshProbeList();
+    app.selectDataset(find(names == nameB));
+    app.selectProbeRow(find(app.ProbePaths == string(probe4), 1));
+    said = string(app.ProbeCheckLabel.Text);
+    check(startsWith(said, "OK: probe 4 ch") && contains(said, "matched by channel number") ...
+        && contains(said, "1 site(s) not recorded"), ...
+        'a probe of every channel on a recording with one disabled: OK, matched by channel number');
+    app.selectDataset(find(names == nameA));
+    dA.ExcludeChannels = 3;
+    app.selectProbeRow(find(app.ProbePaths == string(probe2site), 1));
+    said = string(app.ProbeCheckLabel.Text);
+    check(startsWith(said, "OK: probe 2 ch") && contains(said, "2 channel(s) have no site") ...
+        && contains(said, "1 excluded -> 2 sorted"), ...
+        'fewer sites than channels is OK, and an excluded channel off the probe takes nothing from the sorted count');
+    dA.ExcludeChannels = double.empty(1, 0);
+    delete(probe2site);
+    app.ProbeFolderField.Value = folderWas;
+    app.refreshProbeList();
+
+    % The Probe tab's Exclude channels field goes to the other datasets by hardware channel too.
+    app.selectDataset(find(names == nameA));
+    app.ExcludeChannelsField.Value = '4';
+    app.onApplyExclude("ticked");
+    check(isequal(dA.ExcludeChannels, 4) && isequal(dB.ExcludeChannels, 3) ...
+        && contains(app.StatusBar.Text, "Excluded 1 channel(s) on 2 ticked dataset(s)") ...
+        && contains(app.StatusBar.Text, "matched by hardware channel") && ~contains(app.StatusBar.Text, "Not recorded"), ...
+        'Exclude channels, Apply to ticked: channel 4 is row 3 of the recording without channel 3');
+    app.ExcludeChannelsField.Value = '2,3';
+    app.onApplyExclude("all");
+    check(isequal(dA.ExcludeChannels, [2 3]) && isequal(dB.ExcludeChannels, 2) ...
+        && contains(app.StatusBar.Text, "not excluded") && contains(app.StatusBar.Text, nameB + " (ch 3)"), ...
+        'a channel that recording did not record excludes none of its electrodes, and the status bar names it');
+    app.selectDataset(find(names == nameB));
+    app.ExcludeChannelsField.Value = '3,9';
+    app.onApplyExclude("ticked");
+    check(isequal(dB.ExcludeChannels, 3) && isequal(dA.ExcludeChannels, 4) && strcmp(app.ExcludeChannelsField.Value, '3') ...
+        && contains(app.StatusBar.Text, "(1 out-of-range entr(y/ies) ignored.)"), ...
+        'from that recording, row 3 is channel 4 of the full one; a channel past the active dataset''s own is ignored');
+
+    % Assign to all datasets gives the same lists: here each dataset has the one it would get, so nothing is asked.
+    app.selectDataset(find(names == nameA));
+    folderWas = app.ProbeFolderField.Value;
+    app.ProbeFolderField.Value = char(root);
+    app.refreshProbeList();
+    app.selectProbeRow(find(app.ProbePaths == string(probe4), 1));
+    dA.ProbeFile = ""; dB.ProbeFile = "";
+    dA.ExcludeChannels = 4; dB.ExcludeChannels = 3;
+    app.syncExcludeField();
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.onAssignProbe("all");
+    A = AppDialog.captured(Clear=true);
+    check(isempty(A) && dA.ProbeFile == string(probe4) && dB.ProbeFile == string(probe4) ...
+        && isequal(dA.ExcludeChannels, 4) && isequal(dB.ExcludeChannels, 3) ...
+        && contains(app.StatusBar.Text, "to 2 dataset(s)") && contains(app.StatusBar.Text, "matched by hardware channel"), ...
+        'Assign to all datasets excludes the same electrodes on both recordings');
+    dB.ExcludeChannels = double.empty(1, 0);
+    app.onAssignProbe("all");
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(isscalar(A) && contains(A.Message, "become: 4 (matched by hardware channel") && isempty(dB.ExcludeChannels), ...
+        'and its question says the list is matched by hardware channel');
+    dA.ProbeFile = ""; dB.ProbeFile = "";
+    dA.ExcludeChannels = double.empty(1, 0); dB.ExcludeChannels = double.empty(1, 0);
+    app.syncExcludeField();
+    app.ProbeFolderField.Value = folderWas;
+    app.refreshProbeList();
+
+    % Back to the fixture: no lists, recB gone.
+    for dd = [dA dB]
+        dd.BadChannels = double.empty(1, 0); dd.BadChannelsSource = "";
+        dd.ReferenceExclude = double.empty(1, 0); dd.ReferenceExcludeSource = "";
+    end
+    app.saveManifests([dA dB]);
+    app.onSelectDatasets("none");
+    rmdir(fB, 's');
+    app.onScan();
+    app.selectDataset(1);
+    scanned();
+    check(app.Project.NumDatasets == 1, 'the second recording removed again');
+end
+
 if S.sec("3e1", "Project tab: tags for new datasets")
     app.onScan();   % recA has its manifest: it is not new
     nameA = "recA_260101_120000"; nameC = "recC_260103_120000";
@@ -4520,6 +4823,9 @@ if S.sec("3b1", "Project tab: source settings (Open Ephys, TDT)")
     app.TDTGainField.Value = 'abc';
     app.onAcquisitionChanged();
     check(app.Config.Acquisition.TDT.GainToMicrovolts == 0.5, 'a TDT gain that is not a number is refused');
+    app.TDTGainField.Value = '0,25';
+    app.onAcquisitionChanged();
+    check(app.Config.Acquisition.TDT.GainToMicrovolts == 0.5, 'a TDT gain typed with a comma is refused, not read as 25');
     app.applyAcquisitionSection(cfg.Acquisition);
     app.onAcquisitionChanged();
     check(app.Config.Acquisition.TDT.Stream == "" && isnan(app.Config.Acquisition.TDT.GainToMicrovolts) ...
@@ -4843,6 +5149,88 @@ if S.sec("3b3", "Trials tab: Approve, next")
     app.onScan();
     app.selectDataset(1);
     check(app.Project.NumDatasets == 1, 'the second recording removed again');
+
+    % Another Epsych2 session, or none, empties the tab: the pairing shown was
+    % made for the session before. A stand-in uigetfile gives the file to pick.
+    dB = app.currentDataset();
+    dB.BehaviorFile = behFile;
+    behFile2 = fullfile(root, 'recA_session2.mat');   % another session of the same number of trials
+    copyfile(behFile, behFile2);
+    pickDir = fullfile(root, 'pick_stub'); mkdir(pickDir);
+    writelines(["function [f, p] = uigetfile(varargin)"; "[p, n, e] = fileparts(getappdata(groot, 'testPickedFile'));"
+        "f = [n e];"; "end"], fullfile(pickDir, 'uigetfile.m'));
+    realPick = which('uigetfile');
+    addpath(pickDir);
+    pickCleanup = onCleanup(@() rmpath(pickDir));
+    stubbed = ~strcmpi(which('uigetfile'), realPick);   % else the real dialog would wait for an answer
+    check(stubbed, 'the stand-in uigetfile is on the path');
+    if stubbed
+        app.onTrialsLoad("recorded");
+        setappdata(groot, 'testPickedFile', char(behFile));
+        app.onAssociateBehavior();
+        check(~isempty(app.TrialsPairing) && dB.BehaviorFile == string(behFile), ...
+            'associating the session the dataset has already keeps the pairing shown');
+        setappdata(groot, 'testPickedFile', char(behFile2));
+        app.onAssociateBehavior();
+        check(dB.BehaviorFile == string(behFile2) && isempty(app.TrialsPairing) && isempty(app.TrialsSession) ...
+            && strcmp(app.TrialsApproveButton.Enable, 'off') && contains(app.TrialsSummaryLabel.Text, "Press Load") ...
+            && contains(app.StatusBar.Text, "associated recA_session2.mat"), ...
+            'associating another session empties the Trials tab: the old pairing can be neither approved nor written');
+        rmappdata(groot, 'testPickedFile');
+    end
+    delete(pickCleanup);
+    app.onTrialsLoad("recorded");
+    hadPairing = ~isempty(app.TrialsPairing);
+    app.onClearBehavior();
+    check(hadPairing && dB.BehaviorFile == "" && isempty(app.TrialsPairing) && isempty(app.TrialsSession) ...
+        && strcmp(app.TrialsApproveButton.Enable, 'off') && contains(app.StatusBar.Text, "association cleared"), ...
+        'Clear empties the Trials tab too');
+    dB.BehaviorFile = behFile; dB.writeManifest();   % as the fixture made it
+    app.refreshDatasetsTable();
+
+    % A run's Behavior step: a session kept keeps the pairing shown, one matched again empties the tab.
+    searchDir = fullfile(root, 'rematch'); mkdir(searchDir);
+    copyfile(behFile, fullfile(searchDir, 'recA_260101_120000.mat'));   % the recording's name: matched by prefix
+    tabWas = app.Tabs.SelectedTab;
+    behWas = {app.BehSearchDirsField.Value, app.BehSearchCheckBox.Value, app.BehOverwriteCheckBox.Value, ...
+        app.BehWriteFileCheckBox.Value, app.TrialsPairCheckBox.Value};
+    app.BehSearchDirsField.Value = char(searchDir);
+    app.BehSearchCheckBox.Value = true; app.BehOverwriteCheckBox.Value = false;
+    app.BehWriteFileCheckBox.Value = false; app.TrialsPairCheckBox.Value = false;   % match only
+    app.onConfigChanged();
+    app.onTrialsLoad("recorded");
+    app.runPipeline(Steps="behavior", Confirm=false);
+    keptShown = ~isempty(app.TrialsPairing) && dB.BehaviorFile == string(behFile);
+    app.BehOverwriteCheckBox.Value = true;
+    app.onConfigChanged();
+    app.runPipeline(Steps="behavior", Confirm=false);
+    check(keptShown && endsWith(dB.BehaviorFile, "recA_260101_120000.mat") && isempty(app.TrialsPairing) ...
+        && isempty(app.TrialsSession) && strcmp(app.TrialsApproveButton.Enable, 'off'), ...
+        'a run that matches the dataset to another session empties the Trials tab; one that keeps the session does not');
+    [app.BehSearchDirsField.Value, app.BehSearchCheckBox.Value, app.BehOverwriteCheckBox.Value, ...
+        app.BehWriteFileCheckBox.Value, app.TrialsPairCheckBox.Value] = behWas{:};
+    app.onConfigChanged();
+    app.selectTab(tabWas);
+    dB.BehaviorFile = behFile; dB.writeManifest();
+
+    % A manifest that cannot be written: the pairing is not said to be saved.
+    dB.setTrialPairing([]);
+    app.onTrialsLoad("recorded");
+    manifestB = dB.manifestFile();
+    manifestAside = fullfile(root, 'manifest_aside.json');
+    copyfile(manifestB, manifestAside);
+    writelines("not json", manifestB);
+    okBad = app.onTrialsApprove("approved");
+    saidBad = string(app.StatusBar.Text);
+    shownBad = app.TrialsPairing;
+    copyfile(manifestAside, manifestB);
+    okGood = app.onTrialsApprove("approved");
+    check(~okBad && contains(saidBad, "not written") && ~contains(saidBad, "saved as") ...
+        && ~shownBad.recorded && shownBad.status == "unreviewed" ...
+        && okGood && app.TrialsPairing.recorded && contains(app.StatusBar.Text, "saved as approved"), ...
+        'Approve with a manifest that cannot be written says so and returns false; once it can be, Approve saves the pairing');
+    app.clearTrialsView();
+    app.refreshDatasetsTable();
 end
 
 if S.sec("3c", "Sorting tab: optimize for probe, reset to defaults")
@@ -4930,6 +5318,16 @@ if S.sec("3c", "Sorting tab: optimize for probe, reset to defaults")
         && contains(string(app.StatusBar.Text), "mapped32.json") && contains(string(mapper.StatusLabel.Text), "Probe tab"), ...
         'Save to probe folder: the Probe tab lists the new probe and selects it, and both status lines say so');
     delete(mapper);
+    % Assign to all asks before it replaces a dataset's own probe; with capture on, the question is kept, not answered
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    ownProbe = dS.ProbeFile;
+    app.onAssignProbe("all");
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(numel(A) == 1 && startsWith(A.Message, "Replace the probe and excluded channels of ") ...
+        && isequal(string(A.Options), ["Replace" "Cancel"]) && dS.ProbeFile == ownProbe, ...
+        'Assign to all datasets asks before replacing a probe, and assigns nothing until Replace is pressed');
     handMade = fullfile(root, 'handmade4.json');
     writeJsonFile(handMade, struct('chanMap', (0:3).', 'xc', [0; 25; 0; 25], 'yc', [0; 0; 25; 25], 'kcoords', zeros(4, 1)));
     shownTab = app.Tabs.SelectedTab;
@@ -5013,6 +5411,13 @@ if S.sec("3c", "Sorting tab: optimize for probe, reset to defaults")
     d = infoFig();
     d.KeyPressFcn(d, struct('Key', 'escape'));
     check(isempty(infoFig()), 'and so does Esc');
+    link = links(strcmp({links.Text}, 'highpass_cutoff:'));
+    link.HyperlinkClickedFcn(link, []);
+    d = infoFig();
+    t = infoBody(d);
+    check(contains(t, "Write the .bin filtered") && ~contains(t, "writes the .bin unfiltered"), ...
+        'highpass_cutoff''s help says the .bin is filtered first while its box is ticked');
+    delete(d);
     app.onResetKS4Params();
 
     % SpikeInterface sorters (a stand-in list: no Python needed)
@@ -5085,6 +5490,18 @@ if S.sec("3c", "Sorting tab: optimize for probe, reset to defaults")
     check(strcmp(app.SortSorterDropDown.Value, 'kilosort4') && all(shown(app.KS4ParamWidgets)), 'and a Kilosort4 config shows Kilosort4 again');
 end
 
+if S.sec("3d", "a run that stops by an error does not read as finished")
+    scanned();
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.runPipeline(Steps="nosuchstep", Confirm=false);   % the plan has no row for it; run() refuses it
+    AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(startsWith(app.RunStepLabel.Text, "Stopped by an error") && contains(app.RunStepLabel.Text, "nosuchstep") ...
+        && contains(app.StatusBar.Text, "Pipeline stopped by an error") && ~contains(app.StatusBar.Text, "finished") ...
+        && ~app.RunActive, 'the Run tab and the status bar say the run stopped by an error, with its cause');
+end
+
 if S.sec("4", "run one step through the pipeline")
     app.runPipeline(Steps="spikes", Confirm=false);
     R = app.RunResultsTable.Data;
@@ -5105,6 +5522,27 @@ if S.sec("4", "run one step through the pipeline")
     rep = app.issueReport("bug", System=false, Config=false);
     check(contains(rep, "**Run log**") && contains(rep, runTail(end)) && contains(rep, "the report reads this line") ...
         && isempty(app.LastError), 'the issue report carries the Run log as the tab shows it; the run recorded no error');
+
+    % Threshold over time...: on with the active dataset's spikes file, off with the reason without it.
+    app.selectDataset(find([app.Project.Datasets.Name] == "recA_260101_120000", 1));
+    app.selectTab(app.TabSpikes);
+    tipOf = @() strjoin(string(app.SpkStabilityButton.Tooltip), " ");
+    onWith = app.SpkStabilityButton.Enable == "on" && contains(tipOf(), "recA_260101_120000");
+    figS = app.onSpikesStability();
+    drew = isscalar(figS) && isvalid(figS) && numel(findall(figS, 'Type', 'axes')) == 3 ...
+        && contains(string(figS.Name), "recA_260101_120000");
+    delete(figS);
+    aside = fullfile(root, 'spikes_aside.mat');
+    movefile(spikesFile, aside);
+    app.selectTab(app.TabRun);
+    app.selectTab(app.TabSpikes);
+    offWithout = app.SpkStabilityButton.Enable == "off" && contains(tipOf(), "no spikes file") && isempty(app.onSpikesStability());
+    movefile(aside, spikesFile);
+    app.selectTab(app.TabRun);
+    app.selectTab(app.TabSpikes);
+    check(onWith && drew && offWithout && app.SpkStabilityButton.Enable == "on", ...
+        'Spikes tab: Threshold over time... draws the active dataset''s spikes file; without the file it is off and its tooltip says why');
+    app.selectTab(app.TabRun);
 end
 
 if S.sec("4b", "Run tab: Copy outputs (the Transfer section)")
@@ -5148,6 +5586,25 @@ if S.sec("4b", "Run tab: Copy outputs (the Transfer section)")
     end
     app.applyConfig(cfgBeforeCopy);
     check(~app.Config.Transfer.Enabled, 'Copy outputs off again');
+
+    % Copy selected ends while a run is under way: a scan is refused then, so
+    % the project root stays and the app says what to scan afterwards.
+    copiedTo = string(fullfile(root, 'copied', 'mouseB'));
+    R = table(string(fullfile(copiedTo, 'mouseB_260105_120000')), "copied", "", "", NaT, ...
+        'VariableNames', {'DestDir', 'CopyStatus', 'Message', 'RecordingDir', 'RecordingTime'});
+    rootWas = string(app.RootPathField.Value);
+    projectWas = app.Project;
+    openWas = app.CopyScanAfterCheckBox.Value;
+    app.CopyScanAfterCheckBox.Value = true;
+    app.RunActive = true;
+    app.finishCopyRun(R);
+    app.RunActive = false;
+    app.CopyScanAfterCheckBox.Value = openWas;
+    check(string(app.RootPathField.Value) == rootWas && app.Config.Project.Root == cfgBeforeCopy.Project.Root ...
+        && app.Project == projectWas && contains(app.StatusBar.Text, "not opened as the project") ...
+        && contains(string(app.StatusHint.Text), copiedTo) ...
+        && contains(strjoin(string(app.CopyLogArea.Value), newline), "set the Project root to " + copiedTo), ...
+        'a copy that ends during a run leaves the project root as it is and says which folder to scan afterwards');
 end
 
 if S.sec("4b2", "Run tab: Copy files for the analysis app (the AnalysisCopy section)")
@@ -5238,6 +5695,27 @@ if S.sec("4a", "Review tab: unit labels, location, notes")
     check(app.ReviewData.notes(app.ReviewData.clusterID == 1) == "two cells?" ...
         && app.ReviewData.clusterID(app.ReviewSelectedUnit) == 1, ...
         'Refresh reads the shown sort again and keeps the selected unit');
+    % A note on a table that may no longer describe the sort is refused: one unit number can mean another unit.
+    R = app.ReviewData;
+    row = find(cellfun(@(v) isequal(v, 1), app.ReviewUnitsTable.Data(:, 1)), 1);
+    noteEdit = struct('Indices', [row 16], 'NewData', 'other unit', 'PreviousData', 'two cells?');
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    app.ReviewData.spikeUnitIdx(end) = [];   % as if spike_clusters.npy no longer held what was loaded
+    app.onReviewNoteEdited(noteEdit);
+    Achanged = AppDialog.captured(Clear=true);
+    app.ReviewData = R;
+    app.KSRuns = EphysPipeline.sortRun("rerun", struct('statusFile', fullfile(phyDir, 'ks4_status.json'), ...
+        'resultsDir', phyDir, 'stdoutLog', "", 'device', ""));   % a sort of the folder under way
+    app.onReviewNoteEdited(noteEdit);
+    Arunning = AppDialog.captured(Clear=true);
+    app.KSRuns = EphysPipeline.emptyRuns();
+    AppDialog.capture(capWas);
+    [~, notes] = EphysDataset.readUnitNotes(phyDir);
+    check(~isempty(Achanged) && ~isempty(Arunning) && isequal(notes, "two cells?") ...
+        && app.ReviewData.notes(app.ReviewData.clusterID == 1) == "two cells?" ...
+        && string(app.ReviewUnitsTable.Data{row, 16}) == "two cells?", ...
+        'a note is not saved, with an alert, once the sort differs from the loaded table or while it is sorted again');
     settingsFile = fullfile(phyDir, 'settings.json');
     S0 = readJsonFile(settingsFile);
     S1 = S0; S1.tmin = 0.005;   % Kilosort4 sorted from 5 ms on
@@ -5860,6 +6338,19 @@ if S.sec("4d", "Clean up tab")
     app.onCleanupRun();   % refused with an alert, before any confirmation
     check(all(isfile(P.File(inKs))) && ~isfolder(fullfile(proj, 'moved')), ...
         'a folder inside the project root is refused and nothing moves');
+    if ispc   % OutputTransfer runs on Windows only
+        X = OutputTransfer(fullfile(root, 'transfer_open'));   % not closed: a Run's copies still going
+        app.Transfers = X;
+        capWas = AppDialog.capture(true);
+        AppDialog.captured(Clear=true);
+        app.onCleanupRun();   % the folder above is refused too, should this check be gone: no confirmation opens
+        A = AppDialog.captured(Clear=true);
+        AppDialog.capture(capWas);
+        app.Transfers = OutputTransfer.empty(1, 0);
+        check(isscalar(A) && A.Title == "Clean up" && startsWith(A.Message, "Outputs are still being copied") ...
+            && all(isfile(P.File(inKs))), ...
+            'while a Run''s outputs are still being copied, Clean up is refused and nothing is removed');
+    end
     moveDest = fullfile(root, 'moved');
     k1 = find(inKs, 1);   % one of the files to move is in the folder already
     there = string(fullfile(moveDest, P.Key(k1), extractAfter(P.File(k1), strlength(P.Root(k1)) + 1)));
@@ -5982,10 +6473,27 @@ if S.sec("4e", "Run tab: background Kilosort4 runs, N at a time")
         'the monitor logged it done and cleared the finished batch');
     R = app.RunResultsTable.Data;
     row = R(R.Step == "sorting", :);
-    check(height(row) == 1 && row.Status == "done" && row.Message == "Kilosort4 finished" && row.Seconds >= 3, ...
+    check(height(row) == 1 && row.Status == "done" && startsWith(row.Message, "Kilosort4 finished") && row.Seconds >= 3, ...
         'the monitor turned the run''s "launched" row into "done", adding the time it ran');
     check(app.RunDiagram.results.Status(app.RunDiagram.results.Step == "sorting") == "done", ...
         'the run diagram counts it done too');
+    % A batch with a failed and a stopped run must not read "complete".
+    ended = ["okrun" "done"; "badrun" "error"; "stoprun" "canceled"];
+    endedRuns = cell(1, 3);
+    for k = 1:3
+        runDir = fullfile(root, 'ended_runs', char(ended(k, 1))); mkdir(runDir);
+        statusFile = fullfile(runDir, 'ks4_status.json');
+        writelines("{""state"": """ + ended(k, 2) + """}", statusFile);
+        endedRuns{k} = EphysPipeline.sortRun(ended(k, 1), struct('statusFile', statusFile, ...
+            'resultsDir', runDir, 'stdoutLog', "", 'device', ""));
+    end
+    app.KSRuns = [endedRuns{:}];
+    app.pollKSRuns();
+    ksLog = strjoin(string(app.KSLogArea.Value), newline);
+    check(isempty(app.KSRuns) && contains(string(app.StatusBar.Text), "finished: 1 done, 1 failed, 1 stopped.") ...
+        && contains(ksLog, "=== 3 background run(s) finished: 1 done, 1 failed, 1 stopped ===") ...
+        && ~contains(ksLog, "=== all 3 background run(s) complete ==="), ...
+        'a finished batch says how many runs were done, failed and stopped, not that all are complete');
 end
 
 if S.sec("4f", "Run tab: GPUs, and queueing the waiting runs")
@@ -6044,7 +6552,7 @@ if S.sec("4f", "Run tab: GPUs, and queueing the waiting runs")
     check(numel(app.KSQueue) == 1, 'queued again behind a running earlier run');
     app.RunKSStopQueueButton.ButtonPushedFcn(app.RunKSStopQueueButton, []);
     R = app.RunResultsTable.Data;
-    check(isempty(app.KSQueue) && any(R.Status == "canceled" & R.Message == "queue stopped before it started") ...
+    check(isempty(app.KSQueue) && any(R.Status == "canceled" & startsWith(R.Message, "queue stopped before it started")) ...
         && strcmp(app.RunKSStopQueueButton.Enable, 'off') && numel(app.KSRuns) == 1, ...
         'Stop queue drops the queued run, marks its row canceled and leaves the running one');
     writelines('{"state": "done"}', priorStatus3);
@@ -6072,7 +6580,7 @@ if S.sec("4f", "Run tab: GPUs, and queueing the waiting runs")
     ksLog = strjoin(string(app.KSLogArea.Value), newline);
     % Separate checks, and the rows in the message, so a failure says what it saw.
     check(isempty(app.KSRuns), sprintf('stopKSRuns ended the run within 10 s (%d still followed)', numel(app.KSRuns)));
-    check(any(R.Step == "sorting" & R.Status == "canceled" & R.Message == "stopped before it finished"), ...
+    check(any(R.Step == "sorting" & R.Status == "canceled" & startsWith(R.Message, "stopped before it finished")), ...
         char("stopKSRuns turned its row canceled (rows: " + strjoin(R.Status + " """ + R.Message + """", "; ") + ")"));
     check(contains(ksLog, "[stopped] recA_260101_120000 - Kilosort4 stopped by the user"), 'stopKSRuns logged the run as [stopped]');
     check(strcmp(app.RunKSStopRunsButton.Enable, 'off'), 'Stop runs... is off again once the run is stopped');
@@ -6261,6 +6769,21 @@ if S.sec("6", "a config for another root; a rescan; the Visualize tab")
     check(fTheta.type == "bandpass" && isequal(fTheta.cutoff, [4 8]) && bandTyped == "custom" && bandBack == "theta" ...
         && isempty(app.VizHighpassField.Value) && isempty(app.VizLowpassField.Value) && app.Viewer.Filter.type == "", ...
         'Band: a band fills High-pass / Low-pass and filters the view; a cut-off typed shows its band, else Custom; Raw clears both');
+    app.VizHighpassField.Value = '5000'; app.VizLowpassField.Value = '300';
+    app.onVizControlsChanged("processing");
+    fCross = app.Viewer.Filter;
+    saidCross = string(app.VizSourceNoteLabel.Text);
+    app.VizHighpassField.Value = ''; app.VizLowpassField.Value = '20000';   % the recording: 30 kHz
+    app.onVizControlsChanged("processing");
+    fPast = app.Viewer.Filter;
+    saidPast = string(app.VizSourceNoteLabel.Text);
+    amber = app.VizSourceNoteLabel.FontColor;
+    app.VizLowpassField.Value = '';
+    app.onVizControlsChanged("processing");
+    check(fCross.type == "lowpass" && isequal(fCross.cutoff, 300) && contains(saidCross, "High-pass 5000 Hz is not applied") ...
+        && fPast.type == "" && contains(saidPast, "Low-pass 20000 Hz is not applied") && contains(saidPast, "15000 Hz") ...
+        && max(abs(amber - [0.75 0.4 0])) < 1e-6 && ~contains(app.VizSourceNoteLabel.Text, "not applied"), ...
+        'a cut-off that cannot be applied (a High-pass above the Low-pass, one past half the sample rate) is said under Show, in amber');
     nTot = 5 * 4 * spb;
     app.Viewer.setView(0, nTot / Fs);   % the whole recording: five files, read a chunk at a time
     b = app.Viewer.LastRender.bin;
@@ -6435,6 +6958,13 @@ if S.sec("6", "a config for another root; a rescan; the Visualize tab")
         && numel(p) == 2 && any(arrayfun(@(h) isequal(h.FaceColor, [0.95 0.6 0.1]), p)) ...
         && contains(app.VizArtStatusLabel.Text, "1 detected"), ...
         'after a Detect / Preview the plot shades the preview''s detection (orange) beside the manual period (purple)');
+    dCur = app.currentDataset();
+    badWas = dCur.BadChannels;
+    dCur.BadChannels = 2;
+    [ivBad, whyBad] = app.vizDetectedIntervals();
+    dCur.BadChannels = badWas;
+    check(isempty(ivBad) && contains(whyBad, "bad channels") && isequal(app.vizDetectedIntervals(), iv), ...
+        'a channel marked bad since the preview: its periods are not what a run detects, and the reason says so; unmarked, they are again');
     app.selectTab(app.TabArtifacts);
     app.ArtThresholdField.Value = 600;
     app.onArtifactControlsChanged();

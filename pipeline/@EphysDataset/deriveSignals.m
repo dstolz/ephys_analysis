@@ -154,7 +154,9 @@ function [Y, ev, info, csdError] = deriveSignals(obj, opts)
 %                        read, in this order, before all processing
 %     channelRemap       integer vector []     final column order (1-based into
 %                        the kept channels), applied after processing;
-%                        INFO.labels is reordered to match
+%                        INFO.labels is reordered to match. A column past the
+%                        kept channels is an error before the read
+%                        (EphysDataset:deriveSignals:ChannelRemap)
 %     badChannels        integer vector or negative scalar []  COLUMNS of the
 %                        kept data (after keepAmpChannels, before
 %                        channelRemap: column c is recording channel
@@ -558,6 +560,7 @@ if nKept == 0; nKept = obj.NumChannels; end
 if ~autoBad && ~isempty(opts.badChannels) && isfinite(nKept)
     checkBadChannels(opts.badChannels, nKept);
 end
+checkChannelRemap(obj, opts.channelRemap, nKept);
 % The CSD's columns, from the kept channels' places on the probe
 % (csdColumns), before the read: a dataset they give no column gets no CSD,
 % and nothing is derived for it (the estimate says so again after the read
@@ -763,6 +766,7 @@ nCol = numel(keep);
 if ~autoBad && ~isempty(opts.badChannels)
     checkBadChannels(opts.badChannels, nCol);
 end
+checkChannelRemap(obj, opts.channelRemap, nCol);   % the count may not have been known before the read
 
 % --- mains interference, before ICA, the reference and every signal (when
 % it comes first of the steps taken; else at its place, orderPasses) ---
@@ -1223,6 +1227,19 @@ end
 if isfinite(nCol) && numel(bad) >= nCol
     error('EphysDataset:deriveSignals:BadChannels', ...
         'badChannels cover all %d columns: no good channel is left to interpolate from.', nCol);
+end
+end
+
+
+function checkChannelRemap(obj, remap, nCol)
+%checkChannelRemap  Error when channelRemap lists a column past the NCOL kept
+%   (NaN: not known yet), before anything is derived.
+if isfinite(nCol) && any(remap > nCol)
+    error('EphysDataset:deriveSignals:ChannelRemap', ...
+        ['channelRemap lists column %d but %d channel(s) of %s are kept. channelRemap ' ...
+         'indexes the kept channels (after keepAmpChannels; bad or excluded channels that ' ...
+         'were dropped are not among them), not the recording channels.'], ...
+        max(remap), nCol, obj.Name);
 end
 end
 

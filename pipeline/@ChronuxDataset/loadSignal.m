@@ -4,7 +4,9 @@ function loadSignal(obj, opts)
 %   source this connector was constructed with, and does nothing if the signal
 %   is already loaded. Every data method calls it, so you rarely need to: call
 %   it explicitly to control when the (possibly long) read happens, or with
-%   Force=true to re-read after changing Signal or SignalOptions.
+%   Force=true to re-read (a recording processed again, say). After a change of
+%   Signal (or, for an EphysDataset, SignalOptions) the next call reads the new
+%   signal; a matrix source has only the one it was given.
 %
 %   What is read, by source
 %   -----------------------
@@ -49,7 +51,7 @@ arguments
     opts.Force (1,1) logical = false     % re-read even when already loaded
 end
 
-if obj.Loaded && ~opts.Force
+if obj.isCurrent() && ~opts.Force
     return
 end
 
@@ -74,6 +76,7 @@ switch obj.SourceType
             ['This ChronuxDataset has no data source. Construct it with an ' ...
              'EphysDataset, a recording folder, a toMat .mat file or a matrix.']);
 end
+obj.LoadedOptions = obj.SignalOptions;
 
 if isempty(obj.ChannelLabels) && ~isempty(obj.Data)
     obj.ChannelLabels = "ch" + string(1:size(obj.Data, 2));

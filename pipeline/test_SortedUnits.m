@@ -273,6 +273,13 @@ writeJsonFile(fullfile(d6, 'settings.json'), S6);
 X = cut(binRows, 700, 2, 8, 2); X = X - mean(X, 1); X = X - median(X, 2);
 check(wi.car && max(abs(W(:, :, 2) - X), [], 'all') < 1e-9, ...
     'no do_CAR in settings.json: Kilosort4''s default, the median across the sorted channels is subtracted');
+S6.sorter = 'tridesclous2';                           % runSpikeInterface's settings.json: a sorter, no do_CAR
+writeJsonFile(fullfile(d6, 'settings.json'), S6);
+[W, wi] = EphysDataset.readPhyWaveforms(d6, spk, Filter=false);
+X = cut(binRows, 700, 2, 8, 2); X = X - mean(X, 1);
+check(~wi.car && max(abs(W(:, :, 2) - X), [], 'all') < 1e-9, ...
+    'a SpikeInterface sort: no median is subtracted, as for its templates');
+S6 = rmfield(S6, 'sorter');
 S6.do_CAR = false; S6.nt = 61;
 writeJsonFile(fullfile(d6, 'settings.json'), S6);
 [W, wi] = EphysDataset.readPhyWaveforms(d6, [700 1500]);

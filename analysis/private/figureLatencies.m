@@ -166,15 +166,17 @@ end
 
 
 function k = rowsKey(R, u)
-%rowsKey  What one unit's latencies are taken from: its raster rows, its epochs' groups, the raster's span and the epochs' times.
+%rowsKey  What one unit's latencies are taken from: its raster rows, its epochs' groups, the raster's span, the epochs' times,
+%   the epochs it was recorded in and when each is masked (rasterEpochs).
 t0 = [];
 if isfield(R, 'epochs') && istable(R.epochs) && ismember('t0Continuous', R.epochs.Properties.VariableNames)
     t0 = R.epochs.t0Continuous(:);
 end
 nG = 0;
 if isfield(R, 'groups') && istable(R.groups); nG = height(R.groups); end
+[held, stop] = rasterEpochs(R, u);
 k = struct('times', R.raster(u).times(:), 'epoch', R.raster(u).epoch(:), 'span', R.edges([1 end]), ...
-    'groups', double(R.epochGroup(:)), 'nGroups', nG, 't0', t0);
+    'groups', double(R.epochGroup(:)), 'nGroups', nG, 't0', t0, 'held', held, 'stop', stop);
 end
 
 

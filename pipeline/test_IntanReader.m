@@ -22,7 +22,8 @@ function test_IntanReader()
 %   lead-in, toBin included, against the loop run over the whole recording);
 %   a channel switched off, or on, during a recording (the recording's
 %   channels are those every file holds; the reads, DroppedChannels, the
-%   warning, the manifest and the .bin).
+%   warning, the manifest and the .bin); digital lines that differ between
+%   the files, and a first file without data.
 %
 %   Usage:  test_IntanReader
 
@@ -674,6 +675,54 @@ end
 writeDat(fullfile(fsC, 'digitalin.dat'), Ws2(1:8000), 'uint16');   % cut short
 EC4 = dC.digitalEvents();
 check(EC4.source == "read", 'a digitalin.dat of another size is read again');
+
+% digital lines that differ between traditional files: matched by native name.
+% File 1 holds IN-01 and IN-02, file 2 only IN-02, file 3 IN-03 (extra) and IN-01.
+fz = fullfile(root, 'lines_change');
+mkdir(fz);
+FsZ = 1000; nZ = 256;                                        % 2 blocks a file
+digZ = zeros(3, nZ);
+digZ(1, 10:20) = 1; digZ(1, 31:40) = 2;                      % IN-01 (bit 0), then IN-02 (bit 1)
+digZ(2, 51:60) = 2;                                          % IN-02: rows 307..316 of the recording
+digZ(3, 5:6) = 1; digZ(3, 100:110) = 4;                      % IN-01: rows 517..518; IN-03 (bit 2) is ignored
+ordersZ = {[0 1], 1, [2 0]};
+for k = 1:3
+    nm = fullfile(fz, sprintf('z_%d.rhd', k));
+    writeSyntheticRHD(nm, uint16(32768 + [0:nZ-1; 0:nZ-1]), digZ(k, :), FsZ, 128, ...
+        'DigInNames', "line" + (ordersZ{k} + 1), 'DigInOrders', ordersZ{k}, ...
+        'DigInNative', "DIGITAL-IN-0" + (ordersZ{k} + 1), 'FirstTimestamp', (k - 1) * nZ);
+    setFileModifiedTime(nm, datetime(2026, 1, 1, 10, 0, k));
+end
+rz = IntanReader(fz);
+lastwarn('');
+evalc('rz.refreshMetadata();');                             % the warning text is captured, not shown
+[msgZ, idZ] = lastwarn();
+check(strcmp(idZ, 'IntanReader:refreshMetadata:DigitalLinesChange') && contains(msgZ, '2 file(s), from z_2.rhd on') ...
+    && contains(msgZ, 'low where missing: DIGITAL-IN-01, DIGITAL-IN-02') && contains(msgZ, 'left out: DIGITAL-IN-03'), ...
+    'files whose digital lines differ from the first file''s warn, naming the lines');
+Ez = rz.readDigitalEvents();
+check(isequal(Ez.digInNativeNames, ["DIGITAL-IN-01" "DIGITAL-IN-02"]) && numel(fieldnames(Ez.events)) == 2 ...
+    && isequal(Ez.events.DIGITAL_IN_01, [10 20; 517 518] / FsZ) && isequal(Ez.events.DIGITAL_IN_02, [31 40; 307 316] / FsZ), ...
+    'readDigitalEvents takes each later file''s lines by native name; a line a file lacks is low');
+dZ = rz.readData();
+check(isequal(dZ.events, Ez.events) && isequal(dZ.digInNames, ["line1" "line2"]) && isequal(dZ.fileSampleCounts, [nZ nZ nZ]), ...
+    'readData gives the same events');
+
+% a first file that holds only a header: the rate and the lines are its header's
+fe = fullfile(root, 'empty_first');
+We = zeros(1, 384, 'uint16'); We(5:9) = 1; We(300:384) = 8;
+writeTraditional(fe, ["e_1.rhd" "e_2.rhd"], [0 3], 128, 1000, We, 'DigInNames', ["p" "q"], 'DigInOrders', [0 3], 'AuxRaw', 2);
+re = IntanReader(fe);
+Ee = re.readDigitalEvents();
+ws = warning('off', 'IntanReader:readData:NoData');
+de = re.readData(IncludeAux=true);
+warning(ws);
+check(re.Files(1) == "e_1.rhd" && de.Fs == 1000 && isequal(de.t, (0:383).' / 1000) && isequal(de.digInNames, ["p" "q"]) ...
+    && isequal(de.digInNativeNames, ["DIN-00" "DIN-03"]) && isequal(de.events.DIN_00, [5 9] / 1000) ...
+    && isequal(de.events.DIN_03, [300 384] / 1000) && isequal(de.events, Ee.events), ...
+    'readData after a first file without data: the sample rate, times, line names and events');
+check(isequal(size(de.aux), [96 2]) && de.auxFs == 250 && isequal(de.auxNames, ["accel1" "accel2"]), ...
+    'and the aux names and rate, from the first file that has aux data');
 
 %% ---- 15. channels switched off (or on) during a recording ----------------------------------
 fprintf('\n== 15. channels switched off during a recording ==\n');

@@ -12,7 +12,8 @@ classdef test_LabCapture < matlab.unittest.TestCase
     %   stamped, nothing in the outbox; on: the bundle, its inputs, outputs,
     %   roots, the session file; a file rewritten replaces the earlier one,
     %   rewritten with the same bytes it is the same file, also when it is
-    %   too large to hash at once); a sort stamped
+    %   too large to hash at once; one that two steps' records list belongs
+    %   to the newest of them); a sort stamped
     %   at launch keeps its id; a copied session's recording and behavior;
     %   the pipeline run record's event list.
     %
@@ -184,6 +185,46 @@ classdef test_LabCapture < matlab.unittest.TestCase
             tc.verifyEqual(b3.record.outputs.replaces, string(p.outputs{1}.artifact_id));
             tc.verifyNotEqual(b3.record.outputs.artifact_id, string(p.outputs{1}.artifact_id));
             tc.verifyEqual(b3.record.outputs.sha256, labclient.fileSha256(f));
+        end
+
+        function aFileTwoStepsListBelongsToTheNewestRecord(tc)
+            tc.enable();
+            ds = tc.dataset();
+            out = string(ds.outputFolder());
+            f = fullfile(out, ds.Name + "_extract.mat");
+            bf = fullfile(out, ds.Name + "_behavior.mat");
+            tc.writeBytes(f, uint8(1:64));
+            ds.setProcessing("signals", EphysDataset.processingRecord("files", f, struct("runId", "run1"), struct("A", 1)));
+
+            % the behavior step adds its events to the extract file: its record lists it too
+            tc.writeBytes(f, uint8(1:80));
+            tc.writeBytes(bf, uint8(1:16));
+            r = EphysDataset.processingRecord("file", bf, struct("runId", "run2"), struct("A", 1));
+            r.extract_files = cellstr(f);
+            ds.setProcessing("behavior", r);
+            tc.verifyEqual(numel(ds.Processing.behavior.outputs), 2);
+            older = string(ds.Processing.behavior.outputs{2}.artifact_id);
+
+            % Signals again: its record is the newest, though its step comes before Behavior
+            tc.writeBytes(f, uint8(1:96));
+            ds.setProcessing("signals", EphysDataset.processingRecord("files", f, struct("runId", "run3"), struct("A", 1)));
+            b = labclient.Outbox.read(ds.Processing.signals.event_id);
+            tc.verifyEqual(b.record.outputs.replaces, older, "it replaces the file the behavior step left");
+            newest = string(ds.Processing.signals.outputs{1}.artifact_id);
+            tc.verifyNotEqual(newest, older);
+
+            % a step that reads the file names it by the newest record's id
+            nf = fullfile(out, ds.Name + ".nwb");
+            tc.writeBytes(nf, uint8(1:32));
+            ds.setProcessing("nwb", EphysDataset.processingRecord("file", nf, struct("runId", "run4"), struct("A", 1)), Inputs=f);
+            b = labclient.Outbox.read(ds.Processing.nwb.event_id);
+            tc.verifyEqual(string(b.record.inputs.artifact_id), newest, "the input keeps its id");
+
+            % and Signals once more replaces the file as it was, not an older version
+            tc.writeBytes(f, uint8(1:112));
+            ds.setProcessing("signals", EphysDataset.processingRecord("files", f, struct("runId", "run5"), struct("A", 1)));
+            b = labclient.Outbox.read(ds.Processing.signals.event_id);
+            tc.verifyEqual(b.record.outputs.replaces, newest);
         end
 
         function sortStampedAtLaunchKeepsItsId(tc)

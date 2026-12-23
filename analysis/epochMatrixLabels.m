@@ -13,10 +13,13 @@ function L = epochMatrixLabels(R)
 %     measure      the quantity without its unit, for titles: "Firing
 %                  rate", "Spike count", "auROC", "LFP mean", ...
 %     time         the label of R.t: "Time from Stim onset (s)", from the
-%                  event the epochs are aligned to (eventRef.alignStep)
-%     aligned      that event alone: "Stim onset"
-%     event       the whole event reference (eventRefLabel): "Stim onset
-%                  then Platform offset"
+%                  event the epochs are aligned to (eventRef.alignStep) and
+%                  its shifts, when t = 0 is not the event itself: "Time
+%                  from Stim onset +0.5 s (s)", "Time from RespWindow onset
+%                  + RespLatency (ms) (s)"
+%     aligned      that event alone, without shifts: "Stim onset"
+%     event       the whole event reference (eventRefLabel, Detail=true):
+%                  "Stim onset then Platform offset", "last Stim onset +0.5 s"
 %     group        the groupBy parameters, "Depth" or "Depth, Level" (""
 %                  without groupBy)
 %     groups       a label per group of R.groupLabels, in its order:
@@ -29,7 +32,10 @@ function L = epochMatrixLabels(R)
 %     window       the epoch window: "-1 to 1 s"
 %     bins         "10 ms bins" (spikes; "" for signals)
 %     baseline     the auROC's baseline or the signal's subtracted one:
-%                  "baseline -1 to -0.5 s" ("" without one)
+%                  "baseline -1 to -0.5 s" ("" without one). A subtracted
+%                  or normalization baseline that reaches outside the
+%                  window is the part inside, which is what was used:
+%                  "baseline -0.2 to 0 s (of -0.5 to 0 s asked) subtracted"
 %     normalization  R.normalization's method in words (epochMatrixNormalize):
 %                  "z-scored against the baseline -0.5 to 0 s", "scaled 0
 %                  to 1 over the window", with ", per group" for scope
@@ -80,8 +86,8 @@ end
 
 % --- time and event
 L.aligned = alignedEvent(S.ref);
-L.time = "Time from " + L.aligned + " (s)";
-L.event = eventRefLabel(S.ref);
+L.time = "Time from " + L.aligned + shiftWords(S.ref) + " (s)";
+L.event = eventRefLabel(S.ref, Detail=true);
 
 % --- groups
 by = S.selection.groupBy;
@@ -112,7 +118,7 @@ L.baseline = "";
 if spikes && S.measure == "auroc"
     L.baseline = string(sprintf('baseline %g to %g s', S.baseline));
 elseif ~spikes && ~isempty(S.signal.baseline)
-    L.baseline = string(sprintf('baseline %g to %g s subtracted', S.signal.baseline));
+    L.baseline = "baseline " + spanUsed(S.signal.baseline, S.window) + " subtracted";
 end
 L.normalization = normalizationText(R, nm);
 
@@ -149,7 +155,7 @@ s = "";
 if method == "none"; return; end
 n = R.normalization;
 b = "";
-if ~isempty(n.baseline); b = string(sprintf('the baseline %g to %g s', n.baseline)); end
+if ~isempty(n.baseline); b = "the baseline " + spanUsed(n.baseline, R.settings.window); end
 switch method
     case "subtract"; s = b + " subtracted";
     case "ratio";    s = "divided by " + b;
@@ -158,6 +164,14 @@ switch method
     case "minmax";   s = "scaled 0 to 1 over the window";
 end
 if n.scope == "group"; s = s + ", per group"; end
+end
+
+
+function s = spanUsed(b, w)
+%spanUsed  A baseline [b0 b1] in words: the part inside the window W, the only one averaged, and the whole when that is more.
+u = [max(b(1), w.pre), min(b(2), w.post)];
+s = string(sprintf('%g to %g s', u));
+if ~isequal(u, reshape(b, 1, [])); s = s + sprintf(" (of %g to %g s asked)", b); end
 end
 
 
@@ -177,6 +191,13 @@ if isinf(a)
     if isempty(a); a = 0; end
 end
 if a >= 1; s = steps(a).line + " " + steps(a).edge; end
+end
+
+function s = shiftWords(ref)
+%shiftWords  What moves t = 0 off the event, in eventRefLabel's words (" + RespLatency (ms) +0.5 s"; "" for nothing).
+s = strtrim(eventRefLabel(struct('line', "", 'edge', "", 'which', "first", 'offsetSec', ref.offsetSec, ...
+    'offsetParam', ref.offsetParam, 'offsetParamUnit', ref.offsetParamUnit), Detail=true));   % no line or edge: the shifts alone
+if s ~= ""; s = " " + s; end
 end
 
 function s = labelText(v)

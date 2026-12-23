@@ -4,8 +4,10 @@ function finishCopyRun(obj, R)
 %   in one dialog; a canceled batch says how to complete it. With "open the
 %   copied sessions as the project" ticked and nothing failed, the Project root
 %   becomes the folder holding the copied / already present sessions and is
-%   scanned. With steps ticked in the Precompute panel, those sessions are
-%   then precomputed for curation in a hidden MATLAB (startPrecompute).
+%   scanned; while a run is under way the project stays as it is, and the
+%   status bar and the log say what to scan afterwards. With steps ticked
+%   in the Precompute panel, those sessions are then precomputed for
+%   curation in a hidden MATLAB (startPrecompute).
 
 obj.CopyProgressLabel.Text = '';
 obj.setStatus(obj.copySummaryText("Copy sessions", R), "");
@@ -43,6 +45,13 @@ parents = unique(arrayfun(@(d) string(fileparts(d)), sessionDirs));
 root = parents(1);
 if numel(parents) > 1
     root = string(fileparts(parents(1)));   % sessions of several subjects: <DestRoot>
+end
+if obj.RunActive   % a scan is refused during a run, so the root must not change either
+    obj.copyLog("Not opened as the project, since a run is under way. Once it has finished, set the Project root to " ...
+        + root + " and press Scan.");
+    obj.setStatus("The copied sessions were not opened as the project: a run is under way.", ...
+        "Once it has finished, set the Project root to " + root + " and press Scan.");
+    return
 end
 obj.copyLog("Opening " + root + " as the project");
 obj.RootPathField.Value = char(root);

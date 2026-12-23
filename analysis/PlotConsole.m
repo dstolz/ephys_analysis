@@ -467,9 +467,28 @@ end
 
 function checkSettings(before, after, ops)
 %checkSettings  Refuse settings the config's validate refuses: an error AFTER has that BEFORE had not (PlotConsole:Invalid); a new warning is passed on (PlotConsole:Check).
+%   Errors are looked for with every figure switched on: validate only
+%   warns about a figure that is off, and a setting typed for it is
+%   refused all the same. Switching the last figure off stays refused
+%   ("No figure is enabled.", which only the configs as they are show).
 %   Looks need no check (a rule is checked when it is made), so the
 %   configs are validated only when OPS hold a setting.
 if isempty(ops) || ~any([ops.kind] == "setting"); return; end
+A = newIssues(before, after);
+bad = newIssues(everyFigureOn(before), everyFigureOn(after));
+bad = [bad(string(bad.Severity) == "error", :); ...
+    A(string(A.Severity) == "error" & string(A.Section) == "Figures" & string(A.Field) == "enabled", :)];
+if ~isempty(bad)
+    error('PlotConsole:Invalid', 'Not changed: %s', strjoin(reshape(string(bad.Field) + ": " + string(bad.Message), 1, []), " "));
+end
+if ~isempty(A)
+    warning('PlotConsole:Check', '%s', strjoin(reshape(string(A.Field) + ": " + string(A.Message), 1, []), " "));
+end
+end
+
+
+function A = newIssues(before, after)
+%newIssues  The rows of AFTER's validate that BEFORE's has not.
 A = after.validate();
 if isempty(A); return; end
 B = before.validate();
@@ -479,13 +498,14 @@ if ~isempty(B)
         strcat(string(B.Section), "|", string(B.Field), "|", string(B.Message)));
 end
 A = A(isNew, :);
-bad = A(string(A.Severity) == "error", :);
-if ~isempty(bad)
-    error('PlotConsole:Invalid', 'Not changed: %s', strjoin(reshape(string(bad.Field) + ": " + string(bad.Message), 1, []), " "));
 end
-if ~isempty(A)
-    warning('PlotConsole:Check', '%s', strjoin(reshape(string(A.Field) + ": " + string(A.Message), 1, []), " "));
-end
+
+
+function cfg = everyFigureOn(cfg)
+%everyFigureOn  CFG with every figure enabled (a copy to validate).
+F = cfg.Figures;
+for i = 1:numel(F); F(i).enabled = true; end
+cfg.Figures = F;
 end
 
 

@@ -154,7 +154,8 @@ out = ds.toMat(SignalOptions=struct('dataTypeOut', ["LFP" "SPIKE"]));
    made. [How it is built](CSDEstimate.md#estimating-a-csd-from-a-script).
 8. **Remap**, if given: `channelRemap` reorders the columns of every signal
    but the CSD and AUX (a permutation of all of them in place), and `info.labels` is reordered to
-   match.
+   match. An index past the kept channels is refused before anything is read
+   (`EphysDataset:deriveSignals:ChannelRemap`).
 
 **Resampling.** `resample` needs an integer ratio `P/Q`, taken from `rat`:
 exact for any rate with a short decimal expansion (24414.0625 Hz to 1000 Hz is

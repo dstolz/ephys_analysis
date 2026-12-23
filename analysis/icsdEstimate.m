@@ -50,8 +50,8 @@ function [csd, z, info] = icsdEstimate(pots, depthMm, opts)
 %   finer.
 %
 %   INFO: method, the options used, h_mm (the spacing), uniform (all steps
-%   within 1%; "step" and "delta" refuse otherwise, "standard" uses the
-%   mean), and units.
+%   within 1%; "step", "delta" and "standard" refuse otherwise), and
+%   units.
 %
 %   Errors: icsdEstimate:NoToolbox (iCSD_<method> not on the path, and
 %   useICSD found no copy to add),

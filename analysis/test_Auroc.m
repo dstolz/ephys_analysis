@@ -272,6 +272,41 @@ classdef test_Auroc < matlab.unittest.TestCase
             tc.verifyEqual(A.mean, Ag.mean, 'the test does not change the curve');
         end
 
+        function bootstrapNeedsTwoEpochs(tc)
+            % one epoch resampled is that epoch every time: no p, no call, and no part in the other rows' correction
+            tc.assumeTrue(hasStats(), "needs the Statistics and Machine Learning Toolbox");
+            [st, E] = fixture();
+            E = E([find(E.groupIndex == 1); find(E.groupIndex == 2, 1)], :);
+            for method = ["psth" "epochs"]
+                A = aurocCurves(st, E, Window=[-0.5 1], Baseline=[-0.5 0], ModulationWindow=[0 0.3], Method=method, ...
+                    Cutoff="test", NResamples=200);
+                tc.verifyTrue(isfinite(A.mean(1, 2)), method + ": the group of one epoch has its auROC");
+                tc.verifyTrue(all(isnan([A.p(:, 2) A.q(:, 2)]), 'all'), method + ": but no p");
+                tc.verifyEqual(A.direction(:, 2), strings(3, 1), method + ": and no call");
+                tc.verifyFalse(any(A.modulated(:, 2)));
+                tc.verifyTrue(all(isfinite(A.p(:, 1))), method + ": the other group is tested");
+                tc.verifyEqual(A.q(:, 1), pAdjust(A.p(:, 1), "bh"), 'AbsTol', 1e-12, method + ": its p adjusted over the rows tested");
+            end
+            C = aurocCall(struct('mean', [0.9; 0.9; 0.6], 'phasic', [0.4; 0.4; 0.1], 'p', [0.001; NaN; 0.5]), Cutoff="test");
+            tc.verifyEqual(C.direction, ["increase"; ""; "none"], 'aurocCall: a row without a p gets no call');
+        end
+
+        function oneBaselinePiece(tc)
+            % epochs: a baseline of one window-long piece, and a group of one epoch, make one-row count matrices
+            tc.assumeTrue(hasStats(), "needs the Statistics and Machine Learning Toolbox");
+            [st, E] = fixture();
+            args = {'Window', [-0.5 1], 'ModulationWindow', [0 0.3], 'Method', "epochs", 'Cutoff', "test", 'NResamples', 200};
+            A = aurocCurves(st, E, args{:}, Baseline=[-0.1 0]);
+            tc.verifyEqual(A.direction(1:2, :), repmat(["increase"; "decrease"], 1, 2), ...
+                'bootstrap over a baseline of one window: driven up, suppressed down');
+            E1 = E([find(E.groupIndex == 1); find(E.groupIndex == 2, 1)], :);
+            for b0 = [-0.1 -0.5]
+                S = aurocCurves(st, E1, args{:}, Baseline=[b0 0], Test="shuffle");
+                tc.verifyTrue(all(S.p(1, :) >= 1 / 201 & S.p(1, :) <= 1), ...
+                    sprintf('shuffle, baseline from %g s: a p for the group of one epoch too', b0));
+            end
+        end
+
         function spikePSTHResult(tc)
             tc.assumeTrue(hasStats(), "needs the Statistics and Machine Learning Toolbox");
             [st, E] = fixture(Units=6);

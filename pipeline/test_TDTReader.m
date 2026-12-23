@@ -154,6 +154,28 @@ EL = dL.digitalEvents(Cache=false);
 check(dL.Fs == Fs / 8 && isequal(dL.readWindowUV(0, n / 8, Reference=false), double(L) * 0.5) ...
     && isequal(round(EL.events.Freq * dL.Fs), [126 188; 376 438; 626 688; 876 938]), ...
     'an int16 stream at Fs/8: samples * GainToMicrovolts; epocs on its own grid');
+% the Visualize tab's cached envelope of it: the gain and the stream are not in the block's files
+lfpAt = @(gain) EphysDataset(blk, ReaderOptions=struct('TDT', struct('Stream', "LFP1", 'GainToMicrovolts', gain)));
+envAt = @(ds1) EphysTraceEnvelope(EphysTraceSource.recording(ds1, Reference="none"), Blocks=[16 64], ...
+    File=fullfile(root, "gain_envelope.dat"));
+dV = lfpAt(0.5);
+eV = envAt(dV);
+eV.build();
+wasReady = eV.isReady() && envAt(lfpAt(0.5)).State == "ready";
+eW = envAt(lfpAt(0.195));
+wasMissing = eW.State == "missing";
+dV.ReaderOptions = struct('TDT', struct('Stream', "LFP1", 'GainToMicrovolts', 0.195));
+pause(1.05);                                  % isReady looks again at most once a second
+check(wasReady && wasMissing && ~eV.isReady() && eV.State == "stale", ...
+    'another GainToMicrovolts: the envelope cached at the old gain is not used (stale, or missing for a new source)');
+eW.build();
+[~, mxW] = eW.read(1, 0, 1, 1);
+check(abs(mxW - max(double(L(1:16, 1))) * 0.195) < 1e-3, 'built again, the envelope is in microvolts at the new gain');
+srcD = EphysTraceSource.recording(ds, Reference="none");
+srcR = EphysTraceSource.recording(dR, Reference="none");
+check(~isfield(srcD.stamp(), 'reader') && ~contains(srcD.key(), "|reader:") ...
+    && srcR.stamp().reader.Stream == "RSn1" && contains(srcR.key(), "|reader:"), ...
+    'the reader options are in a source''s stamp and key only while they are not the defaults');
 check(strcmp(errorId(@() EphysDataset(blk, ReaderOptions=struct('TDT', struct('Stream', "nope")))), 'TDTReader:NoStream'), ...
     'an absent stream is an error');
 check(strcmp(errorId(@() TDTReader(string(blk), struct('TDT', struct('GainToMicrovolts', -1)))), 'TDTReader:BadGain'), ...
@@ -188,6 +210,10 @@ writeTDTBlock(fullfile(tank, gap.Name), gap);
 dG = EphysDataset(fullfile(tank, gap.Name), AutoMetadata=false);
 check(lastWarningId(@() dG.refreshMetadata()) == "TDTReader:Gaps" && dG.NumSamples == n, ...
     'a gap between chunks warns; rows are the stored samples');
+% 0.1 s is 2441.4 samples: the jump before chunk 21
+check(isscalar(dG.Gaps) && dG.Gaps.file == gap.Name && dG.Gaps.row == 20 * npts + 1 && dG.Gaps.samples == 2441 ...
+    && dG.PerFile.numGaps == 1 && isempty(ds.Gaps) && ds.PerFile.numGaps == 0, ...
+    'the gap is in Gaps (file, row, samples missing) and PerFile.numGaps; none for a continuous stream');
 EG = dG.digitalEvents(Cache=false);
 check(isequal(round(EG.events.Freq * Fs), [20 * npts + 1, 20 * npts + 1; 20 * npts + 11, 20 * npts + 20]), ...
     'epocs are placed by their chunk''s time; one inside the gap moves to the next stored row');
@@ -207,6 +233,17 @@ check(isequal(dO.DigInNames, "iCn1") && isequal(string({dO.Reader.Streams.name})
     'TSQ stores the .Tbk disables (Enabled = 2) are not read');
 check(isequal(round(EO.events.iCn1 * Fs), [101 200; 301 400]) && isequal(PO.value, [1; 1]) && PO.icon, ...
     'iCon epocs: value-3 events are onsets, value-4 events offsets (as TDT''s readers)');
+hi = spec; hi.Name = 'High-260101-120000';
+hi.Epocs = epoc('iCn1', [100 200 300 400], [4 3 4 3], [], '');   % high at the start, and still at the stop
+hi.Notes = struct([]);
+writeTDTBlock(fullfile(tank, hi.Name), hi);
+dH = EphysDataset(fullfile(tank, hi.Name), AutoMetadata=false);
+noMsg = ~strcmp(lastWarningId(@() dH.refreshMetadata()), 'TDTReader:Epocs');
+EH = dH.digitalEvents(Cache=false);
+PH = dH.Reader.readEpocs();
+check(noMsg && isequal(round(EH.events.iCn1 * Fs), [1 100; 201 300; 401 n]) && PH.onset(1) == 0 ...
+    && isequal(PH.offset(end), Inf) && isequal(PH.value, [1; 1; 1]) && PH.icon, ...
+    'an iCon input high at the block start begins at row 1, one high at the stop runs to the end; no onset takes the offset before it');
 sevOnly = fullfile(tank, 'SevOnly-260101-120000');
 mkdir(sevOnly);
 so = spec; so.Name = 'SevOnly-260101-120000';

@@ -30,8 +30,8 @@ classdef ChannelMapperApp < handle
     %                 under -batch)
     %
     %   The dialog-free methods (selectProbe, selectPackage, selectHeadstage,
-    %   setOrientation, setOffset, setRows, setKCoords, resetKCoords, select,
-    %   saveToProbeFolder, exportKS4, saveMapping, loadMapping, copyText) do
+    %   setOrientation, setOffset, setRows, useDataset, setKCoords, resetKCoords, select,
+    %   saveToProbeFolder, exportKS4, saveMapping, loadMapping, useBank, copyText) do
     %   what the controls do; the buttons wrap them with the file dialogs and
     %   confirmations. probeFolder is the folder Save to probe folder writes to.
     %
@@ -52,7 +52,7 @@ classdef ChannelMapperApp < handle
         RowsMode (1,1) string = "in-order"   % "in-order" | "dataset" | "custom"
         ChannelNumbers (1,:) double = double.empty(1, 0)
         DatasetName (1,1) string = ""
-        MappingName (1,1) string = ""     % the saved mapping last opened or saved
+        MappingName (1,1) string = ""     % the saved mapping last opened or saved ("" once another device is chosen)
         KCoords (:,1) double = zeros(0, 1)   % kcoords per site of the design, [] = the shanks
         KCoordsFor (1,1) string = ""      % the probe design KCoords was set for
 
@@ -157,7 +157,7 @@ classdef ChannelMapperApp < handle
                 obj.restoreLastChain();
             end
             if ~isempty(opts.Dataset) && isa(opts.Dataset, 'EphysDataset') && ~isempty(opts.Dataset.ChannelNumbers)
-                obj.setRows("dataset", opts.Dataset.ChannelNumbers, opts.Dataset.Name);
+                obj.useDataset(opts.Dataset);
             end
             obj.Splash.step("show", "Drawing the window ...");
             obj.Fig.Visible = "on";
@@ -262,13 +262,16 @@ classdef ChannelMapperApp < handle
         onResultEdited(obj, evt)
         onRowsModeChanged(obj)
         onUseDataset(obj)
+        ok = useDataset(obj, d)
         onBrowseBank(obj)
+        ok = useBank(obj, folder)
         onReloadBank(obj)
         ed = onNewEntry(obj, kind, base)
         onEditEntry(obj, kind)
         editorRefresh(obj)
         raw = editorEntry(obj)
         file = onEditorSave(obj)
+        file = saveBankEntry(obj, raw, overwrite)
         editorGenerate(obj)
         editorImport(obj, source, file)
         result = runProbeTool(obj, varargin)

@@ -11,8 +11,9 @@ function rejected = applyConfig(obj, cfg, opts)
 %   A scanned project that is not the one under the config's root is
 %   dropped (Scan loads the config's datasets); with the same root, the
 %   datasets take the config's settings, unless a run is under way (it
-%   pushes them when it ends), and a new default probe shows in the
-%   Project table and the Artifacts viewer (as onConfigChanged). An open
+%   pushes them when it ends), and a new default probe or new probe rules
+%   show in the Project table and the Artifacts viewer (as
+%   onConfigChanged). An open
 %   ICA components window is closed first, its unsaved ticks dropped and
 %   the Artifacts plot put back on the dataset's saved choice
 %   (closeICADialog).
@@ -52,7 +53,7 @@ if ~isempty(obj.Project) && ~obj.projectAtRoot(cfg.Project.Root)
 elseif ~isempty(obj.Project) && obj.Project.NumDatasets > 0 && ~obj.RunActive
     EphysPipeline.applyConfigToDatasets(obj.Config, obj.Project);
 end
-if ~isempty(obj.Project) && obj.Config.Probe.DefaultProbeFile ~= prev.Probe.DefaultProbeFile
+if ~isempty(obj.Project) && ~isequal(probeChoiceSettings(obj.Config), probeChoiceSettings(prev))
     obj.refreshDatasetsTable();
     obj.syncArtProbeControls();
 end

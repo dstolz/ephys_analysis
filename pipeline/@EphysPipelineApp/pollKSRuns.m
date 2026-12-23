@@ -21,6 +21,9 @@ function pollKSRuns(obj)
 %   The progress label says how many runs finished, are running and are
 %   still to start (queued, or waiting in the pipeline's sorting step). The
 %   monitor stops once every run has finished and none is left to start.
+%   It then says the runs are complete or, when any failed (a queued run
+%   that did not start included) or was stopped, how many were done, failed
+%   and stopped (countEnded).
 %   Only a tick in which a run started or finished refreshes the Project
 %   table, and then only those datasets' rows. An error in one run's
 %   handling, or in starting the queue, is logged and the others go on.
@@ -40,6 +43,7 @@ end
 if isempty(obj.KSRuns) && isempty(obj.KSQueue)
     obj.stopKSMonitor();
     syncStopButtons(obj, 0);
+    endedCounts(obj, true);
     return
 end
 
@@ -63,6 +67,7 @@ for i = 1:numel(obj.KSRuns)
         continue
     end
     obj.KSRuns(i).done = true;
+    countEnded(obj, state);
     changed(end+1) = i; %#ok<AGROW>
     try
         obj.KSRuns(i).logPos = tailLog(obj, obj.KSRuns(i));   % flush the tail of its log first
@@ -118,9 +123,20 @@ if ~isempty(changed)
 end
 
 if pending == 0 && waiting == 0
-    obj.log("=== all %d background run(s) complete ===", nTot);
-    obj.setStatus(sprintf("Background %s finished: %d run(s) complete.", runsLabel(obj), nTot), ...
-        "Open the Review tab to inspect sorted units.");
+    n = endedCounts(obj, true);   % [done failed stopped] of the batch
+    if n(2) + n(3) == 0
+        obj.log("=== all %d background run(s) complete ===", nTot);
+        obj.setStatus(sprintf("Background %s finished: %d run(s) complete.", runsLabel(obj), nTot), ...
+            "Open the Review tab to inspect sorted units.");
+    else
+        counts = sprintf("%d done, %d failed, %d stopped", n(1), n(2), n(3));
+        obj.log("=== %d background run(s) finished: %s ===", sum(n), counts);
+        hint = "Open the Review tab to inspect sorted units.";
+        if n(2) > 0
+            hint = "The Run tab's results and the log on the Sorting tab say why runs failed.";
+        end
+        obj.setStatus(sprintf("Background %s finished: %s.", runsLabel(obj), counts), hint);
+    end
     obj.stopKSMonitor();
     obj.KSRuns(:) = [];   % clear the completed batch
 end
@@ -132,6 +148,28 @@ end
 function setPolling(obj)
 %setPolling  The poll is over (onCleanup: also after an error); nothing to do once the app is gone.
 if isvalid(obj); obj.KSPolling = false; end
+end
+
+
+function countEnded(obj, state)
+%countEnded  Count a run of this batch that ended in STATE ("done", "canceled", else failed).
+%   The counts are kept on the figure until the batch is over (endedCounts):
+%   KSRuns holds no state, and a queued run that did not start is not in it.
+n = endedCounts(obj, false);
+k = 2;
+if state == "done"; k = 1; elseif state == "canceled"; k = 3; end
+n(k) = n(k) + 1;
+setappdata(obj.Fig, 'KSEndedCounts', n);
+end
+
+
+function n = endedCounts(obj, clear)
+%endedCounts  The batch's [done failed stopped] counts; CLEAR starts them over.
+n = [0 0 0];
+if isappdata(obj.Fig, 'KSEndedCounts')
+    n = getappdata(obj.Fig, 'KSEndedCounts');
+    if clear; rmappdata(obj.Fig, 'KSEndedCounts'); end
+end
 end
 
 
@@ -177,6 +215,7 @@ while ~isempty(obj.KSQueue)
         obj.log("[error] %s - %s did not start: %s", q.Name, ...
             EphysDataset.sorterLabel(EphysDataset.sorterOfRunDir(q.prepared.resultsDir)), ME.message);
         obj.markKSResult(q.Name, q.prepared.resultsDir, "error", "did not start: " + string(ME.message));
+        countEnded(obj, "error");
         continue
     end
     obj.KSRuns(end+1) = EphysPipeline.sortRun(q.Name, res);

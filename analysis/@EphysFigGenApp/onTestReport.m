@@ -94,9 +94,12 @@ if ~istable(R) || height(R) == 0
     return   % not run: onRunExport said why
 end
 html = obj.LastReportFiles(endsWith(obj.LastReportFiles, ".html"));
-if any(R.Status == "canceled") || isempty(html)
+if any(R.Status == "canceled")
     obj.setStatus("The test report for " + label + " was canceled.");
     return
+end
+if isempty(html)
+    return   % the run stopped before it wrote a report: onRunExport's own message stays
 end
 file = html(1);
 if opts.Open; obj.onOpenReport(); end

@@ -31,8 +31,9 @@ function R = runLocalCleanup(T, opts)
 %
 %   Each file is checked again just before it is removed, because the plan
 %   may be old: it must still have the size the plan saw, and a raw file's
-%   source must still exist with that size. A file that fails a check is
-%   "skipped" and left in place.
+%   source must still exist as another file with that size and the local
+%   file's modified time (to 2 s). A file that fails a check is "skipped"
+%   and left in place.
 %
 %   Folders that the removal leaves empty are removed too, up to (not
 %   including) each file's Root, so removing the Sorting step's output
@@ -175,6 +176,10 @@ elseif r.Source ~= ""
     src = dir(r.Source);
     if ~isscalar(src) || src.isdir || src.bytes ~= s.bytes
         status = "skipped"; msg = "its source copy is no longer there with the same size";
+    elseif sameOnDisk(r.File, r.Source)
+        status = "skipped"; msg = "its recorded source is this same file, so there would be no copy left";
+    elseif ~isequal(abs(s.datenum - src.datenum) * 86400 <= 2, true)   % also when dir gives a file no time ([])
+        status = "skipped"; msg = "it and its source copy have different modified times: one was changed since the copy";
     end
 end
 end

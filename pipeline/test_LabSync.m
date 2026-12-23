@@ -29,11 +29,12 @@ classdef test_LabSync < matlab.unittest.TestCase
     %   Database column) and the manifest viewer's Database tab (the steps
     %   and files here and in the database, a file's lineage); a move
     %   (OutputTransfer): its copy registered under the step's event before
-    %   the source may go, then the source recorded as moved; a copy that is
+    %   the source may go, then the source recorded as moved (a copy whose
+    %   record cannot be kept leaves its source); a copy that is
     %   not its source's bytes held; a clean-up's deletion recorded; finding
     %   recordings through the database (LabLocator: where a session and its
     %   outputs are here, the filters, the last answer while offline) and
-    %   picking them (LabLocatorDialog).
+    %   picking them, one or several (LabLocatorDialog).
     %
     %   Usage:  runtests("test_LabSync")
 
@@ -659,6 +660,38 @@ classdef test_LabSync < matlab.unittest.TestCase
             tc.verifyEqual([c.pending c.held c.failed], [0 0 0]);
         end
 
+        function aMoveWhoseRecordCannotBeKeptLeavesTheSource(tc)
+            ds = tc.dataset();
+            tc.captureStep(ds);
+            labclient.Sync.flush(Budget=10);
+            src = string(fullfile(ds.outputFolder(), ds.Name + "_spikes.mat"));
+            destDir = string(fullfile(tc.Top, "backup", "SYNTH-01", ds.Name));
+            mkdir(destDir);
+            copyfile(src, destDir);
+            d = dir(src);
+            F = struct("Src", src, "Rel", ds.Name + "_spikes.mat", "Bytes", d.bytes, "Time", d.datenum, ...
+                "State", "copied");
+            b = struct("Id", 1, "Dataset", ds.Name, "DestDir", destDir, "State", "copied", "Files", F);
+            X = struct("Method", "move", "Uid", labclient.Bundles.newId(), "IfExists", "version", ...
+                "sha256Of", @(f) "");
+            pend = string(fullfile(labclient.DB.folder(), "tools", LabBridge.Tool, "outbox", "pending"));
+            rmdir(pend, "s");
+            tc.writeBytes(pend, uint8(1));   % a file where the outbox's folder belongs: no record can be written
+            tc.verifyTrue(throws(@() LabCapture.transferred(ds, b, X)), "the caller hears that nothing was noted");
+            tc.verifyFalse(LabCapture.copyRecorded(X.Uid, src), "no record of the copy: the source stays");
+
+            delete(pend);   % the outbox can be written again
+            LabCapture.transferred(ds, b, X);
+            tc.verifyTrue(LabCapture.copyRecorded(X.Uid, src), "the copy is noted now");
+            tc.verifyEqual(height(labclient.Outbox.list(State="pending")), 1);
+
+            rmdir(pend, "s");
+            tc.writeBytes(pend, uint8(1));
+            b.Id = 2;   % the same file copied again by the same transfer
+            tc.verifyTrue(throws(@() LabCapture.transferred(ds, b, X)));
+            tc.verifyFalse(LabCapture.copyRecorded(X.Uid, src), "the first copy's record does not stand for the second");
+        end
+
         function aCopyThatIsNotItsSourceIsHeld(tc)
             ds = tc.dataset();
             tc.captureStep(ds);
@@ -743,6 +776,24 @@ classdef test_LabSync < matlab.unittest.TestCase
             picked = evalin("base", "labLocatorPicked");
             tc.verifyEqual(key(F), key(ds.outputFolder()));
             tc.verifyEqual(key(picked), key(ds.outputFolder()), "OnDone gets the output folders");
+        end
+
+        function everySelectedSessionIsOpened(tc)
+            a = tc.dataset("SYNTH-01");
+            b = tc.dataset("SYNTH-1");
+            tc.captureStep(a);
+            tc.captureStep(b, uint8(65:128));
+            tc.verifyEqual(labclient.Sync.flush(Budget=10).sent, 2);
+            dlg = LabLocatorDialog.open(Visible=false);
+            tc.addTeardown(@() dlg.cancel());
+            labclient.DB.connect(Force=true);
+            dlg.search();
+            tc.assertEqual(height(dlg.Results), 2);
+            dlg.Ctl.Table.Selection = [1 2];   % a row, as Ctrl-click and Shift-click give it
+            F = dlg.ok();
+            key = @(p) EphysDataset.pathKey(string(p));
+            tc.verifyEqual(sort(key(F)), sort(key([string(a.outputFolder()), string(b.outputFolder())])), ...
+                "both sessions, not only the first");
         end
 
         function theFolderThatHoldsSessions(tc)
@@ -959,6 +1010,17 @@ classdef test_LabSync < matlab.unittest.TestCase
             tc.verifyEqual(tc.events(), 0, "never sent");
         end
     end
+end
+
+
+function tf = throws(fcn)
+%throws  True when FCN() throws, whatever the error.
+tf = false;
+try
+    fcn();
+catch
+    tf = true;
+end
 end
 
 

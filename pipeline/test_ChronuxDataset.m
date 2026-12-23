@@ -247,6 +247,23 @@ check(isequal(size(dc), [2000 3]) && pc.Fs == 1000 && isequal(cc.ChannelLabels, 
     && threw(@() ChronuxDataset(Signal="EEG")), ...
     'Signal "CSD": Y.CSD at info.CSD.Fs, its points'' labels and unit (uA/mm^3), a matrix taken to be in uA/mm^3');
 
+% A change of Signal is read at the next call: never the old samples under the new name
+Sm = Sx;  Sm.Y.MUA = single((1:4000).' * [3 4]);  Sm.info.MUA = struct('Fs', 2000, 'nSamples', 4000);
+cg = ChronuxDataset(Sm, Signal="LFP");
+cg.continuous();
+cg.Signal = "MUA";
+sg = cg.summary();
+[dg, pg, ig] = cg.continuous();
+check(isequal(dg, double(Sm.Y.MUA)) && pg.Fs == 2000 && ig.fs == 2000 && ig.signal == "MUA", ...
+    'changing Signal after a read gives the new signal at its rate');
+check(sg.signal == "LFP" && cg.summary().signal == "MUA", 'summary names the signal the data are');
+cg.Signal = "SPIKE";
+check(threw(@() cg.continuous()), 'a signal the source does not hold errors after a change too');
+cv = ChronuxDataset([1; 2; 3], Fs=1000);
+cv.Signal = "MUA";
+[dv, ~, iv] = cv.continuous();
+check(isequal(dv, [1; 2; 3]) && iv.signal == "MUA", 'a matrix source keeps its data: Signal is only its name');
+
 %% =====================================================================
 fprintf('\n== 5. spikes: point-process struct array ==\n');
 
@@ -299,6 +316,18 @@ check(numel(st) == 1 && isequal(sti.droppedIncomplete, 2), ...
 clear w
 st = cs.spikeTrials([1.0 2.95], [-0.1 0.1], Spikes={train}, Incomplete="keep");
 check(numel(st) == 2, 'Incomplete="keep" returns the truncated trial');
+
+% No duration known (no dataset, no signal): the last spike (2.0 s) is not the
+% recording's end, so the trials where the unit is silent stay in the rate.
+cn = ChronuxDataset();
+w1 = warnOff('ChronuxDataset:SpikeSpanWindow');
+w2 = warnOff('ChronuxDataset:IncompleteTrials');
+[st, ~, ~, sti] = cn.spikeTrials([0.05 1.0 2.0 5.0], [-0.1 0.1], Times=[0.95 1.05 2.0]);
+clear w1 w2
+check(numel(st) == 3 && isequal(sti.keptTrials, [2 3 4]) && isequal(sti.counts, [2 1 0]) ...
+    && abs(sti.rate - 5) < 1e-9, 'without a known duration the trials after the last spike are kept, with no spikes');
+check(isequal(sti.droppedIncomplete, 1) && isequal(sti.recordingRange, [0 Inf]), ...
+    'and a window that starts before 0 is still dropped');
 
 % The sorted search picks exactly what a scan of the whole train would: on a
 % 1 ms grid, with repeated spike times and spikes on the window edges.

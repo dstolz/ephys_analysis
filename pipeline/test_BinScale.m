@@ -85,6 +85,19 @@ classdef test_BinScale < matlab.unittest.TestCase
             tc.verifyEqual([info.scale info.scaleSource], [7 "set: Scale="], "toBin's Scale= wins over everything");
         end
 
+        function aShortWriteIsAnErrorAndLeavesNoFile(tc)
+            % /dev/full takes no byte, as a full disk does.
+            tc.assumeTrue(isunix && ~ismac && system('test -c /dev/full') == 0, "needs /dev/full");
+            folder = fullfile(tc.Root, "full_disk"); mkdir(folder);
+            binFile = fullfile(folder, "rec.bin");
+            tc.assertEqual(system(char("ln -s /dev/full '" + binFile + "'")), 0);
+            writeJsonFile(fullfile(folder, "rec.json"), struct('n_samples', 1));   % an earlier .bin's sidecar
+            tc.verifyError(@() matrix2kilosort(double(tc.Raw).', binFile, fs=tc.Fs), ...
+                "MATRIX2KILOSORT:ShortWrite", "a write that comes up short is an error");
+            left = string({dir(folder).name});
+            tc.verifyFalse(any(ismember(["rec.bin" "rec.json"], left)), "neither the .bin nor a sidecar is left");
+        end
+
         function projectLeavesEachDatasetItsOwn(tc)
             proj = fullfile(tc.Root, "proj");
             binaryDataset(tc, fullfile("proj", "a"), tc.Raw, "int16", 2.5, 0);

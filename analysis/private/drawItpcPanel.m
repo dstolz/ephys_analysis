@@ -36,7 +36,8 @@ function hk = drawItpcPanel(ax, P, look)
 %   frequency a log x axis, over time the image on rows evenly spaced in
 %   log10 Hz (logFrequencyRows, logFrequencyTicks), as a spectrogram's.
 %   Skipped layers are noted (figLayerNotes). The legend offers the groups,
-%   then the channels when there are several.
+%   then the channels when there are several (over frequency the groups
+%   then as gray lines in their line styles, "<group> (line style)").
 %
 %   See also renderFigure, computeItpcPanel, phaseCoherence, drawCoherencePanel,
 %   drawSpectrogramPanel, figurePanelRegistry.
@@ -69,7 +70,9 @@ if size(colors, 1) ~= height(R.groups); colors = groupPalette(R.groups, style); 
 band = ~isempty(R.Clo);
 tagPart(ax, "axes", "", look.panelId);
 if nP > 1
-    cm = designColormap(style, "sequential", "parula", max(nP, 2));
+    n = max(nP, 2);
+    if nP > 3; n = 256; end   % of only nP colors the 0.85 below would take one twice (4: 1 2 3 3)
+    cm = designColormap(style, "sequential", "parula", n);
     cm = cm(round(linspace(1, size(cm, 1) * 0.85, nP)), :);
 end
 styles = ["-" "--" ":" "-."];
@@ -131,6 +134,15 @@ for p = 1:nP
     end
 end
 hold(ax, 'off');
+if nP > 1 && nG > 1 && ~stacked   % the groups, by line style (gray: the colors are the channels')
+    for g = 1:nG
+        gl = string(R.groups.label(g));
+        hk.legendHandles(end+1) = tagPart(line(ax, NaN, NaN, 'Color', [0.4 0.4 0.4], 'LineStyle', styles(mod(g - 1, 4) + 1), ...
+            'LineWidth', style.LineWidth), "channelTrace", gl);
+        hk.legendLabels(end+1) = gl + " (line style)";   % (not the bare label: that entry is the group's color in other panels)
+        hk.legendGroup(end+1) = false;
+    end
+end
 if nP > 1   % the channels, by color
     for p = 1:nP
         name = names(min(p, numel(names)));

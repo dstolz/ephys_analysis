@@ -41,7 +41,9 @@ end
 if P.OutputRoot == ""
     add("project", "OutputRoot", "warning", "No output root: outputs are written next to each recording.");
 end
-if P.Selection == "list" && isempty(P.Datasets)
+if ~ismember(P.Selection, ["all" "list"])   % anything but "list" runs every dataset
+    add("project", "Selection", "error", "Project.Selection must be ""all"" or ""list"".");
+elseif P.Selection == "list" && isempty(P.Datasets)
     add("project", "Datasets", "warning", "Selection is ""list"" but no datasets are listed; nothing will run.");
 end
 patternParses = true;
@@ -475,8 +477,13 @@ if G.Enabled || B.Enabled
     end
 end
 if G.Enabled
+    checked = G;
+    if ~ismember(G.BadMode, ["none" "manual" "auto"])
+        add("signals", "BadMode", "error", "BadMode must be ""none"", ""manual"" or ""auto"".");
+        checked.BadMode = "none";   % reported above; signalOptions checks the rest
+    end
     try
-        EphysPipelineConfig.signalOptions(G, NumChannels=64);
+        EphysPipelineConfig.signalOptions(checked, NumChannels=64);
     catch ME
         add("signals", string(regexprep(ME.identifier, '^.*:Signals', '')), "error", string(ME.message));
     end
@@ -511,13 +518,13 @@ end
 % --- Spikes ----------------------------------------------------------------------
 K = obj.Spikes;
 if K.Enabled
-    if K.Filter && ~(K.Band(1) < K.Band(2) && K.Band(1) > 0)
+    if K.Filter && ~(numel(K.Band) == 2 && K.Band(1) < K.Band(2) && K.Band(1) > 0)
         add("spikes", "Band", "error", "Band must be [lo hi] with 0 < lo < hi.");
     end
     if isfinite(K.Threshold) && ~(K.Threshold > 0)
         add("spikes", "Threshold", "error", "Threshold must be positive (or NaN for the method default).");
     end
-    if ~(K.WindowMs(1) < K.WindowMs(2))
+    if ~(numel(K.WindowMs) == 2 && K.WindowMs(1) < K.WindowMs(2))
         add("spikes", "WindowMs", "error", "WindowMs must be [before after] with before < after.");
     end
     if ~ismember(K.ThresholdScope, ["chunk" "recording"])

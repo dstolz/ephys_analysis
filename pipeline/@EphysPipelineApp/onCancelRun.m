@@ -1,11 +1,12 @@
 function onCancelRun(obj)
-%onCancelRun  Ask the running pipeline to stop at its next progress report (after the current dataset).
-%   The pipeline looks for the request each time it reports progress, once
-%   per dataset of the step under way; a dataset that is being processed
-%   is finished first.
+%onCancelRun  Ask the running pipeline to stop at its next progress report.
+%   The pipeline looks for the request each time it reports progress, also
+%   while it works on a dataset: a dataset it stops in is left unfinished
+%   (marked canceled). Work that reports no progress, such as a blocking
+%   sort, finishes first.
 if ~obj.RunActive || isempty(obj.Pipe); return; end
 obj.Pipe.cancel();
 obj.RunCancelButton.Enable = "off";
 obj.ToolbarCancelTool.Enable = "off";
-obj.RunStepLabel.Text = "Canceling after the current dataset...";
+obj.RunStepLabel.Text = "Canceling: the dataset in progress may be left unfinished (marked canceled)...";
 end

@@ -28,7 +28,10 @@
 %   delta     delta-source iCSD: a sheet at each channel, 3-point smoothed;
 %             equal spacing needed
 %   step      step iCSD: constant between channels; equal spacing needed
-%   standard  the second spatial difference (Vaknin's end channels), smoothed
+%   standard  the second spatial difference (Vaknin's end channels), smoothed;
+%             equal spacing needed
+% A method that needs equal spacing is skipped, with a warning, on a profile
+% without it (a channel left out, say).
 % The toolbox's parameters below are SI (m, S/m), as its functions take
 % them. A single trial's CSD, when wanted: icsdEstimate(p.epochs(:, :, j),
 % p.depth_mm, Method="spline") for profile p and epoch j.
@@ -161,7 +164,7 @@ if isempty(P); return; end
 for i = 1:numel(P)
     P(i).csd = struct(); P(i).z = struct(); P(i).info = struct();
     for m = methods
-        if any(m == ["step" "delta"]) && ~P(i).uniform
+        if any(m == ["step" "delta" "standard"]) && ~P(i).uniform
             warning('S_EphysDatasetBrowserToICSD:NotUniform', '%s shank %d: unequal spacing, the %s iCSD is skipped.', P(i).name, P(i).shank, m);
             continue
         end

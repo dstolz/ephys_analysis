@@ -27,6 +27,7 @@ obj.FigurePanelExtra = strings(1, 0);
 obj.SelectedPanel = min(j, numel(fig.panels));
 obj.SelectedLayer = 1;
 action = "Remove panel";
-if numel(sel) > 1; action = "Remove panels"; end
-commitFigureEdit(obj, cfg, "Removed " + strjoin(sel, ", ") + ".", Action=action);
+back = "it";
+if numel(sel) > 1; action = "Remove panels"; back = "them"; end
+commitFigureEdit(obj, cfg, "Removed " + strjoin(sel, ", ") + ". Edit > Undo (Ctrl+Z) brings " + back + " back.", Action=action);
 end

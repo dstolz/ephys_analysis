@@ -8,7 +8,8 @@ function test_PipelineAnalysisStep()
 %   and figure, a session figure's row and the report row; a dry run writing nothing; a run writing
 %   every dataset's figures, the report over every dataset and the
 %   analysis run record, with progress that only grows; cancel; a "list"
-%   selection with one report per dataset; the compact script's step call;
+%   selection with one report per dataset; two datasets of one name, each
+%   row with its own report; the compact script's step call;
 %   and the standalone script, which carries the analysis config and writes
 %   the report again.
 %
@@ -209,6 +210,25 @@ d2 = pipe3.Project.dataset(F.names(2));
 rep2 = EphysAnalysisRunner.reportFiles(per, pipe3.analysisTokens(d2));
 check(all(A.Dataset == F.names(2)) && height(A) == 5 && A.Output(A.Step == "analysis:report") == rep2 && isfile(rep2) ...
     && endsWith(rep2, "_" + F.names(2) + ".html"), 'only the selected dataset runs; its own report is named after it');
+twinRoot = fullfile(root, 'twins');   % one recording name in two folders, the outputs beside each recording
+[~, leaf, leafExt] = fileparts(char(F.folders(1)));
+for tw = ["A" "B"]
+    mkdir(fullfile(twinRoot, tw, [leaf leafExt]));
+    copyfile(F.folders(1), fullfile(twinRoot, tw, [leaf leafExt]));
+end
+twin = per;
+twin.Figures = twin.Figures(twin.figureIndex("map_fig"));
+twin.Report.Folder = fullfile(root, 'twinReports');
+twin.save(anaFile);
+c4 = cfg; c4.Project.Root = twinRoot; c4.Project.OutputRoot = ""; c4.Project.Selection = "all";
+c4.Analysis.Figures = false;
+pipe4 = EphysPipeline(c4);
+pipe4.LogFcn = [];
+R = pipe4.run(Steps="analysis");
+r4 = R(R.Step == "analysis:report", :);
+first = EphysAnalysisRunner.reportFiles(twin, pipe4.analysisTokens(pipe4.Project.Datasets(1)));
+check(height(r4) == 2 && all(r4.Status == "done") && isequal(r4.Output, [first; replace(first, ".html", "_2.html")]) ...
+    && all(isfile(r4.Output)), 'two datasets of one name: each row lists its own report, the second''s with "_2"');
 acfg.save(anaFile);   % back to one report over every dataset
 
 fprintf('\n== 7. scripts ==\n');

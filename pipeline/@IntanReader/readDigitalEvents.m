@@ -13,10 +13,10 @@ function E = readDigitalEvents(obj, opts)
 %   ProgressFcn(i, nFiles, fileName) is called before each traditional file
 %   (once, "info.rhd", for the split layouts).
 %
-%   Traditional recordings follow readData: the lines are the first file's
-%   (later extra lines are ignored; a later file without a line has it low),
-%   a file without amplifier data adds no samples, and a line high across a
-%   file boundary gives one interval.
+%   Traditional recordings follow readData: the lines are the first file's,
+%   found in each later file by native name (later extra lines are ignored; a
+%   later file without a line has it low), a file without amplifier data adds
+%   no samples, and a line high across a file boundary gives one interval.
 %
 %   See also EphysReader.readDigitalEvents, EphysDataset.digitalEvents,
 %   IntanReader.readData.
@@ -65,7 +65,7 @@ for i = 1:obj.NumFiles
     if hdr.numAmplifierChannels == 0 || hdr.numDataBlocks == 0
         continue                                % readData skips a file without amplifier data
     end
-    runs(:, i) = fileRuns(obj, hdr, nLine, n);
+    runs(:, i) = fileRuns(obj, hdr, native, n);
     n = n + hdr.numAmplifierSamples;
 end
 
@@ -81,13 +81,15 @@ E = struct('events', events, 'Fs', hdr1.sampleRate, 'nSamples', n, ...
 end
 
 
-function R = fileRuns(obj, hdr, nLine, offset)
-%fileRuns  Runs of the first NLINE digital inputs of one traditional file.
-%   R{j}: [k x 2] rows (+ OFFSET) of line j, the file's own line j (its
-%   native_order is the bit); a line the file does not have stays low.
-R = repmat({zeros(0, 2)}, nLine, 1);
-nHave = min(nLine, hdr.numBoardDigInChannels);
-if nHave == 0
+function R = fileRuns(obj, hdr, native, offset)
+%fileRuns  Runs of the digital inputs NATIVE (native names) in one traditional file.
+%   R{j}: [k x 2] rows (+ OFFSET) of line NATIVE(j), found among the file's
+%   own lines by its native name (that line's native_order is the bit); a
+%   line the file does not have stays low.
+R = repmat({zeros(0, 2)}, numel(native), 1);
+[~, col] = ismember(native, hdr.digInNativeNames);
+have = reshape(find(col > 0), 1, []);           % the recording's lines this file holds
+if isempty(have)
     return
 end
 ffn = fullfile(obj.Folder, hdr.name);
@@ -106,7 +108,7 @@ spb = hdr.numSamplesPerDataBlock;
 first = IntanReader.blockLayout(hdr);
 dinByte = 2 * first(7);                         % bytes before the digital-input words in a block
 per = 2^16;                                     % blocks per read: spb*per words, ~16 MB
-parts = cell(nHave, ceil(hdr.numDataBlocks / per));
+parts = cell(numel(native), ceil(hdr.numDataBlocks / per));
 row = offset;
 for k = 1:size(parts, 2)
     nb = min(per, hdr.numDataBlocks - (k - 1) * per);
@@ -119,12 +121,12 @@ for k = 1:size(parts, 2)
         error('IntanReader:readDigitalEvents:ShortRead', ...
             '%s holds fewer data blocks than its header parse counted; refresh the metadata.', ffn);
     end
-    for j = 1:nHave
-        parts{j, k} = EphysReader.highRuns(EphysReader.wordBit(w, hdr.digInNativeOrders(j)), row);
+    for j = have
+        parts{j, k} = EphysReader.highRuns(EphysReader.wordBit(w, hdr.digInNativeOrders(col(j))), row);
     end
     row = row + nb * spb;
 end
-for j = 1:nHave
+for j = have
     R{j} = EphysReader.joinRuns(parts(j, :));
 end
 end

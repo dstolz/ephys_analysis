@@ -52,9 +52,12 @@ classdef DatasetRuns < handle
     %                  DatasetOutputs), called before each dataset. A kept
     %                  entry, done or skipped, is used only while its stamp
     %                  equals this one; otherwise the dataset is computed
-    %                  again, as for another id. [] (default): stamps are
-    %                  not compared, and the entries computed keep "" as
-    %                  their stamp
+    %                  again, as for another id. A runner's source and
+    %                  loaded data (also those a DatasetCache holds) read
+    %                  under another stamp are dropped first, so a dataset
+    %                  sorted or curated since is read again. []
+    %                  (default): stamps are not compared, and the entries
+    %                  computed keep "" as their stamp
     %     Info         table with a key column (and any others, e.g. name,
     %                  subject, date, tags): the row passed to FN; its name
     %                  column names the datasets in T
@@ -273,6 +276,7 @@ classdef DatasetRuns < handle
                     say(sprintf('%s (%d/%d): %s', names(j), j, n, T.status(j)));
                     continue
                 end
+                if useStamp && isRunner; source.freshOutputs(key, stamp); end   % the source and data loaded from other outputs go
                 if keep
                     obj.dropBefore(opts.Name, key, txt, stamp, useStamp);   % an error or a cancel below must not leave the old value
                 end

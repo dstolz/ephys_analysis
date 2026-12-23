@@ -3,6 +3,9 @@ function issues = validate(obj, opts)
 %   ISSUES = cfg.validate() returns a table (Section, Field, Severity,
 %   Message); Severity "error" means the run cannot start, "warning" that
 %   part of it may not do what is meant. An empty table means clean.
+%   A problem of a figure that is off (enabled false) is a warning, its
+%   Message ending "(this figure is off: it is not drawn)": it does not
+%   stop the others. Two ids that name the same files stay an error.
 %
 %   Checked
 %     Source    Mode; Root exists (project) or every folder does (folders);
@@ -79,7 +82,12 @@ function issues = validate(obj, opts)
 %               panel without enabled layers and for several layers on a
 %               one-layer type (but a waveforms panel in the probe
 %               layout, whose further layers ring their units); the
-%               type's options (bins, measure, baseline modes and window
+%               type's options (bins, measure, a warning for a baseline
+%               or bin with which the layer is skipped when it is computed
+%               (a z-score or probability baseline of too few whole bins,
+%               a firing rate or tuning curve's probability baseline not
+%               as long as the window, a peak rate's bin longer than the
+%               window), baseline modes and window
 %               -- "auroc" only on a PSTH or a heat map of spikes, its
 %               auroc settings (method, windows, whole-bin window and step,
 %               modulation window, cutoff, threshold, test, nResamples,
@@ -163,7 +171,10 @@ function issues = validate(obj, opts)
 %               (0, 1), alpha (opacity) and jitter 0-1, markerSize, binWidth > 0,
 %               whole binCount >= 1 and fitWindow >= 2, marginalSize
 %               0.1-0.5, x / y limits; the Statistics and Machine
-%               Learning Toolbox for a test other than none); each panel's text note
+%               Learning Toolbox for a test other than none; with several
+%               layers a warning when no grouping is "layer" (only the
+%               first measure is drawn), and one at options.test when the
+%               levels compared are the layers (no test is run)); each panel's text note
 %               ("<figure>.<panel>.note.<field>": placement, alignment,
 %               rotation, font size and interpreter; a color that is not
 %               one is a warning) and overlays
@@ -207,18 +218,23 @@ function issues = validate(obj, opts)
 %               probe.enabled). Warnings: perGroup on a probe figure
 %               (ignored), a probe map panel or a waveforms panel in the
 %               probe layout (a probe drawn inside each tile)
-%     Export   formats are png / eps / svg / pdf; Dpi, FigureSizeCm; the
+%     Export   formats are png / eps / svg / pdf; Dpi, FigureSizeCm (above
+%               0; a warning outside the 10-2400 and 2-200 cm the
+%               analysis app's fields take: it cannot open the config); the
 %               folder and file-name patterns use known tokens; a warning
 %               when the files of two enabled figures, or of two datasets,
 %               would get the same names (no {Plot}: every figure's {Kind}
-%               is "figure"; no {Name} / {OutputFolder});
+%               is "figure"; no {Name} / {OutputFolder}), or those of two
+%               enabled session figures (no {Plot} in FilenamePattern, or,
+%               with Data.Enabled, in Data.FilenamePattern);
 %               SessionsFolder and Data.Folder (folder patterns; a warning
 %               for {OutputFolder}), Data.FilenamePattern (a file pattern)
 %               and Data.MatVersion (-v7.3 or -v7)
 %     Report    Format html / pdf / both; EmbedFormat png / svg; Order
 %               figure / unit; FiguresPerPage a whole number 1-16;
 %               PageSize letter / a4; PageOrientation auto / portrait /
-%               landscape; Dpi; FileName; the folder pattern
+%               landscape; Dpi (a warning outside the app's 10-1200);
+%               FileName; the folder pattern
 %
 %   Options: CheckPaths (default true) also checks that folders exist.
 %   DatasetVariables (a cell of the datasets' variable sets, DatasetVariables;
@@ -241,6 +257,11 @@ if knowsDatasets; labelNames = figureLabelVariables(Variables=opts.DatasetVariab
 Section = strings(0, 1); Field = strings(0, 1); Severity = strings(0, 1); Message = strings(0, 1);
     function add(sec, field, sev, msg)
         Section(end+1, 1) = sec; Field(end+1, 1) = field; Severity(end+1, 1) = sev; Message(end+1, 1) = msg;
+    end
+    function warnFigure(hFg, hField, hMsg)
+        %warnFigure  A warning about what figure HFG draws, saying so when the figure is off.
+        if ~hFg.enabled; hMsg = hMsg + " (this figure is off: it is not drawn)"; end
+        add("Figures", hField, "warning", hMsg);
     end
 
 % --- Source ------------------------------------------------------------------------
@@ -337,6 +358,7 @@ end
 for k = 1:numel(obj.Figures)
     fg = obj.Figures(k);
     f0 = fg.id;
+    nBefore = numel(Section);   % the issues before this figure's
     if ~isempty(regexp(fg.id, '[\\/:*?"<>|]', 'once')) || strtrim(fg.id) == ""
         add("Figures", f0 + ".id", "error", "A figure id names its files: no \ / : * ? "" < > |, and not empty.");
     end
@@ -858,6 +880,7 @@ for k = 1:numel(obj.Figures)
                 checkFigLim(op.cLim, o0 + ".cLim", "color");
             case {"trialDist" "trialHist" "trialScatter"}
                 checkTrialOptions(op, o0, A, pj.type);
+                checkTrialMeasures(fg, pj, nnz(on), fs, p0, A);
             case "legend"
                 if ~ismember(op.orientation, ["auto" "vertical" "horizontal"])
                     add("Figures", o0 + ".orientation", "error", "A legend panel's orientation is auto, vertical or horizontal.");
@@ -872,6 +895,7 @@ for k = 1:numel(obj.Figures)
                     add("Figures", o0 + ".columns", "error", "A legend panel's columns is a whole number, 0 (automatic) or more.");
                 end
         end
+        if any(on) && any(ismember([Lp(on).source], EphysAnalysisConfig.SpikeSources)); checkSpikeWindows(fg, pj.type, op, pw, o0); end
         if isfield(op, 'stack'); checkStack(pj.type, op, o0); end
         if isfield(op, 'yLimMode'); checkYLimMode(op, o0); end
         checkPanelError(pj.type, op, o0);
@@ -879,6 +903,12 @@ for k = 1:numel(obj.Figures)
 
     % the style
     checkStyle(fg.style, "Figures", f0);
+
+    if ~fg.enabled   % a figure that is off is not drawn: its errors do not stop a run of the others
+        offRows = nBefore + find(Severity(nBefore+1:end) == "error");
+        Severity(offRows) = "warning";
+        Message(offRows) = Message(offRows) + " (this figure is off: it is not drawn)";
+    end
 end
 
 % --- Export -----------------------------------------------------------------------------
@@ -890,9 +920,17 @@ bad = setdiff(X.Formats, ["png" "eps" "svg" "pdf"]);
 if ~isempty(bad)
     add("Export", "Formats", "error", "Unknown format(s) " + strjoin(bad, ", ") + " (png, eps, svg, pdf).");
 end
-if ~(X.Dpi > 0); add("Export", "Dpi", "error", "Dpi must be positive."); end
+% (the limits the warnings name are those of the analysis app's fields: EphysFigGenApp.buildExportTab)
+if ~(X.Dpi > 0)
+    add("Export", "Dpi", "error", "Dpi must be positive.");
+elseif any(X.Dpi < 10 | X.Dpi > 2400)
+    add("Export", "Dpi", "warning", "The analysis app shows a Dpi from 10 to 2400: it cannot open this config (a script can run it).");
+end
 if ~(numel(X.FigureSizeCm) == 2 && all(X.FigureSizeCm > 0))
     add("Export", "FigureSizeCm", "error", "FigureSizeCm must be [width height] > 0.");
+elseif any(X.FigureSizeCm < 2 | X.FigureSizeCm > 200)
+    add("Export", "FigureSizeCm", "warning", "The analysis app shows a figure width and height from 2 to 200 cm: it cannot open " + ...
+        "this config (a script can run it).");
 end
 checkPattern(X.FilenamePattern, "file", "Export", "FilenamePattern");
 checkPattern(X.Folder, "folder", "Export", "Folder");
@@ -900,8 +938,12 @@ nFig = numel(obj.enabledFigures());   % every figure's {Kind} is "figure": only 
 if nFig > 1 && ~contains(X.FilenamePattern, "{Plot}")
     add("Export", "FilenamePattern", "warning", sprintf("The file-name pattern has no {Plot}, so pages of the %d enabled figures can get the same file name (where nothing else in it tells them apart: two figures of the dataset, say): a run writes the first such page and leaves the others unwritten (it never writes over a file it wrote); with Export.Overwrite off, a file there from an earlier run is kept for each.", nFig));
 end
+nSes = numel(obj.enabledSessionFigures());   % they go to a folder of their own, their {Name} "all" (or the subject) for each
+if nSes > 1 && ~contains(X.FilenamePattern, "{Plot}")
+    add("Export", "FilenamePattern", "warning", sprintf("The file-name pattern has no {Plot}, so pages of the %d enabled session figures can get the same file name: a run writes the first such page and leaves the others unwritten (it never writes over a file it wrote); with Export.Overwrite off, a file there from an earlier run is kept for each.", nSes));
+end
 if ~contains(X.Folder, ["{OutputFolder}" "{Name}"]) && ~contains(X.FilenamePattern, "{Name}") ...
-        && ~(S.Mode == "folders" && numel(S.Folders) <= 1)
+        && ~(S.Mode == "folders" && numel(unique(EphysDataset.pathKey(S.Folders))) <= 1)   % (a folder listed twice is one dataset)
     add("Export", "Folder", "warning", "Neither the export folder nor the file-name pattern names the dataset ({OutputFolder} or {Name}), so the datasets' pages get the same file names: a run writes the first dataset's and leaves the others' unwritten (it never writes over a file it wrote); with Export.Overwrite off, a file there from an earlier run is kept for each.");
 end
 checkPattern(X.SessionsFolder, "folder", "Export", "SessionsFolder");
@@ -913,6 +955,9 @@ checkPattern(XD.Folder, "folder", "Export", "Data.Folder");
 checkPattern(XD.FilenamePattern, "file", "Export", "Data.FilenamePattern");
 if contains(XD.Folder, "{OutputFolder}")
     add("Export", "Data.Folder", "warning", "{OutputFolder} is one dataset's folder; the session figures' data files go to the first dataset's.");
+end
+if XD.Enabled && nSes > 1 && ~contains(XD.FilenamePattern, "{Plot}")
+    add("Export", "Data.FilenamePattern", "warning", sprintf("The data files' name pattern has no {Plot}, so the %d enabled session figures' data files get the same name: a run writes the first figure's and leaves the others' unwritten (it never writes over a file it wrote). Add {Plot}.", nSes));
 end
 if ~ismember(XD.MatVersion, ["-v7.3" "-v7"])
     add("Export", "Data.MatVersion", "error", "MatVersion is -v7.3 or -v7.");
@@ -938,7 +983,11 @@ end
 if ~ismember(P.PageOrientation, ["auto" "portrait" "landscape"])
     add("Report", "PageOrientation", "error", "PageOrientation must be auto, portrait or landscape.");
 end
-if ~(P.Dpi > 0); add("Report", "Dpi", "error", "Dpi must be positive."); end
+if ~(P.Dpi > 0)
+    add("Report", "Dpi", "error", "Dpi must be positive.");
+elseif any(P.Dpi < 10 | P.Dpi > 1200)
+    add("Report", "Dpi", "warning", "The analysis app shows a report Dpi from 10 to 1200: it cannot open this config (a script can run it).");
+end
 if strtrim(P.FileName) == "" || ~isempty(regexp(P.FileName, '[\\/:*?"<>|]', 'once'))
     add("Report", "FileName", "error", "FileName must be a plain file name (no folder, no \ / : * ? "" < > |).");
 end
@@ -1174,6 +1223,73 @@ issues = table(Section, Field, Severity, Message);
             add("Figures", hO0 + ".errorType", "error", "The bootstrap 95% CI needs the Statistics and Machine Learning Toolbox (bootci).");
         elseif hOp.errorType == "iqr" && ~(hStats && exist('prctile', 'file'))
             add("Figures", hO0 + ".errorType", "error", "The interquartile range needs the Statistics and Machine Learning Toolbox (prctile).");
+        end
+    end
+
+    function checkTrialMeasures(hFg, hP, hN, hFs, hP0, hWho)
+        %checkTrialMeasures  What a trial panel does with its HN > 1 enabled layers, measures of the same trials (trialPanelStats).
+        %   HFS: the figure's selection, resolved. A distribution has one category for certain without trial groups or
+        %   sessions, or in one bin; otherwise the data decide, and nothing is said.
+        if hN < 2; return; end
+        hOp = hP.options;
+        hDist = hP.type == "trialDist";
+        hCats = hDist && hOp.categories == "layer";
+        if ~hCats && hOp.series ~= "layer"
+            hWhere = "the series";
+            if hDist; hWhere = "the categories or the series"; end
+            warnFigure(hFg, hP0 + ".layers", hWho + " draws only its first measure here: measures are never pooled. Group " + ...
+                hWhere + " by layer to draw each one.");
+            return
+        end
+        hOne = true;   % a histogram and a scatter have one category
+        if hDist && ~hCats
+            hSel = hP.selection;
+            if ~isstruct(hSel); hSel = hFs; end
+            hAcross = hFg.sessions.enabled;
+            switch hOp.categories
+                case "groups"
+                    hOne = ~hAcross && isstruct(hSel) && (~isfield(hSel, 'groupBy') || isempty(hSel.groupBy));
+                case "session"
+                    hOne = ~hAcross;
+                case "param"
+                    hOne = isequal(hOp.categoryBins, 1) || numel(hOp.categoryBins) == 2;
+            end
+        end
+        if (hCats || hOne) && hOp.test ~= "none"
+            warnFigure(hFg, hP0 + ".options.test", hWho + " runs no test between its layers: they are measures of the same " + ...
+                "trials, not independent groups. Set the test to none, or compare trial groups.");
+        end
+    end
+
+    function checkSpikeWindows(hFg, hType, hOp, hW, hO0)
+        %checkSpikeWindows  A baseline or bin with which the compute skips the layer (spikePSTH, firingRate, unitCorrelation).
+        hLen = NaN;   % a fixed window's length, s
+        if isstruct(hW) && hW.mode == "fixed" && isscalar(hW.pre) && isscalar(hW.post); hLen = hW.post - hW.pre; end
+        if hType == "corrmap"
+            if hOp.metric == "peak" && hOp.bins.BinSec > 0 && hLen > 0 && floor(hLen / hOp.bins.BinSec + 1e-9) < 1
+                warnFigure(hFg, hO0 + ".bins.BinSec", sprintf("The peak rate's bin (%g s) is longer than the window (%g s): " + ...
+                    "the layer is skipped.", hOp.bins.BinSec, hLen));
+            end
+            return
+        end
+        if ~ismember(hType, ["psth" "heatmap" "rate" "tuning"]) || ismember(hOp.baseline.Mode, ["none" "auroc"]); return; end
+        hB = hOp.baseline.Window;
+        if ~(numel(hB) == 2 && all(isfinite(hB)) && hB(2) > hB(1)); return; end   % (an error already)
+        hBase = hB(2) - hB(1);
+        if ismember(hType, ["rate" "tuning"])
+            if hOp.measure == "probability" && abs(hLen - hBase) > 1e-9
+                warnFigure(hFg, hO0 + ".baseline.Window", sprintf("A probability needs a baseline as long as the window: " + ...
+                    "this one is %g s, the window %g s, so the layer is skipped.", hBase, hLen));
+            end
+        elseif hOp.bins.BinSec > 0
+            hWhole = floor(hBase / hOp.bins.BinSec + 1e-9);
+            if hOp.baseline.Mode == "zscore" && hWhole < 2
+                warnFigure(hFg, hO0 + ".baseline.Window", sprintf("A z-score needs a baseline of at least two whole %g s bins: " + ...
+                    "this one is %g s, so the layer is skipped.", hOp.bins.BinSec, hBase));
+            elseif hOp.measure == "probability" && hWhole < 1
+                warnFigure(hFg, hO0 + ".baseline.Window", sprintf("A probability needs a baseline of at least one whole %g s bin: " + ...
+                    "this one is %g s, so the layer is skipped.", hOp.bins.BinSec, hBase));
+            end
         end
     end
 

@@ -148,7 +148,7 @@ end
 showSessionPicker(obj, []);
 if isempty(obj.Runner) || obj.ActiveIdx < 1
     obj.FigurePreviewResult = [];
-    clearPanel(obj, "Scan and pick a dataset to preview.");
+    clearPanel(obj, "On the Data tab, set Project root, press Scan and click a recording; then preview here.");
     obj.setFigurePreviewState("idle");
     return
 end

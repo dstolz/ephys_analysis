@@ -10,8 +10,9 @@ function test_DatasetFavorites()
 %   star; a file that cannot be read (no star, Problem says why, nothing
 %   written over it); a read-only folder and a folder gone (nothing
 %   changes, DatasetFavorites:CannotWrite); the DatasetOutputs and
-%   loadAnalysisSource-struct forms; bad levels and ids; and
-%   sessionTable's starred column.
+%   loadAnalysisSource-struct forms; bad levels and ids;
+%   sessionTable's starred column; and two readers of one file, each
+%   write keeping what the other wrote.
 %
 %   Usage:  test_DatasetFavorites
 
@@ -175,6 +176,24 @@ S = sessionTable(["subjA_day1"; "subjB_day1"; "x"], ["a"; "b"; "x"], Folders=[A;
 S0 = sessionTable(["subjA_day1"; "subjB_day1"], ["a"; "b"]);
 check(isequal(S.starred, [true; false; false]) && ~any(S0.starred), ...
     'sessionTable: starred from each folder''s favorites file, false without a folder');
+
+fprintf('\n== 9. two readers of one file: a write changes its own star only ==\n');
+G = fullfile(root, "subjG_day1");
+mkdir(G);
+g1 = DatasetFavorites(G);
+g2 = DatasetFavorites(G);
+g2.star("dataset");
+g2.star("channel", 3);
+g1.star("channel", 8);   % g1 read the file before g2 wrote it
+gf = DatasetFavorites(G);
+check(gf.Dataset && isequal(gf.Channels, [3 8]) && g1.Dataset && isequal(g1.Channels, [3 8]), ...
+    'stars set elsewhere since the file was read are kept, and seen');
+g2.star("channel", 3, false);
+gf = DatasetFavorites(G);
+check(gf.Dataset && isequal(gf.Channels, 8), 'unstarring keeps the stars set elsewhere since');
+writeBytes(g1.File, uint8('{not json'));
+check(errorId(@() g1.star("channel", 1)) == "DatasetFavorites:Unreadable" && string(fileread(g1.File)) == "{not json" ...
+    && isequal(g1.Channels, [3 8]), 'a file gone bad since it was read is not written over, and the stars read stay');
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

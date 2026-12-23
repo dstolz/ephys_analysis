@@ -381,6 +381,36 @@ pC.Config = cfgBadI;
 TC = pC.plan(Steps=icaSteps);
 check(~any(TC.Status == "error: ICA") && any(cfgBadI.validate(CheckPaths=false).Field == "ICA.FitSamples"), ...
     'an ICA value out of range is validate''s issue, not an "error: ICA" row per dataset');
+% ICA before a local reference it does not clean: a note on the rows that take both, never an error.
+keepMap = d1.LocalReferenceMap;
+cfgLoc = cfgAuto; cfgLoc.Artifacts.Enabled = false;
+cfgLoc.Reference.Local = true; cfgLoc.Reference.Mode = "none";
+cfgLoc.Signals.LFP_Reference = false;
+d1.LocalReferenceMap = struct('reference', 1, 'channels', 1:4);
+d1.ICARemove = []; d1.ICARemoveSource = ""; d1.ICAModelKey = "";
+pC.Config = cfgLoc;
+TL = pC.plan(Steps=icaSteps);
+cfgLoc.Denoise.Order = ["LineNoise" "Reference" "ICA" "Detection"];
+pC.Config = cfgLoc;
+TLr = pC.plan(Steps=icaSteps);
+noted = contains(TL.Note, "Local reference channel(s) 1 of") & contains(TL.Note, "comes back, inverted");
+check(isequal(noted, TL.Step ~= "signals") && ~any(startsWith(TL.Status, "error")) && isequal(TL.Status, TLr.Status) ...
+    && ~any(contains(TLr.Note, "comes back, inverted")), ...
+    ['ICA before the local reference: the Note of the sorting and spikes rows says so, their Status stays; not the ' ...
+     'signals row while no signal takes the reference, nor any with the reference first']);
+cfgLoc.Artifacts.Enabled = true; cfgLoc.Signals.BlankArtifacts = false;
+cfgLoc.Signals.LFP_Reference = true;
+cfgLoc.Denoise.Order = ["LineNoise" "ICA" "Reference" "Detection"];
+pC.Config = cfgLoc;
+TLa = pC.plan(Steps=["artifacts" "signals"]);
+cfgLoc.Denoise.Order = ["LineNoise" "ICA" "Detection" "Reference"];
+pC.Config = cfgLoc;
+TLd = pC.plan(Steps=["artifacts" "signals"]);
+check(isequal(contains(TLa.Note, "comes back, inverted"), [true; true]) ...
+    && isequal(contains(TLd.Note, "comes back, inverted"), TLd.Step == "signals") ...
+    && all([TLa.Status; TLd.Status] == "ready"), ...
+    'the artifacts row says it while the detection reads through both; the signals row when a signal takes both');
+d1.LocalReferenceMap = keepMap;
 pC.Config = cfgOn;
 pC.reset();
 pC.runSignals(DryRun=true);

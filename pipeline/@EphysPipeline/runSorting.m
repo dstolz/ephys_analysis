@@ -48,7 +48,8 @@ function runSorting(obj, opts)
 %   Sorting.SkipExisting (on by default) one already sorted (also when its
 %   hand-picked sorted-output folder is not there now). A cancel stops the datasets not
 %   started yet; a run already launched, queued or finished carries on and
-%   keeps its row.
+%   keeps its row. A run whose files were written but that never started
+%   gives its sort lock up, so another session can sort the dataset.
 %
 %   With Artifacts=true the artifacts step goes dataset by dataset with
 %   this one (run() does so for background sorting, see
@@ -81,6 +82,10 @@ function runSorting(obj, opts)
 %   worker's; a cancel stops the writes still going (rows "canceled"; no
 %   partial .bin is kept). Without the Parallel Computing Toolbox or a
 %   process pool, the .bin is written here, as with Parallel off.
+%
+%   Clipped values: when values of the .bin a run reads were clipped at its
+%   integer limits (Processing.bin n_clipped, toBin), the row's Message ends
+%   with how many and what percent of all values; its Status is unchanged.
 %
 %   Options: Datasets (indices), DryRun (write settings.json + the driver
 %   only; no .bin, so no artifact detection), Artifacts (see above).
@@ -165,6 +170,7 @@ for k = 1:n
         continue
     end
     isHeld = false;
+    unlaunched = false;   % prepared below and not started yet: it holds the sort lock
     try
         if dry
             iv = [];   % a dry run writes no .bin: nothing to blank, so nothing to detect
@@ -194,6 +200,10 @@ for k = 1:n
         end
         obj.progress("sorting", d.Name, k, n, lo, 2, ternary(dry, "writing run files", "writing the .bin and run files"));
         res = prepareRun(d, iv, false);
+        unlaunched = ~dry && ~queued && ~holdRuns;   % a queued or held run's lock is given up where it is dropped
+        clip = "";   % how much of the .bin was clipped, for the row's message
+        if ~dry; clip = clippingNote(d, res); end
+        if clip ~= ""; obj.log("[sorting] %s: %s", d.Name, extractAfter(clip, EphysPipeline.ClippingMark)); end
         if dry
             obj.log("[sorting] %s: dry run, wrote %s", d.Name, res.settingsPath);
             obj.addResult("sorting", d.Name, "dry run", ternary(si, "wrote settings.json, si_params.json + driver", ...
@@ -202,23 +212,26 @@ for k = 1:n
             device = "";
             if ~isempty(S.Devices); device = S.Devices(1); end
             obj.progress("sorting", d.Name, k, n, lo, 2, "running " + what + onDevice(device));
+            unlaunched = false;   % launchSorting gives the lock up
             res = d.launchSorting(res, Wait=true, Device=device);
             if res.status == 0
                 obj.log("[sorting] %s: done -> %s%s", d.Name, res.resultsDir, asideNote(res));
-                obj.addResult("sorting", d.Name, "done", what + " finished" + asideNote(res), res.resultsDir, toc(t0));
+                obj.addResult("sorting", d.Name, "done", what + " finished" + asideNote(res) + clip, res.resultsDir, toc(t0));
             else
-                obj.log("[sorting] %s: %s exited with status %d", d.Name, what, res.status);
-                obj.addResult("sorting", d.Name, "error", sprintf("exit status %d (see %s)", res.status, res.stdoutLog), ...
+                obj.log("[sorting] %s: %s exited with status %d%s", d.Name, what, res.status, asideNote(res));
+                obj.addResult("sorting", d.Name, "error", ...
+                    sprintf("exit status %d (see %s)", res.status, res.stdoutLog) + asideNote(res) + clip, ...
                     res.resultsDir, toc(t0));
             end
         elseif queued || holdRuns
-            isHeld = queueOrHold(d, k, res, toc(t0));
+            isHeld = queueOrHold(d, k, res, toc(t0), clip);
         else
             device = waitForSlot(obj, S, d.Name, k, n, lo, what);
             obj.progress("sorting", d.Name, k, n, lo, 2, "launching " + what + onDevice(device));
+            unlaunched = false;   % from here the lock is the run's (a launch that fails gives it up)
             [res, run] = launchRun(obj, d, res, device);
             obj.LaunchedRuns(end+1) = run;
-            obj.addResult("sorting", d.Name, "launched", "background run" + onDevice(device) + asideNote(res), ...
+            obj.addResult("sorting", d.Name, "launched", "background run" + onDevice(device) + asideNote(res) + clip, ...
                 res.resultsDir, toc(t0));
             if ~isempty(obj.LaunchFcn)
                 obj.LaunchFcn(run);
@@ -235,6 +248,7 @@ for k = 1:n
         end
     catch ME
         obj.SortingWaiting = waiting();   % whether or not it launched
+        if unlaunched; RunLock.release(d, "sort"); end   % nothing runs: another session may sort it
         if strcmp(ME.identifier, 'EphysPipeline:Canceled')
             obj.addResult("sorting", d.Name, "canceled", "canceled before launch", "", toc(t0));
             continue
@@ -277,6 +291,7 @@ while ~isempty(held) && ~obj.CancelRequested
     end
 end
 for c1 = held   % canceled before they started
+    RunLock.release(c1.d, "sort");
     obj.updateResult("sorting", c1.d.Name, c1.res.resultsDir, "canceled", "canceled before launch");
 end
 held = held([]);
@@ -336,7 +351,7 @@ end
         end
     end
 
-    function qHeld = queueOrHold(qD, qK, qRes, qSeconds)
+    function qHeld = queueOrHold(qD, qK, qRes, qSeconds, qClip)
         %queueOrHold  Hand a prepared background run on: to QueueFcn, or held for a slot.
         %   Its row says "queued" either way. QHELD is true when it is held
         %   (holdRuns) and did not start at once: heldRun writes its
@@ -345,11 +360,13 @@ end
         if queued
             obj.QueueFcn(qD, qRes);
             obj.log("[sorting] %s: queued, starts when a %s slot is free -> %s", qD.Name, what, qRes.resultsDir);
-            obj.addResult("sorting", qD.Name, "queued", "waiting for a free " + what + " slot", qRes.resultsDir, qSeconds);
+            obj.addResult("sorting", qD.Name, "queued", "waiting for a free " + what + " slot" + qClip, ...
+            qRes.resultsDir, qSeconds);
             return
         end
         held(end+1) = struct('d', qD, 'res', qRes, 'k', qK);
-        obj.addResult("sorting", qD.Name, "queued", "waiting for a free " + what + " slot", qRes.resultsDir, qSeconds);
+        obj.addResult("sorting", qD.Name, "queued", "waiting for a free " + what + " slot" + qClip, ...
+            qRes.resultsDir, qSeconds);
         heldRun();   % at once when a slot is free
         qHeld = ~isempty(held) && held(end).k == qK;
         if qHeld
@@ -418,7 +435,9 @@ end
                         fD.Processing.bin = fRec;   % recorded on the worker's copy of the dataset
                     end
                     fRes = prepareRun(fD, [], true);   % the run's files; the .bin is there
-                    if ~queueOrHold(fD, fP.k, fRes, toc(fP.t0))
+                    fClip = clippingNote(fD, fRes);
+                    if fClip ~= ""; obj.log("[sorting] %s: %s", fD.Name, extractAfter(fClip, EphysPipeline.ClippingMark)); end
+                    if ~queueOrHold(fD, fP.k, fRes, toc(fP.t0), fClip)
                         fD.writeManifest();
                     end
                 catch fErr
@@ -558,6 +577,34 @@ function t = onDevice(device)
 %onDevice  " on cuda:1", or "" without a device.
 t = "";
 if device ~= ""; t = " on " + device; end
+end
+
+
+function t = clippingNote(d, res)
+%clippingNote  "; clipping: N of M .bin values (P% ...)" when the .bin the run reads was clipped, else "".
+%   N is dataset D's Processing.bin.n_clipped (toBin), M the channels x
+%   samples of the .bin's sidecar. A kept (reused) .bin has the record of
+%   when it was written; a record that is not of this .bin's sidecar (another
+%   file, or written more than a minute apart) says nothing. Never an error.
+t = "";
+try
+    r = d.Processing.bin;
+    if ~(isstruct(r) && isscalar(r) && all(isfield(r, {'n_clipped', 'file', 'created'}))); return; end
+    n = double(r.n_clipped);
+    if ~(isscalar(n) && n > 0) || EphysDataset.pathKey(r.file) ~= EphysDataset.pathKey(res.binFile); return; end
+    [folder, name] = fileparts(char(res.binFile));
+    meta = readJsonFile(fullfile(folder, [name '.json']), ErrorOnFail=false);
+    if ~(isstruct(meta) && all(isfield(meta, {'n_chan_bin', 'n_samples', 'dtype', 'created'}))); return; end
+    fmt = 'yyyy-MM-dd HH:mm:ss';
+    apart = datetime(string(r.created), 'InputFormat', fmt) - datetime(string(meta.created), 'InputFormat', fmt);
+    if abs(apart) > minutes(1); return; end
+    total = double(meta.n_chan_bin) * double(meta.n_samples);
+    t = EphysPipeline.ClippingMark + string(sprintf( ...
+        '%d of %d .bin values (%.3g%%, all channels) were clipped at the %s limits', ...
+        n, total, 100 * n / total, char(string(meta.dtype))));
+catch
+    t = "";
+end
 end
 
 

@@ -4,7 +4,8 @@ function onSuggestReferenceExclude(obj)
 %   floor outside the Good noise band, relative to the median across channels,
 %   as in Ludwig et al. 2009). The suggestion replaces the dataset's list,
 %   marked "suggested", and is saved in its manifest; edit the Left out field
-%   to change it. Each channel's ratio goes to the log.
+%   to change it. A different list set by hand is replaced only after a
+%   question (askReplaceList). Each channel's ratio goes to the log.
 %
 %   See also onReferenceExcludeEdited, refreshReferencePanel.
 
@@ -29,10 +30,6 @@ catch ME
 end
 if isvalid(dlg); close(dlg); end
 
-d.ReferenceExclude = bad;
-d.ReferenceExcludeSource = "suggested";
-obj.saveManifests(d);
-
 names = info.channelNames;
 for k = 1:numel(info.ratio)
     if ismember(k, info.excluded)
@@ -44,6 +41,22 @@ for k = 1:numel(info.ratio)
             d.Name, k, names(k), info.sigma(k), info.ratio(k), mark);
     end
 end
+if d.ReferenceExcludeSource == "manual" && ~isempty(setxor(d.ReferenceExclude, bad))
+    askReplaceList(obj, d, "Left out", d.ReferenceExclude, bad, @() useSuggestion(obj, d, bad, info));
+else
+    useSuggestion(obj, d, bad, info);
+end
+end
+
+
+function useSuggestion(obj, d, bad, info)
+% The suggestion becomes D's channels left out of the reference.
+if obj.refuseWhileRunning("Suggest"); return; end
+d.ReferenceExclude = bad;
+d.ReferenceExcludeSource = "suggested";
+obj.saveManifests(d);
+obj.refreshReferencePanel();
+obj.drawArtifactView();          % a preview made with the old list is out of date
 obj.setStatus(sprintf("%s: %s.", d.Name, info.summary), ...
     "Edit the Left out field to change it; press Detect / Preview to see the result.");
 end

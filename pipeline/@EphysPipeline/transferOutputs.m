@@ -16,7 +16,9 @@ function X = transferOutputs(obj, opts)
 %     skipped, output exists     the outputs already there (Overwrite off,
 %                                Sorting.SkipExisting): still the dataset's
 %     launched / queued sorting  the sort folder, once the background run
-%                                has ended (a run that fails is not copied)
+%                                has ended (a run that fails is not
+%                                copied, nor is a queued one that was
+%                                canceled or did not start)
 %   of the steps behavior:file, artifacts (the cache), sorting (the sort
 %   folder; never the .bin), signals, spikes, export:<format> and
 %   analysis:<figure> / analysis:report of one dataset. The association and
@@ -71,6 +73,7 @@ for r = opts.Rows
     end
 end
 if opts.Close
+    skipDroppedSorts(obj, X);
     addManifests(obj, X);
     X.close();
 end
@@ -202,6 +205,23 @@ if numel(cand) > 1
     cand = cand(k);
 end
 if ~isempty(cand); d = cand(1); end
+end
+
+
+function skipDroppedSorts(obj, X)
+%skipDroppedSorts  The batches waiting for a sort that was queued and will not run now are skipped.
+%   A sort canceled or failed before it started leaves no status file to
+%   wait for. A results folder's last row counts.
+R = obj.Results(obj.Results.Step == "sorting" & obj.Results.Output ~= "", :);
+if isempty(R); return; end
+[~, last] = unique(EphysDataset.pathKey(R.Output), 'last');
+for r = reshape(last, 1, [])
+    if R.Status(r) == "canceled"
+        X.skipSort(R.Output(r), "the sort was stopped (" + R.Message(r) + ")");
+    elseif R.Status(r) == "error"
+        X.skipSort(R.Output(r), "the sort failed (" + R.Message(r) + ")");
+    end
+end
 end
 
 

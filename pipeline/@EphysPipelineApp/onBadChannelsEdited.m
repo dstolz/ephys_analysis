@@ -6,7 +6,13 @@ function onBadChannelsEdited(obj, scope)
 %                       field, the viewer's right-click)
 %   scope = "ticked" -> the datasets ticked in the Project table (Apply to
 %                       ticked datasets); with none ticked it asks you to
-%                       tick some and changes nothing
+%                       tick some and changes nothing. Each takes the
+%                       channels of the active dataset's list at its own
+%                       rows, matched by hardware channel number
+%                       (EphysPipeline.localReferenceKey), so recordings with
+%                       different channels disabled at acquisition mark the
+%                       same electrodes; the status bar names the channels a
+%                       dataset did not record
 %   Channels past a dataset's channel count are dropped. The list is marked
 %   "manual" (EphysDataset.BadChannelsSource), so no run replaces it with a
 %   suggestion, and saved in the dataset's manifest. Text that does not
@@ -40,16 +46,10 @@ if scope == "ticked"
 else
     targets = d;
 end
-nTrim = 0;
+[lists, nTrim, note] = channelsByHardware(d, ch, targets, "marked");
 for k = 1:numel(targets)
-    t = targets(k);
-    keep = ch;
-    if ~isnan(t.NumChannels)
-        keep = ch(ch <= t.NumChannels);
-        nTrim = nTrim + (numel(ch) - numel(keep));
-    end
-    t.BadChannels = keep;
-    t.BadChannelsSource = "manual";
+    targets(k).BadChannels = lists{k};
+    targets(k).BadChannelsSource = "manual";
 end
 obj.saveManifests(targets);
 obj.refreshReferencePanel();
@@ -60,6 +60,7 @@ if scope == "ticked"
     if nTrim > 0
         msg = msg + sprintf(" (%d out-of-range entr(y/ies) ignored.)", nTrim);
     end
+    msg = msg + note;
 else
     msg = sprintf("%s: %d bad channel(s).", d.Name, numel(d.BadChannels));
 end

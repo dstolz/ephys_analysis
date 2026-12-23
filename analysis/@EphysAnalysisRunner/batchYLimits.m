@@ -16,7 +16,8 @@ function B = batchYLimits(obj, idx, spec, opts)
 %   dataset, figure and observation) while their total stays under
 %   BatchCacheMB (512 MB): runDataset draws a kept one instead of
 %   computing it again, and drops it. A figure that fails to compute for
-%   an observation is left out of the range (runDataset reports it).
+%   an observation is left out of the range (runDataset reports it), as is
+%   a dataset that cannot be read.
 %   A probe figure (SPEC.probe.enabled) gives no row: its panels share y
 %   across its tiles on its one page (probe.sharedY), not across a run.
 %   Config= (default [] = Config) is the config the sources are read with
@@ -43,7 +44,14 @@ end
 E = cell(1, 0);
 for k = idx
     name = obj.Names(k);
-    src = obj.source(k, cfg);
+    try
+        src = obj.source(k, cfg);
+    catch ME   % left out of the range; runDataset gives its figures their "error" rows
+        if ME.identifier == "EphysAnalysisRunner:Canceled"; rethrow(ME); end
+        obj.Outputs(k).clearCache();
+        obj.logQuietly("%s: %s y range: cannot read the dataset: %s", name, spec.id, ME.message);
+        continue
+    end
     try
         if figureSkipReason(src, spec) ~= ""; continue; end
         T = figureObservations(src, spec, Observation=opts.Observation);

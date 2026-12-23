@@ -2,12 +2,12 @@ function applySpikesSection(obj, K)
 %applySpikesSection  Spikes section -> Spikes tab.
 %   Numbers in text fields are written in full (EphysPipelineConfig.numberText), so gathering
 %   them back changes nothing; values the controls cannot show are
-%   reported (setControlValue).
+%   reported (setControlValue), as is a Band or WindowMs that is not two
+%   numbers (its fields keep what they show).
 K = EphysPipelineConfig.normalizeSection("Spikes", K);
 obj.SpkEnableCheckBox.Value = logical(K.Enabled);
 obj.SpkFilterCheckBox.Value = logical(K.Filter);
-obj.setControlValue(obj.SpkBandLoField, K.Band(1), "Spikes.Band");
-obj.setControlValue(obj.SpkBandHiField, K.Band(2), "Spikes.Band");
+setPair(obj, obj.SpkBandLoField, obj.SpkBandHiField, K.Band, "Spikes.Band");
 obj.setControlValue(obj.SpkFilterOrderField, K.FilterOrder, "Spikes.FilterOrder");
 obj.setDropIfMember(obj.SpkPolarityDropDown, K.Polarity, "Spikes.Polarity");
 obj.setDropIfMember(obj.SpkThreshMethodDropDown, K.ThresholdMethod, "Spikes.ThresholdMethod");
@@ -25,8 +25,7 @@ if ~isempty(dlg) && isvalid(dlg)
     dlg.setRadius(obj.SpkCoincRadiusField.Value);
 end
 obj.SpkWaveformsCheckBox.Value = logical(K.Waveforms);
-obj.setControlValue(obj.SpkWinBeforeField, K.WindowMs(1), "Spikes.WindowMs");
-obj.setControlValue(obj.SpkWinAfterField, K.WindowMs(2), "Spikes.WindowMs");
+setPair(obj, obj.SpkWinBeforeField, obj.SpkWinAfterField, K.WindowMs, "Spikes.WindowMs");
 obj.setDropIfMember(obj.SpkWaveSourceDropDown, K.WaveformSource, "Spikes.WaveformSource");
 obj.setDropIfMember(obj.SpkEdgeDropDown, K.EdgeHandling, "Spikes.EdgeHandling");
 obj.setDropIfMember(obj.SpkChannelsDropDown, K.Channels, "Spikes.Channels");
@@ -39,6 +38,18 @@ obj.SpkSuffixField.Value = char(K.Suffix);
 obj.setDropIfMember(obj.SpkMatVersionDropDown, K.MatVersion, "Spikes.MatVersion");
 obj.SpkOverwriteCheckBox.Value = logical(K.Overwrite);
 obj.syncSpikesEnableStates();
+end
+
+
+function setPair(obj, first, second, v, name)
+%setPair  Show the two numbers of V in the fields FIRST and SECOND; any other count is reported (ApplyRejected).
+if numel(v) == 2
+    obj.setControlValue(first, v(1), name);
+    obj.setControlValue(second, v(2), name);
+else
+    obj.ApplyRejected(end+1) = name + " = [" + strjoin(string(v), " ") + "] (shown as [" ...
+        + strjoin(string([first.Value second.Value]), " ") + "])";
+end
 end
 
 

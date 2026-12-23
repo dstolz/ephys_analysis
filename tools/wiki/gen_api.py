@@ -1007,6 +1007,7 @@ PIPE_GROUPS = [
     ("Electrode impedance (Intan impedance files)", ["readImpedance", "impedanceFiles"]),
     ("Freeing local disk space (Clean up tab)", ["planLocalCleanup", "cleanupMoveTargets", "runLocalCleanup"]),
     ("Background Kilosort4 runs", ["sortingSlot", "waitForSortingSlot", "sortRunLive"]),
+    ("Threshold-detected spikes over time", ["thresholdStability", "plotThresholdStability"]),
     ("Unit quality and sort comparison", ["unitQualityMetrics", "unitQualityCriteria", "unitQualityPass",
                                           "writeUnitQualityReport", "sortSweep"]),
     ("Units and names", ["unitTable", "parseNameTokens"]),

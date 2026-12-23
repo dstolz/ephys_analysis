@@ -28,7 +28,12 @@ switch format
         end
         d = P.eventDirs(1);
         fs = fullfile(d.dir, "states.npy"); fn = fullfile(d.dir, "sample_numbers.npy");
-        if ~isfile(fs) || ~isfile(fn); return; end
+        if ~isfile(fs) || ~isfile(fn)
+            warning('OpenEphysReader:MissingTTL', ...
+                ['%s has no states.npy or sample_numbers.npy, so the recording gets no TTL events. ' ...
+                 'The Binary format is read from GUI 0.6 or later; otherwise the copy may be incomplete.'], d.dir);
+            return
+        end
         st = double(readNPY(fs));
         sn = double(readNPY(fn));
         k = min(numel(st), numel(sn));
@@ -102,14 +107,18 @@ function sn = onStreamClock(d, P, stream, k)
 %onStreamClock  Sample numbers of the stream's clock at the times of the first K events of folder D.
 %   The events' timestamps.npy hold seconds on the session's synchronized
 %   clock, and so does the stream's own timestamps.npy (P.clockFile) beside
-%   its sample numbers. The stream's timestamp at the first row of each run
-%   of stored samples (P.runs) fixes where that run lies on the clock, so
-%   an event at time t is sample  firstSample(run) + round((t - t0(run))*Fs)
-%   of the last run that starts at or before t (the first run for earlier
-%   times). A time in a stretch of dropped samples gets a sample number
-%   there, which oeIntervals places on the next stored row. The two clocks
-%   must be synchronized (the GUI's main-stream sync): their timestamps are
-%   taken to share a zero.
+%   its sample numbers. The timestamps follow the stream's measured rate,
+%   not the nominal stream.Fs, so an event at time t gets the sample number
+%   of the stored row whose own timestamp is nearest to t, found by binary
+%   search in the last run of stored samples (P.runs) that starts at or
+%   before t. Only where no row is stored is the nominal rate used: before
+%   the first row, and from a run's last row on, that is after the
+%   recording or in a stretch of dropped samples (at most up to the next
+%   run's first sample). Such a sample number inside a gap is placed on the
+%   next stored row by oeIntervals. The two clocks must be synchronized
+%   (the GUI's main-stream sync): their timestamps are taken to share a
+%   zero. The GUI writes -1 for a stream while it is not synchronized; a
+%   stream that never was is an error.
 tf = fullfile(d.dir, "timestamps.npy");
 if ~isfile(tf)
     error('OpenEphysReader:EventTimestamps', ...
@@ -126,21 +135,50 @@ if numel(t) < k
     error('OpenEphysReader:EventTimestamps', ...
         '%s holds %d timestamps for %d events.', tf, numel(t), k);
 end
-t = t(1:k);
+t = reshape(t(1:k), [], 1);
+R = P.runs;
+if k == 0 || isempty(R); sn = zeros(k, 1); return; end   % no event, or no stored row to place one on
 H = OpenEphysReader.npyHeader(P.clockFile);
-fid = fopen(P.clockFile, 'r', 'ieee-le');
-if fid < 0; error('OpenEphysReader:Open', 'Cannot open %s', P.clockFile); end
-closer = onCleanup(@() fclose(fid));
-t0 = zeros(size(P.runs, 1), 1);
-for r = 1:numel(t0)
-    t0(r) = OpenEphysReader.npyAt(fid, H, P.runs(r, 1));
+if H.n < R(end, 1)
+    error('OpenEphysReader:EventTimestamps', ...
+        '%s holds %d timestamps, but the recording''s last stretch of samples starts at row %d.', ...
+        P.clockFile, H.n, R(end, 1));
 end
-clear closer
-j = ones(k, 1);
-for r = 2:numel(t0)
-    j(t >= t0(r)) = r;
+M = memmapfile(char(P.clockFile), 'Offset', H.offset, 'Format', H.prec, 'Repeat', H.n);
+clock = @(rows) double(M.Data(rows));          % seconds of stored rows (a column of row numbers)
+firstRow = R(:, 1);
+lastRow = min(R(:, 2), H.n);
+tFirst = clock(firstRow);
+tLast = clock(lastRow);
+if lastRow(end) > 1 && tLast(end) <= tFirst(1)
+    error('OpenEphysReader:EventTimestamps', ...
+        ['The timestamps in %s do not advance: the stream %s was not synchronized while it was ' ...
+         'recorded, so the events of %s cannot be put on its clock.'], P.clockFile, stream.key, d.stream);
 end
-sn = P.runs(j, 3) + round((t(:) - t0(j)) * stream.Fs);
+j = ones(k, 1);                                % the run of each event
+for r = 2:numel(tFirst)
+    j(t >= tFirst(r)) = r;
+end
+lo = firstRow(j);                              % the row at or before each event
+hi = lastRow(j);                               % and one after it
+after = t >= tLast(j);
+lo(after) = hi(after);
+in = t >= tFirst(j) & ~after;                  % clock(lo) <= t < clock(hi) from here on
+w = find(in & hi - lo > 1);
+while ~isempty(w)
+    mid = floor((lo(w) + hi(w)) / 2);
+    early = clock(mid) <= t(w);
+    lo(w(early)) = mid(early);
+    hi(w(~early)) = mid(~early);
+    w = w(hi(w) - lo(w) > 1);
+end
+tLo = clock(lo);
+step = round((t - tLo) * stream.Fs);           % no stored row there: the nominal rate
+up = t - tLo >= clock(hi) - t;                 % the later of the two rows is as near
+step(in) = up(in);
+sn = R(j, 3) + (lo - firstRow(j)) + step;
+nextRun = [R(2:end, 3); Inf];
+sn = min(sn, nextRun(j));                      % an event in a gap is not past the gap
 end
 
 

@@ -20,9 +20,13 @@ function [tf, kept] = panelTakes(P, Q, path, opts)
 %     distribution), and a waveform
 %     (waveform, waveform.mode, waveform.ampScale) one Q's type offers
 %     (a waveforms panel has no "off"; an inset no "common" range)
+%   - a trial panel's series (PATH "series", "seriesParam" or
+%     "seriesBins": they go together) goes to a trial distribution only
+%     when it is not what its categories are already (the same grouping,
+%     of the same parameter: validate refuses that), whatever P's type
 %   KEPT names the rule that refused it ("baseline", "stack",
-%   "yLimMode", "errorType", "testShow" or "waveform"; "" when Q lacks the option or
-%   does not share it).
+%   "yLimMode", "errorType", "testShow", "waveform" or "series"; "" when Q
+%   lacks the option or does not share it).
 %   AnyType=true lets an option go to a panel of another type that has
 %   it, shared or not (its value still one Q's type takes, as above): the
 %   panels the user selected together in the analysis app, whose editor
@@ -79,6 +83,11 @@ if ~same && path == "errorType"
 end
 if ~same && path == "testShow" && ~ismember(string(P.options.testShow), trialTestShows(Q.type))
     kept = "testShow";   % a trial distribution's "brackets": a histogram or scatter has no categories to bracket
+    return
+end
+if ismember(path, ["series" "seriesParam" "seriesBins"]) && isfield(P.options, 'series') && isfield(Q.options, 'categories') ...
+        && P.options.series == Q.options.categories && ~(P.options.series == "param" && P.options.seriesParam ~= Q.options.categoryParam)
+    kept = "series";   % a trial distribution whose categories are that grouping: a series per category tells nothing apart
     return
 end
 if ~same && ismember(path, ["waveform" "waveform.mode" "waveform.ampScale"]) && isstruct(P.options.waveform)

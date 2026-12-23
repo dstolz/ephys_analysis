@@ -19,6 +19,6 @@ S = [];
 if obj.SelectedFigure >= 1; S = restoreFigureEditorState(obj, cfg.Figures(obj.SelectedFigure).id); end
 obj.applyConfig(cfg, Action="Remove figure");
 scrollFigureEditor(obj, S);
-obj.setStatus("Removed " + id + ".");
+obj.setStatus("Removed " + id + ". Edit > Undo (Ctrl+Z) brings it back.");
 previewFigureView(obj);   % (no figure left: the panel and the badge say so)
 end

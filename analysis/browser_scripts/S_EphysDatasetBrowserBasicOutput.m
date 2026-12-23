@@ -11,7 +11,7 @@ end
 R = B.Result;
 if isempty(R), error('No result yet: press Compute in the browser.'); end
 if ~B.ResultCurrent
-    warning('The result is out of date: the settings or the ticks changed after the last Compute.');
+    warning('The result is out of date: the settings, the ticks or the datasets'' outputs changed after the last Compute.');
 end
 fprintf('%d units x %d bins x %d groups from %d datasets (%s)\n', size(R.data, 1), size(R.data, 2), ...
     size(R.data, 3), numel(R.keys), R.valueUnits);

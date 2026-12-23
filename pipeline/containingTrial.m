@@ -5,14 +5,21 @@ function [owner, pairs] = containingTrial(x, on, off, tol)
 %   TrialOffset, s; one entry per trial, NaN for a trial without a partner)
 %   and returns OWNER [n x 1], the row of the trial that holds each time:
 %       ON(k) <= x <= OFF(k) + TOL
-%   NaN where no trial holds it. A time held by two touching trials belongs
-%   to the earlier one.
+%   NaN where no trial holds it. A time two touching trials share (OFF(k)
+%   equal to ON(k+1)) belongs to the earlier one. TOL never takes a time
+%   from the trial it lies in: when a trial starts on the row right after
+%   the one before ended (ON(k+1) = OFF(k) + 1/Fs, as for trials made from
+%   onsets alone, each ending where the next begins), an event on that row
+%   is the later trial's.
 %
 %   TOL is the one-sample asymmetry of the digital-event convention: an
 %   event is placed at t = row/Fs, TrialOnset is the first high row and
 %   TrialOffset the LAST high row of the trial line, so an event on the first
 %   low row (TrialOffset + 1/Fs) happened right after the trial and is still
 %   its own. Callers pass TOL = 1/Fs (0: the closed interval [ON OFF]).
+%   In floating point (r-1)/Fs + 1/Fs is often a little less than r/Fs, so a
+%   TOL above 0 is taken 0.1 % longer: a thousandth of a sample, far above the
+%   rounding of the times and far below the next row.
 %
 %   [OWNER, PAIRS] = containingTrial(IV, ON, OFF, TOL) with IV [n x 2]
 %   intervals [t_on t_off] also lists every overlap. OWNER is then the trial
@@ -47,6 +54,8 @@ if numel(on) ~= numel(off)
     error('containingTrial:Shape', 'ON and OFF must have one entry per trial.');
 end
 
+tol = tol * 1.001;   % the event at row/Fs is within TOL whatever the rounding of the sum (0 stays 0)
+
 n = size(x, 1);
 owner = NaN(n, 1);
 pairs = zeros(0, 2);
@@ -69,7 +78,8 @@ sel = has & k >= 2;
 prev(sel) = first(k(sel) - 1);               % ... and of the trial before it
 pos = NaN(n, 1);
 usePrev = false(n, 1);
-usePrev(sel) = x(sel, 1) <= offS(prev(sel)) + tol;   % touching trials: the earlier one
+usePrev(sel) = x(sel, 1) <= offS(prev(sel));         % a time two touching trials share: the earlier one (TOL is for
+                                                     % the time after a trial, and this one lies in the next trial)
 pos(usePrev) = prev(usePrev);
 useCur = has & ~usePrev;
 useCur(useCur) = x(useCur, 1) <= offS(cur(useCur)) + tol;

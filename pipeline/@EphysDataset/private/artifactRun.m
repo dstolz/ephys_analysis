@@ -15,7 +15,9 @@ function out = artifactRun(obj, plan, chanOrder, filt, det, Fs, run)
 %     - the chunks detect with no stitching and no padding, and the whole
 %       list is stitched (gaps up to DET.mergeGapMs) and padded (DET.padMs)
 %       once, so a run cut by a chunk boundary is one run, and padding is
-%       clipped at the recording's ends only.
+%       clipped at the recording's ends only (with a Files subset, at the
+%       ends of each stretch of the recording that was read; runs are never
+%       stitched across a stretch that was not).
 %   FILT, DET and FS are artifactChunk's; DET also holds mergeGapMs and padMs.
 %   RUN: UseParallel, MaxWorkers, ProgressFcn, caller (the name in a serial
 %   fall-back warning), CommonModeUnreferenced (also test the unreferenced
@@ -24,9 +26,11 @@ function out = artifactRun(obj, plan, chanOrder, filt, det, Fs, run)
 %   CommonModeThreshold. Every chunk is read as the detection reads it
 %   (Until="Detection").
 %
-%   OUT: intervals [k x 2] recording-relative seconds [tStart tEnd), the
-%   samples read before each chunk added (the listed chunks laid end to end),
-%   nSamples, channelCounts [1 x nChan], rmsWindowMs, nBlanked (samples the
+%   OUT: intervals [k x 2] recording-relative seconds [tStart tEnd), sorted,
+%   each chunk's shifted by its place in the recording (PLAN's sampleOffset, so
+%   a Files subset need not start at the first sample; after the chunk before
+%   it when the reader does not give one),
+%   nSamples (read), channelCounts [1 x nChan], rmsWindowMs, nBlanked (samples the
 %   intervals cover) and numIntervals; channelCounts is 0x0 when no chunk held
 %   data.
 %
@@ -72,8 +76,10 @@ R = mapChunks(@(i) artifactChunk(obj, plan(i), chanOrder, filt, det, Fs), ...
 
 % Reduce in recording order. The sums are integer-valued, so the result does
 % not depend on the order the chunks finished in. Each chunk's intervals are
-% shifted by the samples read before it.
+% shifted by its place in the recording, as toBin places a chunk.
 nSamples = 0;
+pos = 0;                     % the chunk's first sample in the recording, 0-based
+spans = zeros(nChunks, 2);   % [first, end) samples of each chunk read
 counts = [];                 % [1 x nChan], from the first chunk that held data
 rmsWindowMs = NaN;
 parts = cell(nChunks, 1);
@@ -87,11 +93,14 @@ for i = 1:nChunks
     else
         counts = counts + r.channelCounts;
     end
-    parts{i} = r.intervals + nSamples / Fs;
+    if isfinite(plan(i).sampleOffset); pos = plan(i).sampleOffset; end
+    parts{i} = r.intervals + pos / Fs;
+    spans(i, :) = [pos, pos + r.nSamples];
+    pos = pos + r.nSamples;
     nSamples = nSamples + r.nSamples;
     if isnan(rmsWindowMs); rmsWindowMs = r.rmsWindowMs; end
 end
-iv = joinAndPad(vertcat(parts{:}), Fs, det.mergeGapMs, det.padMs, nSamples);
+iv = joinAndPad(vertcat(parts{:}), Fs, det.mergeGapMs, det.padMs, EphysDataset.mergeIntervals(spans));
 
 out = struct();
 out.intervals     = iv;
@@ -103,27 +112,37 @@ out.numIntervals  = size(iv, 1);
 end
 
 
-function iv = joinAndPad(iv, Fs, gapMs, padMs, nSamples)
+function iv = joinAndPad(iv, Fs, gapMs, padMs, spans)
 %joinAndPad  Stitch runs separated by at most GAPMS and pad every run by PADMS.
-%   IV [k x 2] seconds, sorted, on the sample grid (detectArtifacts'
-%   convention: sample s lies at s/Fs, a run of rows a..b is [a-1, b)/Fs).
-%   The gaps are stitched first, then the runs padded and any that now touch
-%   joined, as detectArtifacts does for a block; the padding is clipped to
-%   [0, NSAMPLES) samples.
+%   IV [k x 2] seconds on the sample grid (detectArtifacts' convention:
+%   sample s lies at s/Fs, a run of rows a..b is [a-1, b)/Fs). SPANS [m x 2]
+%   are the stretches of the recording that were read, [first, end) samples,
+%   sorted, the chunks that touch joined (the whole recording is one). In each
+%   stretch the gaps are stitched first, then the runs padded and any that now
+%   touch joined, as detectArtifacts does for a block; the padding is clipped
+%   to the stretch.
 if isempty(iv)
     iv = zeros(0, 2);
     return
 end
 a = round(iv(:, 1) * Fs);          % 0-based first sample
 b = round(iv(:, 2) * Fs);          % 0-based end, exclusive
-[a, b] = joinRuns(a, b, round(gapMs * 1e-3 * Fs));
+[a, order] = sort(a);              % a Files list may give the files in any order
+b = b(order);
+gap = round(gapMs * 1e-3 * Fs);
 pad = round(padMs * 1e-3 * Fs);
-if pad > 0
-    a = max(0, a - pad);
-    b = min(nSamples, b + pad);
-    [a, b] = joinRuns(a, b, 0);
+parts = cell(size(spans, 1), 1);
+for k = 1:size(spans, 1)
+    in = a >= spans(k, 1) & a < spans(k, 2);
+    [ak, bk] = joinRuns(a(in), b(in), gap);
+    if pad > 0
+        ak = max(spans(k, 1), ak - pad);
+        bk = min(spans(k, 2), bk + pad);
+        [ak, bk] = joinRuns(ak, bk, 0);
+    end
+    parts{k} = [ak, bk];
 end
-iv = [a, b] ./ Fs;
+iv = vertcat(parts{:}) ./ Fs;
 end
 
 

@@ -257,7 +257,9 @@ the file back returned every staged value unchanged.
 
 - Conda need not be on `PATH`: the Python exe is called by its full path.
   Setting **Conda env** wraps the call in `conda run -n <env>`, which needs
-  `conda` on `PATH`.
+  `conda` on `PATH`. A sorting run adds `--no-capture-output` (conda 4.9 or
+  later): without it conda holds the output back until the run ends, and the
+  log stays empty while it sorts.
 - A blocking sorting run (`Sorting.Execution` `blocking`) captures the
   output and writes it to `ks4_run.log` (`si_run.log`) once the process
   exits. A background run redirects the output there as it comes, with

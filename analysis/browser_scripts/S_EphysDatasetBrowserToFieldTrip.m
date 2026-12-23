@@ -26,7 +26,8 @@ if ~exist('B', 'var') || ~isa(B, 'EphysDatasetBrowser')
     error('B is not a EphysDatasetBrowser: run this from the browser (Post-processing script), or set B = EphysDatasetBrowser.open(root) first.');
 end
 opts = struct();                    % the settings, noted whole in each dataset's manifest
-opts.outDir = "";                    % a folder to save <dataset>_fieldtrip_*.mat in; "" keeps them in the workspace only
+opts.outDir = "";                    % a folder to save <dataset>_fieldtrip_*.mat in; "" keeps them in the workspace only (whole
+                                     % sessions of several kinds of data: <dataset>_<data>_fieldtrip_session.mat, a file per kind)
 opts.fieldTripPath = 'c:\src\fieldtrip\';   % added when FieldTrip is not on the path
 opts.trialEvent = "";                % the event line FieldTrip defines a session's trials on; "" takes the browser's
 opts.psthBin = 0.025;                % s, the spikes' PSTH bins in the plots
@@ -82,7 +83,11 @@ if opts.outDir ~= ""
     end
     for d = ftSessions.'
         data = d{1};
-        save(fullfile(opts.outDir, d{1}.cfg.name + "_fieldtrip_session.mat"), 'data', '-v7.3');
+        base = string(data.cfg.name);
+        if nnz(cellfun(@(q) string(q.cfg.dataset) == data.cfg.dataset, ftSessions)) > 1
+            base = base + "_" + data.cfg.data;   % a file per kind of data
+        end
+        save(fullfile(opts.outDir, base + "_fieldtrip_session.mat"), 'data', '-v7.3');
     end
 end
 

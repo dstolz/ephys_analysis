@@ -71,6 +71,56 @@ classdef test_LocalCleanup < matlab.unittest.TestCase
                 'the other raw files still go');
         end
 
+        function rawStaysWhenItsSourceIsTheFileItself(tc)
+            % A manifest of a folder copied onto itself names each file as
+            % its own source: removing it would remove the only copy.
+            before = tc.snapshot();
+            T = planLocalCleanup(tc.dataset(), Remove="raw");
+            raw = T.Category == "raw";
+            tc.assertTrue(all(T.Action(raw) == "remove"));
+            T.Source(raw) = T.File(raw);   % a preview whose sources are the local files
+            R = runLocalCleanup(T);
+            tc.verifyEqual(height(R), nnz(raw));
+            tc.verifyTrue(all(R.Status == "skipped"), 'the run checks it again');
+            tc.verifySubstring(R.Message(1), "this same file");
+
+            f = fullfile(tc.Local, "session_manifest.json");
+            m = readJsonFile(f);
+            recs = m.recording.files;
+            if iscell(recs); recs = [recs{:}]; end
+            for k = 1:numel(recs)
+                recs(k).source = char(fullfile(tc.Local, ".", recs(k).relativePath));   % another spelling of it
+            end
+            m.recording.files = num2cell(recs);
+            writeJsonFile(f, m);
+            T = planLocalCleanup(tc.dataset(), Remove="raw");
+            raw = T.Category == "raw";
+            tc.verifyEqual(nnz(raw), numel(recs));
+            tc.verifyTrue(all(T.Action(raw) == "keep"));
+            tc.verifySubstring(T.Reason(find(raw, 1)), "this same file");
+            tc.verifyEqual(tc.snapshot(), before, 'nothing was removed');
+        end
+
+        function rawChangedSinceTheCopyStays(tc)
+            % phy saves its labels in a file of the same size: only the
+            % time says that the local file is not the source's any more.
+            T0 = planLocalCleanup(tc.dataset(), Remove="raw");
+            raw = tc.rawFiles();
+            f = string(fullfile(tc.Local, raw(1)));
+            tc.assertEqual(T0.Action(T0.File == f), "remove");
+            tc.assertTrue(setFileModifiedTime(f, datetime('now') + hours(1)), 'a file''s modification time can be set');
+            T = planLocalCleanup(tc.dataset(), Remove="raw");
+            tc.verifyEqual(T.Action(T.File == f), "keep");
+            tc.verifySubstring(T.Reason(T.File == f), "another modified time");
+            tc.verifyTrue(all(T.Action(T.Category == "raw" & T.File ~= f) == "remove"), 'the other raw files still go');
+
+            R = runLocalCleanup(T0);   % the preview from before the change
+            tc.verifyEqual(R.Status(R.File == f), "skipped");
+            tc.verifySubstring(R.Message(R.File == f), "modified times");
+            tc.verifyTrue(isfile(f));
+            tc.verifyTrue(all(R.Status(R.File ~= f) == "removed"));
+        end
+
         function rawStaysWhenNotCopiedByTheCopyTab(tc)
             delete(fullfile(tc.Local, "session_manifest.json"));
             T = planLocalCleanup(tc.dataset());
@@ -281,7 +331,7 @@ classdef test_LocalCleanup < matlab.unittest.TestCase
             src = fullfile(tc.Root, "nas3", name);
             local = fullfile(tc.Root, "EPHYS3", "SYNTH-01", name);
             tc.writeRecording(src, "openephys-binary");
-            copyfile(src, local);
+            tc.copyWithTimes(src, local);
             D = dir(fullfile(src, "**", "*"));
             D = D(~[D.isdir] & ~endsWith({D.name}, ".mat"));
             full = string(fullfile({D.folder}, {D.name}));
@@ -571,7 +621,7 @@ classdef test_LocalCleanup < matlab.unittest.TestCase
         function copyToLocal(tc)
             % What copySessions leaves: the files, and session_manifest.json
             % listing the recording's with their sources.
-            copyfile(tc.Source, tc.Local);
+            tc.copyWithTimes(tc.Source, tc.Local);
             D = dir(tc.Source);
             D = D(~[D.isdir]);
             names = string({D.name});
@@ -657,6 +707,18 @@ classdef test_LocalCleanup < matlab.unittest.TestCase
     end
 
     methods (Static)
+        function copyWithTimes(src, dst)
+            %copyWithTimes  Copy folder SRC to DST, each file with its source's modified time, as robocopy does.
+            copyfile(src, dst);
+            D = dir(fullfile(src, "**", "*"));
+            D = D(~[D.isdir]);
+            for k = 1:numel(D)
+                s = string(fullfile(D(k).folder, D(k).name));
+                t = java.io.File(char(s)).lastModified();
+                java.io.File(char(fullfile(dst, extractAfter(s, strlength(src) + 1)))).setLastModified(t);
+            end
+        end
+
         function writeBytes(file, n)
             fid = fopen(file, 'w');
             fwrite(fid, zeros(1, n, 'uint8'), 'uint8');

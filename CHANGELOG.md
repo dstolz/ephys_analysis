@@ -10,6 +10,28 @@ says how to cut a release.
 
 ### Added
 
+- **See whether the spike threshold was steady over a recording.** **Threshold over time...** on the pipeline app's
+  Spikes tab draws each channel's threshold, noise and event rate over the active dataset's recording, from its spikes
+  file, and marks the channels whose threshold's range (largest minus smallest) is above 50% of its median: a hint of
+  where to look, not a published criterion. The button is off, and its tooltip says why, until the dataset has a
+  spikes file that holds the thresholds per chunk. In scripts, `thresholdStability` gives the table (one row per
+  channel) and `plotThresholdStability` the figure, from a `<Name>_spikes.mat` or `detectSpikes`' `info`. Suite
+  `test_ThresholdStability`.
+- **A run says what needs you.** After its finishing line, the pipeline's log lists under *Needs attention*, one line
+  per dataset, what to do and on which tab (a trial pairing to review, a missing probe, an error, a step skipped
+  because a sort is still going); `pipe.needsAttention()` gives the same as a table. A sorting result now also says
+  how many values of the `.bin` were clipped at the int16 limits, without changing its status. Suite
+  `test_RunAttention`.
+- **The unit quality report shows each good unit's firing rate over time.** Under each good unit's mean waveform, a
+  strip gives its spikes per second in 60 equal bins of the recording (or of the part that was sorted), with the
+  highest rate, the bin width and the number of empty bins in the caption. Bins without a spike are shaded, so a unit
+  that fades in or drops out shows at a glance. `writeUnitQualityReport` takes the number of bins as `RateBins` (0
+  leaves the strips out); the Review tab's **QC report** and `sortSweep`'s pages have the strips.
+- **Groups with few epochs are marked, and their counts can be copied.** In the dataset browser's *Epochs per group*
+  window and on the analysis app's Alignment tab, a group with fewer than 5 epochs has its count in red over a dashed
+  line at 5, and the count line says how many such groups there are. It is a screening aid: no count changes
+  (`EpochGroupCounts`, `MinEpochs`). **Copy table** in the window puts the group counts on the clipboard as
+  tab-separated text (`copyTable`). Suite `test_EpochGroupCounts`.
 - **Shank numbers on the pipeline app's Artifacts and Visualize plots.** With a probe, a bar in the shank's color at
   the left edge spans the lanes of each shank, with one *Shank N* label per shank among the lanes shown; it stays
   there as the plot pans, and is in the SVG of **Save view as SVG**. `EphysTraceViewer.setChannels` takes the lanes'
@@ -102,6 +124,50 @@ says how to cut a release.
 
 ### Changed
 
+- **`validate` warns of a Dpi or figure size the analysis app cannot open.** Export Dpi outside 10 to 2400, a figure
+  width or height outside 2 to 200 cm, or report Dpi outside 10 to 1200; a script can still run such a config
+  (`EphysAnalysisConfig.validate`).
+- **The pipeline app's buttons that act on ticked rows now say "ticked".** **Assign to ticked datasets**, **Match
+  behavior for ticked** and **Write behavior for ticked** replace the "selected" names.
+- **Assign to all datasets asks before it replaces anything.** When a dataset would lose another probe of its own or
+  its excluded channels would change, choose **Replace** or **Cancel**.
+- **Cancel says what really happens.** The pipeline app's status line, tooltip and close question now say the dataset
+  in progress may be left unfinished (marked canceled); they said it would finish.
+- **Clearer hints in the pipeline app.** Exclude channels, Reset cuts and the grayed-out Trials buttons explain
+  themselves. The Spikes tab's line no longer mentions sorted units. The next-step hint counts sorted datasets only
+  when Sorting is on. A scan that finds nothing says so on the Project tab. The guide now sends bad channels to
+  **Bad** on the Artifacts tab (Exclude channels alone leaves them in the Signals and Spikes outputs), and covers
+  switching on the Behavior step and pressing **Load** on the Trials tab.
+- **The analysis app is easier to start with.** Help has a new **App guide** item. The empty preview and Alignment tab
+  say to set **Project root**, press **Scan** and click a recording. Removing a figure or panel says **Edit > Undo**
+  (Ctrl+Z) brings it back. The **Test report** and **Name pattern** tooltips say what enables the report and give an
+  example pattern. A config that cannot be opened is named, with what to do next. The guide gives the window as **Pre
+  (s)** -0.2 and **Post (s)** 0.8 (before the event is negative).
+- **The dataset browser asks before it forgets all computed results.** **Cache > Forget all computed results** now
+  asks **Forget** or **Cancel**; Cancel is the default. `forgetAll` in a script does not ask.
+- **The dataset browser says what to do next.** Browse reminds you to press Scan, a scan that finds nothing says so,
+  "not scanned" messages say to press Scan, and the tooltips of the script's Remove and Run now buttons say when they
+  are unavailable. The checkbox is now *Run it after each Compute or Raw Data*; the hint under the table mentions
+  Variables cells; the shortcuts window lists the Variables cell and the Edit variables menu items.
+- **Validate warns before a run about measures and baselines that will not be used.** It says when a trial panel with
+  several measures draws only the first or runs no test between them, and when a PSTH, heat map, firing rate, tuning
+  curve or unit correlation layer will be skipped because its baseline or bin does not fit. These are warnings: the
+  run still goes on (`EphysAnalysisConfig.validate`).
+- **ICA before a local reference it does not clean is now pointed out.** ICA does not clean a reference channel that
+  sits in its own group, so with ICA before the reference (the default **Denoise order**) what ICA removed comes back,
+  inverted, when that channel is subtracted. The plan's Note says so on the rows that take both steps (and the run
+  log, for a run started without **Show plan**), and scripts get the warning
+  `EphysDataset:icaProblems:LocalReferenceNotCleaned`; `EphysDataset.icaProblems` returns the text as a second output,
+  `[p, notes]`. Nothing is stopped and the results are unchanged. To avoid it, put **Reference** before **ICA** in the
+  Denoise order, press **Fit again** and choose the components again.
+- **The plan says when an export's trial pairing is not approved.** The Export row's Note asks you to review it on the
+  Trials tab before the run.
+- **Clearing or replacing a behavior session says that the old behavior file stays.** The status bar names
+  `<Name>_behavior.mat` and says the NWB export does not use it until the Behavior step is run again.
+- **Loading a dataset for analysis warns when its behavior file is of another session.**
+  `loadAnalysisSource:OtherSession`; the trials and derived events are still used, unlike in the NWB export.
+- **The legend says which line style is which trial group.** In spectrum, coherence and phase coherence panels whose
+  colors name channels or pairs, the legend now also has a gray line per group, such as *Hit (line style)*.
 - **The pipeline app's Dataset boxes list only the ticked datasets** (every dataset when none is ticked), and so
   does the Review tab's Datasets table. A dataset made active by a click on its unticked Project-table row is no
   longer added to them. Opening a tab with a Dataset box (or Review) while the active dataset is unticked makes the
@@ -159,6 +225,535 @@ says how to cut a release.
 
 ### Fixed
 
+- **Assigning a probe no longer warns of a mismatch for a probe with fewer sites than channels, and the Probe tab
+  crosses out the right sites.** **Assign to ticked / all datasets** counts a mismatch as a run does (more sites than
+  the recording has channels; `onAssignProbe`). On a recording with channels disabled at acquisition, the Probe tab's
+  picture crossed out the sites of the excluded rows' numbers, not of their electrodes; it now crosses out each
+  excluded channel's own site (`onProbeSelected`). What a run excluded was right.
+- **A probe with fewer sites than its headstage has channels is matched to a recording with disabled channels.** With
+  a 16-site probe on a 32-channel headstage and one of the probe's channels disabled at acquisition, the recording
+  holds channel numbers the probe does not have, so the probe's `chanMap` was read as rows: every site after the
+  disabled channel was one row off in the sorter's probe, the CSD columns, the channel layout and the analysis, and the
+  run's check said "ok". `EphysDataset.probeOnChannels` now matches by hardware channel number when the probe's
+  `n_chan` is larger than the recording's channel count and every recorded number is below it. Sorts, CSDs and figures
+  made from such recordings used wrong site positions: make them again.
+- **Channel lists copied to other datasets go to the same electrodes.** The Artifacts tab's **Apply to ticked
+  datasets** (the Bad list) and the Probe tab's **Apply to ticked datasets** and **Assign to all datasets** (the
+  Exclude channels list) copied the list by row. On a recording with a channel disabled at acquisition every row after
+  it is another electrode, so a good electrode was left out and the one meant was kept. Channels are now matched by
+  hardware channel number, and the status bar names those a recording did not record (`onBadChannelsEdited`,
+  `onApplyExclude`, `onAssignProbe`). Check the Bad and Exclude lists of recordings with disabled channels that were
+  set this way.
+- **The Trials tab no longer keeps the pairing of a session the dataset no longer has.** After **Associate file...**
+  with another session, **Clear**, or a run that matched the dataset to another session (**Re-match existing**), the
+  tab kept the old pairing, and **Write behavior .mat** or **Approve pairing** could put its cuts and trial times on
+  the new session's trials when the two had the same number of trials. The tab is now emptied; press **Load** to pair
+  the new session (`onAssociateBehavior`, `onClearBehavior`, `runPipeline`).
+- **A move keeps the source files when their copies could not be recorded for the lab database.** When the record
+  could not be written on this computer (a full disk, for example), the files were removed all the same
+  (`LabCapture.transferred`). They now stay where they were, also when it is a second copy of a changed file that
+  could not be recorded.
+- **Clean up waits for a Run's output copies.** It could delete or move output files that were still being copied to
+  their destination. It now refuses until the copies are done or stopped with **Stop copying...** (`onCleanupRun`).
+- **Writing a note or setting a star no longer deletes notes and stars written elsewhere.** The analysis app wrote
+  back the whole file as it was at the last **Scan**, so a dataset note typed since in the pipeline app, or a star set
+  on another computer, was lost. `DatasetNotes.setNote` and `DatasetFavorites.star` now read the file again and change
+  only the one entry, and the notepad shows a note as it is on file when you open it.
+- **Editing the variables of several datasets no longer copies the first dataset's label and description onto the
+  others.** Pressing **OK**, even without an edit, replaced them (`VariableDialog`). Each dataset now keeps its own
+  until you edit that field, and the window says when they differ. Check variables edited on several datasets at once
+  if their labels or descriptions differed: the replaced text is not in the manifest's history.
+- **The analysis app's Variables window no longer undoes changes made elsewhere.** A variable recorded in the pipeline
+  app after the dataset was loaded was removed when another variable was edited. **OK** now writes only what you
+  edited onto the manifest as it is at that moment (`VariableDialog.mergeEdits`).
+- **Editing variables in the dataset browser keeps changes made elsewhere.** The **Variables** window and
+  `EphysDatasetBrowser.setVariables` wrote back every variable as it was at the last **Scan**, undoing edits made
+  since in another window. Only the variables changed are written now.
+- **Channels, units or shanks mistyped in the figure editor no longer mean "all".** Text such as `1-16` or `16:1` was
+  dropped without a word, so a figure could draw every channel, and `[1 2 3]` kept only channel 2. The Figures tab now
+  reads `[1 2 3]`, `1;2;3` and `1:2:7`; text it does not understand is not applied, the row goes back to what it held,
+  and the status bar says why (`gatherFigureEditor`). Max units, Depth range, X, Y and Color limits, a trial panel's
+  bins and an STRF's skip do the same.
+- **A range typed backwards (`32:17`) is refused instead of read as blank.** In the Probe... window, the dataset
+  browser and the figure editor it meant every channel, or was left out of a longer list; now the message says to
+  write the low end first (`parseNumbers`).
+- **A number typed with a decimal comma is no longer read as another number in the pipeline app.** "4,5" ran as 45.
+  Such text in the Spikes tab's number fields, a one-number Kilosort4 field, a good-unit criterion, the TDT gain or
+  Max workers is now refused, and the status bar says why (`gatherSpikesSection`, `gatherSortingSection`,
+  `gatherAcquisitionSection`, `gatherParallelSection`). Check a threshold, criterion or TDT gain you typed with a
+  comma.
+- **The CSD's Surface depth and Above fields no longer misread typed text.** "0,2" was read as 2, and text such as
+  "0.2 mm" was ignored while the field still showed it. Such text is now removed from the field, which is left blank
+  (the default), and the status bar says so (`gatherConvertConfig`).
+- **Limits and bin edges with many decimals are no longer rounded by the figure editor.** The Figures tab showed about
+  4 decimals (0.123456 as 0.12346) and any later edit, such as the line width, saved the rounded number. X, Y and
+  Color limits, Depth range, a trial panel's bins and an STRF's Skip are now shown in full (`applyFigureEditor`).
+- **OK in the Downsample signals window no longer rounds the rates already set.** A rate such as 1017.2526 Hz became
+  1017.25 Hz when OK was pressed with nothing changed, in the analysis app and the dataset browser
+  (`DownsampleDialog`).
+- **Opening the analysis app on a folder keeps the last config's Downsample... and Filter... settings.**
+  `EphysFigGenApp(folder)` and the pipeline app's Open analysis app (`openSource`) dropped them, so figures were drawn
+  from the unfiltered signals at full rate, and Save wrote the loss.
+- **An output folder listed twice counts once.** The analysis app (`gatherSourceSection`, **Add...**),
+  `EphysAnalysisRunner` and a generated script made two datasets of it, so a figure across sessions averaged one
+  recording twice and counted it twice in n. The first of each folder is kept (A and A\ are one folder), **Add...**
+  says when a folder is already listed, and a run's log names the entry left out
+  (`EphysAnalysisRunner.selectedFolders`).
+- **A trial without a response code no longer stops a run with a report.** `reportSummaryTables` failed on a NaN
+  `RespCode`, which ended the whole run; such a trial now counts among all trials and under no response word.
+- **A report's caption says which panels have an event, a window or trials of their own.** `figureCaption` gave the
+  figure's alignment for every panel; it now names each panel that differs and what it has (*psth_1: aligned to Stim
+  offset*), and says the figure's event, window and grouping only when a panel uses them. A figure without a title of
+  its own no longer names its event when every panel has another.
+- **A panel with its own event, window or trials says so on the figure.** `renderFigure` drew a PSTH aligned to *Stim
+  offset* in a figure aligned to *Stim onset* with nothing to tell them apart; the panel's title now says *aligned to
+  Stim offset*, *window [-0.1 0.3] s* or *its own trials (Hit, groups by Level)*, in the caption's words, and a figure
+  on the probe says it in a line under its title. Figures whose panels all follow the figure are unchanged.
+- **An auROC caption counts each unit once.** With one figure per trial group, or a fixed layer repeated on every
+  page, `figureCaption` added the same units again for each page (*of 12 units* for 6); `figureAurocCalls` now says
+  which units each page tested.
+- **A session figure's heading in the report shows its sessions, name and subject.** `{Sessions}` printed 1 and
+  `{Name}` and `{Subject}` nothing, though the figure itself was right.
+- **A figure on the probe no longer shows one color bar for tiles on different color ranges.** `renderProbeFigure`
+  kept only the bottom-left tile's color bar, though each heat map or spectrogram tile has its own automatic range; a
+  tile on another range now has a small color bar of its own. The colors are unchanged; type two numbers in **Color
+  limits** to put every tile on one scale.
+- **A PDF report no longer cuts off the end of a long summary page.** The recording, trials and units tables, the list
+  of figures that failed and *Pages by observation* were all drawn on one page, and what did not fit was lost; they
+  now go on over as many pages as they need, and long lines are wrapped. The title page does the same
+  (`writePdfReport`).
+- **Data tips on spectrograms, coherograms, ITPC maps and STRFs give the row's frequency (or octaves, or ripple
+  density), not its row number.** On a linear frequency axis, and in every stack, the tip read for example "Frequency:
+  7" for the 28 Hz row; it now reads "Frequency: 28 Hz" (`FigureDataTips`, `drawImageStack`). A PSTH heat map of more
+  than 40 groups names the group, a correlation map of up to 40 units names both units, and a row nothing names is
+  left out of the tip.
+- **Data tips on a heat map of more than 40 rows name the unit or channel, not its position in the picture.** After
+  sorting by depth or modulation the number shown belonged to another channel (`renderHeatmap`).
+- **Data tips on a member session's faint trace in a stack of channels give the session's own amplitude.** They gave
+  the trace's place on the stacked axis, its row's offset included (`drawContinuousPanel`).
+- **A data tip on a correlation map of more than 40 units names both units of the cell** (`renderCorrMap`).
+- **A data tip on a stacked spectrogram, coherogram or ITPC map gives the block's trial group**, not its row's value
+  under *Layer* (`FigureDataTips`).
+- **The ICA components window shows what a run removes after Fit again** (`ICAComponentsDialog`). With the components
+  picked automatically, a new model comes with new suggestions, which every step removes at once. The window showed
+  nothing ticked, so after Cancel components were removed that it had shown as kept. It now ticks them and says so. A
+  choice made by hand is still never replaced by a suggestion.
+- **The manifest viewer marks excluded channels on the right sites when channels were disabled at acquisition**
+  (`ManifestViewerApp`, Timeline & probe). The red crosses, circles and channel numbers were on the wrong sites. The
+  sites are now matched to the recording's channels by hardware number, and the sites not recorded are left out and
+  counted in the title.
+- **A click on a shank picks that shank's channels** (`ProbePicker`; **Probe...** beside **Signal channels**). It
+  picked a kcoords group of the probe map instead: 14 of 16 channels on a shank with sites in groups of their own, or
+  every shank when the map has one group. Picks made this way before may lack channels: check them.
+- **Probe rules count everywhere in the pipeline app.** A dataset that gets its probe from a probe rule was still
+  treated as having the default probe, or none, by the Project table, the Probe tab's color, the next-step hint, the
+  Artifacts, Visualize and Review plots and **Optimize for probe**. They now use the rule's probe, as a run does (the
+  table reads `rule: <file>`), and editing the rules updates the Project table and the Artifacts plot at once
+  (`onConfigChanged`, `applyConfig`, `activeProbeFile`, `refreshDatasetsTable`, `onOptimizeKS4ForProbe`).
+- **The Probe tab no longer shows MISMATCH for a recording with channels switched off, or for a probe with fewer sites
+  than channels.** It now checks as a run does, and the "sorted" count no longer subtracts excluded channels that have
+  no site (`onProbeSelected`).
+- **The artifact preview says when it is out of date.** Changing the bad or excluded channels, the channels left out
+  of the reference (**Left out**) or the ICA components after Detect / Preview now marks the preview as out of date at
+  once, and the Visualize tab stops shading it as what a run removes (`drawArtifactView`, `vizDetectedIntervals`,
+  `onReferenceExcludeEdited`).
+- **Suggest no longer replaces a channel list set by hand without asking.** For the bad channels and for Left out, a
+  question shows both lists first (`onSuggestBadChannels`, `onSuggestReferenceExclude`).
+- **End on a stretch of the Artifacts plot keeps its width.** It showed only the last 20 samples (`onArtViewInput`).
+- **The Visualize tab says when a cut-off is not applied.** A High-pass or Low-pass at or above half the signal's
+  sample rate, or a High-pass at or above the Low-pass, was left out in silence; the line under Show now says so in
+  amber (`applyVizSettings`).
+- **The Spikes preview says that it does not apply the artifact periods.** The Spikes step erases or rejects them, so
+  the preview's thresholds and counts can differ (`onSpikesPreview`).
+- **Background sorting no longer reports failed or stopped runs as complete.** When any run failed, did not start or
+  was stopped, the status bar and log give the numbers done, failed and stopped (`pollKSRuns`).
+- **A note typed on an out-of-date Review table can no longer land on another unit.** It is not saved while the folder
+  is being sorted again, or after its sort changed; press Refresh and type it again (`onReviewNoteEdited`).
+- **The Spikes tab's Preview and Neighbors buttons say why when a number is mistyped.** They did nothing visible
+  (`onSpikesPreview`, `onSpikesNeighbors`).
+- **0 Hz in the Artifacts tab's High-pass field no longer becomes an almost-zero cut-off.** The cut-off in force is
+  put back and the status bar says to untick High-pass before detecting (`gatherArtifactsSection`).
+- **The help for Kilosort4's highpass_cutoff no longer says the .bin is written unfiltered.** It is band-pass filtered
+  first while "Write the .bin filtered" is ticked (`ks4ParamHelp`).
+- **A Scan no longer loses ticked datasets silently.** Ticked datasets that `EphysPipelineApp`'s Scan does not find
+  (folders renamed or moved, another root) are named in an alert, and the config and the Run tab count only what is
+  ticked.
+- **A field that cannot be read no longer lets unsaved changes disappear.** With text such as `abc` in Max workers,
+  closing the app, New and Open now name the field and wait until it is corrected.
+- **A run that stopped by an error no longer reads "Finished ... 0 error(s)".** The Run tab and the status bar say
+  Finished, Canceled or Stopped by an error.
+- **The Scan progress dialog has its Cancel button.** A canceled scan leaves the project as it was listed before.
+- **Refresh metadata reports the datasets it could not read**, and can be canceled (`onRefreshMetadata`).
+- **A session copy that ends during a run no longer changes the Project root.** With "open the copied sessions as the
+  project" ticked, the root changed but the scan was refused, so the config no longer matched the open project. The
+  project now stays, and the status bar and the Copy tab's log say which folder to scan once the run has finished
+  (`finishCopyRun`).
+- **Approve pairing no longer says "saved" when the manifest could not be written.** The pairing stays shown as not
+  recorded, and **Approve, next** stays on the dataset (`onTrialsApprove`).
+- **Generating a synthetic dataset during a run no longer says the project was scanned.** It says to scan once the run
+  has finished; without a run, it says so when the scan did not list the new dataset (`generateSynthetic`).
+- **A mistyped project root no longer empties the dataset browser.** **Scan** (`EphysDatasetBrowser.scan`) now checks
+  that the folder is there before it leaves the open project; before, the datasets, the result, the sessions and
+  unsaved ticks were gone. A `\` after the same folder no longer counts as another project, and changing project saves
+  the ticks and settings of the one before first.
+- **Scanning another project in the dataset browser uses that project's own name pattern.** The **Scan** button
+  applied the previous project's pattern, still in the **Pattern** field, over the saved one, so subjects and dates
+  could be read wrongly. A pattern you type, or give to `scan`, still wins.
+- **The dataset browser says when a result is out of date because the files changed.** After a new sort, phy curation
+  or a tag edit, a **Scan** marked the datasets *old* but the summary and `B.ResultCurrent` still called the result
+  current. The summary now begins *Out of date: outputs changed*.
+- **The dataset browser says when spikes and signals would be computed with different channels.** With both ticked in
+  **Data**, the **Channels** tab showed only the first one's shanks and channels. The note under the fields now says
+  *The picks differ* and lists both; what is computed is unchanged.
+- **A config value the app cannot show no longer keeps the app from opening.** A value such as a report Dpi above 1200
+  is now an alert (`openConfigFile`); opened on a folder (`openSource`), the app makes a quick look config and says
+  why.
+- **After a run that stopped, Open report no longer opens the previous run's report.** It opens only a report the
+  stopped run wrote, and Open figure folder is off (`onRunExport`). A test report whose run stopped keeps the run's
+  own message instead of saying it was canceled (`onTestReport`).
+- **The preview of a Starred only figure on the probe goes out of date when the stars change.** With as many units
+  starred as before, the old tiles were still shown as *Drawn* while Generate drew the new ones (`figureViewKey`).
+- **A click on the floating legend's box no longer adds a legend panel.** In Arrange mode, a click that moved the
+  pointer a pixel or two, or a drag that ended where it began, added a legend panel to the figure; now it changes
+  nothing (`onArrangeMoved`).
+- **The notepad no longer moves to the wrong unit when you change datasets.** An open notepad could move to the newly
+  picked dataset while still on the previous dataset's unit number, so a note could be saved on the wrong unit; it now
+  stays on its note when the new dataset lists no unit (`selectDataset`).
+- **Open from database opens every session you select.** With several sessions selected (Ctrl-click or Shift-click),
+  only the first was opened, without a message (`LabLocatorDialog`).
+- **A file that two steps list belongs to the step recorded last in the lab database.** After Signals, Behavior and
+  Signals again, the extract file was looked up in the older Behavior record: figures and exports that read it lost
+  their link to it, a transfer counted it as a file no step wrote, and a move removed it without recording where it
+  went (`LabCapture`).
+- **NWB units say what their amplitude is.** `exportNWB` described the `amplitude` column as Kilosort's for every
+  sorter; it now says that it is not in µV and what it is for Kilosort4 and for a SpikeInterface sorter.
+- **The test runner no longer says Passed for a MATLAB that crashed.** `tools\Run-Tests.ps1` counts a run whose MATLAB
+  crashed, was ended or left no exit code as failed (exit 1), and keeps the exit code of a `-Visible` or
+  `-Interactive` run so it can be read.
+- **`Run-Tests.ps1 -Each` runs a suite that has no sections.** It ran nothing and reported Passed; the suite now runs
+  whole.
+- **A benchmark that runs too long leaves no MATLAB behind.** `tools\Bench-FigGen.ps1` ends the MATLAB that its
+  launcher started, not the launcher alone.
+- **A change to a shipped probe file now runs its tests.** `select_suites.py` chose no suite for most files in
+  `pipeline/probes`.
+- **The Probe tab says CHECK, in amber, when a recording's sites could not be matched by channel number.** That is a
+  recording whose channel numbers are not 0..n-1 (channels disabled at acquisition) and include numbers the probe does
+  not have: its chanMap is then read as rows (`onProbeSelected`; see the TODO file on `probeOnChannels`).
+- **A units-only edit in the Variables window keeps a value recorded elsewhere since.** The value on file takes the new
+  units; a value typed in the window is still written with the units the window showed (`VariableDialog.mergeEdits`).
+- **The shipped probe file `pipeline/probes/A4x8_5mm_100_200_177.json` holds the A4x8 probe.** Under the A4x8's name
+  and notes it held the geometry of an A1x32-Poly3-10mm-50-177 (one shank, three columns 50 µm apart), saved by the
+  probe designer after a second Fetch. It is regenerated from the probeinterface library with `probe_tool.py`: four
+  shanks 200 µm apart, eight sites 100 µm apart on each, `kcoords` 0 to 3. Its contacts are in order (contact *i* on
+  channel *i*, 32 channels), as a fetched probe is before it is wired: map it for your package and headstage in the
+  channel mapper before sorting with it. A dataset sorted or laid out with the old file used the Poly3 geometry.
+- **The example mapping `H32_A1x32_RHD2132` is the H32 example again.** The shipped file held an A4x16-Poly2 / H64LP /
+  RHD2164 chain with a dataset's rows, saved over the example by **Save mapping...**; the mapper also opens this
+  mapping when it remembers no chain. The example is restored (as in `pipeline/testdata/channelmapper`), and the other
+  chain is kept as `H64LP_A4x16-Poly2_RHD2164`.
+- **A dataset variable typed with a comma is no longer stored as a different number.** `1,5` was saved as 15 and `3,4`
+  as 34 (`DatasetVariables.parseValue`, the Variables window). A value with a comma is now kept as text, or refused
+  when the variable's Type is Number; this includes `1,200`, so type `1200`. Check variables you typed with a comma
+  before: the stored number is not corrected.
+- **Editing the variables of several datasets no longer changes the units of values you did not touch.** With 1200 µm
+  on one dataset and 1.2 mm on another, **OK** saved the second as 1.2 µm (`VariableDialog`). Each value left alone
+  now keeps its own units, and the window shows which dataset has which. A value you type takes the Units field's
+  units. Check variables edited on several datasets at once if their units differed.
+- **Tables say when a variable's column mixes units.** `DatasetVariables.columns` (the `var_` columns of
+  `sessionTable`, `epochMatrix`, `populationAnalysis` and `EphysProject.gatherMetadata`) labeled 1200 µm and 1.2 mm
+  with the first dataset's units. It now warns (`DatasetVariables:MixedUnits`) and lists every unit in
+  `VariableUnits`. The values are not converted.
+- **Trial panels no longer test measures of the same trials as if they were independent groups.** With several
+  measures in one trial distribution, histogram or scatter, and the measures themselves as the levels compared, the
+  panel printed a rank-sum, Kruskal-Wallis or t-test p that assumes separate groups of trials. No test is run there
+  now: the corner reads *no test (same trials)* and the caption says why (`trialPanelStats`, `trialStats`,
+  `trialStatsText`, `statText`, `figureCaption`). Tests between trial groups, parameters or sessions are unchanged.
+  Figures that showed such a p should be redrawn.
+- **A trial panel's caption gives each measure its own unit.** With a delay and a count in one panel, the count was
+  written in ms (or the delay without a unit) (`trialStatsText`).
+- **Different trial measures are never pooled into one mean.** When neither the series nor the categories were
+  *measure (layer)*, a trial panel with several measures averaged and tested them together and counted each trial once
+  per measure. It now draws its first measure and says that the others are not drawn (`trialPanelStats`).
+- **One panel's baseline or bin setting no longer stops the whole figure.** A probability baseline of another length
+  than the window, a z-score baseline of fewer than two bins, or a unit correlation bin longer than the windows skips
+  that layer with the reason, and the other panels are drawn (`figureLayerError`, `computeCorrMapPanel`).
+- **A trial filter with "!" before a comparison is refused instead of picking the wrong trials.** MATLAB reads
+  `!TrialType == 1` as `(!TrialType) == 1`, so it kept only the trials whose TrialType is 0. The message now shows
+  both readings and how to write each (`TrialType != 1`, `!(TrialType == 1)`). A saved filter or derived event written
+  this way stops until it is rewritten (`tableFilterFcn`).
+- **A trial filter may mix `&&` and `|` when parentheses separate them**, as in `(Hit && Depth > 1) | Miss`. It was
+  refused with the advice to use parentheses (`tableFilterFcn`).
+- **One trial without a timestamp no longer turns off the timing check of a pairing.** The other trials are still
+  checked against the trial line, so a glitch pulse plus a missing pulse is found. When no trial has a timestamp, the
+  pairing summary says *timing not checked* (`pairEpsychTrials`).
+- **A probe map counted from 1 is reported before sorting.** A `chanMap` running 1 to the channel count passed the
+  probe check with every site one channel off; it is now a problem that says to subtract 1 (`probeMapProblems`).
+- **A behavior session of M1 no longer matches a recording of M12.** A short session file name, or a subject, that
+  ends inside a longer number in the recording's name is not a match, by name or by start time (`matchEpsychSession`).
+- **The Visualize tab no longer mixes up the line-noise-cleaned recording and the recording as stored.** With only
+  line-noise removal on, both kept their min / max envelope in one file, so a wide view could show the other's signal
+  or misplaced values after the Artifacts tab had been open. The cleaned recording now has its own file
+  (`<Name>_envelope_recording_ln.dat`), and an envelope whose file was replaced is built again (`EphysTraceEnvelope`).
+- **Wide views follow a changed TDT gain or stream.** After `GainToMicrovolts` or the stream was changed, wide views
+  and the overview strips kept drawing the envelope made with the old setting, so the traces had the wrong size next
+  to zoomed-in views. The envelope is now built again; so it is for another Open Ephys Record Node or stream
+  (`EphysTraceSource.stamp`).
+- **The Visualize tab draws when the output folder cannot be made.** With the output folder on a disconnected or
+  read-only drive, the tab stopped with an error and drew nothing. It now draws the traces, up to one full-rate read
+  wide, and the status line says why the envelope for wider views could not be built (`EphysTraceEnvelope.start`).
+- **The overview strip no longer has a dark line at 1 second.** The right edge of the strip's frame was drawn there,
+  where it could be taken for an event; it is now at the recording's end (`EphysTraceOverview`).
+- **The channel mapper no longer replaces the mapping you opened with another chain.** Once you choose another probe
+  design, package, headstage or number of headstages, the title says *(unsaved)* and **Save mapping...** asks for a
+  name (`ChannelMapperApp`). Before, it overwrote the opened mapping without a question.
+- **The channel mapper reopens with its recording rows.** A dataset's or a typed channel list is remembered with the
+  chain; before, the window came back with the rows in order under the same mapping name. A chain remembered by an
+  older version comes back as unsaved.
+- **A second Fetch or Build in the probe designer takes the new probe's name and notes** (`ProbeDesignerApp`). Before,
+  the first probe's stayed, so the new geometry was saved under the old name. Text you typed stays. After a failed
+  Fetch or Build, Save is off until one works.
+- **The channel mapper reports a channel list that does not fit the headstages**: recorded channels no headstage has,
+  while at least as many of the headstages' own are missing, as with a list numbered from 1 or a wrong channel offset
+  (`ChannelMap.resolve`). Another port's channels recorded beside a channel switched off here are not reported.
+- **Rows from a two-port Intan recording with a channel switched off are right in the channel mapper.** Every channel
+  after the missing one was a row too high. The numbers are now worked out per port (`ChannelMap.portNumbers`,
+  `ChannelMapperApp.useDataset`); when they cannot be, the dataset is not used and the status line says why.
+- **Changing the pins of a package or a headstage takes away its *verified* label** in the channel mapper.
+- **The channel mapper refuses a bank folder without hardware files** and keeps the bank in use; **Bank > Use the
+  built-in bank** goes back to `pipeline/hardware`.
+- **Saving an opened mapping keeps its notes** (`ChannelMapperApp.saveMapping`).
+- **The kCSD script draws a 2-D estimate at its true depths.** With `opts.columns = "2d"`,
+  `S_EphysDatasetBrowserToKCSD` drew the depth profile against the positions across the shank, squeezed into a few
+  hundredths of a millimeter. The saved estimates were right.
+- **FieldTrip spike timestamps are right with a single trial.** `FieldTripExport.spikeTrials` (and
+  `epochMatrixFieldTrip` with `Fs`) gave a square matrix instead of one timestamp per spike when a dataset had one
+  trial.
+- **Chronux epochs carry the unit of their data.** With a normalization on, `S_EphysDatasetBrowserToChronux` labeled
+  the raw epochs with the normalized unit (`z`, `%`).
+- **Silent trials at the end count in `ChronuxDataset.spikeTrials`.** With no known recording duration, trials after
+  the last spike were dropped as off the recording, which raised the rate. They are now kept.
+- **Changing `Signal` on a `ChronuxDataset` reads the new signal.** After a read, a changed `Signal` (or
+  `SignalOptions`) returned the old samples under the new name.
+- **Session files no longer overwrite each other when several kinds of data are loaded.** The FieldTrip, Chronux, mTRF
+  and neuroGLM browser scripts put the kind in the file name when a dataset has more than one
+  (`<dataset>_LFP_chronux.mat`); other names are unchanged. The neuroGLM manifest note lists every kind fitted.
+- **The iCSD script skips the standard method on unequal spacing.** `S_EphysDatasetBrowserToICSD` stopped with an
+  error instead, before any result.
+- **A silent unit no longer decides the mTRF ridge.** In `S_EphysDatasetBrowserToMTRF`, one constant channel made the
+  script take the smallest lambda for every channel. Such channels are now named and left out of the choice.
+- **One dataset no longer stops the neuroGLM fits of the others.** `S_EphysDatasetBrowserToNeuroGLM` passes over a
+  dataset without the `opts.withSignal` signal or without any of `opts.events`, and prints why.
+- **The neuroGLM page states the script's real defaults,** including that the response kernels need `"response_time"`
+  in `opts.events`.
+- **Clean up can no longer delete the only copy of a recording.** When the Copy tab's Destination was the recording
+  root itself, each file was listed as its own source, and Clean up then removed it because "a copy" existed.
+  `copySessions` now refuses to copy a session onto or into its own recording folder, and `planLocalCleanup` and
+  `runLocalCleanup` keep a raw file whose source is that same file (also under another name, such as a mapped drive
+  and its `\\server` path).
+- **Clean up keeps files changed here since they were copied.** `planLocalCleanup` and `runLocalCleanup` compared a
+  copied file with its source by size only, so labels curated in phy (saved in a file of the same size) could be
+  deleted. The modified time must now match too, to 2 s; a file whose time cannot be read is kept.
+- **A copy that failed its SHA-256 check is copied again.** `copySessions` took the bad file for complete at the next
+  copy, because its size and time were right, and reported the session as already present. It now reads the failed
+  check from `session_manifest.json` and replaces that file.
+- **A move of outputs no longer reports a file in use as removed, and never removes a file that is its own copy.**
+  `OutputTransfer` checks that each file is really gone: one still open in phy or another program stays and is counted
+  as not removed. A file whose destination is that same file under another name (the destination is the output folder
+  itself, through a mapped drive or its `\\server` path) is left alone.
+- **Copy outputs with "skip" keeps its own copies up to date.** A file `OutputTransfer` had copied and that a later
+  step rewrote was left at its older version in the destination. It is copied again now; files that were there before
+  are still left alone.
+- **Copy outputs waits for sorts that are still queued.** A sort waiting more than about 30 s for a free slot was
+  taken for a failed one, and its results were never copied (`OutputTransfer`, `EphysPipeline.transferOutputs`). A
+  queued sort that is canceled or fails before it starts ends the wait (`OutputTransfer.skipSort`), also when the
+  pipeline app's queue is stopped.
+- **The Copy preview says that newer local files are replaced.** Completing a partial copy with `resume` replaces
+  every file that differs from its source, also one changed here since; the preview of `copySessions` now says so.
+- **A sort canceled before it started no longer keeps its dataset locked.** When a pipeline run was canceled while
+  sorts waited for a free slot, their datasets stayed "in use by another session" for every other MATLAB until this
+  one was closed. `EphysPipeline.runSorting` now gives up the sort lock of each sort that never started, and so do the
+  pipeline app's **Stop queue** and a queue dropped when the app closes.
+- **A second computer on a shared drive no longer marks a running sort as failed.** Saving a dataset's manifest there
+  (a tag, an exclusion) could end the record of a background sort going on another computer, because its processes
+  were not found. `EphysDataset.launchSorting` now writes the computer's name into `sorting_record.json` (`host`), and
+  `sortRunLive` leaves a sort of another computer alone until its own files say that it ended.
+- **A blocking re-sort that fails at startup gives the earlier sort its phy labels back.** With a wrong Python path or
+  conda environment, the earlier sort stayed but its labels and notes were left in `previous_*`, so units fell back to
+  Kilosort's labels. `EphysDataset.launchSorting` now moves them back when the earlier sort is untouched; otherwise
+  the warning and the result row name the folder. After a background run that fails at startup, move them back
+  yourself (see `launchSorting` in [EphysDataset](documentation/EphysDataset.md)).
+- **Digital events of an Intan recording stay on their own line when the enabled lines change between files.** The
+  readers matched the digital inputs of later `.rhd` files to the first file's by position, so with a different set of
+  lines in a later file its pulses were put on the wrong line (`readDigitalEvents`) or the read failed (`readData`).
+  They are now matched by native name: a line a file lacks is low there, a line the first file lacks is left out, and
+  the scan warns `IntanReader:refreshMetadata:DigitalLinesChange`. `EphysReader.EventsVersion` is raised, so each
+  `<Name>_events.mat` is read again once. For an affected recording, run the Signals step again to correct the events
+  in its extract.
+- **An Intan recording whose first `.rhd` file holds no data keeps its sample rate and events.**
+  `IntanReader.readData` returned `Fs = NaN`, a `NaN` time vector and no digital events when the first file was only a
+  header. The rate and the digital lines now come from that file's header, and the aux names and rate from the first
+  file that has aux data.
+- **A `recording.json` data file cut short is no longer reported at full length.** When the data file holds fewer
+  samples than `n_samples` (an incomplete copy), `BinaryReader` now warns `BinaryReader:ShortDataFile`, and the
+  duration, sample count, times and digital events cover the samples in the file. A last sample only partly in the
+  file is no longer filled with zeros.
+- **A `byte_order` that `BinaryReader` does not know is refused.** Anything other than `"big-endian"` was read as
+  little-endian, so `"big"` turned a big-endian file into noise. `recording.json` now takes only `"little-endian"` or
+  `"big-endian"` (`BinaryReader:BadDescriptor` otherwise).
+- **Open Ephys: TTL events read from another stream no longer drift.** With `Acquisition.OpenEphys.EventStream`,
+  `OpenEphysReader` placed events with the stream's nominal sampling rate, so an onset late in a long recording could
+  be tens of milliseconds off (36 ms after an hour at 10 ppm). Each event now goes to the sample whose own recorded
+  time is nearest. A stream that was never synchronized is an error (`OpenEphysReader:EventTimestamps`) instead of
+  giving wrong times. Cached events are read again.
+- **Open Ephys: changing the Record Node now takes effect with one dataset per recording.** `OpenEphysReader` kept
+  reading the node the part folders were first made for. The newly chosen node now gets part folders of its own,
+  ending in `_node<id>` (`OpenEphysReader:PartOfOtherNode`), and the first node's folders and outputs stay as they
+  are.
+- **TDT: an iCon input that is already high when the block starts is paired correctly.** `TDTReader` gave every onset
+  the offset before it, so each pulse became one sample long (TDT's own reader pairs them the same way). The first
+  pulse now starts at the block start, and one still high at the stop runs to the end. Cached events are read again.
+- **TDT: gaps in a stream are now recorded.** `TDTReader` only warned about missing samples; they are now in the
+  dataset's `Gaps`, in `PerFile.numGaps` and in the manifest, as for Intan and Open Ephys recordings.
+- **Open Ephys: a TTL folder without its files now warns.** `OpenEphysReader` gave no digital lines and no reason when
+  `states.npy` or `sample_numbers.npy` was missing (`OpenEphysReader:MissingTTL`).
+- **Events right after a trial are no longer lost to rounding.** `containingTrial` keeps an event on the first sample
+  after a trial's last high sample as the trial's own, but a rounding error dropped it in roughly one case in ten (30
+  kHz) to one in six (24.4 kHz). It is now always kept, in `TrialEvents`, derived events and trial-scoped alignment.
+  Run the Behavior step again to update files already written.
+- **An event on a trial's first sample belongs to that trial when the trial before ended on the sample before it.**
+  For trials made from onsets alone (each ending where the next begins, as a TDT trial store without offsets gives),
+  `containingTrial` gave such an event to the earlier trial in most cases and to its own trial in the rest, by
+  rounding. It is now always the trial it lies in. A time two trials share (one's offset equal to the next one's
+  onset) still belongs to the earlier one.
+- **A `.bin` cut short by a full disk is an error.** `matrix2kilosort` (and `matrixToBin`) only warned and described
+  the file as whole; now they stop with `MATRIX2KILOSORT:ShortWrite`, delete the incomplete file, and leave no sidecar
+  or manifest entry.
+- **Artifact times are right when only some files are analyzed.** `artifactIntervals` and `analyzeArtifacts` with
+  `Files=` counted time from the first file listed; they now count from the start of the recording, as `toBin` and
+  `deriveSignals` expect, and never join artifacts across a file left out. Scripts that pass these times to
+  `detectSpikes(Files=)`, which counts from the first sample it reads, must subtract the start.
+- **A channel remap that does not fit a dataset stops at once, with a clear message.** When bad channels leave fewer
+  channels than Channel remap lists, `signalOptions` and `deriveSignals` now say so before the recording is read,
+  instead of failing with an indexing error after everything was derived.
+- **The NWB export links each signal to its own electrodes when the signal files come from different runs.** With one
+  file per signal type, `exportNWB` read the kept channels, labels, bad channels and filter settings of every signal
+  from the first file, so an MUA file made later with other channels was linked to the wrong electrodes. Each signal
+  now uses its own file's. When the files differ in bad channels or artifact periods, the shared tables hold those of
+  all of them and a warning says so.
+- **The NWB export no longer writes the trials of a behavior session you cleared or replaced.** `exportNWB` and
+  `readDerivedEvents` compare `<Name>_behavior.mat` with the session the dataset names now. When it is of another
+  session, its trials and derived events are left out, with a warning to run the Behavior step again or delete the
+  file.
+- **The Export result says when the trials need a check.** The result row and the log now end with `WARNING:` when the
+  trial pairing is not approved, its counts differ, trials were left out or the signal files disagree; before, this
+  went only to the MATLAB command window. `exportNWB` returns `pairingStatus`, `countMismatch` and `notes`.
+- **A probe, sorting folder or behavior file cleared in one MATLAB stays cleared.** `writeManifest` in another MATLAB
+  that had the dataset open put the old one back.
+- **The behavior step updates the derived events in every extract file of the dataset.** `writeExtractEvents` missed
+  extracts written with another suffix or folder, and the per-type files beside a combined one, so scripts could read
+  outdated intervals from them.
+- **Spike waveforms of SpikeInterface sorts match their templates.** `EphysDataset.readPhyWaveforms` subtracted the
+  median across channels, which those templates never had, so spikes looked smaller or misshapen, most of all with few
+  channels. Kilosort4 sorts are unchanged.
+- **The sorting log fills while a sort runs in a conda env.** With Conda env set, `runKilosort` and
+  `runSpikeInterface` now start Python with `conda run --no-capture-output`, so the log no longer stays empty until
+  the sort ends. This needs conda 4.9 (2020) or later.
+- **A misspelled selection or bad-channel mode is now an error.** `EphysPipelineConfig.validate` reports a
+  `Project.Selection` other than `"all"` or `"list"` (which ran every dataset) and a `Signals.BadMode` other than
+  `"none"`, `"manual"` or `"auto"` (which interpolated no channel); `signalOptions` stops a script on such a `BadMode`
+  (`EphysPipelineConfig:SignalsBadMode`).
+- **A band or waveform window that is not two numbers is reported.** `EphysPipelineConfig.validate` names
+  `Spikes.Band`, `Spikes.WindowMs` or the MUA or SPIKE band instead of stopping with an index error, and the pipeline
+  app opens such a config, lists the value and shows the fields' own, where it refused the whole config.
+- **The compact script gives datasets their default local reference.** With `Reference.LocalAutoAssign`, the script
+  from `EphysPipelineScript.compact` now does so as a run does; before, its steps failed on a dataset without a map.
+- **The standalone script assigns local references before fitting ICA.** `EphysPipelineScript.standalone` stopped at
+  the ICA fit when the reference comes before ICA and a dataset had no map yet.
+- **A unit mapping entry such as "3,7" is read as two units, not as unit 37.** `readUnitMapping` dropped the comma
+  when every other id in the column was a plain number, so a session figure looked for the wrong unit and the mapping
+  editor saved the wrong number back. Check mapping files saved from the editor that held such entries.
+- **The auROC bootstrap test no longer calls a unit from a single epoch.** With one epoch in a trial group every
+  resample is the same epoch, and `aurocCurves` gave p near 0.002 for almost any unit. That group now has no p and no
+  call, and is left out of the correction for the other units and groups.
+- **auROC from each epoch's counts works with a baseline of one window and with a group of one epoch.** `aurocCurves`
+  (`Method="epochs"`) stopped with an error for the bootstrap in the first case and the shuffle in the second.
+- **First-spike latencies in a session figure use each unit's own baseline rate.** With several units pooled over
+  sessions, `firstSpikeLatency` spread a unit's baseline spikes over every session's epochs, so the rate was too low
+  and the Poisson rules took spontaneous spikes for responses. `responseOnset`'s baseline mean and SD are corrected
+  the same way.
+- **The response onset no longer takes the time after a masked stop event for silence.** With *Mask after the stop
+  event* on, `responseOnset` could miss a real response or report a fall at the stop. Each bin is now averaged over
+  the epochs still going, as in the PSTH, and judged against the variability of so few epochs (the baseline SD times
+  the square root of the baseline's epochs over the bin's).
+- **The documentation says what a session figure draws for a cell mapped to two units.** An entry such as `3 7` draws
+  the first of the two in probe order; the pages and the mapping editor said the two were averaged. The help of
+  `aurocCurves` also no longer says that a unit's p is unaffected by the units listed before it.
+- **Curating or sorting a dataset between two script runs no longer gives results from the old sort.** `epochMatrix`
+  and `DatasetRuns.run` with the same runner noticed that the sorting had changed and computed again, but from the
+  units still in memory when a `DatasetCache` held them, and kept the result as current. A dataset first computed
+  before it was sorted stayed "no sorted units". The data and source loaded from the earlier files are now dropped and
+  read again. Results a script made this way before may hold the old units: compute them once more with
+  `Recompute=true`. The dataset browser was not affected (it reads the files again after a Scan).
+- **Ratio and percent normalization of a signal whose baseline was already subtracted is NaN, not about 1e15.** The
+  baseline's mean was a rounding remainder instead of 0. `epochMatrixNormalize` now treats a baseline mean, SD or
+  range of at most 1e-10 of the row's largest value as 0, and marks the row in `R.normalization.undefined`.
+- **One parameter level no longer splits into two groups across datasets.** `epochMatrix` matched numbers exactly, so
+  0.3 in one dataset and a computed 0.1*3 in another gave two groups, both labeled 0.3, each NaN for half the rows.
+  Numbers are now matched to 10 significant digits, as within a dataset (whole numbers of more digits exactly). A
+  dataset with two groups of the same label is now an error (`epochMatrix:BadPart`) instead of one overwriting the
+  other.
+- **Time labels say when time 0 is not the event itself.** With an Offset or Shift by, `R.labels.time` reads "Time
+  from Stim onset +0.5 s (s)", and `R.labels.event` and `description` name the shift and which event (last, 2nd) was
+  taken.
+- **Labels state the baseline that was used.** When a baseline reaches outside the window, `epochMatrixLabels` gives
+  the part inside: "-0.2 to 0 s (of -0.5 to 0 s asked)".
+- **The error for signals saved at different rates says what to do.** `epochMatrix:TimeBase` now points to Downsample
+  instead of saying there is no resampling.
+- **A figure drawn for a joined detection unit now shows all of its spikes.** With `observe.units.merge` on, a unit
+  joined from several channels (labeled *A-000+1*) was drawn with its largest channel's spikes alone, so its raster,
+  PSTH, rate and tuning were too low. Draw such figures again (`figureLayerItems`).
+- **A problem in a figure that is switched off no longer stops the others.** `EphysAnalysisConfig.validate` lists it
+  as a warning that says the figure is off; two figure ids that name the same files are still an error. **Generate
+  selected figure** is no longer stopped by another figure's error, and the command line (`app.Plots`) still refuses
+  an invalid setting for a figure that is off.
+- **Session figures no longer overwrite each other's data files.** With an `Export.Data.FilenamePattern` without
+  `{Plot}`, each session figure replaced the one before. Now the first figure's file is kept, the other rows say
+  theirs was not written (`EphysAnalysisRunner.runSessionFigure`), and `validate` warns before the run, also when the
+  session figures' pages would share names. Generated scripts (`EphysAnalysisScript.standalone`) do the same.
+- **Apply to figures and Copy settings give a panel's own event or window only to panels that can use it.** They
+  offered it to unit waveforms, probe map, legend and trial panels too, and the config was then refused; a window that
+  ends at a stop event is likewise given only to panels that take one (`EphysAnalysisConfig.changeTargets`,
+  `copyFigureSettings`).
+- **Apply to all panels no longer gives a trial distribution its own categories as series.** The distribution keeps
+  its series, where the config was refused before (`EphysAnalysisConfig.panelTakes`), and the status line names the
+  panels that kept theirs.
+- **Four or more channels or pairs no longer share a color.** In spectrum, coherence and phase coherence panels and in
+  the Chronux plots, `drawSpectrumPanel`, `drawCoherencePanel`, `drawItpcPanel` and `renderChronux` gave the third and
+  fourth the same color and line style; each now has its own (with four or more, the colors differ from before).
+- **Trial counts on a trial distribution across sessions count every session's trials.** When a category holds trials
+  of several sessions (categories by a parameter, in a session figure), `drawTrialDistPanel` counted trial 1 of each
+  session once, so the *n* on the tick labels was too low. Categories that are the sessions themselves were already
+  right.
+- **A stacked, normalized PSTH no longer calls raw peak rates normalized.** For a unit, the right axis of
+  `drawPsthPanel` now reads *Peak (spikes/s)*.
+- **A PSTH heat map of more than 40 rows labels them with the parameter's values.** It showed row numbers under the
+  parameter's name.
+- **A stacked STRF, RTF or CRH panel no longer draws sets on another set's axes.** `drawStrfPanel` stacks only sets
+  with the same axis values (and, for a STRF, the same lowest carrier); otherwise it draws one and says so.
+- **The spike example script put each depth's PSTH under the wrong depth.** `S_ExampleSpikeAnalysis` filled its
+  response matrix in ascending depth order into rows labeled in descending order; rows and plots now match their
+  depths. Results made with the old script should be redone.
+- **The example scripts no longer pool different recordings made on one day.** `S_ExampleSpikeAnalysis` and
+  `S_ExampleChronuxSpikes` now plot one session per recording, titled with subject, date and dataset, including
+  recordings without a date.
+- **The example scripts no longer stop or draw nothing on small or odd projects.** A recording with no usable event is
+  skipped; the PSTH script draws every session (it started at the sixth), skips a recording with only one event as it
+  says, and no longer needs the `titlef` / `xlabelf` helpers.
+- **One unreadable dataset no longer ends a whole analysis run.** `EphysAnalysisRunner.run` gives its figures "cannot
+  read the dataset" error rows, lists it in the report and goes on.
+- **Per-dataset reports of datasets with the same name no longer overwrite each other.** The later report's name gets
+  `_2`, `_3`, ..., in a run, in a generated script and on the rows of the pipeline's Analysis step
+  (`EphysPipeline.runAnalysis` listed the first one's report on both rows).
 - **With the reference before ICA, the signals that take ICA are referenced first.** In a **Denoise order** with
   **Reference** before **ICA**, the ICA model is fitted on the referenced recording, but a signal ticked for ICA and
   not for the reference (the LFP and the CSD, by default) had the components removed from its unreferenced data, so

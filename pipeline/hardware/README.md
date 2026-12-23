@@ -137,7 +137,7 @@ site order. `result` is what the chain gave when it was saved.
 | headstages | Intan `RHD2132-32ch`, `RHD2132-16ch` (inputs 8..23), `RHD2164-64ch` (two connectors) |
 | packages | NeuroNexus `H32`, `CM32`, `H16`, `H64LP` (two connectors) |
 | probes | NeuroNexus `A4x16-Poly2-5mm-20s-lin-160` (the geometry of `pipeline/probes/H64LP_4x16lin_probemap.json`) and template designs `A1x16-5mm-50-177`, `A1x32-6mm-50-177`, `A1x32-6mm-100-177`, `A1x32-Edge-5mm-20-177`, `A1x32-Poly3-10mm-50-177`, `A2x16-10mm-100-500-177`, `A4x8-5mm-50-200-177`, `A4x16-5mm-50-200-177`; generic `linear16`, `linear32`, `linear64` (50 µm) |
-| mappings | `H32_A1x32_RHD2132` |
+| mappings | `H32_A1x32_RHD2132` (the example: an A1x32 on its H32 package and a 32-channel RHD2132), `H64LP_A4x16-Poly2_RHD2164` (an A4x16-Poly2 on H64LP and a 64-channel RHD2164, with a dataset's rows and `kcoords` set by hand) |
 
 The faces are transcribed from the Intan RHD headstage pinouts and the
 NeuroNexus package maps named in each file's `source`. Two chains are checked

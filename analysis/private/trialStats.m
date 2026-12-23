@@ -22,7 +22,7 @@ function S = trialStats(V, cat, ser, opts)
 %              than two such levels give p NaN. Test "auto" is ranksum for
 %              2 levels, else kruskalwallis(..., 'off'); "ranksum" with
 %              more levels is kruskalwallis, "ttest2" with more is anova1;
-%              "none" gives p NaN
+%              "none" gives p NaN. note: "", or NoTest
 %     pairs    table, one row per pair compared: per, a, b (levels), n1,
 %              n2, test ("ranksum", or "ttest2" under a parametric choice),
 %              p, pAdj (pAdjust(p, Adjust) over the pairs of one series),
@@ -42,6 +42,9 @@ function S = trialStats(V, cat, ser, opts)
 %     corr     per series (V with x, Corr not "none"): type ("pearson" |
 %              "spearman"), r, p (corr), n, in the units of the fit
 %     options  the options used
+%   NoTest=REASON (default "") runs no test and compares no pair whatever
+%   Test says (name "none", every p NaN), and gives each test REASON as its
+%   note: levels that are no independent groups (trialPanelStats).
 %   The tests, fits and bootstrap bands need the Statistics and Machine
 %   Learning Toolbox.
 %
@@ -57,6 +60,7 @@ arguments
     opts.ErrorType (1,1) string = "sem"
     opts.ErrorResamples (1,1) double = 1000
     opts.Test (1,1) string = "auto"
+    opts.NoTest (1,1) string = ""
     opts.TestPairs (1,1) string = "all"
     opts.Adjust (1,1) string = "holm"
     opts.Alpha (1,1) double = 0.05
@@ -97,10 +101,11 @@ end
 S.table = Tb;
 
 % --- the tests: categories within each series, else the series ---------------------
+if opts.NoTest ~= ""; opts.Test = "none"; end   % (S.options keeps the test asked for)
 parametric = ismember(opts.Test, ["ttest2" "anova1"]);
 pairTest = "ranksum";
 if parametric; pairTest = "ttest2"; end
-tests = struct('name', {}, 'label', {}, 'across', {}, 'per', {}, 'p', {}, 'stat', {}, 'df', {}, 'n', {}, 'levels', {});
+tests = struct('name', {}, 'label', {}, 'across', {}, 'per', {}, 'p', {}, 'stat', {}, 'df', {}, 'n', {}, 'levels', {}, 'note', {});
 pc = cell(0, 1);
 if nC > 1
     for s = 1:nS
@@ -173,7 +178,7 @@ switch opts.Test
     case "ttest2",  if k > 2; name = "anova1"; end
 end
 T = struct('name', name, 'label', testLabel(name), 'across', across, 'per', per, 'p', NaN, 'stat', NaN, 'df', [], ...
-    'n', sum(cnt(use)), 'levels', reshape(use, 1, []));
+    'n', sum(cnt(use)), 'levels', reshape(use, 1, []), 'note', opts.NoTest);
 if name ~= "none" && k >= 2
     in = ismember(g, use);
     [T.p, T.stat, T.df] = runTest(name, y(in), g(in));

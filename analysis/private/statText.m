@@ -9,7 +9,10 @@ function h = statText(ax, S, style, colors, labels, opts)
 %   significance level (S.options.Alpha) is bold, any other plain. One
 %   text object in normalized units (so the axes' limits do not move it),
 %   inside the corner: "northwest" (default) or "northeast", tagged
-%   "statText". H is empty when no test gave a p (test "none", or too few
+%   "statText". Tests not run because the levels are measures of the same
+%   trials (their note, trialPanelStats) are one dark gray line instead,
+%   "no test (same trials)": the caption has the whole note. H is empty
+%   when no test gave a p and none has a note (test "none", or too few
 %   values).
 %
 %   See also drawTrialDistPanel, trialStats, callMarks, drawSigBrackets.
@@ -28,7 +31,9 @@ alpha = 0.05;
 if isfield(S, 'options') && isfield(S.options, 'Alpha'); alpha = S.options.Alpha; end
 many = numel(labels) > 1;
 lines = strings(0, 1);
+why = "";   % why no test was run (a result made before trialStats' note has none)
 for t = reshape(S.test, 1, [])
+    if isfield(t, 'note') && t.note ~= ""; why = t.note; end
     if t.name == "none" || ~isfinite(t.p); continue; end
     c = [0.25 0.25 0.25];
     name = "";
@@ -37,6 +42,10 @@ for t = reshape(S.test, 1, [])
     pt = pText(t.p);
     if t.p < alpha; pt = "{\bf " + pt + "}"; end
     lines(end+1, 1) = sprintf('\\color[rgb]{%.3f,%.3f,%.3f}', c) + name + texEscape(t.label) + " " + pt; %#ok<AGROW>
+end
+if why ~= ""
+    if contains(why, "same trials"); why = "no test (same trials)"; end
+    lines(end+1, 1) = "\color[rgb]{0.250,0.250,0.250}" + texEscape(why);
 end
 if isempty(lines); return; end
 x = 0.02;

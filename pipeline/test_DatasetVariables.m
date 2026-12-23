@@ -63,6 +63,12 @@ classdef test_DatasetVariables < matlab.unittest.TestCase
             tc.verifyFalse(ok); tc.verifyEmpty(v); tc.verifySubstring(why, "not a number");
             [v, ok] = DatasetVariables.parseValue("", "number");
             tc.verifyTrue(ok); tc.verifyEmpty(v, 'Empty text: no value, no error.');
+            for t = ["1,5" "3,4" "1,200"]   % str2double would read 15, 34 and 1200
+                [v, ok] = DatasetVariables.parseValue(t);
+                tc.verifyTrue(ok); tc.verifyEqual(v, t, 'With a comma, Automatic keeps the text as typed.');
+                [v, ok, why] = DatasetVariables.parseValue(t, "number");
+                tc.verifyFalse(ok); tc.verifyEmpty(v); tc.verifySubstring(why, "decimals with a point");
+            end
             [~, ok] = DatasetVariables.parseValue(Inf);
             tc.verifyFalse(ok, 'A number must be finite.');
             tc.verifyError(@() DatasetVariables.entry("", 1), 'DatasetVariables:BadLabel');
@@ -121,6 +127,18 @@ classdef test_DatasetVariables < matlab.unittest.TestCase
             tc.verifyEqual(DatasetVariables.values(a), struct('probeDepth', 1200, 'cohort', "A"));
             tc.verifyEqual(DatasetVariables.toText(a), "probeDepth = 1200 µm; cohort = A");
             tc.verifyEqual(DatasetVariables.fromInfo(DatasetVariables.info(a)), DatasetVariables.require(a));
+        end
+
+        function columnsTellOfDifferentUnits(tc)
+            e = @(v, u) struct('probeDepth', DatasetVariables.entry("Probe Depth", v, Units=u));
+            sets = {e(1200, "µm"), e(1.2, "mm"), struct(), e(900, "µm")};
+            T = tc.verifyWarning(@() DatasetVariables.columns(sets), 'DatasetVariables:MixedUnits');
+            tc.verifyEqual(T.var_probeDepth, [1200; 1.2; NaN; 900], 'Nothing is converted.');
+            tc.verifyEqual(T.Properties.VariableUnits, {'µm, mm'});
+            T = tc.verifyWarning(@() DatasetVariables.columns({e(1200, ""), e(1.2, "mm")}), 'DatasetVariables:MixedUnits');
+            tc.verifyEqual(T.Properties.VariableUnits, {'no units, mm'}, 'A number without units may be in any.');
+            T = tc.verifyWarningFree(@() DatasetVariables.columns({e(1200, "µm"), e(900, "μm"), e("none", "")}));
+            tc.verifyEqual(T.Properties.VariableUnits, {'µm'}, 'The two µ characters are one unit; text needs none.');
         end
 
         function parsesWhatAFileHolds(tc)

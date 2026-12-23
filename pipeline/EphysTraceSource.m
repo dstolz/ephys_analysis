@@ -210,10 +210,11 @@ classdef EphysTraceSource < handle
                 if order ~= ""  % likewise: only in another order than the default
                     k = k + "|order:" + order;
                 end
+                k = k + readerKey(obj.Dataset);
             elseif obj.Kind == "components" && ~isempty(obj.Model)
                 % the model read with: another fit (another key, or U of another size) is another signal
                 k = k + "|" + obj.Dataset.Folder + "|model:" + obj.Model.key + "|" ...
-                    + obj.NumChannels + "x" + obj.Model.nFitted;
+                    + obj.NumChannels + "x" + obj.Model.nFitted + readerKey(obj.Dataset);
             end
         end
 
@@ -337,7 +338,11 @@ classdef EphysTraceSource < handle
             %   ICA components removed (appliedICA), the line noise removed
             %   and the steps' order (appliedDenoise) or the .bin's type, scale and
             %   offset, or for the components the recording's files and the
-            %   model's key. A file written again changes it.
+            %   model's key. For the recording and the components also the
+            %   reader options set that pick or scale the samples (a TDT
+            %   stream and gain, an Open Ephys Record Node and stream), only
+            %   while they are not the defaults. A file written again
+            %   changes it.
             S = struct('kind', obj.Kind, 'signal', obj.SignalType, 'fs', obj.Fs, ...
                 'nSamples', obj.NumSamples, 'nChannels', obj.NumChannels);
             switch obj.Kind
@@ -359,6 +364,10 @@ classdef EphysTraceSource < handle
                     if order ~= ""             % the same: only in another order than the default
                         S.denoiseOrder = order;
                     end
+                    r = readerChoice(d);
+                    if ~isempty(fieldnames(r)) % the same: only while such an option is set
+                        S.reader = r;
+                    end
                 case "bin"
                     S.files = fileStamps(obj.File);
                     S.bin = obj.Bin;
@@ -366,6 +375,10 @@ classdef EphysTraceSource < handle
                     d = obj.Dataset;
                     S.files = fileStamps(fullfile(d.Folder, d.Files));
                     S.model = obj.Model.key;
+                    r = readerChoice(d);
+                    if ~isempty(fieldnames(r)) % as for the recording
+                        S.reader = r;
+                    end
                 otherwise
                     S.files = fileStamps(obj.File);
                     S.hdf5 = obj.H5Path ~= "";
@@ -831,6 +844,40 @@ v = default;
 if isstruct(s) && isfield(s, name) && ~isempty(s.(name))
     v = s.(name);
     if isnumeric(default) && ~isnumeric(v); v = default; end
+end
+end
+
+
+function r = readerChoice(d)
+% The reader options of dataset D that decide which samples its reader reads
+% or their scale, and that its files do not tell (a TDT block lists every
+% store's files, an NWB file holds every stream): a struct of those that are
+% set, with no fields while they are at their defaults or D's format has none.
+r = struct();
+if d.RecordingFormat == "tdt"
+    o = EphysReader.readerOptions(d.ReaderOptions, 'TDT');
+    names = "Stream";
+    gain = double(field(o, 'GainToMicrovolts', NaN));
+    if ~all(isnan(gain)); r.GainToMicrovolts = gain; end
+elseif startsWith(d.RecordingFormat, "openephys")
+    o = EphysReader.readerOptions(d.ReaderOptions, 'OpenEphys');
+    names = ["RecordNode" "Stream"];
+else
+    return
+end
+for n = names
+    v = string(field(o, n, ""));
+    if any(v ~= ""); r.(n) = v; end
+end
+end
+
+
+function k = readerKey(d)
+% readerChoice as the end of a key: "" while there is none.
+k = "";
+r = readerChoice(d);
+if ~isempty(fieldnames(r))
+    k = "|reader:" + string(jsonencode(r));
 end
 end
 

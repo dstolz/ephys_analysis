@@ -355,6 +355,79 @@ classdef test_FirstSpikeLatency < matlab.unittest.TestCase
             tc.verifyEqual(C(:), L(:), 'AbsTol', 1e-9);
         end
 
+        function onsetStopMask(tc)
+            % masked after a stop at 100 ms: the bins from there on are averaged over no epoch, not counted as silence.
+            % spikePSTH's masked result is made by hand: no spike after the stop, R.epochStop and MaskAfterStop
+            tc.assumeTrue(license('test', 'Statistics_Toolbox') && exist('signrank', 'file') > 0, 'needs signrank');
+            nE = 10;
+            args = {'BinSec', 0.01, 'SustainSec', 0.01};
+            % a response of 12 spikes a bin up to the stop, in a window to 500 ms: every epoch's rate rises (by hand: by 50
+            % to 150 spikes/s), so the gate's p is 2 / 2^10
+            R = tc.histogramRaster([repmat([1 3], 1, 10) repmat(12, 1, 10) zeros(1, 40)], nE, -0.2, 0.01);
+            R.params.MaskAfterStop = true;
+            R.epochStop = repmat(0.1, nE, 1);
+            O = responseOnset(R, args{:});
+            tc.verifyEqual(O.onset, 0, 'AbsTol', 1e-12, 'the response''s onset passes the gate');
+            tc.verifyEqual(O.gateP, 2 / 2 ^ nE, 'AbsTol', 1e-9);
+            tc.verifyEqual(O.groupOnset, 0, 'AbsTol', 1e-12);
+            tc.verifyEqual(isnan(O.cusum), O.t > 0.1 - 1e-6, 'the CUSUM is NaN from where no epoch is left');
+            % a steady unit: its stop is not a fall
+            R = tc.histogramRaster([repmat([20 24], 1, 15) zeros(1, 40)], nE, -0.2, 0.01);
+            R.epochStop = repmat(0.1, nE, 1);
+            Od = responseOnset(R, args{:}, Direction="down");
+            tc.verifyEqual(Od.onset, 0.1, 'AbsTol', 1e-12, 'not masked: silence from 100 ms on is a fall');
+            Rm = R;
+            Rm.params.MaskAfterStop = true;
+            Om = responseOnset(Rm, args{:}, Direction="down");
+            tc.verifyTrue(isnan(Om.onset), 'masked after the stop: no fall there');
+            % the two in one figure: the mask is part of what the onset is taken from
+            lay = @(x) struct('name', "", 'skip', "", 'R', x);
+            P = struct('id', {"psth_1" "psth_2"}, 'skip', "", 'layers', {lay(R) lay(Rm)});
+            o = struct('latencyBox', struct('enabled', false), 'display', "trace", 'onsetLine', "unit");
+            L0 = EphysAnalysisConfig.defaults("Latency");
+            L0.cusumBinSec = 0.01;
+            L0.cusumSustainSec = 0.01;
+            L0.cusumDirection = "down";
+            spec = struct('panels', struct('id', {"psth_1" "psth_2"}, 'type', {"psth" "psth"}, 'options', {o o}), 'latency', L0);
+            P1 = figureLatencies(spec, P);
+            tc.verifyEqual(P1(1).layers(1).R.onset.onset, 0.1, 'AbsTol', 1e-12, 'the panel that is not masked');
+            tc.verifyTrue(isnan(P1(2).layers(1).R.onset.onset), 'and the masked one, though their spikes are the same');
+            % nine epochs stop at 100 ms and one goes on: its two spikes, a bin each, are measured against the SD of a bin
+            % over one epoch, sqrt(10) times the baseline's: no onset
+            R = tc.histogramRaster([repmat([1 3], 1, 10) repmat(2, 1, 10) zeros(1, 40)], nE, -0.2, 0.01);
+            R.raster(1).times = [R.raster(1).times(:); 0.105; 0.115];
+            R.raster(1).epoch = [R.raster(1).epoch(:); 10; 10];
+            R.params.MaskAfterStop = true;
+            R.epochStop = [repmat(0.1, nE - 1, 1); NaN];
+            O = responseOnset(R, args{:}, Gate="none");
+            z = (100 - 20) / std(repmat([10 30], 1, 10)) / sqrt(10) - 1;
+            tc.verifyEqual(O.cusum(1:12), [zeros(10, 1); z; 2 * z], 'AbsTol', 1e-9, 'one spike in a bin over one epoch: 100 spikes/s');
+            tc.verifyTrue(isnan(O.onset));
+        end
+
+        function mergedSessionsBaseline(tc)
+            % two sessions of two epochs, a unit each (10 and 5 spikes/s before the event), pooled: each unit's baseline is
+            % its own session's, not spread over the other session's epochs
+            trains = {{[-150 -50 5 6 7], [-150 -50 100 200]}, {[-100 50], -100}};
+            Rs = cell(1, 2);
+            for k = 1:2
+                [st, E] = tc.planted(trains{k}, tc.Fs);
+                Rs{k} = spikePSTH(st, E, Window=[-0.2 0.3], BinSec=0.01, Raster=true);
+                Rs{k}.epochs = E;
+            end
+            R = combineSessions(Rs, table(["k1"; "k2"], 'VariableNames', {'key'}));
+            tc.verifyEqual(numel(R.raster), 2);
+            % alpha 0.03: at 10 spikes/s the first spike (5 ms, p 0.049) is not improbable; at half that (p 0.025) it would be
+            L = firstSpikeLatency(R, Method="poisson", Alpha=0.03);
+            tc.verifyEqual(L.rate(1:2, 1), [10; 10], 'AbsTol', 1e-9, 'unit 1: 4 spikes in its own 2 x 200 ms');
+            tc.verifyEqual(L.rate(3:4, 2), [5; 5], 'AbsTol', 1e-9, 'unit 2: 2 spikes in its own 2 x 200 ms');
+            tc.verifyEqual(L.lat(:, 1), [0.006; NaN; NaN; NaN], 'AbsTol', 1e-12, 'the latency is the session''s own');
+            L1 = firstSpikeLatency(Rs{1}, Method="poisson", Alpha=0.03);
+            tc.verifyEqual(L.lat(1:2, 1), L1.lat, 'AbsTol', 1e-12);
+            O = responseOnset(R, BinSec=0.01, Gate="none");
+            tc.verifyEqual(O.baselineMean, [10 5], 'AbsTol', 1e-9, 'responseOnset''s baseline too');
+        end
+
         function figureOncePerUnit(tc)
             % a raster with its marks and a PSTH with its box plot and group onsets on the same rows: one latency and one
             % onset taken, both panels handed them; an edit of the method takes the latencies again, the onset kept

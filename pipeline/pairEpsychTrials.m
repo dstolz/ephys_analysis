@@ -48,8 +48,11 @@ function P = pairEpsychTrials(trials, events, Fs, opts)
 %   counts agree: with a count mismatch the pairing is not trusted anyway and
 %   the check runs again on whatever the cuts leave. A trial paired one
 %   interval too early ends after the next onset it was given, one paired
-%   too late ends before its interval does. A session without
-%   computerTimestamp is not checked (timingChecked 0).
+%   too late ends before its interval does. A trial without a timestamp (NaT,
+%   or [] in a cell column, as readEpsychSession returns it when a trial
+%   lacks one) is skipped and the others are checked. A session without
+%   computerTimestamp is not checked: timingChecked is 0, and the summary
+%   says so.
 %
 %   Intervals at the recording edges
 %   --------------------------------
@@ -332,6 +335,8 @@ if P.countMismatch
 end
 if P.timingMismatch > 0
     s = s + sprintf("; TIMING MISMATCH at trial %d", P.timingMismatch);
+elseif n > 0 && P.timingChecked == 0
+    s = s + "; timing not checked (no usable trial timestamps)";
 end
 P.summary = s;
 end
@@ -353,10 +358,7 @@ nChecked = 0;
 tol = NaN;
 side = "";
 by = NaN;
-if ~ismember("computerTimestamp", string(trials.Properties.VariableNames)) || ~isdatetime(trials.computerTimestamp)
-    return
-end
-ts = trials.computerTimestamp(:);
+ts = trialTimestamps(trials);
 ok = ~isnat(ts) & isfinite(offset(:));
 nChecked = nnz(ok);
 if nChecked == 0
@@ -380,5 +382,28 @@ for i = find(ok).'
     end
     L = max(L, lo(i));
     H = min(H, hi(i));
+end
+end
+
+
+function ts = trialTimestamps(trials)
+%trialTimestamps  computerTimestamp as [nTrials x 1] datetime, NaT where a trial has none.
+%   One trial without a timestamp ([]) makes struct2table leave the column
+%   a cell; the other trials' timestamps are still used.
+ts = NaT(height(trials), 1);
+if ~ismember("computerTimestamp", string(trials.Properties.VariableNames)); return; end
+x = trials.computerTimestamp;
+if isdatetime(x)
+    ts = x(:);
+elseif iscell(x) && iscolumn(x)
+    has = cellfun(@(c) isdatetime(c) && isscalar(c), x);
+    if ~any(has); return; end
+    try
+        known = vertcat(x{has});
+    catch
+        return    % zoned and unzoned times mixed: they cannot be compared
+    end
+    ts = NaT(height(trials), 1, 'TimeZone', known.TimeZone);
+    ts(has) = known;
 end
 end

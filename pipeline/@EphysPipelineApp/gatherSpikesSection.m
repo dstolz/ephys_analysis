@@ -1,5 +1,8 @@
 function K = gatherSpikesSection(obj)
 %gatherSpikesSection  Spikes section from the Spikes tab.
+%   Errors (EphysPipelineApp:SpikesNumber) on a text field that does not
+%   read as a number, text with a comma included (str2double would read
+%   "4,5" as 45; DatasetVariables.parseValue says how to write it).
 K = obj.Config.Spikes;
 K.Enabled = logical(obj.SpkEnableCheckBox.Value);
 K.Filter  = logical(obj.SpkFilterCheckBox.Value);
@@ -38,8 +41,9 @@ if t == "" || lower(t) == "nan" || lower(t) == "auto"
     v = NaN;
 else
     v = str2double(t);
-    if isnan(v)
-        error('EphysPipelineApp:SpikesNumber', '"%s" is not a number.', t);
+    if isnan(v) || contains(t, ",")   % str2double drops commas: "4,5" would be 45
+        [~, ~, why] = DatasetVariables.parseValue(t, "number");
+        error('EphysPipelineApp:SpikesNumber', '%s', why);
     end
 end
 end
@@ -51,8 +55,9 @@ if t == "" || any(lower(t) == ["inf" "infinity" "none"])
     v = Inf;
 else
     v = str2double(t);
-    if isnan(v)
-        error('EphysPipelineApp:SpikesNumber', '"%s" is not a number.', t);
+    if isnan(v) || contains(t, ",")   % str2double drops commas: "4,5" would be 45
+        [~, ~, why] = DatasetVariables.parseValue(t, "number");
+        error('EphysPipelineApp:SpikesNumber', '%s', why);
     end
 end
 end

@@ -486,6 +486,7 @@ check(isequal(so.dataTypeOut, "AUX") && ~isfield(so, 'LFP_Fs'), 'AUX alone -> da
 errs = struct();
 G3 = G; G3.LFP = false;                              errs.NoSignals       = errorId(@() EphysPipelineConfig.signalOptions(G3));
 G3 = G; G3.BadMode = "manual";                       errs.BadList         = errorId(@() EphysPipelineConfig.signalOptions(G3));
+G3 = G; G3.BadMode = "Manual"; G3.BadList = "5";     errs.BadMode         = errorId(@() EphysPipelineConfig.signalOptions(G3));
 G3 = G; G3.BadMode = "auto"; G3.LFP = false; G3.MUA = true; errs.AutoBadNeedsLFP = errorId(@() EphysPipelineConfig.signalOptions(G3));
 G3 = G; G3.BadMode = "auto"; G3.BadThreshold = 0;    errs.BadThreshold    = errorId(@() EphysPipelineConfig.signalOptions(G3));
 G3 = G; G3.LFP_LowpassOn = true; G3.LFP_LowpassHz = 600; errs.LFPNyquist  = errorId(@() EphysPipelineConfig.signalOptions(G3));
@@ -503,6 +504,13 @@ for fnm = string(fieldnames(errs)).'
     end
 end
 check(allOk, 'every signalOptions error id is raised');
+G3 = G; G3.BadMode = "none";
+check(~isfield(EphysPipelineConfig.signalOptions(G3), 'badChannels'), 'BadMode "none": no bad channels');
+G3 = G; G3.MUA = true; G3.MUA_bpLoHi = 300;
+G4 = G; G4.SPIKE = true; G4.SPIKE_bpLoHi = 300;
+check(strcmp(errorId(@() EphysPipelineConfig.signalOptions(G3)), 'EphysPipelineConfig:SignalsBand') ...
+    && strcmp(errorId(@() EphysPipelineConfig.signalOptions(G4)), 'EphysPipelineConfig:SignalsBand'), ...
+    'a one-number MUA_bpLoHi or SPIKE_bpLoHi is the Band error, not an index error');
 G4 = G; G4.ExcludeHandling = "drop";
 so = EphysPipelineConfig.signalOptions(G4, ExcludeChannels=[2 3], NumChannels=8);
 check(isequal(so.keepAmpChannels, [1 4 5 6 7 8]), 'ExcludeHandling="drop" removes manifest exclusions');
@@ -522,6 +530,17 @@ check(strcmp(errorId(@() EphysPipelineConfig.signalOptions(G5, ExcludeChannels=2
     'EphysPipelineConfig:SignalsExcludeHandling'), '"interpolate" + auto bad detection is refused');
 so = EphysPipelineConfig.signalOptions(G5, ExcludeChannels=[]);
 check(so.badChannels == -3, 'auto bad-channel threshold is encoded as a negative number');
+G6 = G; G6.ChannelRemap = "8-1";
+so = EphysPipelineConfig.signalOptions(G6, NumChannels=8);
+msgRemap = "";
+try
+    EphysPipelineConfig.signalOptions(G6, BadChannels=5, NumChannels=8);
+catch ME
+    msgRemap = string(ME.identifier) + " " + string(ME.message);
+end
+check(isequal(so.channelRemap, 8:-1:1) && startsWith(msgRemap, "EphysPipelineConfig:SignalsChannelRemap ") ...
+    && contains(msgRemap, "lists 8 but only 7 channel(s) are kept") && contains(msgRemap, "excluded channels 5"), ...
+    'a channel remap past the channels kept once a bad one is dropped is an error that says so');
 
 fprintf('\n== 5. detectOptions / spikeChannels / artifactConfig / exportOptions ==\n');
 K = EphysPipelineConfig.defaults("Spikes");
@@ -704,6 +723,29 @@ cfg.Export.Formats = "nwb";
 check(isequal(cfg.enabledSteps(), ["probe" "sorting" "spikes" "export"]) && cfg.stepEnabled("probe") && ~cfg.stepEnabled("signals"), ...
     'enabledSteps / stepEnabled');
 check(strcmp(errorId(@() cfg.stepSection("nope")), 'EphysPipelineConfig:BadStep'), 'unknown step errors');
+
+cV = EphysPipelineConfig();
+cV.Project.Root = root;
+cV.Project.Selection = "List"; cV.Project.Datasets = ["a" "b"];   % would run every dataset
+cV.Signals.Enabled = true; cV.Signals.BadMode = "Manual"; cV.Signals.BadList = "5";   % would interpolate nothing
+iV = cV.validate(CheckPaths=false);
+check(hasIssue(iV, "project", "Selection", "error") && hasIssue(iV, "signals", "BadMode", "error") ...
+    && nnz(iV.Field == "BadMode") == 1, 'a misspelled Project.Selection or Signals.BadMode is an error');
+cV.Project.Selection = "list"; cV.Signals.BadMode = "manual";
+iV = cV.validate(CheckPaths=false);
+check(~any(iV.Field == "Selection") && ~any(iV.Field == "BadMode"), 'spelled as documented, neither is reported');
+cV.Signals.MUA = true; cV.Signals.MUA_bpLoHi = 300;
+iV = cV.validate(CheckPaths=false);
+check(any(iV.Step == "signals" & iV.Field == "Band" & contains(iV.Message, "MUA bandpass")), ...
+    'a one-number Signals.MUA_bpLoHi is reported as the MUA band');
+cV.Spikes.Enabled = true; cV.Spikes.Band = 500; cV.Spikes.WindowMs = 1;
+iV = cV.validate(CheckPaths=false);
+check(hasIssue(iV, "spikes", "Band", "error") && hasIssue(iV, "spikes", "WindowMs", "error"), ...
+    'a one-number Spikes.Band or WindowMs is reported, naming the field');
+cV.Spikes.Band = [300 3000 6000]; cV.Spikes.WindowMs = [-1 1 2];
+iV = cV.validate(CheckPaths=false);
+check(hasIssue(iV, "spikes", "Band", "error") && hasIssue(iV, "spikes", "WindowMs", "error"), ...
+    'so is one of three numbers');
 
 fprintf('\n== name tokens ==\n');
 cfg = EphysPipelineConfig();

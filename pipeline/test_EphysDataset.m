@@ -2395,6 +2395,19 @@ check(Lg.hasProbe && isequal(Lg.y, [0 10 30 50]) && isequal(Lg.shank, [1 1 2 2])
     'channelLayout places each channel at the site of its hardware number');
 [Pa, ia] = EphysDataset.probeOnChannels(gapProbe, 0:5);
 check(~ia.remapped && isequal(Pa.chanMap(:).', 0:5), 'probeOnChannels: a full recording gets the probe as it is');
+% A probe with fewer sites than the headstage has channels (n_chan 6: written for the full recording).
+small = struct('chanMap', [1; 2; 5], 'xc', zeros(3, 1), 'yc', [10; 20; 50], 'kcoords', [1; 1; 1], 'n_chan', 6);
+[Ps, is] = EphysDataset.probeOnChannels(small, [0 1 3 5]);   % hardware 2 and 4 off: 0 and 3 are recorded and not on the probe
+check(is.remapped && isequal(is.missing, 2) && isequal(Ps.chanMap(:).', [1 3]) && isequal(Ps.yc(:).', [10 50]) && Ps.n_chan == 4, ...
+    'probeOnChannels: a probe smaller than the headstage is matched by hardware number (hardware 5 is row 4, not row 6)');
+[Ps, is] = EphysDataset.probeOnChannels(small, [0 1 2 3 5]);   % only hardware 4 off, which has no site
+check(is.remapped && isempty(is.missing) && isequal(Ps.chanMap(:).', [1 2 4]) && Ps.n_chan == 5, ...
+    'a disabled channel without a site still moves the rows of the sites after it');
+rowsProbe = small; rowsProbe.chanMap = [1; 2; 3]; rowsProbe.n_chan = 4;   % written in this recording's rows
+[Pr, ir] = EphysDataset.probeOnChannels(rowsProbe, [0 1 3 5]);
+check(~ir.remapped && isequal(Pr.chanMap(:).', [1 2 3]), 'a probe whose n_chan is the recording''s channel count keeps its rows');
+[Pr, ir] = EphysDataset.probeOnChannels(small, [0 1 3 9]);
+check(~ir.remapped && isequal(Pr.chanMap(:).', [1 2 5]), 'a recorded number at or above n_chan leaves the probe as it is');
 dg.OutputDir = fullfile(root, 'out_gap');
 dg.PythonExe = "C:\envs\kilosort\python.exe";
 resG = dg.runKilosort(DryRun=true);

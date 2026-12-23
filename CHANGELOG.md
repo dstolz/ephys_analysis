@@ -225,6 +225,13 @@ says how to cut a release.
 
 ### Fixed
 
+- **A probe with fewer sites than its headstage has channels is matched to a recording with disabled channels.** With
+  a 16-site probe on a 32-channel headstage and one of the probe's channels disabled at acquisition, the recording
+  holds channel numbers the probe does not have, so the probe's `chanMap` was read as rows: every site after the
+  disabled channel was one row off in the sorter's probe, the CSD columns, the channel layout and the analysis, and the
+  run's check said "ok". `EphysDataset.probeOnChannels` now matches by hardware channel number when the probe's
+  `n_chan` is larger than the recording's channel count and every recorded number is below it. Sorts, CSDs and figures
+  made from such recordings used wrong site positions: make them again.
 - **Channel lists copied to other datasets go to the same electrodes.** The Artifacts tab's **Apply to ticked
   datasets** (the Bad list) and the Probe tab's **Apply to ticked datasets** and **Assign to all datasets** (the
   Exclude channels list) copied the list by row. On a recording with a channel disabled at acquisition every row after

@@ -3885,8 +3885,17 @@ longer match. When every recorded channel's hardware number
 `recordedProbe` matches each site to the row that recorded its hardware
 number. The sites of the channels not recorded are left out, as excluded
 channels are (every per-site field), and `n_chan` is the recording's channel
-count. A full recording, or hardware numbers the probe does not have, gets
-the probe as it is.
+count.
+
+A probe can have fewer sites than its headstage has channels (a 16-site
+probe on a 32-channel headstage), so a recording with a channel disabled
+holds hardware numbers the probe does not have. Its sites are matched the
+same way when the probe's `n_chan` is larger than the recording's channel
+count and every recorded number is a whole number from 0 to `n_chan − 1`,
+each once: such a probe was written for the full recording. A full
+recording, a probe without `n_chan` or with an `n_chan` equal to the
+recording's channel count (a probe written in this recording's rows), or a
+recorded number outside that range, gets the probe as it is.
 
 `info.remapped` says whether the sites were matched, `info.missing` lists the
 `chanMap` values left out, and `info.probeChannel` gives each recording

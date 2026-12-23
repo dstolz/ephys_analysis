@@ -1885,9 +1885,11 @@ classdef EphysPipeline < handle
                 else
                     st = "ok";
                     note = probe;
-                    if info.remapped
+                    if info.remapped && ~isempty(info.missing)
                         note = note + sprintf(" (%d channel(s) disabled at acquisition: their sites left out, the others matched by hardware number)", ...
                             numel(info.missing));
+                    elseif info.remapped
+                        note = note + " (channels disabled at acquisition, none of them on the probe: the sites matched by hardware number)";
                     end
                 end
             end

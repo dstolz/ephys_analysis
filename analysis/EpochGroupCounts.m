@@ -24,6 +24,16 @@ classdef EpochGroupCounts < handle
     %     the table: a row per bar, the group's trials (those the
     %       selection keeps), its epochs and, with the excluded shown, the
     %       epochs Pairing and the artifacts exclude
+    %     "Copy table": the table on the clipboard (copyTable), and what
+    %       happened beside it
+    %
+    %   Few epochs: a group with fewer kept epochs than MinEpochs (default 5,
+    %   DefaultMinEpochs; 0 marks none), a group with no epoch included, is
+    %   marked: its count in red, a dashed line at the minimum across the
+    %   bars, its table row shaded, and the count line says how many groups
+    %   are below the minimum (and how many of them have none). It is a
+    %   screening aid, not a statistical test: it changes no count and leaves
+    %   out no group.
     %
     %   W = EpochGroupCounts(Name=Value)
     %     Position     the window's [left bottom width height]
@@ -31,11 +41,13 @@ classdef EpochGroupCounts < handle
     %     WindowStyle  "alwaysontop" (default: it stays above the browser,
     %                  whose controls keep working) | "normal"
     %     Owner        a figure: the window closes with it
+    %     MinEpochs    groups with fewer kept epochs are marked (5; 0 = none)
     %
     %   W.update(SRC, REF, WIN, SEL, Title=) counts and draws;
-    %   W.setExcluded(TF) shows the excluded epochs or not; W.clear(MSG)
-    %   empties it with a message; W.close() closes it (so does its close
-    %   box); W.isOpen().
+    %   W.setExcluded(TF) shows the excluded epochs or not; W.setMinEpochs(N)
+    %   sets the minimum; TXT = W.copyTable() copies the table as
+    %   tab-separated text; W.clear(MSG) empties it with a message;
+    %   W.close() closes it (so does its close box); W.isOpen().
     %
     %   What it drew:
     %     Heading   update's Title
@@ -47,17 +59,21 @@ classdef EpochGroupCounts < handle
     %               trials, or when the selection fails), Epochs and, with
     %               Excluded, PairingExcludes and ArtifactsExclude
     %     Excluded  the excluded epochs are shown
+    %     MinEpochs the minimum number of epochs a group is marked below
     %
     %   For any axes (the analysis app's Alignment tab uses them):
     %     [N, LABEL, COLOR] = EpochGroupCounts.withExcluded(SRC, REF, WIN, SEL, E, G)
     %         per group [kept, excluded by Pairing, excluded by an
     %         artifact]: E and G epochTable's with SEL (table() when it
     %         gave none)
-    %     EpochGroupCounts.drawBars(AX, N, LABEL, COLOR)
+    %     EpochGroupCounts.drawBars(AX, N, LABEL, COLOR, MINEPOCHS)
     %         a bar per row of N in its color, its count on top (Tag
-    %         "epochCount"); N's columns 2-3 stacked on (Pairing, artifacts)
-    %     S = EpochGroupCounts.summary(SRC, E, G)
-    %         the count line
+    %         "epochCount"); N's columns 2-3 stacked on (Pairing, artifacts);
+    %         the groups whose N(:,1) is below MINEPOCHS (default 5) marked
+    %         (red count, a dashed line, Tag "minEpochs")
+    %     S = EpochGroupCounts.summary(SRC, E, G, MinEpochs=M, Kept=N1)
+    %         the count line; N1, the kept epochs of each group drawn
+    %         (default G.n), those below M (default 5) counted in it
     %
     %   See also epochTable, selectTrials, EpochDiagram, EphysDatasetBrowser,
     %   EphysFigGenApp.
@@ -70,6 +86,11 @@ classdef EpochGroupCounts < handle
         Groups table = table()                  % epochTable's groups
         Counts table = table()                  % a row per bar: Group, Trials, Epochs (, PairingExcludes, ArtifactsExclude)
         Excluded (1,1) logical = false          % the epochs Pairing and Artifacts exclude are shown
+        MinEpochs (1,1) double = EpochGroupCounts.DefaultMinEpochs   % groups with fewer kept epochs are marked (0 = none)
+    end
+
+    properties (Constant)
+        DefaultMinEpochs = 5   % a screening aid: below this, SEMs, auROC calls and tuning points are easily over-read
     end
 
     properties (Access = private)
@@ -95,7 +116,9 @@ classdef EpochGroupCounts < handle
                 opts.Visible (1,1) logical = true
                 opts.WindowStyle (1,1) string {mustBeMember(opts.WindowStyle, ["alwaysontop" "normal"])} = "alwaysontop"
                 opts.Owner = []
+                opts.MinEpochs (1,1) double {mustBeInteger, mustBeNonnegative} = EpochGroupCounts.DefaultMinEpochs
             end
+            obj.MinEpochs = opts.MinEpochs;
             obj.Fig = uifigure("Name", "Epochs per group", "Position", opts.Position, "Visible", opts.Visible, ...
                 "WindowStyle", opts.WindowStyle, "CloseRequestFcn", @(~, ~) obj.close());
             obj.build();
@@ -149,6 +172,57 @@ classdef EpochGroupCounts < handle
             if ~isempty(obj.Src); obj.draw(); end
         end
 
+        function setMinEpochs(obj, m)
+            %setMinEpochs  Mark the groups with fewer than M kept epochs (0: mark none).
+            arguments
+                obj (1,1) EpochGroupCounts
+                m (1,1) double {mustBeInteger, mustBeNonnegative}
+            end
+            obj.MinEpochs = m;
+            if ~obj.isOpen(); return; end
+            obj.Ui.Note.Text = obj.noteText();
+            if ~isempty(obj.Src); obj.draw(); end
+        end
+
+        function txt = copyTable(obj, opts)
+            %copyTable  The table on the clipboard, as tab-separated text with a header row; returns the text.
+            %   TXT = W.copyTable() copies the rows of W.Counts under the
+            %   table's column names (Group, Trials, Epochs and, with the
+            %   excluded shown, Pairing excludes and Artifacts exclude), in
+            %   the selection's group order however the table is sorted, to
+            %   paste into a spreadsheet. A trial count there is none of
+            %   (NaN) is an empty cell. TXT is "" with an empty table, and the
+            %   clipboard is left alone. A clipboard that cannot be written
+            %   is said in the window (or warned), and TXT is still returned.
+            %   Clipboard=F writes through F(TEXT) instead of clipboard().
+            arguments
+                obj (1,1) EpochGroupCounts
+                opts.Clipboard (1,1) function_handle = @(s) clipboard('copy', s)
+            end
+            txt = "";
+            T = obj.Counts;
+            if height(T) == 0
+                obj.copyStatus("Nothing to copy: the table is empty.", true);
+                return
+            end
+            T.Properties.VariableNames = shownNames(T);
+            txt = TrialDataExport.tableText(T);
+            try
+                opts.Clipboard(char(txt));
+            catch ME
+                msg = "The clipboard is not available here: " + string(ME.message);
+                if obj.isOpen()
+                    obj.copyStatus(msg, true);
+                else
+                    warning('EpochGroupCounts:Clipboard', '%s', msg);
+                end
+                return
+            end
+            rows = "rows";
+            if height(T) == 1; rows = "row"; end
+            obj.copyStatus(sprintf("Copied %d %s and a header row (tab-separated).", height(T), rows), false);
+        end
+
         function clear(obj, msg)
             %clear  Nothing to count: say why.
             arguments
@@ -169,7 +243,9 @@ classdef EpochGroupCounts < handle
             resetAxes(U.Axes);
             U.Axes.XTick = [];
             U.Axes.YTick = [];
+            removeStyle(U.Table);
             U.Table.Data = table();
+            U.CopyStatus.Text = "";
         end
     end
 
@@ -205,8 +281,12 @@ classdef EpochGroupCounts < handle
             end
         end
 
-        function drawBars(ax, n, label, color)
+        function drawBars(ax, n, label, color, minEpochs)
             %drawBars  A bar per group in its color, its count on top; columns 2-3 of N stacked on (Pairing, artifacts).
+            %   The groups whose kept epochs N(:,1) are below MINEPOCHS
+            %   (default DefaultMinEpochs; 0 marks none) have their count in
+            %   red, and a dashed line crosses the bars at MINEPOCHS.
+            if nargin < 5; minEpochs = EpochGroupCounts.DefaultMinEpochs; end
             nG = size(n, 1);
             x = 1:nG;
             if size(n, 2) == 1
@@ -223,18 +303,38 @@ classdef EpochGroupCounts < handle
                     'AutoUpdate', 'off');
             end
             tot = sum(n, 2);
-            ax.YLim = [0 max([tot; 1]) * 1.2];   % room for the counts
+            low = n(:, 1) < minEpochs;
+            top = max([tot; 1]);
+            if any(low); top = max(top, minEpochs); end   % the line stays in view
+            ax.YLim = [0 top * 1.2];   % room for the counts
             fs = 11 - 2 * (nG > 6);
-            text(ax, x, tot, " " + string(tot) + " ", 'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', ...
+            t = text(ax, x, tot, " " + string(tot) + " ", 'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', ...
                 'FontSize', fs, 'FontWeight', 'bold', 'Color', [0.1 0.1 0.1], 'Clipping', 'off', 'Tag', 'epochCount');
+            what = "Epochs per group";
+            if any(low)
+                set(t(low), 'Color', EpochGroupCounts.ErrorColor);
+                line(ax, [0.4 nG + 0.6], [minEpochs minEpochs], 'LineStyle', '--', 'LineWidth', 1, ...
+                    'Color', EpochGroupCounts.ErrorColor, 'Tag', 'minEpochs');
+                what = what + " (dashed: minimum " + minEpochs + ")";
+            end
             set(ax, 'XTick', x, 'XTickLabel', label, 'TickLabelInterpreter', 'none', 'XLim', [0.4 nG + 0.6], ...
                 'XTickLabelRotation', 30 * (nG > 2));   % the labels clear each other beside the epoch diagram
             ylabel(ax, 'Epochs');
-            title(ax, "Epochs per group");
+            title(ax, what);
         end
 
-        function s = summary(src, E, G)
+        function s = summary(src, E, G, opts)
             %summary  The count line: "N epochs from M of T trials in G groups (scope scope)", then what was dropped, why.
+            %   When groups have fewer than MinEpochs kept epochs (Kept, a
+            %   count per group drawn; default G.n), a second sentence says
+            %   how many, of how many, and the minimum.
+            arguments
+                src (1,1) struct
+                E table
+                G table
+                opts.MinEpochs (1,1) double = EpochGroupCounts.DefaultMinEpochs
+                opts.Kept double = []
+            end
             U = E.Properties.UserData;
             nT = numel(unique(E.trial(isfinite(E.trial))));
             s = sprintf("%d epochs", height(E));
@@ -248,12 +348,25 @@ classdef EpochGroupCounts < handle
             if U.nDroppedEdge > 0; s = s + sprintf("; %d leave the recording", U.nDroppedEdge); end
             if U.nDroppedArtifact > 0; s = s + sprintf("; %d touch an artifact period", U.nDroppedArtifact); end
             s = s + ".";
+            kept = opts.Kept;
+            if isempty(kept); kept = G.n; end
+            low = kept < opts.MinEpochs;
+            if ~any(low); return; end
+            verb = "are";
+            if nnz(low) == 1; verb = "is"; end
+            groups = "groups";
+            if numel(kept) == 1; groups = "group"; end
+            s = s + sprintf(" %d of %d %s %s below the minimum of %d epochs", nnz(low), numel(kept), groups, verb, ...
+                opts.MinEpochs);
+            none = nnz(low & kept == 0);
+            if none > 0; s = s + sprintf(" (%d with none)", none); end
+            s = s + ".";
         end
     end
 
     methods (Access = private)
         function build(obj)
-            g = uigridlayout(obj.Fig, [6 1], "RowHeight", {22, 'fit', 22, '2x', 'fit', '1x'}, ...
+            g = uigridlayout(obj.Fig, [7 1], "RowHeight", {22, 'fit', 22, '2x', 'fit', '1x', 26}, ...
                 "Padding", [12 10 12 10], "RowSpacing", 6);
             U = struct();
             U.Title = uilabel(g, "Text", "", "FontWeight", "bold", "FontSize", 14, "Interpreter", "none");
@@ -266,9 +379,13 @@ classdef EpochGroupCounts < handle
             U.Axes = uiaxes(g);
             U.Axes.FontSize = 10;
             U.Axes.TickLabelInterpreter = 'none';
-            uilabel(g, "Text", "Trials: the trials the selection keeps in the group. Epochs: the epochs they give, " + ...
-                "the ones Compute averages.", "WordWrap", "on", "FontColor", obj.NoteColor);
+            U.Note = uilabel(g, "Text", obj.noteText(), "WordWrap", "on", "FontColor", obj.NoteColor);
             U.Table = uitable(g, "RowName", {}, "ColumnWidth", 'auto', "ColumnSortable", true);
+            bottom = uigridlayout(g, [1 2], "ColumnWidth", {120, '1x'}, "Padding", [0 0 0 0]);
+            uibutton(bottom, "Text", "Copy table", "Icon", buttonIcon("clipboard"), ...
+                "ButtonPushedFcn", @(~, ~) obj.copyTable(), "Tag", "copyCounts", ...
+                "Tooltip", "Copy the table below the bars, with a header row, as tab-separated text to paste into a spreadsheet.");
+            U.CopyStatus = uilabel(bottom, "Text", "", "Interpreter", "none");
             obj.Ui = U;
         end
 
@@ -278,7 +395,9 @@ classdef EpochGroupCounts < handle
             ax = U.Axes;
             resetAxes(ax);
             U.Title.Text = obj.Heading;
+            removeStyle(U.Table);
             U.Table.Data = table();
+            U.CopyStatus.Text = "";
             obj.Groups = table();
             obj.Counts = table();
             obj.Message = "";
@@ -291,7 +410,7 @@ classdef EpochGroupCounts < handle
                 if obj.Excluded
                     try   % what Pairing and the artifacts took, when they took every epoch
                         [n, label, color] = EpochGroupCounts.withExcluded(src, obj.Ref, obj.Win, obj.Sel, table(), table());
-                        EpochGroupCounts.drawBars(ax, n, label, color);
+                        EpochGroupCounts.drawBars(ax, n, label, color, obj.MinEpochs);
                         obj.fillCounts(src, selectedGroups(src, obj.Sel), n, label);
                     catch
                     end
@@ -299,17 +418,18 @@ classdef EpochGroupCounts < handle
                 return
             end
             obj.Groups = G;
-            obj.say(EpochGroupCounts.summary(src, E, G), false);
             n = G.n; label = G.label; color = G.color;
+            why = "";
             if obj.Excluded
                 try
                     [n, label, color] = EpochGroupCounts.withExcluded(src, obj.Ref, obj.Win, obj.Sel, E, G);
                 catch ME
                     obj.Message = string(ME.message);
-                    obj.say(obj.Summary + " (Excluded epochs not counted: " + obj.Message + ")", false);
+                    why = " (Excluded epochs not counted: " + obj.Message + ")";
                 end
             end
-            EpochGroupCounts.drawBars(ax, n, label, color);
+            obj.say(EpochGroupCounts.summary(src, E, G, MinEpochs=obj.MinEpochs, Kept=n(:, 1)) + why, false);
+            EpochGroupCounts.drawBars(ax, n, label, color, obj.MinEpochs);
             obj.fillCounts(src, G, n, label);
         end
 
@@ -323,15 +443,37 @@ classdef EpochGroupCounts < handle
                 trials(in) = G.nTrials(at(in));
             end
             T = table(label, trials, n(:, 1), 'VariableNames', {'Group', 'Trials', 'Epochs'});
-            names = {'Group', 'Trials', 'Epochs'};
             if size(n, 2) == 3
                 T.PairingExcludes = n(:, 2);
                 T.ArtifactsExclude = n(:, 3);
-                names = [names {'Pairing excludes', 'Artifacts exclude'}];
             end
+            names = shownNames(T);
             obj.Counts = T;
             obj.Ui.Table.Data = T;
             obj.Ui.Table.ColumnName = names;
+            low = find(T.Epochs < obj.MinEpochs);
+            if ~isempty(low)
+                addStyle(obj.Ui.Table, uistyle("BackgroundColor", [1 0.87 0.82]), "row", low);
+            end
+        end
+
+        function s = noteText(obj)
+            %noteText  What the table's columns count, and how a group with few epochs is marked.
+            s = "Trials: the trials the selection keeps in the group. Epochs: the epochs they give, " + ...
+                "the ones Compute averages.";
+            if obj.MinEpochs > 0
+                s = s + sprintf(" Red count and shaded row: fewer than %d epochs (a screening aid, not a test).", ...
+                    obj.MinEpochs);
+            end
+        end
+
+        function copyStatus(obj, msg, isError)
+            %copyStatus  What Copy table did, beside the button (ISERROR: in red).
+            if ~obj.isOpen(); return; end
+            obj.Ui.CopyStatus.Text = string(msg);
+            obj.Ui.CopyStatus.Tooltip = string(msg);
+            obj.Ui.CopyStatus.FontColor = obj.TextColor;
+            if isError; obj.Ui.CopyStatus.FontColor = obj.ErrorColor; end
         end
 
         function say(obj, msg, isError)
@@ -342,6 +484,15 @@ classdef EpochGroupCounts < handle
             if isError; obj.Ui.Summary.FontColor = obj.ErrorColor; end
         end
     end
+end
+
+
+function names = shownNames(T)
+%shownNames  The column headings of the counts table T, as the window shows them and Copy table writes them.
+names = {'Group', 'Trials', 'Epochs'};
+if width(T) == 5
+    names = [names {'Pairing excludes', 'Artifacts exclude'}];
+end
 end
 
 

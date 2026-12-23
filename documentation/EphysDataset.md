@@ -2402,6 +2402,36 @@ minimum period, the amplitude ceiling, `RejectIntervals` and `Coincidence`) and
 `rate` (`count` over `durationSec`, Hz). `info.threshold` is the same matrix
 with `ThresholdScope="chunk"`.
 
+**Was the threshold steady?** A threshold or noise level that drifts or steps
+over a recording, or a rate that collapses in some chunks, means its spikes are
+not comparable over time.
+[`thresholdStability(source)`](../pipeline/thresholdStability.m) summarizes
+`info.chunkThreshold` in a table, one row per channel, and
+[`plotThresholdStability(source)`](../pipeline/plotThresholdStability.m) draws the
+threshold (µV), the noise (µV) and the event rate (Hz) over the recording.
+`source` is the path of a `<Name>_spikes.mat`, `detectSpikes`' `info` or its
+`chunkThreshold`.
+
+```matlab
+T = thresholdStability("D:\out\subj1_day1\subj1_day1_spikes.mat");
+T(T.Flagged, :)                                   % the channels to look at
+plotThresholdStability("D:\out\subj1_day1\subj1_day1_spikes.mat");
+```
+
+The columns are `Channel`, `Name`, the median, smallest and largest value over
+the chunks of the threshold, the noise and the rate (`ThresholdMedian`,
+`ThresholdMin`, `ThresholdMax`, `NoiseMedian`, ..., `RateMax`), the relative
+range of the first two (`ThresholdRelRange`, `NoiseRelRange`: (max − min) /
+median), `NumChunks`, `NumDegenerate` and `Flagged`. Each chunk counts once,
+whatever its length. The chunks where a channel was degenerate are left out of
+all its statistics and counted in `NumDegenerate`. The rate is over the chunk's
+whole duration, erased artifact periods included. `Flagged` marks a
+`ThresholdRelRange` above `MaxRelativeRange` (default 0.5): a screening aid, not
+a criterion from the literature. With `ThresholdScope="recording"`, or the
+`absolute` method, a channel has one threshold, so its range is 0 by
+construction and nothing is flagged; look at the rate columns
+then.
+
 ```matlab
 ts = ds.detectSpikes();                                  % whole recording
 ts = P.Datasets(4).detectSpikes();                       % straight off a project
@@ -3016,7 +3046,16 @@ unit's spikes on its peak channel, cut from the sorted `.bin` as
 `readPhyWaveforms` cuts them; when that file is gone the unit's template is
 drawn, and the page says why (`WaveformSpikes=0` draws the templates without
 reading; `ProgressFcn=@(done, total, message)` hears each good unit first, as
-the Review tab's **QC report** dialog counts them with the time left). One
+the Review tab's **QC report** dialog counts them with the time left).
+Under each waveform is the unit's firing rate over time: its spikes in each
+of `RateBins` (default 60) equal bins of the recording, or of the part that
+was sorted, over the bin width, in spikes/s. Each strip has its own scale,
+its highest bin at the top; bins without a spike are shaded, so a unit that
+fades in or drops out shows; the caption gives the highest rate, the bin
+width and how many bins are empty. The presence ratio counts whole 60 s bins
+instead and leaves the rest of the recording out, so the two can differ.
+`RateBins=0` leaves the strips out; when the recording's length or the spike
+times are missing, the page says so in their place. One
 HTML file with one small inline script, no external files.
 
 **Comparing sorter settings.** [`sortSweep(ds, variants)`](../pipeline/sortSweep.m)
@@ -3619,6 +3658,11 @@ writeManifestVariables(ds, Name="probeDepth", Value=1200, Label="Probe Depth", U
 writeManifestVariables("S:\outputs\subjA_260101_120000", Name="probeDepth", Value=1250);
 writeManifestVariables(ds, Remove="probeDepth");
 ```
+
+Record a variable in the same units on every dataset. Values are never
+converted: `DatasetVariables.columns` puts 1200 µm and 1.2 mm in one
+`var_probeDepth` column, warns (`DatasetVariables:MixedUnits`) and lists the
+units in `VariableUnits` (`"µm, mm"`).
 
 Only the latest value is kept. The manifest's `variable_history` notes when
 each variable was created, updated (and which part changed), renamed or

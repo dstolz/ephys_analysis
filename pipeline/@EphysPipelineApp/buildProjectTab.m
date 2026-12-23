@@ -291,7 +291,7 @@ obj.BehMaxOffsetField.Layout.Row = 1; obj.BehMaxOffsetField.Layout.Column = 7;
 % it, then, after a gap, the two buttons for the active dataset's own session
 % (Associate file..., and Clear last).
 % The step button's text and tooltip follow Behavior.Search (syncStepEnableStates).
-obj.BehFindButton = uibutton(bg, "Text", "Find sessions for selected", "Icon", buttonIcon("run"), ...
+obj.BehFindButton = uibutton(bg, "Text", "Match behavior for ticked", "Icon", buttonIcon("run"), ...
     "ButtonPushedFcn", @(~,~) obj.onRunStep("behavior"));
 obj.BehFindButton.Layout.Row = 2; obj.BehFindButton.Layout.Column = [1 2];
 bb = uigridlayout(bg, [1 5]);
@@ -330,10 +330,11 @@ p.Layout.Row = 1; p.Layout.Column = 1;
 obj.ProjectEmptyPanel = p;
 cg = uigridlayout(p, [5 6], "RowHeight", {'1x', 'fit', 'fit', 44, '1x'}, "ColumnWidth", {'1x', 230, 140, 16, 230, '1x'}, ...   % column 4: the gap
     "BackgroundColor", [0.96 0.98 1.00], "Padding", [20 10 20 10], "RowSpacing", 10, "ColumnSpacing", 14);
-l = uilabel(cg, "Text", "No project is loaded yet.", "FontSize", 20, "FontWeight", "bold", "HorizontalAlignment", "center");
+l = uilabel(cg, "Text", "No project is loaded yet.", "Tag", "ProjectEmptyHeading", "FontSize", 20, "FontWeight", "bold", ...
+    "WordWrap", "on", "HorizontalAlignment", "center");   % text and the next label's: syncProjectEmptyState
 l.Layout.Row = 2; l.Layout.Column = [1 6];
 l = uilabel(cg, "Text", "Choose the folder that holds your recordings (the project root) and the app lists them here. Or try it first on made-up data.", ...
-    "FontSize", 14, "WordWrap", "on", "HorizontalAlignment", "center", "FontColor", [0.25 0.25 0.3]);
+    "Tag", "ProjectEmptyText", "FontSize", 14, "WordWrap", "on", "HorizontalAlignment", "center", "FontColor", [0.25 0.25 0.3]);
 l.Layout.Row = 3; l.Layout.Column = [1 6];
 b1 = uibutton(cg, "Text", "Choose project root...", "Icon", buttonIcon("browse"), "Tooltip", "Pick the folder to scan for recordings, then scan it.", ...
     "ButtonPushedFcn", @(~,~) chooseRootAndScan(obj));

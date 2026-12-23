@@ -198,6 +198,19 @@ PNaT = pairEpsychTrials(trialsNaT, evG, Fs, NumSamples=N, Warn=false);
 check(PNT.timingChecked == 0 && PNT.timingMismatch == 0 && isempty(PNT.warnings) ...
     && PNaT.timingChecked == 0 && PNaT.timingMismatch == 0 && isempty(PNaT.warnings), ...
     'a session without computerTimestamp (or without values) is not cross-checked');
+check(contains(PNT.summary, "timing not checked") && contains(PNaT.summary, "timing not checked") ...
+    && ~contains(PG.summary, "not checked"), '... and the summary says so');
+% One trial without a timestamp ([]) leaves the column a cell: the others are still checked.
+Data = table2struct(trials); Data(3).computerTimestamp = [];
+Info = struct('Subject', "mouseA", 'StartTime', t0);
+fGap = fullfile(root, 'gap_session.mat');
+save(fGap, 'Data', 'Info');
+tsGap = readEpsychSession(fGap);
+PGap = pairEpsychTrials(tsGap, evG, Fs, NumSamples=N, Warn=false);
+PGapOk = pairEpsychTrials(tsGap, events, Fs, NumSamples=N, Warn=false);
+check(PGap.timingMismatch == 9 && PGap.timingChecked == n - 1 && PGapOk.timingMismatch == 0 ...
+    && PGapOk.timingChecked == n - 1 && isempty(PGapOk.warnings), ...
+    'a session where one trial lacks its timestamp is checked on the other trials');
 
 fprintf('\n== 4c. an event on the first low row after the trial is the trial''s ==\n');
 evO = events;
@@ -463,6 +476,11 @@ check(isequal(round(cx.Events.din0 * Fs2), lowRows) && isequal(cx.Info.invertedL
 cx = ChronuxDataset(dI, Signal="RAW", SignalOptions=struct('invertedLines', string.empty(1, 0)));
 cx.loadSignal();
 check(isequal(round(cx.Events.din0 * Fs2), [onR offR]), 'an explicit empty invertedLines overrides TrialConfig');
+cx = ChronuxDataset(dI, Signal="RAW");
+cx.loadSignal();
+cx.SignalOptions = struct('invertedLines', string.empty(1, 0));
+cx.loadSignal();
+check(isequal(round(cx.Events.din0 * Fs2), [onR offR]), 'ChronuxDataset reads again after SignalOptions changes');
 tcN = tcI; tcN.LabelField = "native"; tcN.LineNames = "DIN-00=Trig"; tcN.InvertedLines = "Trig";
 dI.TrialConfig = tcN;
 cx = ChronuxDataset(dI, Signal="RAW");

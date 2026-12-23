@@ -653,6 +653,25 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             tc.verifyEqual(height(w.Counts), 1);
             verifyGroupCounts(tc, w, src, B.Settings);
             B.formEdit("Group1", "Depth");
+            % few epochs: a minimum above every count marks every group and changes no count
+            counted = w.Counts;
+            G = verifyGroupCounts(tc, w, src, B.Settings);
+            nG = height(G);
+            m = max(G.n) + 1;
+            w.setMinEpochs(m);
+            tc.verifyEqual(w.Counts, counted);
+            tc.verifySubstring(w.Summary, sprintf("%d of %d groups are below the minimum of %d epochs", nG, nG, m));
+            tc.verifyNumElements(findall(w.Fig, 'Tag', 'minEpochs'), 1);
+            % Copy table: the rows shown, tab-separated under a header, here to a stand-in for the clipboard
+            txt = w.copyTable(Clipboard=@(s) setappdata(w.Fig, 'copied', string(s)));
+            tab = char(9);
+            want = ["Group" + tab + "Trials" + tab + "Epochs"; G.label + tab + G.nTrials + tab + G.n];
+            tc.verifyEqual(txt, strjoin(want, newline) + newline);
+            tc.verifyEqual(getappdata(w.Fig, 'copied'), txt);
+            w.setMinEpochs(0);
+            tc.verifyEmpty(findall(w.Fig, 'Tag', 'minEpochs'));
+            tc.verifyFalse(contains(w.Summary, "below the minimum"), w.Summary);
+            w.setMinEpochs(EpochGroupCounts.DefaultMinEpochs);
             % no epoch: said in red, nothing counted
             B.formEdit("Filter", "Depth > 1000");
             tc.verifyTrue(startsWith(w.Summary, "No epochs: ") && w.Message ~= "", w.Summary);
@@ -669,6 +688,9 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             tc.verifyEqual(K.Trials(at), G.nTrials);
             tc.verifyEqual(sum(K.Epochs), height(E));
             tc.verifyEqual(numel(findall(w.Fig, 'Type', 'bar')), 3, 'Kept, Pairing and artifacts stacked.');
+            txt = w.copyTable(Clipboard=@(s) []);
+            tc.verifyTrue(startsWith(txt, strjoin(["Group" "Trials" "Epochs" "Pairing excludes" "Artifacts exclude"], ...
+                char(9)) + newline), txt);
             w.setExcluded(false);
             % a row click: that dataset
             other = B.Datasets.key(B.Datasets.key ~= B.Selected(1));

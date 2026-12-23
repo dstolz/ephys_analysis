@@ -376,6 +376,9 @@ dropped for having no stop event, leaving the recording or touching an
 artifact period (*"; N touch an artifact period"*), or why there are none;
 a bar of epochs per group in the group colors the figures use, its count on
 top of it; and the kept trials with their group and number of epochs.
+A group with fewer than 5 kept epochs, or none, is marked (its count in red
+and a dashed line at 5) and the count line says how many groups are below
+that minimum: a screening aid, not a statistical test.
 **Show the epochs Pairing and Artifacts exclude** (off by default) counts
 the epochs of every pairing flag, with or without an artifact, and stacks
 on each group's kept epochs those the **Pairing** selection leaves out (gray) and
@@ -1554,7 +1557,7 @@ window (`brokenGraphic`, `brokenGraphicTips`). A colored badge at its left says 
 | **Computing** (amber, spinning) | the figure is being computed for the observation picked on the active dataset |
 | **Drawing** (blue, spinning) | the result is being drawn |
 | **Drawn** (green) | the preview is the figure as it is now, for the observation picked: drawn from the figure, the defaults, the dataset, the observation and the page they are now (`figureViewKey`) |
-| **Out of date** (amber) | the figure, the defaults, the dataset, the observation or the page changed and the preview was not redrawn (you canceled the compute, or a signal extract is over `PreviewMaxMB`, with a drawing in the panel: see below the table; Auto is off, the last preview took 2 s or more, the edit was on another tab, another tab's preview was computing, the change came while this preview computed, or a run was going): press **Preview** |
+| **Out of date** (amber) | the figure, the defaults, the dataset, the observation or the page changed and the preview was not redrawn (you canceled the compute, or a signal extract is over `PreviewMaxMB`, with a drawing in the panel: see below the table; Auto is off, the redraw would take longer than the **Auto** slider allows, the edit was on another tab, another tab's preview was computing, the change came while this preview computed, or a run was going): press **Preview** |
 | **Press Preview** (blue) | a layer, or the observed signal, reads an extract larger than `PreviewMaxMB`, and no drawing of the figure was in the panel (else the old drawing stays, *Out of date*) |
 | **Cannot draw** (gray) | the active dataset cannot draw the figure, or no observation passes the filter; the line says why |
 | **Failed** (red) | computing or drawing it failed; the line and the Log tab say why |
@@ -1881,7 +1884,7 @@ the Defaults' (or its figure's) makes it its own, the one it used with that
 field changed, as editing the row in that figure would.
 
 **Edit → Apply last change to figures...** (**Ctrl+Shift+A**), or the
-**Apply last change...** button above the preview, opens the same
+**Apply last change...** button at the top of the settings column, opens the same
 window for the last edit of the figures, so you can decide after the edit,
 for a value typed in a field, or to give an edit already applied to more
 figures (an Apply is skipped back over to the edit it gave). It says so on
@@ -2651,7 +2654,7 @@ that is a figure's setting, not a panel type.
 | | **Close** | asks about unsaved changes at once; once answered, the window disappears, then a preview computing is canceled, the preferences and the note in the notepad are written, and the app closes. A step that fails (preferences that cannot be written, say) is a warning and the others still go: the window is deleted whatever happens, and a **Close** stopped before the window is hidden (Cancel, a **Save** that fails) leaves it open to close again. During a run, **Close** cancels the run and hides the window; the run ends as any canceled one (its finished figures, report and records are written), and the window closes then (`CloseWhenRunEnds`) |
 | Edit | **Undo** *edit* (Ctrl+Z) | takes back the last edit of the figures ([Undo and redo](#undo-and-redo)); the item names it (**Undo Add panel**, **Undo Bin width (ms)**) and is grayed with nothing to undo, or off the Figures tab |
 | | **Redo** *edit* (Ctrl+Y, Ctrl+Shift+Z) | does the last edit undone again; grayed with none |
-| | **Apply last change to figures...** (Ctrl+Shift+A) | offers the last edit of the figures to the other figures or panels that can take it ([Apply a change to other figures](#apply-a-change-to-other-figures)); on with Undo while that edit has something other figures can take. The Figures tab's **Apply last change...** button, above the preview, does the same |
+| | **Apply last change to figures...** (Ctrl+Shift+A) | offers the last edit of the figures to the other figures or panels that can take it ([Apply a change to other figures](#apply-a-change-to-other-figures)); on with Undo while that edit has something other figures can take. The Figures tab's **Apply last change...** button, at the top of the settings column, does the same |
 | | **Reset panel options to defaults** | the selected panel takes its type's default options, as one undo step, and the options remembered for its type are forgotten ([Remembered panel options](#remembered-panel-options)) |
 | | **Forget remembered panel options** | new panels start from their types' defaults again; no panel changes |
 | Design | the designs | Default, the built-in designs, then yours (*(mine)*); the one chosen is ticked. Picking one redraws every figure on screen in it ([Plot designs](EphysAnalysis.md#plot-designs)); the Figures tab's **Design:** lists (the preview's, and the Look section's **Design and looks**) are the same choice |
@@ -2663,7 +2666,7 @@ that is a figure's setting, not a panel type.
 | Help | **Help for this tab** | the wiki page of this app, at the section of the tab shown (`helpURL`) |
 | | **Keyboard shortcuts and right-click menus** | a window listing every key of the Figures tab, as the **?** button over its editor does ([Keyboard](#figures-tab)), and what the right-click menus do (the preview, the datasets table, the Template list) |
 | | **Label variables** | a window listing the variables a label may use (`{Line}`, `{Response}`, ...): what each means, an example and its value on the figure previewed ([Label variables](#label-variables)) |
-| | **Documentation home**, **Analysis quick start**, **Analysis configs** | the wiki's Home, [Quick start](#quick-start) on this page, the page made from [EphysAnalysisConfig.md](EphysAnalysisConfig.md) |
+| | **Documentation home**, **App guide**, **Analysis quick start**, **Analysis configs** | the wiki's Home, the page made from [analysis-app-guide.md](analysis-app-guide.md), [Quick start](#quick-start) on this page, the page made from [EphysAnalysisConfig.md](EphysAnalysisConfig.md) |
 | | **Report an issue on GitHub...**, **Request a feature on GitHub...** | compose a GitHub issue from this session and open it prefilled ([Reporting an issue](#reporting-an-issue)) |
 | | **Report a figure template issue...**, **Request a figure template feature...** | the same window about [figure templates](#figure-templates): titled *Figure templates:*, sending the system info, the template picked (its file) and the Log tab |
 | | **About EphysFigGenApp** | the version and git commit of the code, the repository folder and the MATLAB release; **Copy** puts them on the clipboard |

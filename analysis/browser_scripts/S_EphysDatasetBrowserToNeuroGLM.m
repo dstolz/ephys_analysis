@@ -33,7 +33,8 @@
 % F.kernels.response_time__Hit, ...). One of them is the moment of the response,
 % response_time (the first opts.responseLine opts.responseEdge after each opts.responseAfter
 % onset, on every trial whatever its word, from the digital lines alone), whose kernels also
-% reach opts.acausalMs before it.
+% reach opts.acausalMs before it. It gets its kernels only when it is in opts.events (or opts.events
+% is empty): the opts.events below does not name it, so add "response_time" there to fit them.
 % Each trial's word is g.expt.trial(j).response, for sorting the predictions by response.
 %
 % Data: "Load whole sessions" with Data = units or detected (B.Sessions holds
@@ -54,11 +55,13 @@
 % recording's edges, erased periods, the signal) and how many are fitted. A
 % trial is left out for an erased period only with the browser's Artifacts:
 % Exclude epochs ticked, and only for periods at least its "at least (s)"
-% long; a dataset with no trial left is passed over with a line printed. A
+% long; a dataset with no trial left is passed over with a line printed, and so is
+% one without the opts.withSignal signal or with none of opts.events. A
 % unit's line says so when its fit did not converge, or when the ridge the
 % evidence picked is at an end of its grid.
 %
-% Leaves glm{k} per dataset fitted in the workspace: expt (neuroGLM's experiment),
+% Leaves glm{k} per dataset (and kind of spikes: data, "units" or "detected") fitted in
+% the workspace: expt (neuroGLM's experiment),
 % info (labels and trial rows), the train/test split (the same trials for
 % every unit: the last block of consecutive trials is held out), lockedEvents
 % and fits, one element per unit fitted: unit (its row of
@@ -66,11 +69,12 @@
 % .data log gain, F.kernelSE, F.bitsPerSpike, F.converged), P (the prediction
 % on the held-out trials).
 %
-% As the paper: 1 ms bins (opts.binMs), a kernel length per event
+% As the paper: a kernel length per event
 % (opts.kernelMsOf, opts.acausalMsOf; the paper's run from 0.5 to 5.3 s, and
 % the lengths here are yours to set), a line as a boxcar of its duration
 % (opts.boxcars; the paper's motion stimulus, with an 800 ms kernel per
-% coherence). Against the paper: the spike-history filter is opts.historyBases
+% coherence). Against the paper: bins of opts.binMs (5 ms here, 1 ms in the paper);
+% the spike-history filter (opts.history, off below) is opts.historyBases
 % log-stretched raised cosines over opts.historyMs, the paper's ten 1 ms steps
 % and ten such cosines over 265 ms; one split with the last block held out,
 % the paper's five random folds. neuroGLM builds the design a trial at a
@@ -87,8 +91,8 @@ if ~exist('B', 'var') || ~isa(B, 'EphysDatasetBrowser')
 end
 opts = struct();                    % the settings, noted whole in each dataset's manifest
 opts.neuroGLMPath = 'c:\src\neuroGLM';   % added when neuroGLM is not on the path (the folder holding +buildGLM)
-opts.outDir = "";                        % a folder to save <dataset>_neuroglm.mat in (in a subfolder named after the browser's tags); "" keeps them in the workspace only
-opts.binMs = 5;                          % neuroGLM's bin, ms: 1, as the paper. The design matrix is bins x columns doubles for each unit: 5 or 10 ms fits several times faster in a fraction of the memory, and resolves the spike history only to the bin
+opts.outDir = "";                        % a folder to save <dataset>_neuroglm.mat in (<dataset>_units_neuroglm.mat and <dataset>_detected_neuroglm.mat for a dataset with both; in a subfolder named after the browser's tags); "" keeps them in the workspace only
+opts.binMs = 5;                          % neuroGLM's bin, ms (the paper's is 1). The design matrix is bins x columns doubles for each unit: 5 or 10 ms fits several times faster in a fraction of the memory, and resolves the spike history only to the bin
 opts.window = [-0.5 Inf];                % s around TrialOnset; Inf = up to the next trial's start, so the trials tile the session and every event between trials (Trough_on mostly) is in one; a finite end leaves out the events after it
 opts.minTrials = 20;                     % a dataset with fewer trials fitted (the training block) is not fitted, with a line printed
 opts.minSpikes = 100;                    % a unit with fewer spikes in the trials fitted is not fitted, with a line printed
@@ -154,6 +158,7 @@ glm = cell(numel(S), 1);
 nAll = max(1, sum(arrayfun(@(D) nnz(~cellfun(@isempty, D.spikes)), S)));
 nDone = 0;      % units fitted or passed over, for the progress strip
 nFit = 0;
+notes = struct('key', {}, 'data', {}, 'file', {}, 'nUnitsFitted', {}, 'nUnitsNotConverged', {}, 'nLockedEventPairs', {});   % what each manifest notes
 B.progressStart("Fitting neuroGLM");
 try
     for k = 1:numel(S)
@@ -162,10 +167,20 @@ try
         B.progress(nDone / nAll, name + ": building the experiment");
         B.checkCancel();
         args = {};
+        nWithSpikes = nnz(~cellfun(@isempty, D.spikes));
         if opts.withSignal ~= ""
             % the same dataset's signal, whole: loaded with the spikes (opts.withSignal ticked in Data), else through sessionData
             L = loaded([loaded.key] == D.key & [loaded.data] == opts.withSignal);
-            if isempty(L), L = sessionData(B.source(D.key), epochMatrixSettings(B.Settings, data=opts.withSignal)); end
+            if isempty(L)
+                try
+                    L = sessionData(B.source(D.key), epochMatrixSettings(B.Settings, data=opts.withSignal));
+                catch ME
+                    if ~ismember(string(ME.identifier), ["selectChannels:NoSignal" "epochMatrix:NoChannels"]), rethrow(ME); end
+                    fprintf('%s: not fitted (%s Set opts.withSignal = "" to fit without a signal)\n', name, ME.message);
+                    nDone = nDone + nWithSpikes;
+                    continue
+                end
+            end
             if opts.withSignal == "AUX"
                 % each axis less its 2 s running mean (offset and gravity); the parts in opts.auxParts' order,
                 % a row of L.channels per column made (expt.param.channels, and the covariate's weights in that order)
@@ -200,7 +215,6 @@ try
         % the browser's Artifacts: Exclude epochs drops the trials on an erased period at least "at least (s)" long
         sel = B.Settings.selection;
         args = [args, {'DropArtifacts', sel.excludeArtifacts, 'MinArtifactSec', sel.minArtifactSec}]; %#ok<AGROW>
-        nWithSpikes = nnz(~cellfun(@isempty, D.spikes));
         try
             [expt, info] = sessionDataNeuroGLM(D, 'Window', opts.window, 'BinMs', opts.binMs, args{:});
         catch ME
@@ -220,7 +234,9 @@ try
             end
             events = intersect(reshape(opts.events, 1, []), events, 'stable');
             if isempty(events)
-                error('%s has none of opts.events (%s).', name, strjoin(opts.events, ", "));
+                fprintf('%s: not fitted (it has none of opts.events: %s)\n', name, strjoin(opts.events, ", "));
+                nDone = nDone + nWithSpikes;
+                continue
             end
         end
         % the browser's event line: the first line when the dataset lacks it, as before
@@ -353,7 +369,7 @@ try
         nDone = nDone + nWithSpikes;
 
         g = struct();
-        g.key = D.key; g.name = D.name; g.variables = D.variables;   % the dataset's variables (a struct of values)
+        g.key = D.key; g.name = D.name; g.data = D.data; g.variables = D.variables;   % the dataset's variables (a struct of values)
         g.expt = expt; g.info = info; g.fits = fits;
         g.trainTrials = train; g.testTrials = test;
         g.lockedEvents = locked;
@@ -361,14 +377,20 @@ try
         savedTo = "";
         if opts.outDir ~= ""
             B.progress(nDone / nAll, name + ": saving");
-            savedTo = fullfile(opts.outDir, g.name + "_neuroglm.mat");
+            base = g.name;
+            if nnz([S.key] == D.key) > 1, base = base + "_" + D.data; end   % units and detected both loaded: a file each
+            savedTo = fullfile(opts.outDir, base + "_neuroglm.mat");
             save(savedTo, '-struct', 'g', '-v7.3');
         end
-        B.noteInManifest(D.key, "neuroglm", opts, file=savedTo, nUnitsFitted=height(units), ...
-            nUnitsNotConverged=nnz(~arrayfun(@(f) f.F.converged, fits)), nLockedEventPairs=height(locked));
+        % a note replaces the dataset's last one, so it holds every kind fitted so far (an element each)
+        notes(end + 1) = struct('key', D.key, 'data', D.data, 'file', savedTo, 'nUnitsFitted', height(units), ...
+            'nUnitsNotConverged', nnz(~arrayfun(@(f) f.F.converged, fits)), 'nLockedEventPairs', height(locked)); %#ok<SAGROW>
+        mine = notes([notes.key] == D.key);
+        B.noteInManifest(D.key, "neuroglm", opts, data=[mine.data], file=[mine.file], nUnitsFitted=[mine.nUnitsFitted], ...
+            nUnitsNotConverged=[mine.nUnitsNotConverged], nLockedEventPairs=[mine.nLockedEventPairs]);
     end
 catch ME
-    % a run this script opened ends here, whatever stopped it (run after Compute or Load, checkCancel leaves it open)
+    % a run this script opened ends here, whatever stopped it (run after Compute or Raw Data, checkCancel leaves it open)
     if B.Busy
         if endsWith(string(ME.identifier), ":Canceled")
             B.progressFinish("Canceled");

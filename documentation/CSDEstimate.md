@@ -335,7 +335,8 @@ of the dataset browser. Either works from `B.Result` (a signal computed with
 signal, the kept trials cut in the browser's window around `TrialOnset`:
 `csdSessions`), one element per shank profile, and runs when its data is
 there. The iCSD script estimates every method in `opts.methods` (`csd.<method>`,
-`z.<method>`) and draws the first profile by every method beside its LFP,
+`z.<method>`; delta, step and standard are skipped, with a warning, on a profile whose
+channels are not equally spaced) and draws the first profile by every method beside its LFP,
 then the first method for every group of every profile of the first dataset
 with the potentials overlaid. The kCSD script cross-validates `R` over
 `opts.rsPerSpacing` channel spacings and `lambda` over `opts.lambdas`, estimates every

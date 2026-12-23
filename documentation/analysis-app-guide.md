@@ -56,7 +56,7 @@ your other windows, and it says whether a newer version is on GitHub.
 | Tab | Use it to |
 | --- | --- |
 | [Data](EphysFigGenApp.md#data-tab) | choose where the recordings are, tick the ones to draw, and see the active one's lines and trial parameters |
-| [Alignment](EphysFigGenApp.md#alignment-tab) | set the event every figure aligns to, the time window around it, and which trials count and how they are grouped. The counts on the right say how many trials fall in each group |
+| [Alignment](EphysFigGenApp.md#alignment-tab) | set the event every figure aligns to, the time window around it, and which trials count and how they are grouped. The counts on the right say how many epochs fall in each group, and mark a group with fewer than 5 |
 | [Figures](EphysFigGenApp.md#figures-tab) | design figures and preview them on one unit, channel or recording at a time |
 | [Export](EphysFigGenApp.md#export-tab) | choose the file formats and the report, then draw everything |
 | [Log](EphysFigGenApp.md#log-tab) | read what each scan, preview and run did |
@@ -79,13 +79,17 @@ and what it does.
    table's **Run** column (all of them when none is ticked). The ticks are
    saved with the config.
 2. **Alignment.** Pick the **Line** to align to (a stimulus line, say) and
-   the **Edge** (onset). Set the window, for example 0.2 s before to 0.8 s
-   after. Pick a trial parameter in **Group by** (`Depth`, say) to draw one
-   color per value. The numbers on the right are the trials in each group.
+   the **Edge** (onset). Set the window: **Pre (s)** -0.2 (negative means
+   before the event) and **Post (s)** 0.8. Pick a trial parameter in **Group by** (`Depth`, say) to draw one
+   color per value. The numbers on the right are the epochs (events used) in
+   each group; the line above the chart says how many trials they come from. A
+   group with fewer than 5 is marked in red, so think twice before reading
+   much into its curve.
 3. **Figures.** Press **Add** under the figure list. A window asks for the
    first panel. Pick *Raster over PSTH* under **Saved figures** for a unit's
    raster above its PSTH, or pick *Raster* to start with one panel.
-   - To add a panel, press **New panel...**. **Largest empty space** puts it
+   - To add a panel, open the **Layout** section (blue, **FIGURE**) in the
+     settings column and press **New panel...**. **Largest empty space** puts it
      where no panel is yet. *Below*, *Above*, *Right of* or *Left of* splits
      the selected panel in two, flush: the new panel takes the half on that
      side.
@@ -149,7 +153,7 @@ and what it does.
 | draw a small figure at every unit's place on the probe | in the figure's Observations section, set **Pages** to *On the probe*; its settings are in the Probe layout section that appears |
 | keep only the units that respond to the event | in the figure's Observations section, tick **Responsive only**. Its settings (windows, correction, auROC) are in the **Response test** group under it: click **▸ Response test** to open it. The section colors tell the scope: blue sections are about the whole figure, green about the selected panel, violet about the look of every panel. Can't find a setting? Type its name in the search field above the editor |
 | draw a figure for some channels or shanks only | in the figure's Observations section, press **Probe...** beside **On channels** (for units) or **Signal channels** (for an LFP or another signal). The probe of the active recording appears. Click a site to pick or drop its channel, or click a shank to pick or drop the whole shank. The filled sites are the ones kept; **All** keeps every one. Press **OK**. The same button is beside a fixed layer's channels and in the Probe layout section. You can also type the numbers, such as *1:16* (see [Picking channels on the probe](EphysFigGenApp.md#picking-channels-on-the-probe)) |
-| draw the current source density (CSD) along the probe as a heat map | needs a CSD from the pipeline's Signals step: the Data tab's table shows ✓ in its **CSD** column. Figures tab: **Add**, then **New panel...** and *Heat map*. In the panel's layer, set **Source** to *CSD*. Each row of the map is a point along the probe: each shank's points are one block from the top of the probe down, with a dark line between blocks (named *sh0*, *sh1*, ... on the left). The colors are blue for a sink, white for zero and red for a source, and the color bar is in µA/mm³. [More](EphysFigGenApp.md#the-csd-in-the-analysis-app) |
+| draw the current source density (CSD) along the probe as a heat map | needs a CSD from the pipeline's Signals step: the Data tab's table shows ✓ in its **CSD** column. Figures tab: press **Add** and, in the window that opens, pick *Heat map* and press **OK**. In the panel's layer, set **Source** to *CSD*. Each row of the map is a point along the probe: each shank's points are one block from the top of the probe down, with a dark line between blocks (named *sh0*, *sh1*, ... on the left). The colors are blue for a sink, white for zero and red for a source, and the color bar is in µA/mm³. [More](EphysFigGenApp.md#the-csd-in-the-analysis-app) |
 | move a heat map's color bar out of the plot | select the panel and, in its **Axes** section, set **Color bar** to *outside, on the right*. The bar no longer covers the right end of the map. The panels above and below get narrower with it, so their time axes still line up. *auto* puts the bar inside when another time panel is above or below, and outside when the panel is alone in its column. It works the same way for a PSTH drawn as a heat map, a spectrogram and a coherogram. [More](EphysAnalysisConfig.md#color-bar) |
 | check one unit's figures before a long run | Export tab: **Test report** |
 | choose how the figure files and folders are named (by recording, figure, unit or date) | Export tab: click the **{x}** button at the right of **File names** or **Folder** and pick a token, such as **{Plot}** (the figure) or **{Unit}**. Each item shows what it fills in now. In a file name the token goes after a `_`; in a folder, **{Name}** and **{Date}** become a subfolder. The report's **Title** and **Folder** have one too (see [Tokens from the {x} button](EphysFigGenApp.md#tokens-from-the-x-button)) |
@@ -201,7 +205,9 @@ animal leaving the platform, and whether that differs between trial groups:
 4. The group test is drawn with the panel: brackets with stars over the pairs
    that differ, and the overall p in a corner. **Test** picks the test (*auto*
    chooses for you), **Show tests** how much is drawn. The same numbers are in
-   the figure's caption and the report.
+   the figure's caption and the report. Several measures side by side are not
+   tested against each other, because they come from the same trials: the
+   corner reads *no test (same trials)*, and the caption says so too.
 5. Right-click the plot and choose **Copy data table** to paste the
    per-trial numbers into a spreadsheet, or **Export data (CSV)...** to save
    them.
@@ -366,7 +372,7 @@ See [Lab database](database.md) for the details.
   **Filter...**, or give the signal a higher rate (Data tab,
   **Downsample...**).
 - **The Export tab's Plan** lists every recording and figure that would run,
-  and why any would be skipped, with a *What to do* column, before you run
+  and why any would be skipped, with a **WhatToDo** column (what to do about it), before you run
   anything. Double-click a row to see that figure.
 - **Validate** lists the problems of the config on the Export tab.
   Double-click a row to go to the setting it is about. **Run** stops with a

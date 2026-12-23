@@ -3,7 +3,10 @@ function reason = figureLayerError(ME)
 %   REASON = figureLayerError(ME) is the message of ME when it says the
 %   dataset lacks what a layer or a panel's own epochs need (no unit left
 %   after the selection, no event of a line, no column, no value, no
-%   probe map, a signal's baseline with no sample in the window, a signal
+%   probe map, a signal's baseline with no sample in the window, a rate's or
+%   PSTH's baseline its measure cannot use (a probability's not as long as
+%   the window, a z-score's of fewer than two bins), windows shorter than a
+%   unit correlation's bin, a signal
 %   filter that cannot run at the rate the signal is read at; for the
 %   Chronux panels no trial or segment left, a pair or field channel not
 %   at hand, a moving window longer than the epoch, a result over its
@@ -28,6 +31,7 @@ skippable = ["selectUnits:NoUnits" "selectUnits:NoDetected" "selectUnits:NoneLef
     "resolveEvents:NoEvents" "resolveEvents:NoLine" "resolveEvents:NoTrials" "resolveEvents:NoParam" "resolveEvents:BadParam" ...
     "epochEvents:NoLine" "epochEvents:NoTrials" "epochIntervals:NoOffsets" "epochTable:NoEpochs" "epochTable:NoColumn" ...
     "probeMapValues:NoProbe" "spikePSTH:BadWindow" "spikePSTH:NoneModulated" "tuningCurve:NoValues" ...
+    "firingRate:BadBaseline" "spikePSTH:BadBaseline" "unitCorrelation:BadWindow" ...   % a baseline the measure cannot use; no window as long as a bin
     "evokedPotential:BadBaseline" "SignalFilter:Unusable" ...   % a filter's cutoff at or above the Nyquist frequency of the rate read
     "chronuxCoherence:BadPair" "chronuxSpikeField:NoField" "chronuxUnitCoherence:BadPair" "chronuxSpecgram:Short" ...
     "chronuxSpecgram:TooLarge" "chronuxSpikeSpecgram:Short" "chronuxSpikeSpecgram:TooLarge" ...

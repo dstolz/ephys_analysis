@@ -8,14 +8,17 @@ function match = matchEpsychSession(T, ds, opts)
 %               recordings (after the session data file), so it is exact when
 %               Epsych2 controlled the recorder. The longest matching stem
 %               wins; several sessions with the same longest stem are
-%               ambiguous.
+%               ambiguous. A stem without a date (six digits in a row) must
+%               not end inside a number: M1.mat is not the session of
+%               M12_260101_120000.
 %     "time"    the session whose StartTime is nearest to the recording's
 %               AcqDate within MaxStartOffsetMin minutes. A session with a
 %               Subject (T.Subject, when it is not empty) that is not
 %               contained, ignoring case, in the recording's name or file
 %               names is vetoed: a time match alone ignores whose session it
-%               is. Two remaining sessions within a minute of each other are
-%               ambiguous.
+%               is. Subject M1 is not contained in M12_260101_120000 (it ends
+%               inside a number). Two remaining sessions within a minute of
+%               each other are ambiguous.
 %   Match="prefix-then-time" (default) tries prefix first.
 %
 %   MATCH is a struct: file ("" when nothing matched), method ("prefix" |
@@ -46,7 +49,11 @@ if opts.Match ~= "time"
     for i = 1:height(T)
         stem = T.Stem(i);
         if stem == ""; continue; end
-        hit(i) = any(startsWith(targets, stem, 'IgnoreCase', true));
+        if isempty(regexp(char(stem), '\d{6}', 'once'))
+            hit(i) = holdsName(targets, stem, true);    % no date: M1 is not M12
+        else
+            hit(i) = any(startsWith(targets, stem, 'IgnoreCase', true));
+        end
     end
     if any(hit)
         C = T(hit, :);
@@ -83,7 +90,7 @@ vetoed = false(height(T), 1);
 if ismember("Subject", string(T.Properties.VariableNames)) && ~isempty(targets)
     subj = string(T.Subject);
     for i = find(ok & strlength(subj) > 0).'
-        vetoed(i) = ~any(contains(targets, subj(i), 'IgnoreCase', true));
+        vetoed(i) = ~holdsName(targets, subj(i), false);
     end
 end
 nVetoed = nnz(vetoed);
@@ -109,6 +116,17 @@ if height(C) > 1 && abs(dtc(order(2)) - dtc(order(1))) < 1
     match.file = "";
     match.reason = "two sessions start within a minute of each other";
 end
+end
+
+
+function tf = holdsName(targets, name, atStart)
+%holdsName  One of TARGETS contains NAME (ATSTART: starts with it), ignoring case, not ending inside a number.
+tf = false;
+if isempty(targets); return; end
+pat = regexptranslate('escape', char(name));
+if atStart; pat = ['^' pat]; end
+if ~isempty(regexp(char(name), '\d$', 'once')); pat = [pat '(?!\d)']; end
+tf = any(~cellfun(@isempty, regexpi(cellstr(targets), pat, 'once')));
 end
 
 

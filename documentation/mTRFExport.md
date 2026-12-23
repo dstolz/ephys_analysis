@@ -109,6 +109,10 @@ TRF against the evoked mean. Set `opts.mtrfPath` to the toolbox's `mtrf` folder;
 the default, leaves one trial out and keeps trials that overlap together; a
 number of 3 or more makes blocks of consecutive trials) and `holdOut` (the
 fold the final model is tested on) are the other fields of `opts` at its top.
+A channel that is constant (a unit with no spikes, a flat channel) cannot be
+scored in the cross-validation: the script names it and picks `lambda` on the
+others. `opts.outDir` saves `<dataset>_mtrf_<epochs, session or trials>.mat`; whole
+sessions of several kinds of data get a file per kind (`<dataset>_LFP_mtrf_session.mat`).
 Epochs that overlap (`epochMatrixMTRF`: events closer than the window is long)
 warn with `mTRFExport:Overlap`; each dataset's epochs are resampled together,
 mirrored past their ends like every `mTRFExport.resample`.

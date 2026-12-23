@@ -6,8 +6,9 @@ classdef VariableDialog < handle
     %   target does not have the variable. Click a column to edit its
     %   definition on the right: the label people read ("Probe Depth"), the
     %   name data structures use (probeDepth), the units and a
-    %   description, shared by every target. While the name is left alone
-    %   it follows the label (DatasetVariables.suggestName); once you type
+    %   description, shared by every target (but see Units below).
+    %   While the name is left alone it follows the label
+    %   (DatasetVariables.suggestName); once you type
     %   a name of your own it stays. Every rule is DatasetVariables'; the
     %   window only holds the pending edit, and nothing reaches the targets
     %   until OK.
@@ -42,6 +43,14 @@ classdef VariableDialog < handle
     %   typed reads as a number, else text), Number or Text. A value the
     %   window was opened with stays as it was (a text "007" stays text)
     %   until it is typed again or the type is chosen by hand.
+    %
+    %   Units: when the targets hold a variable in different units (1200 µm
+    %   and 1.2 mm), a value left alone keeps the units it was recorded
+    %   with, whatever the Units field says, and a value typed (or filled)
+    %   takes the Units field's. The column's heading lists the units, and
+    %   a note under the definition says which target is saved in which.
+    %   Nothing is converted. When the targets agree, the Units field sets
+    %   the units of all of them.
     %
     %   Properties (read-only): Fig, Ctl (the controls), Defs (the
     %   variables shown, one per column), Cells (the grid's text, M x K),
@@ -408,6 +417,52 @@ classdef VariableDialog < handle
             obj.Defs(j).name = DatasetVariables.suggestName(obj.Defs(j).label, others(others ~= ""));
         end
 
+        function tf = mixedUnits(obj, j)
+            %mixedUnits  The targets were opened with variable J in different units.
+            [~, u] = DatasetVariables.unitsText(obj.openedUnits(j));
+            tf = numel(u) > 1;
+        end
+
+        function u = openedUnits(obj, j)
+            %openedUnits  The units each target that has variable J was opened with (a string row).
+            u = strings(1, 0);
+            n = obj.Defs(j).origName;
+            if n == ""; return; end
+            for k = 1:numel(obj.Sets)
+                if isfield(obj.Sets{k}, n); u(end+1) = obj.Sets{k}.(n).units; end %#ok<AGROW>
+            end
+        end
+
+        function u = cellUnits(obj, k, j)
+            %cellUnits  The units cell (K, J) is saved with: the Units field's, but the target's own for a value left alone in a column of different units.
+            u = obj.Defs(j).units;
+            if ~obj.Edited(k, j) && ~isempty(obj.Original{k, j}) && obj.mixedUnits(j)
+                u = obj.Sets{k}.(obj.Defs(j).origName).units;
+            end
+        end
+
+        function t = unitsNote(obj, j)
+            %unitsNote  Which target variable J is saved in which units, when they were opened with different ones ("" otherwise).
+            t = "";
+            if ~obj.mixedUnits(j); return; end
+            rows = find(obj.Cells(:, j) ~= "").';
+            each = strings(size(rows));
+            for i = 1:numel(rows); each(i) = DatasetVariables.unitsText(obj.cellUnits(rows(i), j)); end
+            [~, u] = DatasetVariables.unitsText(each);
+            parts = strings(1, 0);
+            for i = 1:numel(u)
+                on = obj.Labels(rows(each == u(i)));
+                who = join(on(1:min(3, end)), ", ");
+                if numel(on) > 3; who = who + " and " + (numel(on) - 3) + " more"; end
+                name = u(i);
+                if name == ""; name = "no units"; end
+                parts(end+1) = name + " on " + who; %#ok<AGROW>
+            end
+            t = "The units differ between " + obj.Noun + "s. ";
+            if ~isempty(parts); t = t + "OK saves " + join(parts, "; ") + ". "; end
+            t = t + "A value you leave alone keeps its own units; one you type takes the Units above. Nothing is converted.";
+        end
+
         function [v, ok, why] = cellValue(obj, k, j)
             %cellValue  The value of cell (K, J) as OK would save it ([] when empty).
             d = obj.Defs(j);
@@ -482,7 +537,7 @@ classdef VariableDialog < handle
                     d = obj.Defs(j);
                     v = obj.cellValue(k, j);
                     if isempty(v); continue; end
-                    s.(d.name) = DatasetVariables.entry(d.label, v, Units=d.units, Description=d.description);
+                    s.(d.name) = DatasetVariables.entry(d.label, v, Units=obj.cellUnits(k, j), Description=d.description);
                     if d.origName ~= "" && d.origName ~= d.name && isfield(old, d.origName)
                         ren(end+1, :) = [d.origName d.name]; %#ok<AGROW>
                     end
@@ -613,7 +668,15 @@ classdef VariableDialog < handle
                 d = obj.Defs(j);
                 h = d.label;
                 if h == ""; h = "(new)"; end
-                heads(j) = DatasetVariables.displayLabel(h, d.units);
+                u = d.units;
+                if obj.mixedUnits(j)
+                    saved = strings(1, 0);
+                    for k = find(obj.Cells(:, j) ~= "").'
+                        saved(end+1) = obj.cellUnits(k, j); %#ok<AGROW>
+                    end
+                    if ~isempty(saved); u = DatasetVariables.unitsText(saved); end
+                end
+                heads(j) = DatasetVariables.displayLabel(h, u);
             end
             first = upper(extractBefore(obj.Noun, 2)) + extractAfter(obj.Noun, 1);
             c.Grid.ColumnName = cellstr([first, heads]);
@@ -674,7 +737,7 @@ classdef VariableDialog < handle
             if d.type == "auto" && any(obj.Cells(:, j) ~= "")
                 c.NameNote.Text = strtrim(c.NameNote.Text + " Automatic type: " + obj.effectiveType(j) + ".");
             end
-            c.Known.Text = obj.knownText(d);
+            c.Known.Text = strtrim(obj.unitsNote(j) + " " + obj.knownText(d));
         end
 
         function t = knownText(obj, d)

@@ -154,6 +154,28 @@ EL = dL.digitalEvents(Cache=false);
 check(dL.Fs == Fs / 8 && isequal(dL.readWindowUV(0, n / 8, Reference=false), double(L) * 0.5) ...
     && isequal(round(EL.events.Freq * dL.Fs), [126 188; 376 438; 626 688; 876 938]), ...
     'an int16 stream at Fs/8: samples * GainToMicrovolts; epocs on its own grid');
+% the Visualize tab's cached envelope of it: the gain and the stream are not in the block's files
+lfpAt = @(gain) EphysDataset(blk, ReaderOptions=struct('TDT', struct('Stream', "LFP1", 'GainToMicrovolts', gain)));
+envAt = @(ds1) EphysTraceEnvelope(EphysTraceSource.recording(ds1, Reference="none"), Blocks=[16 64], ...
+    File=fullfile(root, "gain_envelope.dat"));
+dV = lfpAt(0.5);
+eV = envAt(dV);
+eV.build();
+wasReady = eV.isReady() && envAt(lfpAt(0.5)).State == "ready";
+eW = envAt(lfpAt(0.195));
+wasMissing = eW.State == "missing";
+dV.ReaderOptions = struct('TDT', struct('Stream', "LFP1", 'GainToMicrovolts', 0.195));
+pause(1.05);                                  % isReady looks again at most once a second
+check(wasReady && wasMissing && ~eV.isReady() && eV.State == "stale", ...
+    'another GainToMicrovolts: the envelope cached at the old gain is not used (stale, or missing for a new source)');
+eW.build();
+[~, mxW] = eW.read(1, 0, 1, 1);
+check(abs(mxW - max(double(L(1:16, 1))) * 0.195) < 1e-3, 'built again, the envelope is in microvolts at the new gain');
+srcD = EphysTraceSource.recording(ds, Reference="none");
+srcR = EphysTraceSource.recording(dR, Reference="none");
+check(~isfield(srcD.stamp(), 'reader') && ~contains(srcD.key(), "|reader:") ...
+    && srcR.stamp().reader.Stream == "RSn1" && contains(srcR.key(), "|reader:"), ...
+    'the reader options are in a source''s stamp and key only while they are not the defaults');
 check(strcmp(errorId(@() EphysDataset(blk, ReaderOptions=struct('TDT', struct('Stream', "nope")))), 'TDTReader:NoStream'), ...
     'an absent stream is an error');
 check(strcmp(errorId(@() TDTReader(string(blk), struct('TDT', struct('GainToMicrovolts', -1)))), 'TDTReader:BadGain'), ...

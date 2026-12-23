@@ -38,7 +38,7 @@ switch obj.Tabs.SelectedTab
         msg = "Signals: derive LFP / MUA / SPIKE / AUX / CSD for the selected datasets.";
         obj.refreshStepPlan("signals");
     case obj.TabSpikes
-        msg = "Spikes: threshold detection and/or sorted units per dataset.";
+        msg = "Spikes: threshold detection on each channel (not sorted units; those come from the Sorting tab).";
     case obj.TabExport
         msg = "Export: write NWB files from the extract, the sorted units and the behavior file.";
         obj.refreshStepPlan("export");

@@ -6,8 +6,11 @@ function onChainChanged(obj, what)
 %   channel count, else two of a headstage with half of it. The mates are
 %   then the default ones (reference; ChannelMap.defaultMates) and each
 %   headstage instance gets a channel offset past the one before. kcoords
-%   set by hand are dropped when the probe design changes.
+%   set by hand are dropped when the probe design changes. The chain is no
+%   longer the saved mapping it came from, so the mapping's name goes: Save
+%   mapping then asks for a name instead of replacing that mapping.
 b = obj.Bank;
+obj.MappingName = "";
 if what == "probe" && obj.ProbeId ~= "" && b.has(obj.ProbeId)
     pr = b.get(obj.ProbeId);
     if pr.DefaultPackage ~= "" && b.has(pr.DefaultPackage)

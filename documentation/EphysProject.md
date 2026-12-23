@@ -156,7 +156,10 @@ The dataset's variables (`EphysDataset.Variables`) follow `Tags`, one column per
 variable named `var_<name>` (`var_probeDepth`): a number column when every
 dataset's value is a number, a string column otherwise, with the variable's label
 and units in the table's `VariableDescriptions` and `VariableUnits`
-(`DatasetVariables.columns`); no column when no dataset has a variable.
+(`DatasetVariables.columns`); no column when no dataset has a variable. When
+datasets hold a variable in different units, the values are not converted: a
+warning (`DatasetVariables:MixedUnits`) names it and `VariableUnits` lists
+the units (`"µm, mm"`).
 
 **`infos = toBinAll(Name=Value...)`** calls `toBin` on every dataset, passing
 all arguments through to `EphysDataset.toBin`. An error on one dataset is caught,

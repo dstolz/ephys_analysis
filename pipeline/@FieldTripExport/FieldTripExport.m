@@ -273,7 +273,8 @@ classdef FieldTripExport
                 spike.time{u} = t;
                 spike.trial{u} = k;
                 if stamped
-                    spike.timestamp{u} = round((opts.Onsets(k).' + t) * Fs);
+                    on = reshape(opts.Onsets(k), 1, []);   % a row like t, one trial's scalar onset too
+                    spike.timestamp{u} = round((on + t) * Fs);
                 else
                     spike.timestamp{u} = round(t * Fs);
                 end

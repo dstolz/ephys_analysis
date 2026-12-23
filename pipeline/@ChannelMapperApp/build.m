@@ -251,6 +251,7 @@ uimenu(bm, 'Text', 'Edit or copy the selected package...', 'MenuSelectedFcn', @(
 uimenu(bm, 'Text', 'Edit or copy the selected headstage...', 'MenuSelectedFcn', @(~, ~) obj.onEditEntry("headstage"));
 uimenu(bm, 'Text', 'Open bank folder', 'Separator', 'on', 'MenuSelectedFcn', @(~, ~) openFolder(obj));
 uimenu(bm, 'Text', 'Reload bank', 'MenuSelectedFcn', @(~, ~) obj.onReloadBank());
+uimenu(bm, 'Text', 'Use the built-in bank', 'MenuSelectedFcn', @(~, ~) obj.useBank(HardwareBank.defaultFolder()));
 
 hm = uimenu(obj.Fig, 'Text', 'Help');
 uimenu(hm, 'Text', 'Documentation', 'MenuSelectedFcn', @(~, ~) openDocs(obj));

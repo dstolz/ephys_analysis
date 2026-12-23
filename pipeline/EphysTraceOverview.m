@@ -58,6 +58,7 @@ classdef EphysTraceOverview < handle
     end
 
     properties (Access = private)
+        FrameLines = gobjects(0)               % the frame's top and right edges
         SignalLine = gobjects(0)
         RateLines = gobjects(0, 1)             % setRate's lines, the first made with the strip; more as needed
         ViewBox = gobjects(0)
@@ -77,8 +78,8 @@ classdef EphysTraceOverview < handle
             setupTraceAxes(ax);
             set(ax, 'YLim', [0 1], 'YTick', [], 'XLim', [0 1], 'Box', 'off');
             % Box off drops the ticks mirrored on the top edge; draw the frame's top and right edges instead
-            line(ax, [0 1], [1 1], 'Color', ax.XColor, 'LineWidth', 0.5, 'Tag', 'OverviewFrame', 'HitTest', 'off', 'PickableParts', 'none');
-            line(ax, [1 1], [0 1], 'Color', ax.XColor, 'LineWidth', 0.5, 'Tag', 'OverviewFrame', 'HitTest', 'off', 'PickableParts', 'none');
+            obj.FrameLines = line(ax, [0 1], [1 1], 'Color', ax.XColor, 'LineWidth', 0.5, 'Tag', 'OverviewFrame', 'HitTest', 'off', 'PickableParts', 'none');
+            obj.FrameLines(2) = line(ax, [1 1], [0 1], 'Color', ax.XColor, 'LineWidth', 0.5, 'Tag', 'OverviewFrame', 'HitTest', 'off', 'PickableParts', 'none');
             obj.SignalLine = line(ax, NaN, NaN, 'Color', [0.68 0.68 0.68], 'LineWidth', 0.5, 'Visible', 'off', ...
                 'Tag', 'OverviewSignal', 'HitTest', 'off', 'PickableParts', 'none');
             obj.RateLines = line(ax, NaN, NaN, 'Color', EphysTraceOverview.RateColor, 'Tag', 'OverviewRate', ...
@@ -115,6 +116,10 @@ classdef EphysTraceOverview < handle
             if ~(dur > 0 && isfinite(dur)); dur = 1; end
             obj.Duration = dur;
             obj.Axes.XLim = [0 dur];
+            if all(isgraphics(obj.FrameLines))
+                obj.FrameLines(1).XData = [0 dur];
+                obj.FrameLines(2).XData = [dur dur];
+            end
         end
 
         function setSignal(obj, E, channels)

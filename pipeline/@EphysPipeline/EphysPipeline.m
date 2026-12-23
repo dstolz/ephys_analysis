@@ -143,6 +143,9 @@ classdef EphysPipeline < handle
         % How the header line of a script writeScript saved starts ("% "
         % before it): only such a file is replaced by the next run.
         ScriptMarker = "Saved by EphysPipeline"
+        % What starts the note of clipped .bin values at the end of a
+        % sorting row's Message (runSorting; kept by restateResult).
+        ClippingMark = "; clipping: "
         % The schema of the artifact cache <Name>_artifacts.json
         % (artifactIntervalsFor), part of its fingerprint.
         ArtifactsSchema = EphysDataset.DetectionSchema   % "ephys-artifacts/3"
@@ -250,6 +253,37 @@ classdef EphysPipeline < handle
             else
                 obj.DatasetIdx = 1:n;
             end
+        end
+
+        function T = needsAttention(obj, R)
+            %needsAttention  The result rows that need something from the user.
+            %   T = pipe.needsAttention() reads pipe.Results;
+            %   pipe.needsAttention(R) reads a Results table R, such as the
+            %   one run() returned. T has one row per thing to do, grouped
+            %   by dataset: Dataset ("" for a row over all datasets), Step,
+            %   Status, Needs (what to do, in words) and Tab (the tab of
+            %   EphysPipelineApp where it is done). run() logs the same list
+            %   after its finishing line.
+            %
+            %   In the list: errors; a trial pairing to review or without its
+            %   trial line; a derived event left out; a behavior session that
+            %   is ambiguous, not found (unless the trials came from TDT
+            %   epocs) or whose file is not there; a probe file that is not
+            %   there or does not fit; no probe, only when another row of the
+            %   dataset shows a step needed one (sorting or the CSD skipped,
+            %   coincident spike copies kept); a step skipped because a sort
+            %   is still going, another session uses the dataset, the
+            %   sorted-output folder or the extract is not there (not when
+            %   the Signals step ran, dry-ran or failed for the dataset in
+            %   the same results), or an output made with other settings was
+            %   kept (a CSD file that cannot be made again among them); and a
+            %   sorting .bin with clipped values. Not in it: "done" rows,
+            %   outputs skipped as up to date or as existing, and canceled
+            %   rows.
+            %
+            %   See also EphysPipeline.run.
+            if nargin < 2; R = obj.Results; end
+            T = EphysPipeline.attentionRows(R);
         end
 
         function cancel(obj)
@@ -1865,12 +1899,19 @@ classdef EphysPipeline < handle
             %   STATUS, MESSAGE, ADDSECONDS): the last row of T with that
             %   Step, Dataset and Output takes STATUS and MESSAGE, and
             %   ADDSECONDS is added to its Seconds. T is unchanged without
-            %   such a row. See updateResult.
+            %   such a row. A note of clipped .bin values the row's Message
+            %   ends with (ClippingMark) stays at the end of the new one.
+            %   See updateResult.
             if isempty(T) || ~istable(T); return; end
             i = find(T.Step == string(step) & T.Dataset == string(dataset) & T.Output == string(output), 1, 'last');
             if isempty(i); return; end
+            message = string(message);
+            mark = EphysPipeline.ClippingMark;
+            if contains(T.Message(i), mark) && ~contains(message, mark)
+                message = message + mark + extractAfter(T.Message(i), mark);
+            end
             T.Status(i) = string(status);
-            T.Message(i) = string(message);
+            T.Message(i) = message;
             T.Seconds(i) = T.Seconds(i) + addSeconds;
         end
 
@@ -1903,6 +1944,72 @@ classdef EphysPipeline < handle
     end
 
     methods (Static, Hidden)
+        function T = attentionRows(R)
+            %attentionRows  The rows of a Results table R that need the user (see needsAttention).
+            T = table(strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), strings(0, 1), ...
+                'VariableNames', {'Dataset', 'Step', 'Status', 'Needs', 'Tab'});
+            if ~istable(R) || height(R) == 0; return; end
+            % Datasets whose trials had a source (a session, or TDT epocs).
+            withTrials = R.Dataset(R.Step == "behavior:pairing" | R.Step == "behavior:file");
+            % Datasets a step of these results could not serve for want of a
+            % probe: the probe check alone does not say any step needs one.
+            noProbeMatters = R.Dataset((R.Status == "skipped" & (R.Message == "no probe" | ...
+                startsWith(R.Message, "no CSD: no probe file"))) | ...
+                (R.Step == "spikes" & contains(R.Message, ", no probe: coincident copies kept")));
+            % Datasets whose Signals step is part of these results: an export
+            % that found no extract then has nothing more to ask.
+            withSignals = R.Dataset(R.Step == "signals" & ismember(R.Status, ["done" "dry run" "error"]));
+            mark = EphysPipeline.ClippingMark;
+            for r = 1:height(R)
+                [needs, tab] = attentionOf(R.Step(r), R.Status(r), R.Message(r));
+                if (R.Status(r) == "unmatched" && ismember(R.Dataset(r), withTrials)) || ...
+                        (R.Status(r) == "no probe" && ~ismember(R.Dataset(r), noProbeMatters)) || ...
+                        (startsWith(R.Message(r), "no extract file") && ismember(R.Dataset(r), withSignals))
+                    needs = "";
+                end
+                if needs ~= ""
+                    T(end+1, :) = {R.Dataset(r), R.Step(r), R.Status(r), needs, tab}; %#ok<AGROW>
+                end
+                if contains(R.Message(r), mark)
+                    T(end+1, :) = {R.Dataset(r), R.Step(r), R.Status(r), ...
+                        "large spikes may be distorted: " + extractAfter(R.Message(r), mark), "Sorting"}; %#ok<AGROW>
+                end
+            end
+            if height(T) == 0; return; end
+            [~, ~, g] = unique(T.Dataset, 'stable');
+            [~, order] = sort(g);   % stable: each dataset's rows keep their order
+            T = T(order, :);
+        end
+
+        function lines = attentionLines(T)
+            %attentionLines  The log lines for the rows T of attentionRows: one per dataset, capped.
+            maxDatasets = 10;
+            maxItems = 3;
+            lines = strings(1, 0);
+            if height(T) == 0; return; end
+            names = reshape(unique(T.Dataset, 'stable'), 1, []);
+            lines(end+1) = sprintf("Needs attention: %d dataset(s); the results table has the details.", numel(names));
+            for name = names(1:min(end, maxDatasets))
+                rows = T(T.Dataset == name, :);
+                what = rows.Needs + " (" + rows.Tab + " tab)";
+                [u, ~, g] = unique(what, 'stable');
+                items = strings(1, numel(u));
+                for i = 1:numel(u)
+                    steps = reshape(unique(rows.Step(g == i), 'stable'), 1, []);
+                    items(i) = strjoin(steps, ", ") + ": " + u(i);
+                end
+                if numel(items) > maxItems
+                    items = [items(1:maxItems), "and " + (numel(items) - maxItems) + " more"];
+                end
+                label = name;
+                if label == ""; label = "(all datasets)"; end
+                lines(end+1) = "  " + label + " - " + strjoin(items, "; "); %#ok<AGROW>
+            end
+            if numel(names) > maxDatasets
+                lines(end+1) = sprintf("  and %d more dataset(s)", numel(names) - maxDatasets);
+            end
+        end
+
         function L = labEvents(ds, runId)
             %labEvents  The records run RUNID wrote in datasets DS: name, kind, event_id (a cell row of structs).
             L = {};
@@ -1963,4 +2070,75 @@ if isfield(s, 'files'); s.files = reshape(string(s.files), 1, []); end
 if isfield(s, 'method'); s.method = string(s.method); end
 s.intervals = iv;
 s.nIntervals = size(iv, 1);
+end
+
+function [needs, tab] = attentionOf(step, status, message)
+%attentionOf  What a Results row needs from the user ("" = nothing) and the app tab for it.
+needs = "";
+tab = "";
+kind = extractBefore(step + ":", ":");
+if startsWith(status, "error")
+    first = strtrim(extractBefore(message + newline, newline));
+    if strlength(first) > 80; first = extractBefore(first, 78) + "..."; end
+    needs = "fix the error: " + first;
+    tab = stepTab(kind);
+    return
+end
+switch status
+    case "no probe"
+        needs = "assign a probe"; tab = "Probe";
+    case "probe file missing"
+        needs = "the probe file is not there: assign it again"; tab = "Probe";
+    case "probe-channel mismatch"
+        needs = "the probe has more sites than the recording has channels: pick another"; tab = "Probe";
+    case "ambiguous"
+        needs = "more than one behavior session fits: associate one by hand"; tab = "Project";
+    case "unmatched"
+        needs = "no behavior session was found: associate one by hand"; tab = "Project";
+    case "behavior file missing"
+        needs = "the associated behavior session file is not there"; tab = "Project";
+    case "needs review"
+        needs = "review the trial pairing"; tab = "Trials";
+    case "count mismatch"
+        needs = "trial and interval counts differ: review the pairing"; tab = "Trials";
+    case "no trial line"
+        needs = "the trial line was not found: choose it"; tab = "Trials";
+    case "left out"
+        needs = "a derived event was left out: check its definition"; tab = "Trials";
+    case "skipped"
+        if message == "no probe"
+            needs = "assign a probe"; tab = "Probe";
+        elseif message == "probe file missing"
+            needs = "the probe file is not there: assign it again"; tab = "Probe";
+        elseif startsWith(message, "probe-channel mismatch")
+            needs = "the probe has more sites than the recording has channels: pick another"; tab = "Probe";
+        elseif contains(message, "is already queued for this dataset") || contains(message, "is already running for this dataset")
+            needs = "not sorted now, an earlier sort is still going: run again once it is done if you want a new one"; tab = "Run";
+        elseif startsWith(message, "a sort of this dataset is still running")
+            needs = "run the export again once the sort is done"; tab = "Run";
+        elseif startsWith(message, "in use by another session")
+            needs = "another session was using it: run again when it is free"; tab = "Run";
+        elseif startsWith(message, "the sorted-output folder is not there") || contains(message, "its folder is not there now")
+            needs = "the sorted-output folder is not there: reconnect it or choose another"; tab = "Sorting";
+        elseif startsWith(message, "no extract file")
+            needs = "there is no extract file: run the Signals step first"; tab = "Signals";
+        elseif startsWith(message, "no CSD: ") && contains(message, "not up to date")
+            % Overwrite never writes this file: the probe and the kept channels decide.
+            needs = "the CSD file there is out of date and cannot be made again: check the probe and the channels kept";
+            tab = "Probe";
+        elseif contains(message, "(stale)")
+            needs = "an output made with other settings was kept: see Overwrite"; tab = stepTab(kind);
+        elseif message == "not written"
+            needs = "an output was not written: see the log"; tab = stepTab(kind);
+        end
+end
+end
+
+
+function tab = stepTab(kind)
+%stepTab  The EphysPipelineApp tab of a step (the first part of a Results row's Step).
+names = ["probe" "behavior" "artifacts" "sorting" "signals" "spikes" "export" "analysis"];
+tabs = ["Probe" "Trials" "Artifacts" "Sorting" "Signals" "Spikes" "Export" "Analysis"];
+tab = "Run";   % transfer: its settings and the results are there
+if any(names == kind); tab = tabs(names == kind); end
 end

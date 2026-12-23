@@ -294,11 +294,14 @@ column names become `T.("name")`; response words `bitand(RespCode, bit) > 0`
 ceil fix mod rem min max isnan isfinite ismissing ismember any all strcmp
 strcmpi contains startsWith endsWith lower upper string double bitand` and
 `true false pi NaN Inf` are allowed; field access, `;`, `@` and every other
-name are rejected (`trialSelection:BadFilter`). Two shapes MATLAB would read
+name are rejected (`trialSelection:BadFilter`). Three shapes MATLAB would read
 otherwise than written are rejected too: a chained comparison (`0 < Depth < 5`
-is `(0 < Depth) < 5`, the same for every trial; write `0 < Depth & Depth < 5`)
-and `&&` / `||` mixed with `&` / `|` in one filter (row by row they bind
-differently; use one kind, or parentheses). A trial whose `RespCode` is
+is `(0 < Depth) < 5`, the same for every trial; write `0 < Depth & Depth < 5`),
+a `!` or `~` before a comparison (`!TrialType == 1` is `(!TrialType) == 1`,
+the trials whose `TrialType` is 0; write `TrialType != 1` or
+`!(TrialType == 1)`)
+and `&&` / `||` mixed with `&` / `|` (row by row they bind differently; use
+one kind, or parentheses, as in `(Hit && Depth > 1) | Miss`). A trial whose `RespCode` is
 missing (NaN) matches no response word. Text columns compare with
 `==`. A parameter whose name is not a valid MATLAB identifier can only be
 grouped by, not filtered on. The same language defines the pipeline's
@@ -584,7 +587,7 @@ page](EphysAnalysisConfig.md#trial-measures)):
 | Field | Contents |
 | --- | --- |
 | `table` | a row per category and series: `n`, `center` (the mean, or the median), `lo` and `hi` (its error; NaN with `errorType "off"` or fewer than 2 values), `mean`, `median`, `q1`, `q3`, `min`, `max` |
-| `test` | the overall tests (a struct array): `name` (`ranksum`, `ttest2`, `kruskalwallis`, `anova1` or `none`), `label`, `across` (`"categories"` or `"series"`), `per` (the series), `p`, `stat`, `df`, `n`, `levels`. A level with fewer than two values takes no part; too few levels give `p` NaN, never an error |
+| `test` | the overall tests (a struct array): `name` (`ranksum`, `ttest2`, `kruskalwallis`, `anova1` or `none`), `label`, `across` (`"categories"` or `"series"`), `per` (the series), `p`, `stat`, `df`, `n`, `levels`, `note` (`""`, or why no test was run: the levels are layers, measures of the same trials). A level with fewer than two values takes no part; too few levels give `p` NaN, never an error |
 | `pairs` | a row per pair compared: `per`, `a`, `b`, `n1`, `n2`, `test`, `p`, `pAdj` (`pAdjust` over a series' pairs), `stars` (`***` below 0.001, `**` 0.01, `*` 0.05, `n.s.`) and `sig` (`pAdj` below the panel's `testAlpha`) |
 | `fit`, `corr` | a scatter's, per series: the fit's `kind`, `coef`, the curve (`xg`, `yg`) and band (`lo`, `hi`), `r2`, `n`, `nLeftOut`; the correlation's `type`, `r`, `p`, `n`. On a log axis both are in log10 units |
 | `options` | the options used |
@@ -592,7 +595,7 @@ page](EphysAnalysisConfig.md#trial-measures)):
 `lines = trialStatsText(F)` puts a computed figure's trial-panel statistics
 into words, one line per trial panel, as the report captions print them
 (`figureCaption(..., Results=)`): each category's center ± error with its
-unit and n, the overall p, each pair's adjusted p with its stars, a
+unit and n, the overall p (or why no test was run), each pair's adjusted p with its stars, a
 scatter's r and fit R², and the values left out, three significant digits:
 *td: Hit 412 ± 18.3 ms (n = 12), Miss 655 ± 40.1 ms (n = 9); Rank-sum p =
 0.000123; Hit vs Miss p = 0.000123 (holm)\*\*\*; 3 trials without a
@@ -1565,7 +1568,7 @@ app's preview and the standalone scripts share:
 | `figureProbeTiles(src, spec)` | a [probe figure's](EphysAnalysisConfig.md#probe-figures) tiles: `[T, left, sites]`, the figure's units or channels (`figureObservations`, `perGroup` off) that have a site on the probe, kept by `probe.shanks`, `channels` and `depthRange`, at most `maxPerSite` per recording channel and `maxTiles` in all (every k-th in probe order); `T` gains `x` and `y` (µm), `left` counts what was left out (`noPosition`, `filtered`, `overSite`, `overMax`) and `sites` lists every site of the probe map with `included`. Pure |
 | `figureProbeCompute(src, spec, Check=, Reuse=, ProgressFcn=)` | `[PF, K]`: a probe figure on one dataset, the whole figure computed for every tile (`figureCompute` per row of `figureProbeTiles`, the steps the tiles share computed once), no graphics: `PF.kind` `"probeFigure"`, `tiles` (each tile's `F`, position and `skip`), `sites`, `left`, `epochs` and `groups`. `renderFigure` draws it on one page (`renderProbeFigure`); `EphysAnalysisRunner.computeProbeFigure` wraps it ([Probe figures](EphysAnalysisConfig.md#probe-figures)) |
 | `figureOutputName(pattern, name, spec, obs, i, n)` | the file name (no extension) of observation `i` of `n`: `Export.FilenamePattern` with `{Plot}` the figure's id, `{Unit}` the observation's short label (`su12`, `ch7`, `dataset`) and `{Index}` its number, and `_<Unit>` added when the pattern names neither |
-| `figureCaption(spec, T, Dataset=, Sessions=, Results=)` | the sentence under the figure in a report: the observations (`T` from `figureObservations`), the panel types and, for aligned panels, the event, window and grouping; trial panels' measures, grouping and tests. `Sessions=S` (the `sessionTable` rows) describes a [session figure](#session-figures-in-a-run) instead: *card: site ch 7 across 3 sessions (1 subject); ...*, with the series and the trial groups' handling. `Results=` (the computed figures) appends the trial panels' statistics (`trialStatsText`) |
+| `figureCaption(spec, T, Dataset=, Sessions=, Results=)` | the sentence under the figure in a report: the observations (`T` from `figureObservations`), the panel types and, for aligned panels, the event, window and grouping; trial panels' measures, grouping and tests (*no test between the measures (same trials)* where the measures themselves are compared). `Sessions=S` (the `sessionTable` rows) describes a [session figure](#session-figures-in-a-run) instead: *card: site ch 7 across 3 sessions (1 subject); ...*, with the series and the trial groups' handling. `Results=` (the computed figures) appends the trial panels' statistics (`trialStatsText`) |
 | `figureSessionObservations(sources, spec)` | a session figure's observations matched across the sessions (`sources`: a cell of `loadAnalysisSource` structs, in date order): a row per site, mapping cell, channel or the dataset, with `nSessions`, `unitIds` and `perSession` (the row each session draws). Pure |
 | `figureSessionCompute(sources, sessions, spec, Observation=, Check=)` | `[res, sessions, Fs]`: one observation of a session figure computed on every session (`figureCompute`) and each panel's layers merged with `combineSessions`; `res` has a merged figure `F` per facet and trial group. No runner, no graphics. What it merges and skips: [Session figures](EphysAnalysisConfig.md#merging-a-session-figure) |
 | `figureSessionSpec(spec)` | a session figure's spec as it is computed and drawn: `trialGroups "pool"` clears the groups (and a tuning panel's `seriesParam`), `"combine"` draws PSTH bars as lines, `perGroup` off. `renderFigure` applies it to a merged figure itself |
@@ -1691,7 +1694,9 @@ which depth or cohort it came from.
   (at the end where there is none): a number column when every dataset's value
   is a number, a string column otherwise, `NaN` or missing where a dataset has
   not recorded it. The variable's label and units are in the table's
-  `VariableDescriptions` and `VariableUnits`. `epochMatrix`'s `R.rows` and
+  `VariableDescriptions` and `VariableUnits`. Datasets with different units
+  for it give a warning (`DatasetVariables:MixedUnits`) and every unit in
+  `VariableUnits` (`"µm, mm"`); the values are not converted. `epochMatrix`'s `R.rows` and
   `R.datasets`, `populationAnalysis`' `P.units`, `P.datasets` and
   `P.auroc.calls` (so `population_units.csv` and `population.json`),
   `sessionTable`, the *Across sessions* table of a report, the *Recording*

@@ -592,7 +592,7 @@ if S.sec("1a2", "Diagram: the data-flow overview")
     check(contains(ovNS, "associated by hand; no search") && contains(ovNS, "associated session") ...
         && ~contains(ovNS, "matched by name") && reads(M, "epsych", "behavior") ...
         && app.BehSearchDirsField.Enable == "off" && app.BehOverwriteCheckBox.Enable == "off" ...
-        && app.BehFindButton.Text == "Write behavior for selected" && ~app.gatherConfig().Behavior.Search, ...
+        && app.BehFindButton.Text == "Write behavior for ticked" && ~app.gatherConfig().Behavior.Search, ...
         'Behavior.Search off: the overview draws the associated sessions with no search, the search controls gray out and the step button writes');
     app.FlowViewDropDown.Value = "detail";
     app.onFlowViewChanged();
@@ -4936,6 +4936,16 @@ if S.sec("3c", "Sorting tab: optimize for probe, reset to defaults")
         && contains(string(app.StatusBar.Text), "mapped32.json") && contains(string(mapper.StatusLabel.Text), "Probe tab"), ...
         'Save to probe folder: the Probe tab lists the new probe and selects it, and both status lines say so');
     delete(mapper);
+    % Assign to all asks before it replaces a dataset's own probe; with capture on, the question is kept, not answered
+    capWas = AppDialog.capture(true);
+    AppDialog.captured(Clear=true);
+    ownProbe = dS.ProbeFile;
+    app.onAssignProbe("all");
+    A = AppDialog.captured(Clear=true);
+    AppDialog.capture(capWas);
+    check(numel(A) == 1 && startsWith(A.Message, "Replace the probe and excluded channels of ") ...
+        && isequal(string(A.Options), ["Replace" "Cancel"]) && dS.ProbeFile == ownProbe, ...
+        'Assign to all datasets asks before replacing a probe, and assigns nothing until Replace is pressed');
     handMade = fullfile(root, 'handmade4.json');
     writeJsonFile(handMade, struct('chanMap', (0:3).', 'xc', [0; 25; 0; 25], 'yc', [0; 0; 25; 25], 'kcoords', zeros(4, 1)));
     shownTab = app.Tabs.SelectedTab;
@@ -5111,6 +5121,27 @@ if S.sec("4", "run one step through the pipeline")
     rep = app.issueReport("bug", System=false, Config=false);
     check(contains(rep, "**Run log**") && contains(rep, runTail(end)) && contains(rep, "the report reads this line") ...
         && isempty(app.LastError), 'the issue report carries the Run log as the tab shows it; the run recorded no error');
+
+    % Threshold over time...: on with the active dataset's spikes file, off with the reason without it.
+    app.selectDataset(find([app.Project.Datasets.Name] == "recA_260101_120000", 1));
+    app.selectTab(app.TabSpikes);
+    tipOf = @() strjoin(string(app.SpkStabilityButton.Tooltip), " ");
+    onWith = app.SpkStabilityButton.Enable == "on" && contains(tipOf(), "recA_260101_120000");
+    figS = app.onSpikesStability();
+    drew = isscalar(figS) && isvalid(figS) && numel(findall(figS, 'Type', 'axes')) == 3 ...
+        && contains(string(figS.Name), "recA_260101_120000");
+    delete(figS);
+    aside = fullfile(root, 'spikes_aside.mat');
+    movefile(spikesFile, aside);
+    app.selectTab(app.TabRun);
+    app.selectTab(app.TabSpikes);
+    offWithout = app.SpkStabilityButton.Enable == "off" && contains(tipOf(), "no spikes file") && isempty(app.onSpikesStability());
+    movefile(aside, spikesFile);
+    app.selectTab(app.TabRun);
+    app.selectTab(app.TabSpikes);
+    check(onWith && drew && offWithout && app.SpkStabilityButton.Enable == "on", ...
+        'Spikes tab: Threshold over time... draws the active dataset''s spikes file; without the file it is off and its tooltip says why');
+    app.selectTab(app.TabRun);
 end
 
 if S.sec("4b", "Run tab: Copy outputs (the Transfer section)")
@@ -5988,7 +6019,7 @@ if S.sec("4e", "Run tab: background Kilosort4 runs, N at a time")
         'the monitor logged it done and cleared the finished batch');
     R = app.RunResultsTable.Data;
     row = R(R.Step == "sorting", :);
-    check(height(row) == 1 && row.Status == "done" && row.Message == "Kilosort4 finished" && row.Seconds >= 3, ...
+    check(height(row) == 1 && row.Status == "done" && startsWith(row.Message, "Kilosort4 finished") && row.Seconds >= 3, ...
         'the monitor turned the run''s "launched" row into "done", adding the time it ran');
     check(app.RunDiagram.results.Status(app.RunDiagram.results.Step == "sorting") == "done", ...
         'the run diagram counts it done too');
@@ -6050,7 +6081,7 @@ if S.sec("4f", "Run tab: GPUs, and queueing the waiting runs")
     check(numel(app.KSQueue) == 1, 'queued again behind a running earlier run');
     app.RunKSStopQueueButton.ButtonPushedFcn(app.RunKSStopQueueButton, []);
     R = app.RunResultsTable.Data;
-    check(isempty(app.KSQueue) && any(R.Status == "canceled" & R.Message == "queue stopped before it started") ...
+    check(isempty(app.KSQueue) && any(R.Status == "canceled" & startsWith(R.Message, "queue stopped before it started")) ...
         && strcmp(app.RunKSStopQueueButton.Enable, 'off') && numel(app.KSRuns) == 1, ...
         'Stop queue drops the queued run, marks its row canceled and leaves the running one');
     writelines('{"state": "done"}', priorStatus3);
@@ -6078,7 +6109,7 @@ if S.sec("4f", "Run tab: GPUs, and queueing the waiting runs")
     ksLog = strjoin(string(app.KSLogArea.Value), newline);
     % Separate checks, and the rows in the message, so a failure says what it saw.
     check(isempty(app.KSRuns), sprintf('stopKSRuns ended the run within 10 s (%d still followed)', numel(app.KSRuns)));
-    check(any(R.Step == "sorting" & R.Status == "canceled" & R.Message == "stopped before it finished"), ...
+    check(any(R.Step == "sorting" & R.Status == "canceled" & startsWith(R.Message, "stopped before it finished")), ...
         char("stopKSRuns turned its row canceled (rows: " + strjoin(R.Status + " """ + R.Message + """", "; ") + ")"));
     check(contains(ksLog, "[stopped] recA_260101_120000 - Kilosort4 stopped by the user"), 'stopKSRuns logged the run as [stopped]');
     check(strcmp(app.RunKSStopRunsButton.Enable, 'off'), 'Stop runs... is off again once the run is stopped');

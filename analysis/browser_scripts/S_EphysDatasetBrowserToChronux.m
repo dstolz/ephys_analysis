@@ -32,7 +32,8 @@ if ~exist('B', 'var') || ~isa(B, 'EphysDatasetBrowser')
     error('B is not a EphysDatasetBrowser: run this from the browser (Post-processing script), or set B = EphysDatasetBrowser.open(root) first.');
 end
 opts = struct();                    % the settings, noted whole in each dataset's manifest
-opts.outDir = "";            % a folder to save <dataset>_chronux_*.mat in; "" keeps them in the workspace only
+opts.outDir = "";            % a folder to save <dataset>_chronux*.mat in; "" keeps them in the workspace only (whole
+                             % sessions of several kinds of data: <dataset>_<data>_chronux.mat, a file per kind)
 opts.spikeFs = 1000;         % Hz, the point-process grid: params.Fs and t for spikes
 opts.tapers = [3 5];         % [TW K], see ChronuxDataset.tapersFor
 opts.pad = 0;                % FFT padding
@@ -88,6 +89,9 @@ if ~isempty(R) && ~isempty(R.epochs)
         else
             c.data = permute(double(e.data), [2 3 1]);   % [nTime x nEpochs x nChan]
             c.units = R.valueUnits;
+            if isfield(R, 'normalization') && isfield(R.normalization, 'rawUnits')
+                c.units = string(R.normalization.rawUnits);   % the epochs are never normalized
+            end
         end
         cxEpochs{k} = c;
     end
@@ -195,16 +199,19 @@ if opts.outDir ~= ""
         c = cxEpochs{k};
         save(fullfile(opts.outDir, cxEpochs{k}.name + "_chronux_epochs.mat"), '-struct', 'c', '-v7.3');
     end
+    inSession = cxSessions(~cellfun(@isempty, cxSessions(:)));
     for k = 1:numel(cxSessions)
         if isempty(cxSessions{k}), continue, end
         c = cxSessions{k};
+        base = c.name;
+        if nnz(cellfun(@(q) q.key == c.key, inSession)) > 1, base = base + "_" + c.data; end   % a file per kind of data
         if isfield(c, 'cx')
             % the connector is a handle: save its signal and params instead
             c.signal = c.cx.Data;
             c.fs = c.cx.Fs;
             c = rmfield(c, 'cx');
         end
-        save(fullfile(opts.outDir, c.name + "_chronux.mat"), '-struct', 'c', '-v7.3');
+        save(fullfile(opts.outDir, base + "_chronux.mat"), '-struct', 'c', '-v7.3');
     end
 end
 

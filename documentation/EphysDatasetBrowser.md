@@ -97,7 +97,7 @@ but **Keep data loaded by Raw Data**:
 | **Compute here while the data fit (not on workers)** | with [Workers](#workers), **Compute** and **Raw Data** read the datasets here until the memory is full, so the data stay for the next run | `Here` |
 | **Loaded: 1.2 GB in 12 datasets** | (grayed) what the loaded data take now | |
 | **Clear loaded data** | frees that memory; the next run reads from disk (`B.clearLoadedData()`) | |
-| **Forget all computed results** | drops every dataset's kept results, for every setting (`B.forget()`) | |
+| **Forget all computed results** | after a question (**Forget** or **Cancel**, the default), drops every dataset's kept results, for every setting (`B.forget()` does it without asking) | |
 
 The **Help** menu:
 
@@ -144,10 +144,12 @@ The line above the table reads *showing 12 of 34 (3 ticked hidden) · 9 ticked*.
 
 Click a header to sort; the sort is remembered (preference `Sort`). The
 right-click menu has **Open manifest viewer**, **Edit tags...**, **Edit tags
-(ticked)...**, **Clear sort**, **Forget cached (ticked)** and **Details of the
-last run...** (a one-line hint under the table says so). Clicking a row makes
-it the dataset the form's lists are read from; clicking its **Tags** cell
-edits its tags ([Editing tags](#editing-tags)).
+(ticked)...**, **Edit variables...**, **Edit variables (ticked)...**, **Clear
+sort**, **Forget cached (ticked)** and **Details of the last run...** (a
+one-line hint under the table points to it). Clicking a row makes it the
+dataset the form's lists are read from; clicking its **Tags** cell edits its
+tags ([Editing tags](#editing-tags)), and clicking its **Variables** cell its
+variables ([Editing variables](#editing-variables)).
 **Open manifest viewer** (also **File → Open manifest viewer**) shows that
 dataset's manifest in a `ManifestViewerApp` window; `B.viewManifest(KEY)` does
 the same for the dataset with that key and returns the viewer. A dataset
@@ -159,6 +161,7 @@ without a manifest on disk is named in the status line.
 | **Name**, **Key** | the dataset's name and its project key |
 | **Subject**, **Date** | from `subjectAndDate`, the same function and inputs `epochMatrix` uses, so the table and `R.rows` agree: the subject from the name pattern; the date is the acquisition date (the day the recording started) when known, else the date in the name |
 | **Tags** | the manifest's tags; click the cell to edit them |
+| **Variables** | the manifest's [variables](#editing-variables) (a probe depth, a dose); click the cell to edit them |
 | **Units**, **Detected**, **Behavior** | a check mark when the sorting, the spikes file or the behavior file exists |
 | **Signals** | the derived signals the dataset has (`LFP`, `MUA`, `SPIKE`, `AUX`, `CSD`) |
 | **Cached** | the dataset's part for the current **Data** and settings: `✓ 62 units` (kept and current; the units, or for signals the channels, the dataset adds to the result: one matrix row each, so `✓ 8 channels` for signals), `skipped: no sorted units` (nothing to compute, with the reason; kept so), `error` (the last **Compute** failed on it with these settings and outputs: tried again next time), `old` (kept, but either the settings or the stamp of the dataset's output files differ: computed again next time), or blank. A `skipped` or `error` cell is in red text; **Details...** has the whole message. With several kinds of **Data** ticked: `✓ 62 units, 32 LFP` once every kind is kept and current (a kind the dataset lacks reads `AUX skipped`), `old` when one kind is, `skipped: <reason>` when all are, else blank. The whole row is tinted to match: pale green (cached), pale yellow (`old`), pale red (`skipped` or `error`), none (blank) |
@@ -305,7 +308,17 @@ epochs, and trials, each depth gives. Top to bottom:
 - a table, a row per bar: **Trials** (the trials the selection keeps in the
   group), **Epochs** (the epochs they give, the ones **Compute** averages)
   and, with the excluded shown, **Pairing excludes** and **Artifacts
-  exclude**.
+  exclude**;
+- **Copy table**: the table with a header row, on the clipboard as
+  tab-separated text to paste into a spreadsheet (in the selection's group
+  order, however the table is sorted); also `TXT = B.CountsWindow.copyTable()`.
+
+A group with fewer than 5 kept epochs, or none, is marked: its count in red,
+a dashed line at the minimum, its row shaded, and the count line says how
+many groups are below the minimum. This is a screening aid, not a statistical
+test: no count changes and no group is left out.
+`B.CountsWindow.setMinEpochs(N)` changes the minimum for that window while it
+is open (0 marks none).
 
 The window stays above the browser, follows every settings edit and row
 click, and closes with the browser. What it drew is on the window object
@@ -506,7 +519,7 @@ state.
 ### Compute
 
 **Compute** computes the ticked datasets with these settings, once per kind
-of **Data** ticked. The summary under the button reads *812 units × 200 bins
+of **Data** ticked. The summary at the bottom of the **Settings** panel reads *812 units × 200 bins
 × 5 groups from 32 of 34 datasets; 1 computed, 33 reused* (a line per kind,
 each starting with its kind, when several are ticked). When the settings or
 ticks changed since the result, it begins *Out of date:* and says what
@@ -610,7 +623,7 @@ plots) are in the workspace as soon as a compute finishes:
 | **+** | adds a `.m` file picked in a dialog to the list and picks it (`B.addScript()`, or `B.addScript(file)`) |
 | **−** | takes the script shown off the list; the file stays (`B.removeScript()`) |
 | **Edit** | opens the script in the MATLAB editor (`B.editScript()`) |
-| **Run it after each Compute or Load** | **Compute** and **Raw Data** run the script once the data are in (`B.ScriptAfterCompute`) |
+| **Run it after each Compute or Raw Data** | **Compute**, **Raw Data** and **Trials Only** run the script once the data are in (`B.ScriptAfterCompute`) |
 | **Run now** | runs the script on the result or the sessions as they are (`B.runScript()`); off before either |
 
 The script runs in the base workspace, as `run` runs it, with the browser put
@@ -683,10 +696,16 @@ dataset it processed (`B.noteInManifest`, below): the field
 `browser_neuroglm`, `browser_mtrf`, `browser_icsd`, `browser_kcsd` -- holds
 the time, whether the epochs or the whole sessions were converted, and the
 script's settings: everything in its `opts` struct. The neuroGLM script adds
-the file it wrote and the number of units fitted. A second run
+the kind of spikes, the file it wrote and the number of units fitted (one value
+for each kind when a dataset was loaded with both units and detected). A second run
 replaces the field. Because the manifest counts in a dataset's cache stamp
 ([The cache](#the-cache-and-the-result-file)), the next **Compute** works those
 datasets out again.
+
+With `opts.outDir` set, the scripts save a file per dataset. When whole
+sessions of several kinds of data are loaded, the FieldTrip, Chronux, mTRF and
+neuroGLM scripts save one per kind, with the kind in the name
+(`<dataset>_units_chronux.mat`, `<dataset>_LFP_chronux.mat`).
 
 From a script, `B.compute(RunScript=true)` computes and then runs `B.Script`;
 `B.compute()` runs none. `B.loadSessions(RunScript=true)` likewise.
@@ -1457,7 +1476,7 @@ before the class was renamed, so your settings carry over:
 | `Workers` | the process workers **Compute** and `forEach` use |
 | `OnTop` | **Keep on top** |
 | `Scripts`, `Script` | the [post-processing scripts](#the-post-processing-script) listed and the one picked (the scripts of `analysis/browser_scripts`, always, then those added with **+**) |
-| `ScriptAfterCompute` | **Run it after each Compute or Load** |
+| `ScriptAfterCompute` | **Run it after each Compute or Raw Data** |
 | `ScriptFolder` | the folder of the last script added (where **+** opens) |
 | `Caching` | the **Cache** menu: what is kept between runs ([Caching](#caching)) |
 
@@ -1532,4 +1551,4 @@ out).
 | [`test_DatasetOutputs.m`](../pipeline/test_DatasetOutputs.m) | among the rest, what `CacheData` keeps: by kind (`cacheBytes`, `clearCache(KINDS)`), taken by a new object (`adoptCache`), detached and put back |
 | [`test_EpochMatrix.m`](../analysis/test_EpochMatrix.m) | `epochMatrixSettings` and `epochMatrix`: the parts against the per-dataset calls, assembly, groups, the result fields, the labels, the normalization (`epochMatrixNormalize`), `signal.downsample` (its checks and cache identity, a downsampled LFP against `resampleSignal` and `evokedPotential` by hand, `sessionData` at the new rate) |
 | [`test_MTRFExport.m`](../pipeline/test_MTRFExport.m) | `resampleSignal` under `mTRFExport.resample`: the rate reached, t = 0 kept, single kept, the passband and an alias removed |
-| [`test_EphysDatasetBrowser.m`](../analysis/test_EphysDatasetBrowser.m) | the browser, headless and with its window: scan, filter, ticks, the form, compute, `forEach`, progress and cancel, the result file, the trial rasters (`raster`, `epochMatrixRaster`, the window), the exported script (`exportScript`), the whole sessions (`loadSessions`, `sessionData`), the Channels tab (`ProbePicker`: clicks and fields yoked), the event & trial definitions, `noteInManifest` (the `custom.browser_<tool>` field written, replaced and left off other datasets, a bad key warning), tags (`setTags`: Add, Remove and Set written to the manifests with nothing else changed, the table and the tag filter following, the refusals writing nothing, a loaded source's tags and `R.rows`; the tag window from a Tags cell, the selected rows and the ticked ones, OK, Cancel and closing the browser), variables (`setVariables` written with nothing else changed, an unchanged value not written, a loaded source and `R.rows`' `var_` column following; the window from a Variables cell and the selected rows, closing the browser), **Downsample...** (`DownsampleDialog`: the rates on file, a bad rate refused, OK, Cancel, **Rates on file**; the rates reaching **Compute** and **Raw Data**, a new MUA rate keeping the LFP parts), the **Epochs per group** window (`EpochGroupCounts`: its groups, epochs and trials against `epochTable`, the excluded epochs, a settings edit and a row click redraw it), the **Cache** menu (`Caching`, `DatasetCache`: another window and trial order computed from memory with the spikes files away, earlier settings' results reused, each menu item's effect, a new scan keeping the loaded data, the preference, closing freeing the data) |
+| [`test_EphysDatasetBrowser.m`](../analysis/test_EphysDatasetBrowser.m) | the browser, headless and with its window: scan, filter, ticks, the form, compute, `forEach`, progress and cancel, the result file, the trial rasters (`raster`, `epochMatrixRaster`, the window), the exported script (`exportScript`), the whole sessions (`loadSessions`, `sessionData`), the Channels tab (`ProbePicker`: clicks and fields yoked), the event & trial definitions, `noteInManifest` (the `custom.browser_<tool>` field written, replaced and left off other datasets, a bad key warning), tags (`setTags`: Add, Remove and Set written to the manifests with nothing else changed, the table and the tag filter following, the refusals writing nothing, a loaded source's tags and `R.rows`; the tag window from a Tags cell, the selected rows and the ticked ones, OK, Cancel and closing the browser), variables (`setVariables` written with nothing else changed, an unchanged value not written, a loaded source and `R.rows`' `var_` column following; the window from a Variables cell and the selected rows, closing the browser), **Downsample...** (`DownsampleDialog`: the rates on file, a bad rate refused, OK, Cancel, **Rates on file**; the rates reaching **Compute** and **Raw Data**, a new MUA rate keeping the LFP parts), the **Epochs per group** window (`EpochGroupCounts`: its groups, epochs and trials against `epochTable`, the excluded epochs, the few-epochs marking, **Copy table**, a settings edit and a row click redraw it), the **Cache** menu (`Caching`, `DatasetCache`: another window and trial order computed from memory with the spikes files away, earlier settings' results reused, each menu item's effect, a new scan keeping the loaded data, the preference, closing freeing the data) |

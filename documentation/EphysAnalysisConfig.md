@@ -2243,6 +2243,11 @@ A up to the trial's end (the first low row after the trial is still the
 trial's own) or to `maxGapSec`; a line with no event counts 0. A **param** is
 the trial column's value, a trial without a finite value left out.
 
+Several layers are several measures of the same trials. Each is drawn on its
+own when the series (the default) or a distribution's categories are `"layer"`.
+With any other grouping their values are not pooled: the panel draws
+its first measure, and a sign in its corner says that the others are not drawn.
+
 `trialMeasureLabel(m)` names a measure: its `label` when set, else *Stim onset →
 Platform offset (ms)* (a delay after), *Platform offset before Stim onset (ms)*
 (before), *Platform duration (ms)*, *Trough onsets after Stim onset* (a count),
@@ -2391,6 +2396,16 @@ above); `testAlpha` decides which pairs count as significant: the ones
 `bracketPairs "significant"` draws, and the overall p drawn in bold. The tests
 need the Statistics and Machine Learning Toolbox.
 
+These tests are for independent groups of trials. When the levels to compare
+are the layers (categories `"layer"`, or one category and series `"layer"`),
+they are measures of the same trials, perhaps in different units, so no test is
+run whatever `test` says: every p is NaN, no p or bracket is drawn, the
+panel's corner reads *no test (same trials)* where the p would be, and the
+caption says *no test: the series are measures of the same trials, not
+independent groups*. To test whether two measures of the same trials differ,
+compare them trial by trial in a script (`signrank` for two, `friedman` for
+more), with the values from [the data table](#the-data-table).
+
 With `testShow "brackets"` the pairs (`bracketPairs "significant"`: those below
 `testAlpha` after the adjustment; `"all"`: every pair with a p) are drawn as
 brackets over the data, each with its stars (`n.s.` a point smaller): two
@@ -2505,9 +2520,11 @@ A figure with trial panels says in its report caption what each measures and how
 it groups, summarizes and tests: *trial measure: Stim onset → Platform offset
 (ms); categories by Depth; mean ± SEM; rank-sum or Kruskal-Wallis test (all
 pairs, holm, alpha 0.05)*, and on a scatter *linear fit, Pearson correlation*.
+Where the levels compared are the panel's layers it says *no test between the
+measures (same trials)* instead of naming a test.
 Then come the numbers, a line per trial panel (`trialStatsText`, appended by
-`figureCaption`'s `Results=`): each category's center ± error with its unit and
-n, the overall p, each pair's adjusted p with its stars, a scatter's r and fit
+`figureCaption`'s `Results=`): each category's center ± error with its unit (each
+measure's own) and n, the overall p (or why no test was run), each pair's adjusted p with its stars, a scatter's r and fit
 R², and what was left out (*3 trials without a Platform offset*, *2
 unpaired*), e.g. *td: Hit 412 ± 18.3 ms (n = 12), Miss 655 ± 40.1 ms (n = 9);
 Rank-sum p = 0.000123; Hit vs Miss p = 0.000123 (holm)\*\*\**. Numbers have
@@ -2521,7 +2538,10 @@ label's variables; a scatter's delay to every B warns) and each trial panel's
 options (the enumerations, a parameter named where `"param"` groups, the bins,
 categories and series not alike, the numbers' ranges, the toolbox for the tests
 and for the bootstrap or IQR error); in a session figure it warns of a
-`"groups"` grouping under `trialGroups "pool"`. A layer whose compute fails is
+`"groups"` grouping under `trialGroups "pool"`. With several layers it warns
+when neither the series nor a distribution's categories are `"layer"` (only the
+first measure is drawn), and when the levels compared are the layers while
+`test` is not `"none"` (no test is run between them). A layer whose compute fails is
 skipped with the reason (`no paired trials`, `trialMeasure:NoParam`, `no trial
 parameter X`), as other panels are ([Observations and skip
 reasons](#observations-and-skip-reasons)).
@@ -4247,7 +4267,7 @@ stop the others; only two ids that name the same files stay an error.
 | Defaults, Figures | the event reference, window and selection are valid: known values, `n` a whole number >= 1, `0 <= minDurationSec <= maxDurationSec`, `timeRange` ordered, a finite `offsetSec`, `offsetParamUnit` ms or s, each sequence step's relation, line, edge, `n`, positive `maxGapSec` and lengths, an `alignStep` of 0, `Inf` or a followedBy step (the stop's and each raster-mark sequence's too), finite `pre` and `post`, `pre <= post` in a fixed window, a stop event in a `"between"` window, known response words and pairing flags, at most 2 distinct `groupBy` parameters, `maxGroups` and `trials` whole numbers >= 1 | error |
 | Defaults, Figures | a filter that does not parse | warning (it is checked against each dataset's trials when it runs) |
 | Figures | at least one figure or session figure enabled (`No figure is enabled.`); the figure id is not empty, file-name safe and distinct once sanitized from the other figures' (`{Plot}` fills the files' names, case-blind); the figure's alignment is valid; `observe` (`data`, channels, `maxUnits`; on a figure that observes units, an enabled `units.response` test at `<figure>.observe.units.response.<field>` and each spike layer's at `<figure>.<panel>.layers(<j>).units.response.<field>`: the test, `param` for tuning / either / both, ordered `baseline` and `window`, direction, correction, `alpha` in (0, 1], the `"auroc"` test's settings and the Statistics and Machine Learning Toolbox the tests need), `sessions` (the known values, `minSessions`; with `sessions.enabled` no probe map, unit correlation or spectral panel, no auROC baseline, a mapping file for `match "mapping"` and a unit observation for it: [rules](#validating-session-figures)), `probe` (`layout`, `overlap`, `labels` known values, `lanes` / `maxTiles` / `maxPerSite` whole >= 1, `tileWidth` / `tileHeight` in (0, 1], `tileScale` > 0, whole `shanks` and `channels`, `depthRange` `[]` or `[lo hi]`; with `probe.enabled` not a session figure too and not observing the dataset: [rules](#probe-figures)) and `layout` (`boxesMean`, `padding`) hold known values; each panel has an id of its own, a known type and a `rect` inside the page with a width and height (overlapping rects: a warning), a figure one legend panel at most, and each panel its own `ref` / `window` / `selection` only when its type is aligned; each enabled layer's source, binding, aggregate, channels, events (`eventsAs`, event reference, marker, size, a span's look; only events layers on an event-trace panel) and line style fit its panel type; a raster has rows, not marks or spans alone; each type's options; the style ([rules](#validating-figures)) | error |
-| Figures | no panels; a panel's rect outside the page or without a size, a panel id used twice, more than one legend panel (errors); two panels whose rects overlap (the later is drawn on top); a panel with no enabled layer, or with several on a type that draws one; a unit or channel observation with no layer following it; a session figure's `datasets "list"` with no keys, `showMembers` with `series "session"`, `trialGroups "pool"` over grouped trials, `"combine"` over PSTH bars, a heat map of trials ([rules](#validating-session-figures)); `observe.perGroup` while the figure's selection groups by nothing (not on a session or probe figure); a probe figure's `observe.perGroup` (ignored), probe map panel or waveforms panel in the probe layout ([rules](#probe-figures)); a signal layer following another signal's channel; a waveforms panel in the probe layout whose first layer follows the observation; a fixed raster, PSTH, rate or tuning layer that may keep more than 8 units; a layer, mark, style, note or overlay color that is not a color; two overlays of a figure with one name ([rules](#validating-figures)) | warning |
+| Figures | no panels; a panel's rect outside the page or without a size, a panel id used twice, more than one legend panel (errors); two panels whose rects overlap (the later is drawn on top); a panel with no enabled layer, or with several on a type that draws one; a unit or channel observation with no layer following it; a session figure's `datasets "list"` with no keys, `showMembers` with `series "session"`, `trialGroups "pool"` over grouped trials, `"combine"` over PSTH bars, a heat map of trials ([rules](#validating-session-figures)); `observe.perGroup` while the figure's selection groups by nothing (not on a session or probe figure); a probe figure's `observe.perGroup` (ignored), probe map panel or waveforms panel in the probe layout ([rules](#probe-figures)); a signal layer following another signal's channel; a waveforms panel in the probe layout whose first layer follows the observation; a fixed raster, PSTH, rate or tuning layer that may keep more than 8 units; several measures in a trial panel that are not drawn or not tested ([rules](#validating-trial-panels)); a baseline or bin with which the compute skips the layer (a PSTH's or spike heat map's z-score baseline of fewer than two whole bins, or probability baseline of none; a firing rate or tuning curve's probability baseline not as long as its fixed window; a peak unit correlation's bin longer than its fixed window); a layer, mark, style, note or overlay color that is not a color; two overlays of a figure with one name ([rules](#validating-figures)) | warning |
 | Export | formats are png / eps / svg / pdf (and at least one when enabled); `Dpi` positive; `FigureSizeCm` two positive numbers; the folder and file-name patterns use known tokens, and the file-name pattern is not empty; `SessionsFolder` and `Data.Folder` are folder patterns, `Data.FilenamePattern` a file-name pattern, and `Data.MatVersion` is `-v7.3` or `-v7` | error |
 | Export | a file-name pattern without `{Plot}` while several figures are enabled (every figure's `{Kind}` is `figure`, so only `{Plot}`, the figure's id, tells their files apart); neither the folder nor the file-name pattern names the dataset (`{OutputFolder}` or `{Name}`), unless the source is a single folder: pages that can get the same file name (where nothing else in the name tells them apart). A run writes the first such page and leaves the others unwritten, their rows saying so (it never writes over a file it wrote); with `Overwrite` off, a file there from an earlier run is kept for each | warning |
 | Export | with two or more [session figures](#session-figures) enabled, `FilenamePattern` without `{Plot}` or, with `Data.Enabled`, `Data.FilenamePattern` without it: their pages, or their data files, get the same names, and only the first is written | warning |

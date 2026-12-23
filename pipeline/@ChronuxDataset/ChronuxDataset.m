@@ -142,6 +142,7 @@ classdef ChronuxDataset < handle
         Events        struct = struct()      % dig-in lines -> [k x 2] [t_on t_off]
         Info          struct = struct()      % provenance of the loaded signal
         Loaded (1,1) logical = false         % true once Data is populated
+        LoadedOptions struct = struct()      % the SignalOptions Data was read with (Info.signal: the Signal)
     end
 
     properties (Dependent)
@@ -395,11 +396,22 @@ classdef ChronuxDataset < handle
             end
         end
 
+        function tf = isCurrent(obj)
+            %isCurrent  True when Data is loaded and is what Signal (for a dataset, SignalOptions too) asks for now.
+            %   A matrix source holds one signal, whatever Signal calls it.
+            tf = obj.Loaded && (obj.SourceType == "matrix" || ...
+                (string(obj.Info.signal) == obj.Signal && ...
+                (obj.SourceType ~= "dataset" || isequaln(obj.LoadedOptions, obj.SignalOptions))));
+        end
+
         function s = summary(obj)
             %summary  Struct describing what this connector currently holds.
             s = struct();
             s.sourceType  = obj.SourceType;
             s.signal      = obj.Signal;
+            if obj.Loaded && ~obj.isCurrent()
+                s.signal  = string(obj.Info.signal);   % Data is still the one read before Signal changed
+            end
             s.loaded      = obj.Loaded;
             s.fs          = obj.Fs;
             s.nSamples    = obj.NumSamples;

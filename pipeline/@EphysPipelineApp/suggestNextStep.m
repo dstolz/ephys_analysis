@@ -20,7 +20,9 @@ elseif isempty(obj.Config.enabledSteps())
     hint = "Enable steps on their tabs (or the Run tab), then Run pipeline.";
 elseif nKS >= n
     hint = "All datasets sorted - Run the remaining steps or open Review.";
-else
+elseif obj.Config.Sorting.Enabled
     hint = sprintf("Run pipeline on the Run tab (%d/%d sorted).", nKS, n);
+else
+    hint = "Run pipeline on the Run tab.";
 end
 end

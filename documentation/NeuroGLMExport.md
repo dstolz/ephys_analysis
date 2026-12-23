@@ -133,7 +133,7 @@ variables as a struct of values), `fs`, `binMs`, `window`, `align`,
 [`S_EphysDatasetBrowserToNeuroGLM.m`](../analysis/browser_scripts/S_EphysDatasetBrowserToNeuroGLM.m)
 is in the browser's post-processing script list. Tick datasets, set **Data**
 to *units* or *detected*, **Raw Data**, pick the script and **Run
-now** (or tick *Run it after each Compute or Load*). For each dataset it
+now** (or tick *Run it after each Compute or Raw Data*). For each dataset it
 builds the experiment, with trials that tile the session (`opts.window = [-0.5 Inf]`:
 from 0.5 s before each trial's onset to 0.5 s before the next one's), so an event
 between trials, such as `Trough_on`, is in a trial and has its kernel; a finite
@@ -144,13 +144,17 @@ erased period only when the trial selection's **Artifacts: Exclude epochs** is t
 and only for periods at least its **at least (s)** long; a dataset with no trial left
 is passed over with a line printed. A dataset with fewer than
 `opts.minTrials` (20) trials fitted is passed over, and so is a unit with fewer than
-`opts.minSpikes` (100) spikes in those trials, each with a line printed. For every
+`opts.minSpikes` (100) spikes in those trials, each with a line printed. A dataset without the `opts.withSignal` signal (no AUX inputs
+recorded, say; `opts.withSignal = ""` fits without one) or with none of the events in
+`opts.events` is passed over too, and the other datasets are fitted. For every
 other unit it fits the GLM on the
 same first 80% of the trials (`opts.trainFraction`; the last block of consecutive
-trials is held out, `NeuroGLMExport.split`) with a kernel per line edge (one per trial group for the
+trials is held out, `NeuroGLMExport.split`) with the covariates set at the top of the script
+(the table below gives each one's default): a kernel per event of `opts.events` and per boxcar of
+`opts.boxcars` (one per trial group for the
 browser's event line when `opts.groupKernels` is on), the trial's response (below), a
-spike-history filter and,
-with `opts.withSignal = "LFP"`, the LFP as a covariate, predicts the held-out
+spike-history filter with `opts.history`, and the `opts.withSignal` signal, the accelerometer
+(`"AUX"`) as shipped. It predicts the held-out
 trials and prints bits per spike for both, a line per unit; the line says so when the
 fit did not converge, or when the ridge the evidence picked is at an end of its grid. The fit is the paper's by default
 (`opts.fitMethod = "matRegress"`, `opts.ridge = "evidence"`); `opts.fitMethod = "glmfit"`
@@ -178,8 +182,13 @@ The trial's response enters the model as the paper's choice-dependent saccade
 kernels do:
 
 - **A kernel per response word.** `opts.responseEvents` (`"response_time"`) get
-  one kernel per word of `opts.responses` (`Hit`, `Miss`, `CR`, `FA`), each on
-  the trials with that word: `F.kernels.response_time__Hit`, and so on. A trial
+  one kernel per word of `opts.responses` (`"Hit"` as shipped;
+  `["Hit" "Miss" "CR" "FA"]` for all four), each on
+  the trials with that word, **when the event is also in `opts.events`**. The
+  shipped `opts.events` does not name `response_time`, so the script fits no
+  response kernels until you add it
+  (`opts.events = ["Platform_on" "Platform_off" "Trough_on" "response_time"]`);
+  a line is printed that says so. The kernels are then `F.kernels.response_time__Hit`, and so on. A trial
   with another word (an abort) has no kernel on that event. Avoid splitting an
   event a fixed time from the response on some word's trials, such as
   `RespWindow_on` (`RespWindow_off` follows it by the window's length): the
@@ -195,7 +204,7 @@ kernels do:
   `"RespWindow"`). It is read from the digital lines alone, on every trial
   whatever its response word, so a Miss or CR has it where the animal leaves the
   platform. Its kernels reach `opts.acausalMs` (500) before it and
-  `opts.kernelMs` after it. A dataset without those lines is fitted without it,
+  `opts.kernelMs` after it, once it is in `opts.events`. A dataset without those lines is fitted without it,
   with a line printed.
 
 Each trial's word is `glm{k}.expt.trial(j).response`, to sort the predictions
@@ -205,15 +214,14 @@ You choose the covariates in the GLM with these settings:
 
 | Covariate | Setting |
 | --- | --- |
-| event kernels | `opts.events`: the events given a kernel, named as the kernels are, `"<line>_on"`, `"<line>_off"` and `"response_time"`, e.g. `["Stim_on" "RespWindow_on" "response_time"]`. Empty (the default) gives every line edge and `response_time` a kernel. An event a dataset lacks is left out of that dataset's fit, with a line printed that lists the events it has |
-| boxcar kernels | `opts.boxcars`: the lines given a kernel on their boxcar, 1 while the line is on, as the paper's motion stimulus: the kernel `<line>_box`. `""` (the default) is the browser's event line, `string.empty` none, else line names (`["Stim" "RespWindow"]`). A line a dataset lacks is left out, with a line printed |
-| kernel lengths | `opts.kernelMs` (500) for every kernel, and `opts.kernelMsOf`, a struct of the kernels with a length of their own, by name: `struct('Stim_box', 800, 'Platform_off', 2000)`. `opts.acausalMsOf`, likewise, gives events their own reach before them (`struct('response_time', 1500)`). The raised cosines keep their width: `opts.nBases` per `opts.kernelMs`. A name that is no kernel of a dataset is left out there, with a line printed |
+| event kernels | `opts.events`: the events given a kernel, named as the kernels are, `"<line>_on"`, `"<line>_off"` and `"response_time"`, e.g. `["Stim_on" "RespWindow_on" "response_time"]`. The default is `["Platform_on" "Platform_off" "Trough_on"]`; `string.empty` gives every line edge and `response_time` a kernel. An event a dataset lacks is left out of that dataset's fit, with a line printed that lists the events it has |
+| boxcar kernels | `opts.boxcars`: the lines given a kernel on their boxcar, 1 while the line is on, as the paper's motion stimulus: the kernel `<line>_box`. The default is `"Stim"`; name others (`["Stim" "RespWindow"]`), `""` for the browser's event line, or `string.empty` for none. A line a dataset lacks is left out, with a line printed |
+| kernel lengths | `opts.kernelMs` (500) for every kernel, and `opts.kernelMsOf`, a struct of the kernels with a length of their own, by name: `struct('Stim_box', 800, 'Platform_off', 2000)` (the default is 1000 ms for both). `opts.acausal` (`"Platform_off"`) names the events whose kernel also reaches `opts.acausalMs` (500) before them. `opts.acausalMsOf`, likewise, gives events their own reach before them (`struct('response_time', 1500)`). The raised cosines keep their width: `opts.nBases` per `opts.kernelMs`. A name that is no kernel of a dataset is left out there, with a line printed |
 | kernels per trial group | `opts.groupKernels`, on the browser's event line: its boxcar when the line is in `opts.boxcars` (the paper's coherence-dependent kernels), else its onset when that is in `opts.events` |
-| kernels per response word | `opts.responses` on `opts.responseEvents`, only those in `opts.events` |
-| spike history | `opts.history` |
-| coupling | `opts.coupling` |
-| spike history | `opts.historyMs` (500), its reach after a spike, and `opts.historyBases` (10) |
-| a signal | `opts.withSignal` (`"LFP"`, `"MUA"`, `"AUX"`, or `""` for none); for `"AUX"`, `opts.auxParts` picks the columns, each z-scored: `"magnitude"` (the vector magnitude of the axes less their 2-s running mean), `"axes"` (those axes, signed) and `"slow"` (the 2-s running means). `glm{k}.expt.param.channels` names the columns in the order of the covariate's weights. LFP and MUA go in as they are, in microvolts |
+| kernels per response word | `opts.responses` (`"Hit"`) on `opts.responseEvents` (`"response_time"`), only those in `opts.events` |
+| spike history | `opts.history` (`false`: no spike-history filter); when `true`, `opts.historyMs` (250) is its reach after a spike and `opts.historyBases` (10) its raised cosines |
+| coupling | `opts.coupling` (`false`) |
+| a signal | `opts.withSignal` (`"AUX"` by default; `"LFP"`, `"MUA"`, or `""` for none); for `"AUX"`, `opts.auxParts` picks the columns, each z-scored: `"magnitude"` (the default: the vector magnitude of the axes less their 2-s running mean), `"axes"` (those axes, signed) and `"slow"` (the 2-s running means). `glm{k}.expt.param.channels` names the columns in the order of the covariate's weights. LFP and MUA go in as they are, in microvolts |
 
 Every line stays in `glm{k}.expt` whatever `opts.events` holds, so the plots
 can still mark it. Decoding in a plot script needs the response kernels it
@@ -227,7 +235,9 @@ one unit after the other in MATLAB itself) fits the units on process workers
 (`fitUnits`), fewer when memory is short, so the per-unit lines print as the fits
 finish while `fits` stays in unit order. The browser's progress strip follows
 the units, and **Cancel** stops the fits: the datasets finished stay in `glm`
-(and in `opts.outDir`, saved as each one finishes); `opts.outDir` saves `<dataset>_neuroglm.mat` per dataset. From there,
+(and in `opts.outDir`, saved as each one finishes); `opts.outDir` saves `<dataset>_neuroglm.mat` per dataset. A dataset loaded with both units and detected
+spikes has an element of `glm` for each (`glm{k}.data`) and a file for each, `<dataset>_units_neuroglm.mat` and
+`<dataset>_detected_neuroglm.mat`. From there,
 neuroGLM's own API applies to `glm{k}.expt` and `glm{k}.fits(j).dspec`
 (`buildGLM.addCovariate`, `addCovariateBoxcar`, ... as in its `tutorial.m`),
 and `NeuroGLMExport.fit` / `predict` take any design built on the experiment.
@@ -261,13 +271,13 @@ while its onset or offset is in `opts.events`.
 
 ## Notes
 
-- **Against the paper.** As the paper, the script bins at 1 ms
-  (`opts.binMs`), gives a kernel its own length (`opts.kernelMsOf`,
+- **Against the paper.** As the paper, the script gives a kernel its own length (`opts.kernelMsOf`,
   `opts.acausalMsOf`; the paper's run from 0.5 to 5.3 s by event, and the
-  lengths are yours to set: every kernel is `opts.kernelMs` long until you
-  do) and models a line as a boxcar of its duration (`opts.boxcars`; the
+  lengths are yours to set: every kernel they do not name is `opts.kernelMs`
+  long) and models a line as a boxcar of its duration (`opts.boxcars`; the
   paper's motion stimulus, with an 800-ms kernel per coherence). It still
-  differs in the spike-history filter, `opts.historyBases` log-stretched
+  differs in its bins (`opts.binMs`, 5 ms; the paper 1 ms), in the spike-history
+  filter (off unless `opts.history`), `opts.historyBases` log-stretched
   raised cosines over `opts.historyMs` (the paper ten 1-ms steps and ten such
   cosines over 265 ms), and in the test: one split with the last block of
   trials held out (the paper five random folds). Decoding is not implemented.
@@ -283,7 +293,7 @@ while its onset or offset is in `opts.events`.
   regression: bins × columns doubles. At 1 ms, 300 trials of 3 s and 100 columns are
   720 MB, and an hour of trials that tile the session with 60 columns is
   1.7 GB, for each unit being fitted (`fitWorkers` counts four of them per
-  worker). The script bins at 1 ms, as the paper; `opts.binMs = 5` or `10`
+  worker). The script bins at 5 ms (`opts.binMs`; the paper at 1 ms): 5 or 10 ms
   is usually plenty for event kernels, several times faster, and a fraction
   of the memory.
 - **The spike-history filter** covers the lags from one bin to `HistoryMs`

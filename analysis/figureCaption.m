@@ -76,7 +76,9 @@ function txt = figureCaption(spec, T, opts)
 %   session or the measure; series by measure only with several layers),
 %   "mean ± SEM" (summary ± errorType), "rank-sum or Kruskal-Wallis test
 %   (all pairs, holm, alpha 0.05)" (test, testPairs, adjust, testAlpha;
-%   "no test" for test "none") and, on a scatter, "linear fit, Pearson
+%   "no test" for test "none"; "no test between the measures (same
+%   trials)" where the levels compared are the panel's layers,
+%   trialPanelStats) and, on a scatter, "linear fit, Pearson
 %   correlation". Results=FS (each observation's computed figure, a cell
 %   or a struct array) appends what they found: trialStatsText's line per
 %   trial panel, each line once (a trial panel's layers are fixed, so
@@ -189,7 +191,7 @@ if aligned
     if ~isempty(g); parts(end+1) = "groups by " + strjoin(g, " x "); end
     parts = [parts aurocText(spec, opts.Auroc) latencyText(spec)];
 end
-parts = [parts trialSpecText(spec)];
+parts = [parts trialSpecText(spec, across, opts.Results)];
 if across
     switch ss.series
         case "session", parts(end+1) = "a color per session";
@@ -222,8 +224,9 @@ if ~isempty(stats); txt = txt + " " + strjoin(stats + ".", " "); end
 end
 
 
-function parts = trialSpecText(spec)
+function parts = trialSpecText(spec, across, res)
 %trialSpecText  What each trial panel of SPEC measures, how it groups, summarizes and tests (figureCaption's header).
+%   ACROSS: a session figure; RES: figureCaption's Results.
 parts = strings(1, 0);
 isT = arrayfun(@(p) ismember(p.type, EphysAnalysisConfig.TrialPanelTypes) && ~isempty(p.layers) && any([p.layers.enabled]), ...
     spec.panels);
@@ -262,7 +265,9 @@ for k = find(isT)
     et = string(optOf(o, 'errorType', "off"));
     if et ~= "off"; sm = sm + " " + char(177) + " " + errorWord(et); end
     parts(end+1) = sm; %#ok<AGROW>
-    parts(end+1) = testWords(o); %#ok<AGROW>
+    tw = testWords(o);
+    if tw ~= "no test" && comparesMeasures(p, o, numel(L), across, res); tw = "no test between the measures (same trials)"; end
+    parts(end+1) = tw; %#ok<AGROW>
     if p.type == "trialScatter"
         fc = strings(1, 0);
         fit = string(optOf(o, 'fit', "none"));
@@ -306,6 +311,39 @@ switch string(how)
     otherwise
         s = string(how);
 end
+end
+
+
+function tf = comparesMeasures(p, o, nL, across, res)
+%comparesMeasures  True when the levels a trial panel compares are its layers, so no test is run (trialPanelStats).
+%   What the panel's result in RES says (its tests' note), else its spec: NL >= 2 layers as the categories, or as the
+%   series of one category. A distribution has one category for certain without trial groups or sessions, or in one bin.
+if isstruct(res); res = num2cell(res); end
+for i = 1:numel(res)
+    if ~isstruct(res{i}) || ~isfield(res{i}, 'panels'); continue; end
+    for P = reshape(res{i}.panels, 1, [])
+        if ~isfield(P, 'id') || ~isfield(p, 'id') || string(P.id) ~= string(p.id) || ~isfield(P, 'layers'); continue; end
+        for l = reshape(P.layers, 1, [])
+            if ~isstruct(l.R) || ~isfield(l.R, 'stats') || isempty(l.R.stats.test); continue; end
+            tf = isfield(l.R.stats.test, 'note') && any([l.R.stats.test.note] ~= "");
+            return
+        end
+    end
+end
+tf = false;
+if nL < 2; return; end
+one = true;   % a histogram and a scatter have one category
+if p.type == "trialDist"
+    switch string(optOf(o, 'categories', "none"))
+        case "layer",   tf = true; return
+        case "groups",  one = ~across && isstruct(p.selection) && isempty(p.selection.groupBy);
+        case "session", one = ~across;
+        case "param"
+            b = optOf(o, 'categoryBins', []);
+            one = isequal(b, 1) || numel(b) == 2;
+    end
+end
+tf = one && string(optOf(o, 'series', "none")) == "layer";
 end
 
 

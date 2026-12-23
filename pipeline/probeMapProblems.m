@@ -17,6 +17,9 @@ function problems = probeMapProblems(probe)
 %               places templates per shank and has no default for the field.
 %     n_chan    the total channel count, a positive integer
 %     notes     optional text
+%   A chanMap that starts at 1 and reaches the channel count (1..n, the
+%   larger of n_chan and the number of sites) was counted from 1: its last
+%   site is past the last .bin row and every other site is one row off.
 %   chanMap, xc, yc and kcoords are finite numeric vectors of one and the
 %   same length, at least one site. Any other field must not be a list:
 %   Kilosort4 reads every JSON array in the file as one value per site, so a
@@ -100,6 +103,15 @@ if isfield(probe, 'n_chan')
     v = probe.n_chan;
     if ~(isnumeric(v) && isscalar(v) && isfinite(v) && v == round(v) && v >= 1)
         problems(end+1, 1) = "n_chan is not a positive integer";
+    elseif ~isnan(n(1))
+        % Counted from 1. A map of higher rows (64..127 with n_chan 64) is
+        % left alone: Kilosort4 compares it with the .bin's channel count.
+        ch = double(probe.chanMap(:));
+        nTotal = max(double(v), numel(ch));   % an n_chan short of the sites is tolerated
+        if min(ch) == 1 && max(ch) >= nTotal
+            problems(end+1, 1) = "chanMap runs from 1 to " + max(ch) + " for " + nTotal + ...
+                " channel(s): it must count the .bin rows from 0, so subtract 1 from every value";
+        end
     end
 end
 

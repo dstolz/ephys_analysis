@@ -1871,6 +1871,20 @@ if S.sec("6", "config: validate")
     b2 = base.addFigure("corrmap", Id="cm"); b2.Figures(2).panels.options.metric = "peak"; b2.Figures(2).panels.options.bins.BinSec = 0;
     check(has(b, "cm.corrmap_1.options.metric", "error") && has(b, "cm.corrmap_1.options.correlation", "error") ...
         && has(b2, "cm.corrmap_1.options.bins.BinSec", "error"), 'corrmap: metric, correlation, bins of a peak rate');
+    % a baseline or bin with which the compute skips the layer: a warning (the run goes on)
+    b = base.addFigure("corrmap", Id="cm"); b.Figures(2).panels.options.metric = "peak";
+    b2 = b; b2.Figures(2).panels.options.bins.BinSec = 100;
+    b3 = base; b3.Figures(1).panels(2).options.bins.BinSec = 0.1;
+    b3.Figures(1).panels(2).options.baseline = struct('Mode', "zscore", 'Window', [-0.1 0]);
+    b4 = b3; b4.Figures(1).panels(2).options.baseline.Window = [-0.2 0];
+    b5 = base.addFigure("rate", Id="rt"); b5.Figures(2).window = struct('pre', 0, 'post', 1);
+    b5.Figures(2).panels.options.measure = "probability";
+    b5.Figures(2).panels.options.baseline = struct('Mode', "subtract", 'Window', [-0.2 0]);
+    b6 = b5; b6.Figures(2).window.post = 0.2;
+    check(isempty(figIssues(b)) && has(b2, "cm.corrmap_1.options.bins.BinSec", "warning") ...
+        && has(b3, "figure_1.psth_1.options.baseline.Window", "warning") && isempty(figIssues(b4)) ...
+        && has(b5, "rt.rate_1.options.baseline.Window", "warning") && isempty(figIssues(b6)), ...
+        'a peak rate''s bin longer than the window, a z-score baseline of one bin and a probability baseline not as long as the window warn');
     b3 = base; b3.Figures(1).panels(2).options.baseline.Mode = "auroc";
     b3.Figures(1).panels(2).options.bins.BinSec = 0.04;   % its bins: the 0.1 s auROC windows no longer fit
     check(has(b3, "figure_1.psth_1.options.auroc.windowSec", "error"), 'a PSTH''s auROC windows must be whole numbers of its bins');
@@ -2176,6 +2190,28 @@ if S.sec("6", "config: validate")
     check(has(b, "td.trialDist_1.options.categories", "warning") && ~has(b2, "td.trialDist_1.options.categories", "warning") ...
         && ~has(b3, "td.trialDist_1.options.categories", "warning") && ~has(b, "td.trialDist_1.type", "error"), ...
         'a session figure may hold a trial panel; grouped by the trial groups under trialGroups "pool" it warns');
+    % several layers, measures of the same trials: not tested against each other, and not pooled
+    b = tdOf(); b.Figures(2).panels.layers(2) = layerOf("trialDist");   % no trial groups: the series are the layers
+    b2 = b; b2.Figures(2).selection = struct('groupBy', "TrialType");
+    b3 = b; b3.Figures(2).panels.options.test = "none";
+    b4 = b; b4.Figures(2).panels.layers(2).enabled = false;
+    b5 = b2; b5.Figures(2).panels.options.categories = "layer"; b5.Figures(2).panels.options.series = "groups";
+    b6 = b; b6.Figures(2).sessions.enabled = true; b6.Figures(2).panels.options.categories = "session";
+    noTest = issueMessages(b, tD + "options.test");
+    check(isequal(figIssues(b).Field, tD + "options.test") && has(b, tD + "options.test", "warning") ...
+        && startsWith(noTest, "A trial distribution panel runs no test between its layers") ...
+        && isequal(figIssues(b5).Field, tD + "options.test") && isempty(figIssues(b2)) && isempty(figIssues(b3)) ...
+        && isempty(figIssues(b4)) && ~has(b6, tD + "options.test", "warning"), ...
+        'a trial panel whose compared levels are its layers warns that no test is run; trial groups, sessions, test none or one layer do not');
+    b7 = b; b7.Figures(2).panels.options.categories = "param"; b7.Figures(2).panels.options.categoryParam = "Depth";
+    b7.Figures(2).panels.options.series = "groups";
+    b8 = b7; b8.Figures(2).enabled = false;
+    b9 = base.addFigure("trialHist", Id="th"); b9.Figures(2).panels.layers(2) = layerOf("trialHist"); b9.Figures(2).panels.options.series = "groups";
+    pooled = issueMessages(b8, tD + "layers");
+    check(isequal(figIssues(b7).Field, tD + "layers") && has(b7, tD + "layers", "warning") && has(b8, tD + "layers", "warning") ...
+        && isscalar(pooled) && endsWith(pooled, "(this figure is off: it is not drawn)") ...
+        && ~any(contains(issueMessages(b7, tD + "layers"), "is off")) && isequal(figIssues(b9).Field, "th.trialHist_1.layers"), ...
+        'several layers with neither the categories nor the series by layer warn that only the first measure is drawn; so does a figure that is off, saying it is');
 end
 
 %% ============================================================================ compute
@@ -2540,6 +2576,28 @@ if S.sec("7", "compute: observations, bindings, panels and layers")
     Fbb = rn.computeFigure(src, cfg.figureFor("badbase"), Observation=Tc(1, :));
     check(Fbb.panels(1).skip == "" && startsWith(Fbb.panels(1).layers(1).skip, "Baseline [") && isempty(Fbb.panels(1).layers(1).R), ...
         sprintf('a signal''s baseline with no sample in the window skips the layer with the reason ("%s")', Fbb.panels(1).layers(1).skip));
+    fzb = cfg.Figures(cfg.figureIndex("rp"));   % a z-score over one whole bin: the PSTH is skipped, the raster over it is not
+    fzb.id = "zbase";
+    fzb.panels(2).options.bins.BinSec = 0.1;
+    fzb.panels(2).options.baseline.Mode = "zscore";
+    fzb.panels(2).options.baseline.Window = [-0.1 0];
+    Fzb = rn.computeFigure(src, cfg.addFigure(fzb).figureFor("zbase"), Observation=Tu(1, :));
+    crb = cfg.addFigure("rate", Id="pbase");    % a probability over the 1-s window against a 0.2-s baseline
+    krb = crb.figureIndex("pbase");
+    crb.Figures(krb).panels(1).options.measure = "probability";
+    crb.Figures(krb).panels(1).options.baseline.Mode = "subtract";
+    crb.Figures(krb).panels(1).options.baseline.Window = [-0.2 0];
+    Frb = rn.computeFigure(src, crb.figureFor("pbase"), Observation=Tu(1, :));
+    ccb = cfg.addFigure("corrmap", Id="longbin");   % a peak rate in bins longer than every window
+    kcb = ccb.figureIndex("longbin");
+    ccb.Figures(kcb).panels(1).options.metric = "peak";
+    ccb.Figures(kcb).panels(1).options.bins.BinSec = 100;
+    Fcb = rn.computeFigure(src, ccb.figureFor("longbin"));
+    check(startsWith(Fzb.panels(2).layers(1).skip, "BaselineMode ""zscore""") && isempty(Fzb.panels(2).layers(1).R) ...
+        && Fzb.panels(1).layers(1).skip == "" && isstruct(Fzb.panels(1).layers(1).R) ...
+        && startsWith(Frb.panels(1).layers(1).skip, "Measure ""probability""") && isempty(Frb.panels(1).layers(1).R) ...
+        && startsWith(Fcb.panels(1).layers(1).skip, "Every epoch window is shorter") && isempty(Fcb.panels(1).layers(1).R), ...
+        'a z-score or probability baseline the measure cannot use, or a unit correlation''s bin longer than the windows, skips the layer with the reason, not the figure');
 
     % probemap, corrmap, waveforms
     Fp = rn.computeFigure(src, sp);

@@ -2,6 +2,8 @@ function raw = editorEntry(obj)
 %editorEntry  The entry the editor describes, as a raw JSON struct (what saveEntry takes).
 %   A face that parsed is written as its canonical rows (guide posts
 %   included); one that did not keeps the pasted text, so its problem shows.
+%   A package keeps its verifiedHeadstages only under its own name and with
+%   its pins as they were: they were checked for those pins.
 E = obj.Editor;
 raw = struct();
 raw.schema = char(HardwareBank.Schema);
@@ -24,7 +26,7 @@ switch E.Kind
     case "package"
         raw.view = char(E.Base.View);
         raw.verifiedHeadstages = {};
-        if sameName
+        if sameName && isequal([E.Faces.Id], [E.Base.Faces.Id]) && isequal({E.Faces.Cells}, {E.Base.Faces.Cells})
             raw.verifiedHeadstages = cellstr(E.Base.VerifiedHeadstages(:))';
         end
     case "probe"

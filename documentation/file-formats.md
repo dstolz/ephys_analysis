@@ -44,7 +44,7 @@ the readers take both. Probe maps are the exception
 │                                       (prepareICA; ICA.Enabled)
 ├─ <Name>_ica_<key>.mat                 an older ICA model, kept with the components chosen on it by hand when a refit replaced it
 ├─ <Name>_envelope_<what>.dat           min / max envelope of one signal for the Visualize tab (EphysTraceEnvelope):
-│                                       <what> recording[_ica][_local][_car / _cmr], bin, LFP, MUA, SPIKE, AUX or CSD;
+│                                       <what> recording[_ln][_ica][_local][_car / _cmr], bin, LFP, MUA, SPIKE, AUX or CSD;
 │                                       components: the ICA components' activity, for the Artifacts tab's strip
 ├─ <Name>.nwb, <Name>_nwbinspector.json NWB export and its nwbinspector findings (exportNWB; the Export step)
 ├─ analysis/                            analysis figures (an analysis config's default Export.Folder)
@@ -986,7 +986,9 @@ choice is not kept this way.
 Path: `<outputFolder>/<Name>_envelope_<what>.dat`, one file per signal the
 Visualize tab shows: `<what>` is `recording` (as stored), `recording_car` /
 `recording_cmr` (with the dataset's common reference, as every
-step reads it), with `_ica` after `recording` (`recording_ica`, `recording_ica_car`)
+step reads it), with `_ln` right after `recording` (`recording_ln`,
+`recording_ln_ica_car`) while the read removes the
+[line noise](EphysDataset.md#line-noise-removelinenoise), `_ica` next (`recording_ica`, `recording_ica_car`)
 while the read takes out, or will take out, [ICA components](EphysDataset.md#ica-denoising), and
 `_local` next (`recording_ica_local_car`) while it takes the local reference,
 `bin` (the Sorting `.bin`), or `LFP` / `MUA` / `SPIKE` / `AUX` / `CSD`. A bare `.bin`
@@ -1023,7 +1025,7 @@ AUX): the reference, and in the `.bin` the filled artifact periods, are those
 of the full-rate view. `fingerprint` is `jsonencode` of the schema, the
 signal's stamp (`EphysTraceSource.stamp`: the files read with their sizes and
 modified times, rows, channels, rate, the reference and the channels it is
-taken over, the ICA choice while components are, or will be, taken out (a hash of the model's key and the components, with the choice's source, the ICA options that decide the model, as its fingerprint takes them, the distance taper while `TaperUm` is above 0, and the channels fitted; while the first read is still to suggest the components, also `LineHz` and the `Suggest_*` rules. Not `MaxIterations`, `KeepUnconverged`, `Device`, `Selection`, or once a choice is made `LineHz` and the rules: changing them keeps the model and the choice, and so the envelope; a model kept though it did not converge is fitted again when the first two change, and its new key then changes the envelope's), the `.bin`'s
+taken over, the ICA choice while components are, or will be, taken out (a hash of the model's key and the components, with the choice's source, the ICA options that decide the model, as its fingerprint takes them, the distance taper while `TaperUm` is above 0, and the channels fitted; while the first read is still to suggest the components, also `LineHz` and the `Suggest_*` rules. Not `MaxIterations`, `KeepUnconverged`, `Device`, `Selection`, or once a choice is made `LineHz` and the rules: changing them keeps the model and the choice, and so the envelope; a model kept though it did not converge is fitted again when the first two change, and its new key then changes the envelope's), the line noise's options while it is removed, the reader options that pick or scale the samples while they are not the defaults (`TDT.Stream`, `TDT.GainToMicrovolts`, `OpenEphys.RecordNode`, `OpenEphys.Stream`), the `.bin`'s
 type / scale / offset) and the block sizes; a file
 whose fingerprint differs, or that is not whole, is never read, and a new one
 is built in its place. A build writes `<file>.<token>.partial` and renames it
@@ -1071,7 +1073,9 @@ the shape `kilosort.io.load_probe` accepts (checked against Kilosort 4.1.7):
 }
 ```
 
-- `chanMap`: **0-based** channel per site, integers. Throughout the MATLAB code (sorting,
+- `chanMap`: **0-based** channel per site, integers. A map that runs from 1
+  to the channel count (`1..64` for 64 channels) was counted from 1 and is
+  reported as a problem: subtract 1 from every value. Throughout the MATLAB code (sorting,
   `readPhyUnits`, `channelLayout` and the analysis probe maps), the 1-based
   `.bin` channel of a site is `chanMap + 1`; sites are not matched to
   channels by hardware number (see
@@ -1440,7 +1444,7 @@ is rewritten as a whole. Sorted units are not in it; they stay in the sorting fo
 
 | Variable | Contents |
 | --- | --- |
-| `detected` | `ts {1 x nChan}` spike times (s, `(index-1)/Fs`, recording-relative, `double`); `wf {1 x nChan}` `[nSpikes x nWin]` µV (`single`) or `[]`; `info` (`detectSpikes` info filtered to the kept events: `index {1 x nChan}` the 1-based sample of each event as `int32` - `double` for a recording of 2^31 samples or more - and `amplitude` `double`, so a reader that does arithmetic on `index` or `wf` casts with `double()`; `chunkThreshold`: per chunk the start time, threshold, noise, event count and rate, for a QC plot of the threshold over time; `info.coincidence`: one spike's copies on neighboring sites, `mode` (`"remove"`, `"tag"` or `"none"`), `radiusUm`, `jitterMs`, `positions` (the sites, µm), `neighbors`, `nCopies` per channel; with `"tag"` also `info.eventId {1 x nChan}` (each event's spike number, shared by its copies) and `info.primary {1 x nChan}` (true for the deepest copy)); `channels` (1-based recording channels); `channelNames`; `reference` (the common reference detection ran on: `mode`, `channels`, and `ica` while ICA is on, as in the [`.bin` sidecar](#bin-json-sidecar)); `detection` (options used, `artifactMode` (`"reject"`, `"erase"` or `"none"`), artifact intervals applied, `nRejectedArtifact` per channel, `coincidence` (`requested`, `probeFile` the sites came from, `note` when it could not run, e.g. `"no probe"`); after an erase `info.artifacts` gives the periods and the samples erased) |
+| `detected` | `ts {1 x nChan}` spike times (s, `(index-1)/Fs`, recording-relative, `double`); `wf {1 x nChan}` `[nSpikes x nWin]` µV (`single`) or `[]`; `info` (`detectSpikes` info filtered to the kept events: `index {1 x nChan}` the 1-based sample of each event as `int32` - `double` for a recording of 2^31 samples or more - and `amplitude` `double`, so a reader that does arithmetic on `index` or `wf` casts with `double()`; `chunkThreshold`: per chunk the start time, threshold, noise, event count and rate, for a QC plot of the threshold over time (`plotThresholdStability`); `info.coincidence`: one spike's copies on neighboring sites, `mode` (`"remove"`, `"tag"` or `"none"`), `radiusUm`, `jitterMs`, `positions` (the sites, µm), `neighbors`, `nCopies` per channel; with `"tag"` also `info.eventId {1 x nChan}` (each event's spike number, shared by its copies) and `info.primary {1 x nChan}` (true for the deepest copy)); `channels` (1-based recording channels); `channelNames`; `reference` (the common reference detection ran on: `mode`, `channels`, and `ica` while ICA is on, as in the [`.bin` sidecar](#bin-json-sidecar)); `detection` (options used, `artifactMode` (`"reject"`, `"erase"` or `"none"`), artifact intervals applied, `nRejectedArtifact` per channel, `coincidence` (`requested`, `probeFile` the sites came from, `note` when it could not run, e.g. `"no probe"`); after an erase `info.artifacts` gives the periods and the samples erased) |
 | `conversion` | `tool`, `created`, `dataset`, `tags`, `variables`, `variableInfo` (as in the extract's `conversion`), `sourceFolder`, `recordingFormat`, `fs`, `matFileVersion`, `matlabVersion`, `provenance` ([Provenance](#provenance)) |
 
 ## Behavior `.mat` (`EphysDataset.behaviorToMat`; the behavior step)

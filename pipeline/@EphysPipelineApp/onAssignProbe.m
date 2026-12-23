@@ -3,6 +3,10 @@ function onAssignProbe(obj, scope)
 %   scope = "selected" -> the rows ticked in the Project table, or the
 %                         active dataset when none are ticked
 %   scope = "all"      -> every dataset in the project
+%
+%   "all" also replaces every dataset's excluded channels with the Exclude
+%   channels field. When that would replace a dataset's own probe or change
+%   its excluded channels, it asks first (Replace / Cancel).
 
 if obj.refuseWhileRunning("Assign probe"); return; end
 pf = obj.selectedProbeFile();
@@ -44,6 +48,45 @@ if scope == "all"
         return
     end
 end
+if scope == "all" && wouldReplace(targets, pf, ch)
+    list = EphysDataset.formatChannelList(ch);
+    if list == ""; list = "none"; end
+    [~, pn, pe] = fileparts(pf);
+    AppDialog.alert(obj.Fig, sprintf("Replace the probe and excluded channels of %d dataset(s)? Probe becomes: %s. Excluded channels become: %s.", ...
+        numel(targets), pn + pe, list), "Assign probe", "Icon", "warning", "Options", ["Replace" "Cancel"], ...
+        "DefaultOption", 2, "CancelOption", 2, "CloseFcn", @(~, evt) replaceAnswered(obj, evt, targets, pf, scope, ch));
+    return
+end
+assignProbe(obj, targets, pf, scope, ch);
+end
+
+
+function tf = wouldReplace(targets, pf, ch)
+%wouldReplace  True when a target has another probe of its own, or other excluded channels than it would get.
+tf = false;
+for k = 1:numel(targets)
+    own = string(targets(k).ProbeFile);
+    keep = ch;
+    if ~isnan(targets(k).NumChannels); keep = ch(ch <= targets(k).NumChannels); end
+    if (own ~= "" && EphysDataset.pathKey(own) ~= EphysDataset.pathKey(pf)) ...
+            || ~isequal(reshape(unique(targets(k).ExcludeChannels), 1, []), reshape(keep, 1, []))
+        tf = true;
+        return
+    end
+end
+end
+
+
+function replaceAnswered(obj, evt, targets, pf, scope, ch)
+%replaceAnswered  CloseFcn of the "Replace ...?" question: assign when Replace was pressed.
+if string(evt.SelectedOption) == "Replace" && ~obj.refuseWhileRunning("Assign probe")
+    assignProbe(obj, targets, pf, scope, ch);
+end
+end
+
+
+function assignProbe(obj, targets, pf, scope, ch)
+%assignProbe  Give TARGETS the probe PF (scope "all": and the excluded channels CH), and save their manifests.
 nProbe = localProbeCount(pf);
 probe = readJsonFile(pf, ErrorOnFail=false);
 mismatch = 0;
@@ -73,6 +116,8 @@ obj.syncArtProbeControls();   % the active dataset's probe may have changed
 msg = sprintf("Assigned %s to %d dataset(s).", pn + pe, numel(targets));
 if scope == "all" && ~isempty(ch)
     msg = msg + sprintf(" Excluded %d channel(s) on all.", numel(ch));
+elseif scope == "all"
+    msg = msg + " No channels are excluded on any of them.";
 end
 if mismatch > 0
     msg = msg + sprintf(" Warning: %d have a channel-count mismatch.", mismatch);

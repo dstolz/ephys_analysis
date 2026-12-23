@@ -576,6 +576,30 @@ has returned (a background Kilosort4 run) can restate its row with
 static `EphysPipeline.restateResult(T, ...)` does the same to any results
 table.
 
+**Needs attention.** After the finishing line, `run()` (unless canceled)
+logs the rows that need you, one line per dataset (at most 10 datasets and 3
+things each, the rest counted), with the app tab for each; it logs nothing
+when no row needs you. `T = pipe.needsAttention()` gives every such row as a
+table (`Dataset`, `Step`, `Status`, `Needs`, `Tab`), and
+`pipe.needsAttention(R)` reads another Results table. Listed: errors;
+`needs review`, `count mismatch` and `no trial line`; a derived event left
+out; a behavior session that is `ambiguous`, `unmatched` (unless the trials
+came from TDT epocs) or whose file is missing; a probe file that is missing
+or does not fit; no probe, only when a step needed one (sorting or the CSD
+skipped, coincident spike copies kept); a step skipped because a sort is still
+going, another session uses the dataset, or the extract or the sorted-output
+folder is not there (a missing extract not when the Signals step ran, dry-ran
+or failed for that dataset in the same run); an output kept although it was
+made with other settings, a CSD file that cannot be made again among them;
+and a sorting `.bin` with clipped values. Rows that are `done`, skipped because the output exists or is up to
+date, or `canceled` are not listed.
+
+**Clipped values.** When values of the `.bin` a sort reads were beyond its
+integer limits and were clipped (large spikes may then be distorted), the
+sorting row's message ends `; clipping: N of M .bin values (P%, all
+channels) were clipped at the int16 limits`. Its status does not change, and
+`updateResult` / `restateResult` keep the note.
+
 Helpers: `f = pipe.probeFor(d)` is the probe file a dataset is sorted with,
 and whose geometry places its bad channels in the signals step (its own, else
 with `Probe.AutoAssign` the first matching probe rule, else
@@ -1252,7 +1276,7 @@ needed to read it.
 | `meta = epsychSessionMeta(file)` | the cheap summary (only `Info` is read) |
 | `[Data, Info] = stitchEpsychSessions(files, OutFile=)` | several sessions of one subject joined into one, always in chronological order (by `Info.StartTime`, else the first trial's `computerTimestamp`). `Data` gains `StitchPart` (session number) and `StitchPartTrial` (row in that session); `TrialIndex` is renumbered `1..N`; a parameter some sessions lack is `[]`. `Info` is the earliest session's plus `Info.Stitch.Parts` (`File`, `Name`, `Bytes`, `StartTime`, `NTrials`, each session's own `Info`). `OutFile` also saves `Data` and `Info` (`-v7`). Refuses overlapping sessions, different subjects and already stitched files. The Copy tab uses it for [stitched sessions](EphysPipelineApp.md#stitching-epsych-files) |
 | `T = findEpsychSessions(dirs, Recursive=true)` | table `File`, `Stem`, `Subject`, `StartTime`, `NTrials`, `FormatVersion`, sorted by start time |
-| `match = matchEpsychSession(T, ds, Match=, MaxStartOffsetMin=)` | `"prefix"`: the recording folder name or one of its files starts with the session file stem (how Epsych2 names Intan RHX recordings; the longest stem wins, ties are ambiguous); `"time"`: nearest `StartTime` to the recording's `AcqDate` within the tolerance, a session whose `Subject` (when it has one) is not contained, ignoring case, in the recording's name or file names being vetoed (two animals recorded at once start sessions within minutes of each other); `"prefix-then-time"` (default). `match` has `file`, `method`, `candidates`, `ambiguous`, `reason` |
+| `match = matchEpsychSession(T, ds, Match=, MaxStartOffsetMin=)` | `"prefix"`: the recording folder name or one of its files starts with the session file stem (how Epsych2 names Intan RHX recordings; the longest stem wins, ties are ambiguous; a stem without a date must not end inside a number, so `M1.mat` is not the session of `M12_260101_120000`); `"time"`: nearest `StartTime` to the recording's `AcqDate` within the tolerance, a session whose `Subject` (when it has one) is not contained, ignoring case, in the recording's name or file names being vetoed (`M1` is not contained in `M12_...`; two animals recorded at once start sessions within minutes of each other); `"prefix-then-time"` (default). `match` has `file`, `method`, `candidates`, `ambiguous`, `reason` |
 
 On a dataset: `ds.BehaviorFile`, `ds.readBehavior()` (the three outputs above),
 `ds.behaviorStruct()` (`trials`, `info`, `meta`, `file`, `subject`,
@@ -1355,8 +1379,10 @@ universal events struct:
   count mismatch the pairing is not trusted anyway, and the check runs again
   after the cuts). A trial paired one interval too early was logged after
   the next onset it was given; one paired too late, before its interval
-  ended. `timingChecked` counts the paired trials checked (0 for a session
-  without `computerTimestamp`, which is not checked).
+  ended. `timingChecked` counts the paired trials checked (a trial
+  without a timestamp is skipped; 0 for a session without
+  `computerTimestamp`, which is not checked: `summary` then says *timing not
+  checked*).
 - **Intervals at the recording edges.** An interval that begins at the first
   sample or ends at the last sample (`NumSamples`) is partial: the line was
   already on when the recording started (during a trial, or before Epsych2
@@ -1474,6 +1500,7 @@ warning, and the rest are still made.
 | [`test_TrialPairing.m`](../pipeline/test_TrialPairing.m) | `pairEpsychTrials`: equal counts, a recording started late or stopped early (partial intervals at the edges, the count-mismatch warning, the cuts that resolve it), cut validation, a glitch pulse plus a missing last pulse (equal counts, the timing cross-check and the `DropIntervals` cut that resolves it), events on the first low row after a trial, inverted lines (one idle at the recording start, `NumSamples` needed, `digitalLinePolarity`), nested lines, derived-signal samples; `digitalEvents` cache; `pairTrials` / `setTrialPairing` manifest round trip with cuts and a dropped interval, `Cuts="none"` and staleness (another session with the same name and trial count does not inherit an approval), and whether the manifest was written; `autoApproveTrialPairing` (only matching counts without cuts, drops, a timing mismatch or a partial interval, the `auto_approved` mark, cleared by a hand approval); the behavior file written as `-v7` with its small `pairing` copy; `behaviorToMat(Pairing=)` and the behavior file brought up to date when the pairing's status changes; line polarity, label field and line names from `TrialConfig` in `toMat` events and `ChronuxDataset`; the behavior step records, reuses and reports pairings, `AutoApprove`, a count mismatch and a missing trial line included; `validate` requires a trial line |
 | [`test_EphysPipelineScript.m`](../pipeline/test_EphysPipelineScript.m) | `literal` round-trips; the compact script makes `run()`'s checks first (a plan error stops it before any step) and comments out disabled steps (`runAnalysis` among them); the standalone text never mentions the pipeline classes and carries probe rules only with `AutoAssign` and the tags for new datasets only with `Project.AutoTag`, background Kilosort4 runs waiting for a slot (`MaxConcurrent`) and shared over `Sorting.Devices`, the name pattern, `Project.Recursive` and `Acquisition`, the trial config and the default probe, the `Reference` section, the `Parallel` section in the chunked steps, the artifact periods in its signals step, interpolated channels on the probe in effect, the NWB export from `Export.Signals`' extract files, the probe in effect and the behavior file's trials (nothing for a config with no format ticked); both scripts are `checkcode`-clean, run, and produce identical spikes files, NWB files (with a Python that has pynwb and nwbinspector) and `settings.json`; with the behavior step both pair, auto-approve and write identical behavior files (also with `Behavior.Search` off) |
 | [`test_OutputTransfer.m`](../pipeline/test_OutputTransfer.m) | (Windows) `OutputTransfer`: the key's folders (paths below the output folder kept, hidden folders left out), `IfExists` (a version folder decided once per dataset, overwrite, skip), a move that removes only once closed and keeps `Keep` files, `OnMoved`, SHA-256 checks, a batch waiting for a sort (an earlier run's status ignored, a failed sort skipped), cancel, files changed after their batch was copied, progress, refusals; the `Transfer` section (defaults, round trip, validation), its plan rows, `run()` copying after each step and after the run, a second run's version folder, a move, a dry run copying nothing, `transferOutputs` after step methods, a moved sort folder becoming the sorting folder, the compact and standalone scripts |
+| [`test_RunAttention.m`](../pipeline/test_RunAttention.m) | `needsAttention`: which result rows it lists, grouped by dataset with their tabs; the log lines after a run's finishing line, capped; the note of clipped `.bin` values in the sorting row, also of a kept `.bin`, and kept by `restateResult` |
 | [`test_SortingConcurrency.m`](../pipeline/test_SortingConcurrency.m) | (Windows; stand-in "python" `.cmd` files, no Kilosort4 or GPU) `sortRunState`; `sortingSlot` / `waitForSortingSlot`; background runs `Sorting.MaxConcurrent` at a time (one and two slots, a run that exits without a status, `PriorRuns`, a cancel while waiting, blocking runs one at a time); `Sorting.Devices` (a free GPU per run, `--device`, the result rows); `QueueFcn` and `launchSorting`; `restateResult`; `stopSortRun` and `sortRunProcesses`; the shared-GPU warning in the run's log; paths with `&` `^` `( )` and spaces and non-ASCII run folders (`ks4_launch.cmd`); a new sort setting the earlier sort's curation aside (`previous_*`); the sort lock (`RunLock:Held`), a `.bin` kept for a second sort, the sort's record going into `Processing.sorting` only once the run is done, and a run whose launcher was killed freeing its slot (`sortRunLive`); a `run()` of the artifacts and sorting steps together (`overlapSorting`: the first sort starts after the first dataset's artifacts, the rest found while it sorts, a run held while the slot is taken, a cancel while one is held) |
 | [`test_OpenEphysReader.m`](../pipeline/test_OpenEphysReader.m) | Open Ephys sessions in every record engine; the `Acquisition` modes; `LineNames` validation and naming; a synthetic Open Ephys project through `EphysPipeline` |
 | [`test_TDTReader.m`](../pipeline/test_TDTReader.m) | TDT Synapse blocks: samples from TEV and SEV, stream choice and gain, epocs and their rows, `Acquisition.TDT`; trials from the epocs of a block without an Epsych2 session, through the behavior step; synthetic TDT recordings and projects |

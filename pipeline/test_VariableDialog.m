@@ -120,6 +120,41 @@ classdef test_VariableDialog < matlab.unittest.TestCase
             tc.verifyEmpty(tc.R);
         end
 
+        function keepsEachTargetsUnits(tc)
+            B = struct('probeDepth', DatasetVariables.entry("Probe Depth", 1.2, Units="mm"));
+            dlg = tc.open({tc.A, B});
+            tc.verifyEqual(string(dlg.Ctl.Grid.ColumnName{2}), "Probe Depth (µm, mm)");
+            tc.verifySubstring(string(dlg.Ctl.Known.Text), "µm on recA; mm on recB");
+            dlg.ok();
+            tc.verifyEmpty(tc.R, 'Nothing edited: 1.2 mm is not made 1.2 µm.');
+            dlg = tc.open({tc.A, B});
+            dlg.setUnits("cm");
+            dlg.setValue(2, "code", "9");
+            dlg.ok();
+            tc.verifyEqual(tc.R.changed, [false true]);
+            tc.verifyEqual(tc.R.sets{2}.probeDepth.value, 1.2);
+            tc.verifyEqual(tc.R.sets{2}.probeDepth.units, "mm", 'A value left alone keeps its own units.');
+            dlg = tc.open({tc.A, B});
+            dlg.setValue(2, "probeDepth", "1300");
+            tc.verifySubstring(string(dlg.Ctl.Known.Text), "µm on recA, recB");
+            dlg.ok();
+            tc.verifyEqual(tc.R.changed, [false true]);
+            tc.verifyEqual(tc.R.sets{2}.probeDepth.value, 1300);
+            tc.verifyEqual(tc.R.sets{2}.probeDepth.units, "µm", 'A value typed takes the Units field.');
+            dlg = tc.open({tc.A, tc.A});
+            dlg.setUnits("um");
+            dlg.ok();
+            tc.verifyEqual([tc.R.sets{1}.probeDepth.units, tc.R.sets{2}.probeDepth.units], ["um" "um"], 'Units alike: the field sets them all.');
+        end
+
+        function refusesACommaNumber(tc)
+            dlg = tc.open({tc.A});
+            dlg.setValue(1, "probeDepth", "1,5");
+            dlg.ok();
+            tc.verifyEqual(tc.R, "unset", 'The window stays open.');
+            tc.verifySubstring(dlg.ErrorText, "decimals with a point");
+        end
+
         function takesATypedCell(tc)
             dlg = tc.open({tc.A});
             evt = struct('Indices', [1 3], 'NewData', ' A7 ');

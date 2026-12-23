@@ -968,6 +968,7 @@ classdef test_EpochMatrix < matlab.unittest.TestCase
             tc.verifyEqual(D.variableInfo, src.variableInfo, 'sessionData: variableInfo');
             ft = sessionDataFieldTrip(D);
             tc.verifyEqual(ft{1}.cfg.variables.probeDepth, 1200, 'sessionDataFieldTrip: cfg.variables');
+            tc.verifyEqual(string(ft{1}.cfg.data), string(D.data), 'sessionDataFieldTrip: cfg.data, the kind of data');
             tc.verifyEqual(r.source(2).variables, struct(), 'no variables: struct()');
             tc.verifyEqual(height(r.source(2).variableInfo), 0);
         end

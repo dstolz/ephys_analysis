@@ -1445,6 +1445,14 @@ bad = good; bad.yc = [0 20 40]; bad.chanMap = [0 1.5]; bad.n_chan = 0;
 pr = probeMapProblems(bad);
 check(numel(pr) == 3 && any(contains(pr, "differ in length")) && any(contains(pr, "0-based integer")) ...
     && any(contains(pr, "n_chan")), 'mismatched lengths, a fractional chanMap and a bad n_chan are each named');
+from1 = good; from1.chanMap = [1 2];
+pr = probeMapProblems(from1);
+check(isscalar(pr) && contains(pr, "subtract 1"), 'a chanMap counted from 1 is a problem');
+short = good; short.n_chan = 1;                       % n_chan written from the 0-based map's largest value
+part = good; part.chanMap = [1 3]; part.n_chan = 4;   % two of four rows, row 0 not on the probe
+high = good; high.chanMap = [64 65];                  % rows past n_chan, but not past a larger recording's .bin
+check(isempty(probeMapProblems(short)) && isempty(probeMapProblems(part)) && isempty(probeMapProblems(high)), ...
+    'an n_chan one short, a map without row 0 and a map of higher rows are not taken for one counted from 1');
 prNone = probeMapProblems(fullfile(root, 'nope.json'));
 noProbe = fullfile(root, 'noprobe.json');   % a JSON file, but no probe: every field is missing
 writeJsonFile(noProbe, struct('b', 3));

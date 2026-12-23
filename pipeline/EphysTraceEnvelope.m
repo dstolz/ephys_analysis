@@ -35,13 +35,16 @@ classdef EphysTraceEnvelope < handle
     %   One per source (fileFor), next to the dataset's other outputs:
     %   <outputFolder>/<Name>_envelope_<what>.dat, <what> "recording" (as
     %   stored), "recording_car" / "recording_cmr" (with the dataset's
-    %   common reference, as every step reads it), "bin" (the Sorting .bin),
-    %   the signal's type (LFP, MUA, SPIKE, AUX, CSD) or "components" (the ICA
+    %   common reference, as every step reads it), with "_ln" next to
+    %   "recording" while the line noise is removed ("recording_ln",
+    %   "recording_ln_car"), "bin" (the Sorting .bin), the signal's type
+    %   (LFP, MUA, SPIKE, AUX, CSD) or "components" (the ICA
     %   components' activity, EphysTraceSource.components; its fingerprint
     %   holds the model's key, so another model writes over it). Its JSON header holds the
     %   Fingerprint: the source's stamp (its files with their sizes and
     %   modified times, rows, channels, rate, the reference subtracted and
-    %   its channels, the .bin's scale) and the block sizes. A file whose
+    %   its channels, the line noise removed, the reader options that pick
+    %   or scale the samples, the .bin's scale) and the block sizes. A file whose
     %   fingerprint does not match is never read: State is then "missing"
     %   and a build writes a new one in its place. The layout is in
     %   documentation/file-formats.md.
@@ -63,10 +66,13 @@ classdef EphysTraceEnvelope < handle
     %   file, and so does deleting the object. build() builds it here,
     %   blocking. isReady() looks at the cache file and the .bin or extract
     %   file again (at most once a second): the cache file removed (Clean
-    %   up's "envelope" kind) or the source written again since, the
-    %   envelope is "stale" and the viewer makes a new one. The recording's
-    %   files and the ICA model are not looked at again (a new model is a
-    %   new source, with another key).
+    %   up's "envelope" kind) or replaced by another signal's or settings'
+    %   envelope, the source written again since, or the recording read with
+    %   other settings (EphysTraceSource.key), the envelope is "stale" and
+    %   the viewer makes a new one. The recording's files and the ICA model
+    %   are not looked at again (a new model is a new source, with another
+    %   key). A build that cannot start (the output folder cannot be made)
+    %   ends "failed", with why in Message, and is no error.
     %
     %   See also EphysTraceViewer, EphysTraceSource.stamp, backgroundPool.
 
@@ -158,23 +164,34 @@ classdef EphysTraceEnvelope < handle
         function tf = isReady(obj)
             %isReady  True when the cache file holds this envelope (State "ready").
             %   Looked at again at most once a second: the cache file removed
-            %   (by Clean up, say), or the .bin or extract file read written
-            %   again since the envelope was made, it is out of date (State
-            %   "stale"). The recording's files are not looked at (the
-            %   recording and the ICA components: a recording is not written
-            %   again, and it may be many files).
+            %   (by Clean up, say) or no longer holding this envelope (another
+            %   one written over it), the .bin or extract file read written
+            %   again since the envelope was made, or the recording read with
+            %   other settings (its key changed: the gain or stream, say), it
+            %   is out of date (State "stale"). The recording's files are not
+            %   looked at (the recording and the ICA components: a recording
+            %   is not written again, and it may be many files).
             tf = obj.State == "ready";
             if ~tf || (~isempty(obj.Checked) && toc(obj.Checked) < 1)
                 return
             end
             obj.Checked = tic;
+            ofRecording = any(obj.Source.Kind == ["recording" "components"]);
             if ~isfile(obj.File)
                 obj.State = "stale";
                 obj.Message = "the envelope of " + obj.Source.Name + " was removed";
                 tf = false;
-            elseif ~any(obj.Source.Kind == ["recording" "components"]) && obj.fingerprintOf(obj.Source) ~= obj.Fingerprint
+            elseif ~ofRecording && obj.fingerprintOf(obj.Source) ~= obj.Fingerprint
                 obj.State = "stale";
                 obj.Message = obj.Source.Name + " was written again since its envelope was built";
+                tf = false;
+            elseif ofRecording && obj.Source.key() ~= obj.SourceKey
+                obj.State = "stale";
+                obj.Message = obj.Source.Name + " is read with other settings since its envelope was built";
+                tf = false;
+            elseif ~obj.holdsThis()
+                obj.State = "stale";
+                obj.Message = "the envelope of " + obj.Source.Name + " was replaced by another";
                 tf = false;
             end
         end
@@ -192,9 +209,16 @@ classdef EphysTraceEnvelope < handle
 
         function start(obj)
             %start  Build the envelope in the background; nothing when it is ready, being built or stale.
+            %   A build that cannot start (its folder cannot be made) ends at
+            %   once: State "failed", Message says why (no error).
             if obj.State ~= "missing" && obj.State ~= "failed"; return; end
             obj.OnThreads = obj.UseThreads && obj.Source.threadSafe();
-            obj.prepare();
+            try
+                obj.prepare();
+            catch ME
+                obj.fail(ME);
+                return
+            end
             if obj.OnThreads
                 try
                     obj.submit(0);
@@ -318,10 +342,13 @@ classdef EphysTraceEnvelope < handle
             %fileFor  The cache file of SRC's envelope.
             %   <outputFolder>/<Name>_envelope_<what>.dat for a source of a
             %   dataset; for a bare file, beside it (<stem>_envelope_<what>.dat).
+            %   The recording with its line noise removed ("_ln") has a file
+            %   of its own, apart from the recording as stored.
             switch src.Kind
                 case "recording"
                     what = "recording";
                     [mode, ~, local] = src.appliedReference();
+                    if src.appliedDenoise() ~= ""; what = what + "_ln"; end
                     if src.appliedICA() ~= ""; what = what + "_ica"; end
                     if ~isempty(local); what = what + "_local"; end
                     if mode ~= "none"; what = what + "_" + mode; end
@@ -472,18 +499,22 @@ classdef EphysTraceEnvelope < handle
         function check(obj)
             % State "ready" when File holds this envelope: its fingerprint, and all of it.
             obj.State = "missing";
+            if ~obj.holdsThis(); return; end
+            obj.State = "ready";
+            obj.Progress = 1;
+            obj.Checked = tic;
+        end
+
+        function tf = holdsThis(obj)
+            % True when File holds this envelope now, whole; DataStart is then its own.
+            tf = false;
             H = EphysTraceEnvelope.readHeader(obj.File);
             if isempty(H) || ~isfield(H, 'fingerprint') || string(H.fingerprint) ~= obj.Fingerprint
                 return
             end
             obj.DataStart = H.dataStart;
             info = dir(obj.File);
-            if ~isscalar(info) || info.bytes ~= obj.DataStart + obj.totalBytes()
-                return
-            end
-            obj.State = "ready";
-            obj.Progress = 1;
-            obj.Checked = tic;
+            tf = isscalar(info) && info.bytes == obj.DataStart + obj.totalBytes();
         end
 
         function n = totalBytes(obj)
@@ -531,7 +562,12 @@ classdef EphysTraceEnvelope < handle
             obj.Header = [uint8(EphysTraceEnvelope.Magic), typecast(uint64(numel(json)), 'uint8'), json];
             obj.DataStart = numel(obj.Header);
             folder = fileparts(obj.File);
-            if folder ~= "" && ~isfolder(folder); mkdir(folder); end
+            if folder ~= "" && ~isfolder(folder)
+                [~, msg] = mkdir(folder);
+                if ~isfolder(folder)
+                    error('EphysTraceEnvelope:Write', 'Could not make the folder %s: %s', folder, msg);
+                end
+            end
             removeOldPartials(obj.File);
             [~, token] = fileparts(tempname);
             obj.Partial = obj.File + "." + string(token) + ".partial";

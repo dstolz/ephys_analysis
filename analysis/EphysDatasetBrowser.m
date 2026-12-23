@@ -209,7 +209,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
     %   Post-processing scripts: the "Post-processing script" box under
     %   Compute lists scripts (Scripts; + adds one, − takes the one shown
     %   off the list, Edit opens it). With "Run it after each Compute or
-    %   Load" (ScriptAfterCompute) ticked, Compute and Raw Data
+    %   Raw Data" (ScriptAfterCompute) ticked, Compute and Raw Data
     %   run the picked one (Script) in the base workspace once the data are
     %   in, with this browser put there as B (the script reads R = B.Result
     %   or S = B.Sessions); "Run now" runs it on them as they are. Its
@@ -273,7 +273,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
     %   digital lines (D.data "trials"), one per dataset.
     %
     %   Trial rasters: with "Keep single trials, not just averages"
-    %   (Measure tab) ticked, Compute keeps every epoch, and showRasters(B)
+    %   (above Compute) ticked, Compute keeps every epoch, and showRasters(B)
     %   opens a window on one row of Result (the first kind's; for another,
     %   epochMatrixRaster(B.Results.LFP, ROW)) at a time: a unit's raster
     %   (a line of spikes per epoch) or a channel's epochs as an image, by
@@ -1145,19 +1145,22 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
                 "  " + c + "+S    File > Save settings"
                 ""
                 "MOUSE"
-                "  Use box         tick or untick the dataset for Compute and Load"
-                "  Column header   sort the table by that column (a second click reverses it)"
-                "  A row           the form's lists (events, lines, parameters, probe) load that dataset"
-                "  A Tags cell     edit that dataset's tags (written to its manifest)"
-                "  Probe           click a shank or a site to keep it; All keeps every one"
+                "  Use box           tick or untick the dataset for Compute and Raw Data"
+                "  Column header     sort the table by that column (a second click reverses it)"
+                "  A row             the form's lists (events, lines, parameters, probe) load that dataset"
+                "  A Tags cell       edit that dataset's tags (written to its manifest)"
+                "  A Variables cell  edit that dataset's variables (written to its manifest)"
+                "  Probe             click a shank or a site to keep it; All keeps every one"
                 ""
                 "RIGHT-CLICK THE TABLE"
                 "  Clear sort                    back to the scan's order"
                 "  Open manifest viewer          the clicked row's dataset in the manifest viewer (also File menu)"
                 "  Edit tags...                  the tags of the selected rows (click, Shift+click, Ctrl+click), else the clicked row"
                 "  Edit tags (ticked)...         the tags of the ticked datasets: add tags to all of them, or remove tags from all"
+                "  Edit variables...             the variables of the selected rows, else the clicked row"
+                "  Edit variables (ticked)...    the variables of the ticked datasets"
                 "  Forget cached (ticked)        drop the kept parts of the ticked datasets, so Compute works them out again"
-                "  Details of the last run...    the datasets the last Compute or Load gave nothing for, and why"
+                "  Details of the last run...    the datasets the last Compute or Raw Data gave nothing for, and why"
                 ""
                 "CELLS OF THE CACHED COLUMN"
                 "  green    cached for these settings           yellow   old: other settings, or its outputs changed"
@@ -1534,7 +1537,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             end
             if ~isfield(B.Result, 'epochs') || isempty(B.Result.epochs)
                 error('epochMatrixRaster:NoEpochs', ['The result keeps no epochs: tick "Keep single trials, not just averages" ' ...
-                    'on the Measure tab and press Compute.']);
+                    'above Compute and press Compute.']);
             end
             w = B.RasterWindow;
             if isempty(w) || ~isvalid(w) || ~w.isOpen()
@@ -2449,7 +2452,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             uimenu(cm, "Text", "Clear loaded data", "Tooltip", "Free the memory the loaded data take; the next run reads from disk.", ...
                 "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.clearLoadedData()));
             uimenu(cm, "Text", "Forget all computed results", "Tooltip", "Drop every dataset's kept results, for every setting; the next Compute computes all.", ...
-                "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.forgetAll()));
+                "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.onForgetAll()));
 
             % --- the Help menu: the wiki, and which version of the code this is
             c.HelpMenu = uimenu(f, "Text", "Help");
@@ -2522,8 +2525,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             uimenu(c.Table.ContextMenu, "Text", "Forget cached (ticked)", "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.forgetTicked()));
             uimenu(c.Table.ContextMenu, "Text", "Details of the last run...", "Separator", "on", ...
                 "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.showDetails()));
-            c.TableHint = uilabel(L, "Text", "Click a Tags cell to tag that dataset. Right-click the table: edit tags (selected or ticked rows), " + ...
-                "open the manifest viewer, clear the sort, forget cached parts, details of the last run.", ...
+            c.TableHint = uilabel(L, "Text", "Click a Tags or Variables cell to edit it. Right-click the table for more.", ...
                 "FontColor", B.TextColor);
 
             % --- right: the settings
@@ -2680,7 +2682,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
                 "(those the Trials tab keeps marked) and digital lines, in B.Sessions. " + ...
                 "Then the post-processing script, when ticked below.");
             c.Details = uibutton(r, "Text", "Details...", "Icon", buttonIcon("info"), "ButtonPushedFcn", @(~, ~) B.uiRun(@() B.showDetails()), ...
-                "Tooltip", "What the last Compute or Load did for each dataset: which gave nothing and why (skipped: the reason; " + ...
+                "Tooltip", "What the last Compute or Raw Data did for each dataset: which gave nothing and why (skipped: the reason; " + ...
                 "error: the message). Also in the table's right-click menu.");
 
             % --- the post-processing script: run in the base workspace after Compute
@@ -2692,15 +2694,15 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             c.ScriptAdd = place(uibutton(sg, "Text", "", "Icon", buttonIcon("listAdd"), "ButtonPushedFcn", @(~, ~) B.uiRun(@() B.addScript()), ...
                 "Tooltip", "Add...: choose a script (.m) to put on the list; it is then the one picked."), 1, 2);
             c.ScriptRemove = place(uibutton(sg, "Text", "", "Icon", buttonIcon("listRemove"), "ButtonPushedFcn", @(~, ~) B.uiRun(@() B.removeScript()), ...
-                "Tooltip", "Remove: take the script shown off the list (the file stays)."), 1, 3);
+                "Tooltip", "Remove: take the script shown off the list (the file stays). Scripts that come with the browser cannot be removed."), 1, 3);
             c.ScriptEdit = place(uibutton(sg, "Text", "Edit", "Icon", buttonIcon("edit"), "ButtonPushedFcn", @(~, ~) B.uiRun(@() B.editScript()), ...
                 "Tooltip", "Open the script in the MATLAB editor."), 1, 4);
-            c.ScriptAfter = place(uicheckbox(sg, "Text", "Run it after each Compute or Load", ...
+            c.ScriptAfter = place(uicheckbox(sg, "Text", "Run it after each Compute or Raw Data", ...
                 "ValueChangedFcn", @(src, ~) B.uiRun(@() B.setAfterFrom(src.Value)), ...
-                "Tooltip", "After Compute or Raw Data, run the script in the base workspace (B is this browser there, " + ...
+                "Tooltip", "After Compute, Raw Data or Trials Only, run the script in the base workspace (B is this browser there, " + ...
                 "R = B.Result or S = B.Sessions in the script); its variables stay in the workspace."), 2, [1 3]);
             c.ScriptRun = place(uibutton(sg, "Text", "Run now", "Icon", buttonIcon("run"), "ButtonPushedFcn", @(~, ~) B.uiRun(@() B.runScript()), ...
-                "Tooltip", "Run the script now on the result (or the sessions loaded), in the base workspace."), 2, 4);
+                "Tooltip", "Run the script now on the result (or the sessions loaded), in the base workspace. Available after Compute, Raw Data or Trials Only."), 2, 4);
             c.Summary = uilabel(R, "Text", "", "WordWrap", "on", "VerticalAlignment", "top");
 
             % --- the progress strip and the status line
@@ -2819,7 +2821,9 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             nShown = height(T);
             nTicked = numel(B.SelectedKeys);
             hidden = nTicked - nnz(T.Use);
-            if n == 0
+            if n == 0 && ~isempty(B.Runner)   % scanned, and nothing was there
+                msg = "No datasets found in " + B.Root + ": choose the folder that holds your recordings or their pipeline outputs, then press Scan.";
+            elseif n == 0
                 msg = "No datasets listed: choose the project root and press Scan.";
             elseif nShown == n
                 msg = sprintf("showing all %d", n);
@@ -3148,6 +3152,11 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             if B.uiOk(); figure(B.Fig); end
             if isequal(d, 0); return; end
             B.Ctl.Root.Value = d;
+            msg = "Press Scan to list the datasets of " + d + ".";
+            if ~isempty(B.Runner) && string(d) ~= B.Root
+                msg = msg + " The table still shows the previous folder.";
+            end
+            B.setStatus(msg);
         end
 
         function onFilterControls(B)
@@ -4012,6 +4021,19 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             end
         end
 
+        function onForgetAll(B)
+            %onForgetAll  The Cache menu's Forget all computed results: ask first (Cancel is the default).
+            AppDialog.alert(B.Fig, "Forget the computed results of every dataset, for every setting? " + ...
+                "The next Compute reads and computes them all again.", "Forget all computed results", "Icon", "warning", ...
+                "Options", ["Forget", "Cancel"], "DefaultOption", 2, "CancelOption", 2, ...
+                "CloseFcn", @(~, evt) B.onForgetAnswer(string(evt.SelectedOption)));
+        end
+
+        function onForgetAnswer(B, answer)
+            %onForgetAnswer  The button pressed in onForgetAll's question.
+            if isvalid(B) && answer == "Forget"; B.uiRun(@() B.forgetAll()); end
+        end
+
         function forgetAll(B)
             %forgetAll  Drop every kept result (Cache > Forget all computed results).
             n = numel(B.Runs.Entries);
@@ -4189,7 +4211,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
 
         function needRunner(B)
             if isempty(B.Runner)
-                error('EphysDatasetBrowser:NotScanned', 'Scan the root first (B.scan()).');
+                error('EphysDatasetBrowser:NotScanned', 'Press Scan first, to list the project''s datasets (in a script: B.scan()).');
             end
         end
 

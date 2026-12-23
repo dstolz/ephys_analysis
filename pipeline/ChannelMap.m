@@ -36,6 +36,7 @@ classdef ChannelMap
 %     pairs  = ChannelMap.defaultMates(upFaces, downFaces, orientation, downDevice)
 %     R      = ChannelMap.resolve(chain)            the whole chain, per site
 %     rows   = ChannelMap.recordingRows(hw, channelNumbers, allHw)
+%     [nums, why] = ChannelMap.portNumbers(channelNumbers, nativeNames, cells, offsets)
 %     txt    = ChannelMap.toText(T, ...)            TSV / CSV / Markdown / MATLAB
 %     s      = ChannelMap.pathText(R, site)
 %     [k, edited, problem] = ChannelMap.siteKCoords(kcoords, shank, hasProbe)
@@ -376,7 +377,11 @@ classdef ChannelMap
             %               HsIndex, HsFace, HsCell [r c]
             %     Mates     per mate: From, To, Orientation, PkgFace, HsIndex,
             %               HsFace, Map (see mate), Problems
-            %     Problems  string column (empty = fine)
+            %     Problems  string column (empty = fine). Recorded channels
+            %               that no headstage has are one when at least as
+            %               many of the headstages' own channels were not
+            %               recorded (numbers from 1, or a wrong offset); with
+            %               fewer missing they are another port's
             %     NChan     recorded channels (the dataset's, or the chain's
             %               headstage channels)
             %     AllHardware  every hardware channel of the chain's headstages
@@ -580,6 +585,19 @@ classdef ChannelMap
                     compactList(site(HardwareChannel == h)), h); %#ok<AGROW>
             end
 
+            % --- recorded channels no headstage has ---
+            % alone they can be another probe's headstage (a second port);
+            % with at least as many headstage channels missing from the
+            % list, they are these headstages' own under other numbers. More
+            % foreign channels than missing ones is another port recorded
+            % beside this one with a channel or two switched off: no problem.
+            extra = setdiff(chain.channelNumbers, allHw);
+            lacking = setdiff(allHw, chain.channelNumbers);
+            if ~isempty(extra) && numel(extra) <= numel(lacking)
+                problems(end + 1, 1) = sprintf("The recording has channels no headstage here has (%s) and lacks some they have (%s); check the numbering (0-based) and the channel offsets.", ...
+                    compactList(extra), compactList(lacking));
+            end
+
             R = struct();
             R.Table = table(site, Shank, KCoord, X, Y, PackageConnector, PackagePin, HeadstageConnector, ...
                 HeadstagePin, HeadstageChannel, HardwareChannel, RecordingRow0, RecordingRow1, Flag, ...
@@ -677,6 +695,63 @@ classdef ChannelMap
                 if ~isempty(i)
                     rows(k) = i - 1;
                 end
+            end
+        end
+
+        function [nums, why] = portNumbers(channelNumbers, nativeNames, cells, offsets)
+            %portNumbers  A dataset's channel numbers, told apart by port when it has several.
+            %   [NUMS, WHY] = ChannelMap.portNumbers(CHANNELNUMBERS,
+            %   NATIVENAMES, CELLS, OFFSETS). An Intan recording from two or
+            %   more ports repeats its numbers (A-000, B-000), so the reader
+            %   numbers its channels by position, which is wrong after a
+            %   channel switched off at recording. NUMS is then each channel's
+            %   number on its port (NATIVENAMES) plus its port's offset:
+            %     - one headstage per port (as many OFFSETS as ports, and
+            %       every number among CELLS, the headstage's 0-based
+            %       channels): the ports in letter order take the OFFSETS in
+            %       ascending order;
+            %     - otherwise each port counts on from the one before, when
+            %       every port but the last was recorded whole.
+            %   When neither holds NUMS is empty and WHY says so. Any other
+            %   CHANNELNUMBERS (one port, or numbers the recording gives
+            %   itself) come back as they are, and WHY is "".
+            nums = double(channelNumbers(:))';
+            why = "";
+            names = reshape(string(nativeNames), 1, []);
+            n = numel(nums);
+            if n == 0 || numel(names) ~= n || ...
+                    any(cellfun('isempty', regexp(cellstr(names), '^[A-Z]-\d+$', 'once')))
+                return
+            end
+            port = extractBefore(names, "-");
+            ports = unique(port);
+            native = EphysReader.trailingNumbers(names);
+            if isscalar(ports) || ~(isequal(nums, 0:n - 1) || isequal(nums, native))
+                return
+            end
+            cells = double(cells(:))';
+            cells = sort(cells(isfinite(cells)));
+            offsets = sort(double(offsets(:)))';
+            nP = numel(ports);
+            if numel(offsets) == nP && all(ismember(native, cells)) && ...
+                    all(diff(offsets) > cells(end) - cells(1))
+                base = offsets;
+            else
+                base = [0, NaN(1, nP - 1)];
+                for k = 2:nP
+                    v = sort(native(port == ports(k - 1)));
+                    m = numel(v);
+                    if isequal(v, 0:m - 1) && (mod(m, 32) == 0 || isequal(v, cells))
+                        base(k) = base(k - 1) + m;
+                    end
+                end
+            end
+            [~, at] = ismember(port, ports);
+            nums = base(at) + native;
+            if any(isnan(nums)) || numel(unique(nums)) ~= n
+                nums = double.empty(1, 0);
+                why = sprintf("Its channels are on %d ports (%s) and some were switched off, so their headstage inputs cannot be told: choose the ports' headstage, set How many to %d, give the headstage the probe is on its port's channel offset, then choose the dataset again.", ...
+                    nP, strjoin(ports, ", "), nP);
             end
         end
 

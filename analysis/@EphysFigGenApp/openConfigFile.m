@@ -18,7 +18,8 @@ try
     cfg = EphysAnalysisConfig.load(file);
     warning(ws);
 catch ME
-    obj.Splash.alert(obj.Fig, "Could not open the analysis config:" + newline + string(ME.message), "Open config");
+    obj.Splash.alert(obj.Fig, "Could not open the analysis config " + string(file) + ":" + newline + string(ME.message) + ...
+        newline + newline + "Pick a config saved by this app (File > Save config), or start one with File > New config.", "Open config");
     return
 end
 obj.SelectedFigure = min(1, numel(cfg.Figures));

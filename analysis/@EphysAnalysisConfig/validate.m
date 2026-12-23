@@ -82,7 +82,12 @@ function issues = validate(obj, opts)
 %               panel without enabled layers and for several layers on a
 %               one-layer type (but a waveforms panel in the probe
 %               layout, whose further layers ring their units); the
-%               type's options (bins, measure, baseline modes and window
+%               type's options (bins, measure, a warning for a baseline
+%               or bin with which the layer is skipped when it is computed
+%               (a z-score or probability baseline of too few whole bins,
+%               a firing rate or tuning curve's probability baseline not
+%               as long as the window, a peak rate's bin longer than the
+%               window), baseline modes and window
 %               -- "auroc" only on a PSTH or a heat map of spikes, its
 %               auroc settings (method, windows, whole-bin window and step,
 %               modulation window, cutoff, threshold, test, nResamples,
@@ -166,7 +171,10 @@ function issues = validate(obj, opts)
 %               (0, 1), alpha (opacity) and jitter 0-1, markerSize, binWidth > 0,
 %               whole binCount >= 1 and fitWindow >= 2, marginalSize
 %               0.1-0.5, x / y limits; the Statistics and Machine
-%               Learning Toolbox for a test other than none); each panel's text note
+%               Learning Toolbox for a test other than none; with several
+%               layers a warning when no grouping is "layer" (only the
+%               first measure is drawn), and one at options.test when the
+%               levels compared are the layers (no test is run)); each panel's text note
 %               ("<figure>.<panel>.note.<field>": placement, alignment,
 %               rotation, font size and interpreter; a color that is not
 %               one is a warning) and overlays
@@ -246,6 +254,11 @@ if knowsDatasets; labelNames = figureLabelVariables(Variables=opts.DatasetVariab
 Section = strings(0, 1); Field = strings(0, 1); Severity = strings(0, 1); Message = strings(0, 1);
     function add(sec, field, sev, msg)
         Section(end+1, 1) = sec; Field(end+1, 1) = field; Severity(end+1, 1) = sev; Message(end+1, 1) = msg;
+    end
+    function warnFigure(hFg, hField, hMsg)
+        %warnFigure  A warning about what figure HFG draws, saying so when the figure is off.
+        if ~hFg.enabled; hMsg = hMsg + " (this figure is off: it is not drawn)"; end
+        add("Figures", hField, "warning", hMsg);
     end
 
 % --- Source ------------------------------------------------------------------------
@@ -864,6 +877,7 @@ for k = 1:numel(obj.Figures)
                 checkFigLim(op.cLim, o0 + ".cLim", "color");
             case {"trialDist" "trialHist" "trialScatter"}
                 checkTrialOptions(op, o0, A, pj.type);
+                checkTrialMeasures(fg, pj, nnz(on), fs, p0, A);
             case "legend"
                 if ~ismember(op.orientation, ["auto" "vertical" "horizontal"])
                     add("Figures", o0 + ".orientation", "error", "A legend panel's orientation is auto, vertical or horizontal.");
@@ -878,6 +892,7 @@ for k = 1:numel(obj.Figures)
                     add("Figures", o0 + ".columns", "error", "A legend panel's columns is a whole number, 0 (automatic) or more.");
                 end
         end
+        if any(on) && any(ismember([Lp(on).source], EphysAnalysisConfig.SpikeSources)); checkSpikeWindows(fg, pj.type, op, pw, o0); end
         if isfield(op, 'stack'); checkStack(pj.type, op, o0); end
         if isfield(op, 'yLimMode'); checkYLimMode(op, o0); end
         checkPanelError(pj.type, op, o0);
@@ -1193,6 +1208,73 @@ issues = table(Section, Field, Severity, Message);
             add("Figures", hO0 + ".errorType", "error", "The bootstrap 95% CI needs the Statistics and Machine Learning Toolbox (bootci).");
         elseif hOp.errorType == "iqr" && ~(hStats && exist('prctile', 'file'))
             add("Figures", hO0 + ".errorType", "error", "The interquartile range needs the Statistics and Machine Learning Toolbox (prctile).");
+        end
+    end
+
+    function checkTrialMeasures(hFg, hP, hN, hFs, hP0, hWho)
+        %checkTrialMeasures  What a trial panel does with its HN > 1 enabled layers, measures of the same trials (trialPanelStats).
+        %   HFS: the figure's selection, resolved. A distribution has one category for certain without trial groups or
+        %   sessions, or in one bin; otherwise the data decide, and nothing is said.
+        if hN < 2; return; end
+        hOp = hP.options;
+        hDist = hP.type == "trialDist";
+        hCats = hDist && hOp.categories == "layer";
+        if ~hCats && hOp.series ~= "layer"
+            hWhere = "the series";
+            if hDist; hWhere = "the categories or the series"; end
+            warnFigure(hFg, hP0 + ".layers", hWho + " draws only its first measure here: measures are never pooled. Group " + ...
+                hWhere + " by layer to draw each one.");
+            return
+        end
+        hOne = true;   % a histogram and a scatter have one category
+        if hDist && ~hCats
+            hSel = hP.selection;
+            if ~isstruct(hSel); hSel = hFs; end
+            hAcross = hFg.sessions.enabled;
+            switch hOp.categories
+                case "groups"
+                    hOne = ~hAcross && isstruct(hSel) && (~isfield(hSel, 'groupBy') || isempty(hSel.groupBy));
+                case "session"
+                    hOne = ~hAcross;
+                case "param"
+                    hOne = isequal(hOp.categoryBins, 1) || numel(hOp.categoryBins) == 2;
+            end
+        end
+        if (hCats || hOne) && hOp.test ~= "none"
+            warnFigure(hFg, hP0 + ".options.test", hWho + " runs no test between its layers: they are measures of the same " + ...
+                "trials, not independent groups. Set the test to none, or compare trial groups.");
+        end
+    end
+
+    function checkSpikeWindows(hFg, hType, hOp, hW, hO0)
+        %checkSpikeWindows  A baseline or bin with which the compute skips the layer (spikePSTH, firingRate, unitCorrelation).
+        hLen = NaN;   % a fixed window's length, s
+        if isstruct(hW) && hW.mode == "fixed" && isscalar(hW.pre) && isscalar(hW.post); hLen = hW.post - hW.pre; end
+        if hType == "corrmap"
+            if hOp.metric == "peak" && hOp.bins.BinSec > 0 && hLen > 0 && floor(hLen / hOp.bins.BinSec + 1e-9) < 1
+                warnFigure(hFg, hO0 + ".bins.BinSec", sprintf("The peak rate's bin (%g s) is longer than the window (%g s): " + ...
+                    "the layer is skipped.", hOp.bins.BinSec, hLen));
+            end
+            return
+        end
+        if ~ismember(hType, ["psth" "heatmap" "rate" "tuning"]) || ismember(hOp.baseline.Mode, ["none" "auroc"]); return; end
+        hB = hOp.baseline.Window;
+        if ~(numel(hB) == 2 && all(isfinite(hB)) && hB(2) > hB(1)); return; end   % (an error already)
+        hBase = hB(2) - hB(1);
+        if ismember(hType, ["rate" "tuning"])
+            if hOp.measure == "probability" && abs(hLen - hBase) > 1e-9
+                warnFigure(hFg, hO0 + ".baseline.Window", sprintf("A probability needs a baseline as long as the window: " + ...
+                    "this one is %g s, the window %g s, so the layer is skipped.", hBase, hLen));
+            end
+        elseif hOp.bins.BinSec > 0
+            hWhole = floor(hBase / hOp.bins.BinSec + 1e-9);
+            if hOp.baseline.Mode == "zscore" && hWhole < 2
+                warnFigure(hFg, hO0 + ".baseline.Window", sprintf("A z-score needs a baseline of at least two whole %g s bins: " + ...
+                    "this one is %g s, so the layer is skipped.", hOp.bins.BinSec, hBase));
+            elseif hOp.measure == "probability" && hWhole < 1
+                warnFigure(hFg, hO0 + ".baseline.Window", sprintf("A probability needs a baseline of at least one whole %g s bin: " + ...
+                    "this one is %g s, so the layer is skipped.", hOp.bins.BinSec, hBase));
+            end
         end
     end
 

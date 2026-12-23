@@ -60,7 +60,7 @@ classdef DatasetVariables
     %                      parseValue, valueText, typeOf
     %   One set:           entry, require, parse, parseHistory, update,
     %                      values, info, toText, displayLabel, names
-    %   Several sets:      columns, vocabulary
+    %   Several sets:      columns, vocabulary, unitsText
     %   History:           emptyHistory, historyCell, stamp, user
     %
     %   Example
@@ -203,8 +203,11 @@ classdef DatasetVariables
             %   TYPE "auto" (default) gives a number when TEXT reads as a
             %   finite real number (str2double: "1200", "-3.5", "1e-3"),
             %   else the text; "number" requires a number; "text" keeps it
-            %   as text. TEXT is trimmed. A number already (a double
-            %   scalar) is taken as it is under "auto" and "number".
+            %   as text. Text with a comma is never a number: "1,5" may
+            %   be 1.5, "1,200" 1200 or 1.2 and "3,4" a list, so "auto"
+            %   keeps it as text and "number" refuses it. TEXT is
+            %   trimmed. A number already (a double scalar) is taken as
+            %   it is under "auto" and "number".
             %   Empty text gives VALUE = [] with OK true: no value (the
             %   variable is not set). WHY is "" when OK.
             arguments
@@ -230,7 +233,7 @@ classdef DatasetVariables
             s = strtrim(s);
             if strlength(s) == 0; value = []; return; end
             x = str2double(s);
-            isNum = ~isnan(x) && isfinite(x) && isreal(x);
+            isNum = ~isnan(x) && isfinite(x) && isreal(x) && ~contains(s, ",");   % str2double drops commas: "1,5" would be 15
             switch type
                 case "text"
                     value = s;
@@ -240,6 +243,7 @@ classdef DatasetVariables
                     else
                         value = []; ok = false;
                         why = sprintf('"%s" is not a number.', s);
+                        if contains(s, ","); why = why + " Write decimals with a point (1.5) and thousands without a comma (1200)."; end
                         return
                     end
                 otherwise
@@ -550,6 +554,11 @@ classdef DatasetVariables
             %   each one's label (the first set's that has it) and
             %   VariableUnits its units. A table with no columns when no
             %   set has a variable.
+            %   Values are never converted. When the sets hold a variable
+            %   in different units (1200 µm and 1.2 mm), its column mixes
+            %   them: a warning (DatasetVariables:MixedUnits) names it and
+            %   VariableUnits lists every unit ("µm, mm"; "no units" for
+            %   a number without any). Text without units does not count.
             %   T = columns(SETS, Rows=IDX) gives a row per element of IDX
             %   (indices into SETS), so a table of units takes the columns
             %   of each unit's dataset: columns(SETS, Rows=datasetOfUnit).
@@ -573,12 +582,21 @@ classdef DatasetVariables
             for n = names
                 isNum = true;
                 lab = ""; uni = "";
+                every = strings(1, 0);   % the units its values are in
                 for k = 1:numel(sets)
                     s = sets{k};
                     if isstruct(s) && isscalar(s) && isfield(s, n)
                         isNum = isNum && isnumeric(s.(n).value);
                         if lab == ""; lab = s.(n).label; uni = s.(n).units; end
+                        if isnumeric(s.(n).value) || s.(n).units ~= ""; every(end+1) = s.(n).units; end %#ok<AGROW>
                     end
+                end
+                [allUnits, different] = DatasetVariables.unitsText(every);
+                if numel(different) > 1
+                    uni = allUnits;
+                    warning('DatasetVariables:MixedUnits', ...
+                        'Variable %s is in different units on different datasets (%s). Its values are not converted, so %s mixes them.', ...
+                        n, allUnits, DatasetVariables.ColumnPrefix + n);
                 end
                 if isNum; col = NaN(numel(sets), 1); else; col = strings(numel(sets), 1); col(:) = missing; end
                 for k = 1:numel(sets)
@@ -595,6 +613,22 @@ classdef DatasetVariables
                 T.Properties.VariableDescriptions = cellstr(descr);
                 T.Properties.VariableUnits = cellstr(units);
             end
+        end
+
+        function [t, u] = unitsText(units)
+            %unitsText  The different units of a list as one text: "µm, mm".
+            %   [T, U] = DatasetVariables.unitsText(UNITS): U is the
+            %   different ones, a string row in the order they first
+            %   appear (the two µ characters are one unit); T joins them,
+            %   "no units" for a blank among others ("" when all are blank
+            %   or UNITS is empty).
+            u = strtrim(reshape(string(units), 1, []));
+            u = reshape(unique(replace(u, "μ", "µ"), 'stable'), 1, []);
+            t = "";
+            if isempty(u); return; end
+            p = u;
+            if numel(p) > 1; p(p == "") = "no units"; end
+            t = join(p, ", ");
         end
 
         function V = vocabulary(sets)

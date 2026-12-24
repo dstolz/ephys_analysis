@@ -309,8 +309,8 @@ classdef ManifestViewerApp < handle
             g.RowHeight = {32, '1x', 'fit'};
             g.Padding = [10 10 10 10];
 
-            top = uigridlayout(g, [1 7]);
-            top.ColumnWidth = {'fit', '1x', 'fit', 'fit', 'fit', 'fit', 'fit'};
+            top = uigridlayout(g, [1 6]);
+            top.ColumnWidth = {'fit', '1x', 'fit', 'fit', 'fit', 'fit'};
             top.Padding = [0 0 0 0];
             uilabel(top, 'Text', 'Manifest:');
             obj.PathField = uieditfield(top, 'text', 'Editable', 'off');
@@ -328,7 +328,6 @@ classdef ManifestViewerApp < handle
                 'ButtonPushedFcn', @(~,~) obj.onRewrite());
             styleButton([obj.OpenButton, obj.FolderButton, obj.RewriteButton]);
             styleButton(obj.ReloadButton, 'primary');
-            LabBridge.lamp(top, Row=1, Column=7, Parent=obj.Fig);   % the lab database's state; a click opens its window
 
             obj.Tabs = uitabgroup(g, 'SelectionChangedFcn', @(~,~) obj.refreshFlowChart());
 
@@ -408,7 +407,12 @@ classdef ManifestViewerApp < handle
             tg = uigridlayout(t, [1 1]);
             obj.JsonArea = uitextarea(tg, 'Editable', 'off', 'FontName', 'Courier New');
 
-            obj.StatusLabel = uilabel(g, 'Text', 'Open a manifest to view it.', 'WordWrap', 'on');
+            bar = uigridlayout(g, [1 2]);
+            bar.ColumnWidth = {'1x', 190};
+            bar.RowHeight = {'fit'};
+            bar.Padding = [0 0 0 0];
+            obj.StatusLabel = uilabel(bar, 'Text', 'Open a manifest to view it.', 'WordWrap', 'on');
+            LabBridge.lamp(bar, Row=1, Column=2, Parent=obj.Fig);   % the lab database's state; a click opens its window
         end
 
         function show(obj, note)

@@ -112,6 +112,7 @@ pipe.ProgressFcn = @(evt) obj.onPipelineProgress(evt);
 pipe.LaunchFcn = @(run) addKSRun(obj, run);
 pipe.TransferFcn = @(X) obj.followTransfer(X);
 pipe.TransferWait = false;   % the copies go on in the background; the Run tab follows them
+pipe.FlushLabRecords = false;   % the app's timer sends what the run recorded for the lab database
 if obj.RunKSQueueCheckBox.Value && cfg.Sorting.Execution == "background"
     pipe.QueueFcn = @(d, res) obj.queueKSRun(d, res);
 end

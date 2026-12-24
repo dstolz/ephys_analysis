@@ -140,7 +140,7 @@ for i = 1:n
                     LabCapture.curation(d);   % what phy saved in the recorded sort, for the lab database (when it is on)
                 catch ME2
                     warning('EphysProject:refresh:Curation', ...
-                        'What phy saved for %s could not be recorded for the lab database: %s', d.Name, ME2.message);
+                        'Lab database: what phy saved for %s was not recorded (%s).', d.Name, ME2.message);
                 end
             end
         end

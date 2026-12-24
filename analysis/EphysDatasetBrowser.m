@@ -1150,6 +1150,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
                 "KEYS"
                 "  " + c + "+O    File > Load settings..."
                 "  " + c + "+S    File > Save settings"
+                "  " + c + "+Shift+D    File > Lab Database..."
                 ""
                 "MOUSE"
                 "  Use box           tick or untick the dataset for Compute and Raw Data"
@@ -2400,6 +2401,7 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             if isfield(prefs, 'Position') && isnumeric(prefs.Position) && numel(prefs.Position) == 4 && all(prefs.Position(3:4) > 200)
                 f.Position = double(prefs.Position(:)).';
             end
+            f.WindowKeyPressFcn = @(~, evt) B.onKey(evt);
             B.Fig = f;
             c = struct();
 
@@ -2420,12 +2422,11 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             uimenu(c.FileMenu, "Text", "Open manifest viewer", "Separator", "on", ...
                 "Tooltip", "The clicked row's dataset in the manifest viewer.", "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.viewManifest()));
             uimenu(c.FileMenu, "Text", "Lab Database...", "Separator", "on", ...
-                "Tooltip", "The lab database on this computer: set it up, test it, see what waits to be sent.", ...
+                "Tooltip", "The lab database on this computer: set it up, test it, see what waits to be sent (Ctrl+Shift+D).", ...
                 "MenuSelectedFcn", @(~, ~) LabBridge.openWindow(Parent=f));
             uimenu(c.FileMenu, "Text", "Open from database...", ...
                 "Tooltip", "Find recordings in the lab database and tick them here: the root becomes the folder that holds their outputs, scanned.", ...
                 "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.openFromDatabase()));
-            LabBridge.start(Parent=f, IfEnabled=true);   % what waits for the lab database is sent while it is open
             uimenu(c.FileMenu, "Text", "Close", "Separator", "on", "MenuSelectedFcn", @(~, ~) B.close());
 
             % --- the Cache menu: what is kept between runs (Caching)
@@ -2474,6 +2475,15 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
                 "Tooltip", "The keys and the right-click menus of this window.", "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.showShortcuts()));
             uimenu(c.HelpMenu, "Text", "Documentation home", ...
                 "Tooltip", "The wiki's front page.", "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.openHelp("")));
+            uimenu(c.HelpMenu, "Text", "Lab Database Help", "Separator", "on", ...
+                "Tooltip", "What the lab database records, when it is sent and what needs you.", ...
+                "MenuSelectedFcn", @(~, ~) LabBridge.openHelp("page", Parent=f));
+            uimenu(c.HelpMenu, "Text", "Help: the lamp", ...
+                "Tooltip", "What the lamp at the bottom right says.", ...
+                "MenuSelectedFcn", @(~, ~) LabBridge.openHelp("lamp", Parent=f));
+            uimenu(c.HelpMenu, "Text", "Help: the Database window", ...
+                "Tooltip", "The window File > Lab Database... opens.", ...
+                "MenuSelectedFcn", @(~, ~) LabBridge.openHelp("database_window", Parent=f));
             uimenu(c.HelpMenu, "Text", "About EphysDatasetBrowser", "Separator", "on", ...
                 "Tooltip", "The version and git commit of this code, the file versions it reads and writes, and what is loaded.", ...
                 "MenuSelectedFcn", @(~, ~) B.uiRun(@() B.about()));
@@ -2733,7 +2743,9 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             c.Workers = uispinner(s, "Limits", [0 Inf], "RoundFractionalValues", "on", "Value", B.WorkersN, "Tooltip", wTip, ...
                 "ValueChangedFcn", @(src, ~) B.uiRun(@() B.onWorkers(src.Value)));
             c.Cancel = uibutton(s, "Text", "Cancel", "Icon", buttonIcon("stop"), "Enable", "off", "ButtonPushedFcn", @(~, ~) B.cancel());
-            c.Status = uilabel(g, "Text", "", "FontColor", B.TextColor);
+            sb = uigridlayout(g, [1 2], "ColumnWidth", {'1x', 190}, "RowHeight", {'1x'}, "Padding", [0 0 0 0]);
+            c.Status = uilabel(sb, "Text", "", "FontColor", B.TextColor);
+            LabBridge.lamp(sb, Row=1, Column=2, Parent=f);   % the lab database's state; it sends what waits while the window is open
 
             styleButton([c.Browse c.TickShown c.UntickAll c.ProbeAll c.ScriptAdd c.ScriptRemove c.ScriptEdit c.ScriptRun c.DefAdd c.DefRemove ...
                 c.GroupCounts c.Details c.Downsample]);
@@ -2741,6 +2753,11 @@ classdef EphysDatasetBrowser < handle & matlab.mixin.CustomDisplay
             styleButton([c.LoadSessions c.LoadTrials], "confirm");
             styleButton(c.Cancel, "danger");
             B.Ctl = c;
+        end
+
+        function onKey(B, evt)
+            %onKey  A key press of the window: Ctrl+Shift+D opens the Database window (the others are the File menu's).
+            if LabBridge.isWindowKey(evt); LabBridge.openWindow(Parent=B.Fig); end
         end
 
         % --- refreshing ------------------------------------------------------------------------------

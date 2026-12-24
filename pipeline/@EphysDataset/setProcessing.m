@@ -53,7 +53,7 @@ try
         Inputs=opts.Inputs, Provenance=opts.Provenance, Capture=opts.Capture);
 catch ME
     warning('EphysDataset:setProcessing:Capture', ...
-        'The record of %s for %s was kept, but not prepared for the lab database: %s', kind, obj.Name, ME.message);
+        'Lab database: the %s step of %s was not recorded (%s).', kind, obj.Name, ME.message);
 end
 obj.Processing.(kind) = r;
 end

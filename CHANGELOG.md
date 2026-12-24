@@ -10,6 +10,13 @@ says how to cut a release.
 
 ### Added
 
+- **Help and a shortcut for the lab database.** The Help menu of the pipeline app, the analysis app and the dataset
+  browser has **Lab Database Help** (this program's page), **Help: the lamp** and **Help: the Database window** (the
+  client's own wiki). **Ctrl+Shift+D** opens the Database window from any tab. `LabBridge.openHelp`,
+  `LabBridge.isWindowKey`. The client must now be of interface version 23 or later (`LabBridge.ClientVersion`).
+- **The documentation says what the lab database client does now:** [Lab database](documentation/database.md) is in
+  six sections (what is recorded, when it is sent, turning it on, records that need you, working without the client,
+  for developers), and the app guides say how to deal with records that wait for you.
 - **See whether the spike threshold was steady over a recording.** **Threshold over time...** on the pipeline app's
   Spikes tab draws each channel's threshold, noise and event rate over the active dataset's recording, from its spikes
   file, and marks the channels whose threshold's range (largest minus smallest) is above 50% of its median: a hint of
@@ -124,6 +131,12 @@ says how to cut a release.
 
 ### Changed
 
+- **The lamp of the lab database is in the same corner everywhere:** the right end of the status bar, now also in the
+  dataset browser (which had none) and in the manifest viewer (which had it at the top).
+- **A run started in the pipeline app no longer waits for the lab database at its end.** The app's timer sends what the
+  run recorded; a script's `run()` still sends for up to 10 s (`EphysPipeline.FlushLabRecords`).
+- **The Log says it in one way when something was not recorded in the lab database:** *Lab database: the ... was not
+  recorded (reason).*, and *kept* for a record that is. A background precompute now logs what it sent.
 - **`validate` warns of a Dpi or figure size the analysis app cannot open.** Export Dpi outside 10 to 2400, a figure
   width or height outside 2 to 200 cm, or report Dpi outside 10 to 1200; a script can still run such a config
   (`EphysAnalysisConfig.validate`).
@@ -225,6 +238,12 @@ says how to cut a release.
 
 ### Fixed
 
+- **A copied ePsych session that EPsych recorded itself is filed as a copy of EPsych's record.** The copy's behavior
+  record took its time from the file's name, in whole seconds, so the lab database client held it as one that says
+  something else. It now says the start saved in the file (`Info.StartTime`), and no trial for a session that has none
+  (`LabCapture.copiedSession`). A stitched file keeps the time it was paired by.
+- **Nothing the lab database client does can stop an app or a step, or hide a run's error:** every function of
+  `LabBridge` catches its own errors. `LabBridge.flush` gives `unreadable` (damaged records) in every case.
 - **A drag on the pipeline app's Artifacts plot ends when you let go of the button.** On a plot slow to draw, the moves
   still waiting were drawn after the release, so the plot went on moving. The plot now goes to where the button was let
   go, in one redraw, and stops. A click on the strip under the plot let go while the signal was still being read could

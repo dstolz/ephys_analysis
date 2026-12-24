@@ -289,5 +289,41 @@ classdef test_LabCapture < matlab.unittest.TestCase
             LabCapture.copiedSession(info);
             tc.verifyEqual(labclient.Outbox.counts().pending, n, "a session captured before is not captured again");
         end
+
+        function aCopiedEpsychFileGivesItsOwnTimeAndTrials(tc)
+            % the behavior event's time is Info.StartTime, not the whole seconds of the file's name; a stitched
+            % file keeps the time it was paired by, as does one whose time is text, not a datetime;
+            % one element of Data with nothing in it is no trial
+            tc.enable();
+            t0 = datetime(2026, 7, 2, 14, 15, 7.25);
+            named = datetime(2026, 7, 2, 14, 15, 0);
+            for c = ["single" "stitched" "empty" "text"]
+                dest = string(fullfile(tc.Top, "G-1", "G-1_260702_14121" + strlength(c)));
+                mkdir(dest);
+                ep = string(fullfile(dest, "G-1_260702T141500.mat"));
+                if c == "stitched"; ep = string(fullfile(dest, "G-1_260702T141500_stitched.mat")); end
+                Data = struct("TrialType", {0, 1});
+                if c == "empty"; Data = struct("TrialType", []); end
+                Info = struct("Subject", struct("Name", "G-1"), "StartTime", t0);
+                if c == "text"; Info.StartTime = '07/02/2026 14:15'; end
+                save(ep, "Data", "Info");
+                raw = string(fullfile(dest, "amplifier.dat"));
+                tc.writeBytes(raw, uint8(1:100));
+                files = struct("path", {raw, ep}, "sha256", "", "is_epsych", {false, true});
+                LabCapture.copiedSession(struct("dest", dest, "subject", "G-1", "reader", "intan", ...
+                    "recording_time", datetime(2026, 7, 2, 14, 12, 10), "recording_duration", 600, ...
+                    "source_dir", "rig", "files", files, "epsych_file", string(fullfile("rig", "G-1_260702T141500.mat")), ...
+                    "epsych_time", named, "epsych_trials", numel(Data), "finished", datetime("now", "TimeZone", "local")));
+                [~, name] = fileparts(dest);
+                b = labclient.Outbox.read(LabCapture.session(dest, name).behavior_event_id);
+                want = t0;
+                if any(c == ["stitched" "text"]); want = named; end
+                want.TimeZone = labclient.Settings.load().LabTimeZone;
+                tc.verifyEqual(string(b.record.event.occurred_at), labclient.Bundles.timeText(want), c + ": its time");
+                trials = 2;
+                if c == "empty"; trials = 0; end
+                tc.verifyEqual(b.record.event.detail.trials_completed, trials, c + ": its trials");
+            end
+        end
     end
 end

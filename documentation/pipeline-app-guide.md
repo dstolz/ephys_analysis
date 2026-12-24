@@ -714,17 +714,17 @@ the recording's own folder when no output folder is set. The main ones:
 If your lab uses its database, the app can record there what it does. It is
 optional, and the app works the same without it.
 
-- **Set it up once:** **File → Lab Database...**. Tick the box, type the server
+- **Set it up once:** **File → Lab Database...** (Ctrl+Shift+D). Tick the box, type the server
   and your login, click **Set password...**, then **Test connection**.
 - **The lamp** at the bottom of the window says **connected**, **offline**
   (the server did not answer; keep working) or **attention** (something on
   this computer needs fixing; point at the lamp to see what). Click it to
   open the Database window.
-- **What it keeps:** while the database is on, every step that writes a
-  file, and every session the Copy tab copies, is noted on this computer
-  as it is written, with each file's checksum, and sent to the database
-  when it answers: after a run, and every few seconds while the app is
-  open. Nothing waits for the server. The lamp says **· N to send** while
+- **What it keeps:** while the database is on, a record of every step that
+  writes a file, and of every session the Copy tab copies, is kept on this
+  computer as it is written, with each file's checksum, and sent to the database
+  when it answers, every few seconds while the app is open and no run is
+  going. Nothing waits for the server. The lamp says **· N to send** while
   some wait. The Review tab's **Database** column says the same for
   each dataset, and the manifest viewer's **Database** tab lists its
   steps and files.
@@ -737,11 +737,14 @@ optional, and the app works the same without it.
   sessions are ticked.
 - **Records wait for you** when the lamp says **· N need you**: open the
   Database window and read the outbox. A folder whose subject the database
-  does not have asks for it in a small window: create the subject, or pick
-  the right one (the folder name may be misspelled; the folder is not
-  renamed).
+  does not have holds its records: click **Assign subjects...** and pick the
+  right one (the folder name may be misspelled; the folder is not renamed). A
+  new animal is entered in the lab's master log until the lab has cut over
+  from it; assign or release the record once the animal has arrived in the
+  database.
 
-See [Lab database](database.md) for the details.
+**Help** has **Lab Database Help**, **Help: the lamp** and **Help: the Database
+window**. See [Lab database](database.md) for the details.
 
 ## When something goes wrong
 

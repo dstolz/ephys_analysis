@@ -109,7 +109,7 @@ X = OutputTransfer(T.Destination, Method=T.Method, IfExists=T.IfExists, Verify=v
     LogFcn=@(msg) obj.log("[transfer] %s", msg));
 X.BatchFcn = @(b) restate(obj, X, b);
 if lab
-    % A source goes only once its copy is noted for the lab database.
+    % A source goes only once the lab database's record of its copy is kept.
     X.CanRemoveFcn = @(src, copy) LabCapture.copyRecorded(X.Uid, src);
 end
 end
@@ -122,7 +122,7 @@ try
     d = obj.Project.Datasets([obj.Project.Datasets.Name] == b.Dataset);
     if ~isempty(d); LabCapture.transferred(d(1), b, X); end
 catch ME
-    obj.log("[transfer] %s: not noted for the lab database: %s", b.Dataset, ME.message);
+    obj.log("Lab database: the transfer of %s was not recorded (%s).", b.Dataset, ME.message);
 end
 [st, msg, folder] = X.statusOf(b.Key);
 R = obj.Results;

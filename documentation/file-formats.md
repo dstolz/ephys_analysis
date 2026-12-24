@@ -1906,7 +1906,10 @@ run records it under that id.
 
 Path: `<labclient.DB.folder()>/tools/ephys_analysis/outbox/<state>/<bundle_id>.json`, `<state>` one of
 `pending`, `claimed`, `held`, `failed`, `done`, `discarded`; `labclient.DB.folder()` is
-`%LOCALAPPDATA%\caraslabdb\client` (or `CARASLABDB_CLIENT_DIR`). Written by
+`%LOCALAPPDATA%\caraslabdb\client` on Windows,
+`~/Library/Application Support/caraslabdb/client` on macOS and
+`$XDG_DATA_HOME/caraslabdb/client` (else `~/.local/share/caraslabdb/client`)
+on Linux, or `CARASLABDB_CLIENT_DIR` when it is set. Written by
 `LabCapture` when the [lab database](database.md) is turned on here, one per
 record to send, and sent by `labclient.Sync`. Compact JSON, written by
 `labclient.Bundles.encode` only (atomically, `writeJsonFile`):
@@ -1944,7 +1947,7 @@ record to send, and sent by `labclient.Sync`. Compact JSON, written by
 An `edges` bundle holds the inputs of an event already sent whose files were
 not in the database yet: `"record": { "event_id", "inputs": [<item>, ...] }`.
 `labclient.Sync` writes one when the database leaves inputs out, and sends it again
-until every file is there.
+until every file is there, or for 14 days; then it is held.
 
 A `files` bundle holds copies of files an event produced and what became of
 files: `"record": { "event_id", "attributes_json", "outputs": [<item>, ...],
@@ -1964,10 +1967,15 @@ has a file a clean up moved. `LabLocator` takes a dataset's output folder
 from it.
 
 - Times carry their zone offset; a rig time written without one (a folder
-  name, an old manifest) is read in the lab's time zone.
+  name, an old manifest, an ePsych file) is read in the lab's time zone. A
+  copied ePsych session's `occurred_at` is its file's `Info.StartTime` (else,
+  and for a stitched file, the time it was paired by).
 - Numbers are written as MATLAB's `jsonencode` writes them: a size of
-  5 GB is `5.0E+9`. Any JSON reader reads them back exactly (whole numbers
-  up to 2^53).
+  5 GB is `5.0E+9`. In what the client encodes, a number 15 digits do not
+  write exactly keeps every digit (`2/3` is `0.6666666666666666`); the JSON
+  texts this toolbox writes itself (`parameters_json`, `environment_json`)
+  are `jsonencode`'s. Any JSON reader reads whole numbers up to 2^53 back
+  exactly.
 - Whatever the database stores as JSON (`parameters_json`, the processing
   record's own JSON text; `environment_json`, the writer's provenance without
   its config; `attributes_json`) is kept as text, so it is sent exactly as
@@ -1987,9 +1995,12 @@ from it.
   Sending the same bundle twice is harmless: the database keeps the digest
   with the event and answers "existing".
 - A `<bundle_id>.note.json` beside a bundle says when and why it moved
-  (`state`, `reason`, `at`, `host`) and what a person decided or the last
-  try found (`flags`: `on_behalf` for "Send as me", `needs_subject`,
-  `needs_login`); a claimed bundle has a heartbeat,
+  (`state`, `reason`, `at`, `host`, and `waiting_since`, when a record that
+  waits was first found waiting) and what a person decided or the last
+  try found (`flags`: `on_behalf` for "Send as me", `file_as_copy` for
+  "File as copy", `needs_subject`, `needs_login`, `copy_differs` for a copy
+  that says something else than its event, `not_sendable` for a record the
+  database would refuse); a claimed bundle has a heartbeat,
   `<bundle_id>.claim.json`. The out-of-process hashes are in
   `<labclient.DB.folder()>/tools/ephys_analysis/hashing`.
 - `tests/matlab/testdata/bundle_event_v2.json` of the CarasLabDB-client repository

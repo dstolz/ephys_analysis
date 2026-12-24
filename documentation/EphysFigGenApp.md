@@ -681,6 +681,7 @@ below move within them. The **?** button right of the search field (also
 | **Ctrl+Y**, **Ctrl+Shift+Z** | redo the last edit undone |
 | **Ctrl** held while you edit | the edit is made, then **Apply to figures** offers it to the other figures ([Apply a change to other figures](#apply-a-change-to-other-figures)) |
 | **Ctrl+Shift+A** | the same for the last edit (**Edit → Apply last change to figures...**) |
+| **Ctrl+Shift+D** | the Database window (**File → Lab Database...**), on any tab |
 
 A panel picked with the keys is picked as a Ctrl+Click on it in the preview picks it:
 the editor shows it, and the preview outlines it (below) without computing or
@@ -2683,6 +2684,7 @@ that is a figure's setting, not a panel type.
 | | **Generate script → Compact (loads the saved config)...** | a short script that loads the saved JSON and runs the runner; unsaved changes are saved first (it asks) |
 | | **Generate script → Standalone (every setting written out)...** | a script that needs no config file and never uses the runner ([Scripts](EphysAnalysis.md#scripts)) |
 | | **Open pipeline app** | launches `EphysPipelineApp` |
+| | **Lab Database...** (Ctrl+Shift+D) | the Database window: the [lab database](database.md) on this computer |
 | | **Close** | asks about unsaved changes at once; once answered, the window disappears, then a preview computing is canceled, the preferences and the note in the notepad are written, and the app closes. A step that fails (preferences that cannot be written, say) is a warning and the others still go: the window is deleted whatever happens, and a **Close** stopped before the window is hidden (Cancel, a **Save** that fails) leaves it open to close again. During a run, **Close** cancels the run and hides the window; the run ends as any canceled one (its finished figures, report and records are written), and the window closes then (`CloseWhenRunEnds`) |
 | Edit | **Undo** *edit* (Ctrl+Z) | takes back the last edit of the figures ([Undo and redo](#undo-and-redo)); the item names it (**Undo Add panel**, **Undo Bin width (ms)**) and is grayed with nothing to undo, or off the Figures tab |
 | | **Redo** *edit* (Ctrl+Y, Ctrl+Shift+Z) | does the last edit undone again; grayed with none |
@@ -2699,6 +2701,7 @@ that is a figure's setting, not a panel type.
 | | **Keyboard shortcuts and right-click menus** | a window listing every key of the Figures tab, as the **?** button over its editor does ([Keyboard](#figures-tab)), and what the right-click menus do (the preview, the datasets table, the Template list) |
 | | **Label variables** | a window listing the variables a label may use (`{Line}`, `{Response}`, ...): what each means, an example and its value on the figure previewed ([Label variables](#label-variables)) |
 | | **Documentation home**, **App guide**, **Analysis quick start**, **Analysis configs** | the wiki's Home, the page made from [analysis-app-guide.md](analysis-app-guide.md), [Quick start](#quick-start) on this page, the page made from [EphysAnalysisConfig.md](EphysAnalysisConfig.md) |
+| | **Lab Database Help**, **Help: the lamp**, **Help: the Database window** | the wiki page made from [database.md](database.md); the lab database client's own wiki about its lamp and its window |
 | | **Report an issue on GitHub...**, **Request a feature on GitHub...** | compose a GitHub issue from this session and open it prefilled ([Reporting an issue](#reporting-an-issue)) |
 | | **Report a figure template issue...**, **Request a figure template feature...** | the same window about [figure templates](#figure-templates): titled *Figure templates:*, sending the system info, the template picked (its file) and the Log tab |
 | | **About EphysFigGenApp** | the version and git commit of the code, the repository folder and the MATLAB release; **Copy** puts them on the clipboard |

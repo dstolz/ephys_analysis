@@ -10,7 +10,7 @@ classdef LabBridge
     %
     %   Without it, or on a MATLAB it does not run on (it needs R2024b and the
     %   Database Toolbox), the apps still work, as with the database turned
-    %   off: the lamp's place holds a grey button, "Database: not available",
+    %   off: the lamp's place holds a gray button, "Database: not available",
     %   that says why, File > Lab Database... says the same, nothing is
     %   recorded or sent, and the few helpers
     %   every step needs to stamp its record (a uuid, a time, a file's size and
@@ -19,6 +19,8 @@ classdef LabBridge
     %     LabBridge.available()          the client is loaded and can be used here
     %     LabBridge.lamp(grid, Row=, Column=, Parent=)   the status-bar lamp
     %     LabBridge.openWindow(Parent=)  the Database window
+    %     LabBridge.openHelp(topic, Parent=)   help: this program's page, the lamp or the Database window
+    %     tf = LabBridge.isWindowKey(evt)      a key press that opens the window (Ctrl+Shift+D)
     %     LabBridge.start(Parent=, IfEnabled=)           the sending timer
     %     g = LabBridge.isolate()        tests: temporary folder and vault, no sender, until G is cleared
     %     r = LabBridge.suspend()        no sending until R is cleared
@@ -31,11 +33,15 @@ classdef LabBridge
     %   lamp, the window and a flush, so a MATLAB that captured a dataset's
     %   record is one that can send it.
     %
+    %   None of these ever throws: the apps and the steps call them with no
+    %   try around them.
+    %
     %   See also LabCapture, labclient.Sync, labclient.Lamp.
 
     properties (Constant)
         Tool = "ephys_analysis"   % the name of this program in the lab database: its outbox, its hooks, the tool of its records
-        ClientVersion = 10        % the interface version of the client this program is written for (labclient.Api.Version)
+        ClientVersion = 23        % the interface version of the client this program is written for (labclient.Api.Version; 23: labclient.Help)
+        HelpPage = "Lab-Database" % this program's wiki page about the database (made from documentation/database.md)
     end
 
     methods (Static)
@@ -69,13 +75,17 @@ classdef LabBridge
         end
 
         function registerTool()
-            %registerTool  Give the client this program's session-file hooks (once per MATLAB).
-            if ~LabBridge.available() || labclient.Sync.hasHooks(LabBridge.Tool); return; end
-            labclient.Sync.registerTool(LabBridge.Tool, struct( ...
-                "readSession", @(folder, name) LabCapture.readSession(folder, name), ...
-                "copyOfSession", @(folder, name, sessionId, kind, eventId) ...
-                    LabCapture.copyOfSession(folder, name, sessionId, kind, eventId), ...
-                "assignSubject", @(folder, name, subjectId) LabCapture.assignSubject(folder, name, subjectId)));
+            %registerTool  Give the client this program's session-file hooks (once per MATLAB); never an error.
+            try
+                if ~LabBridge.available() || labclient.Sync.hasHooks(LabBridge.Tool); return; end
+                labclient.Sync.registerTool(LabBridge.Tool, struct( ...
+                    "readSession", @(folder, name) LabCapture.readSession(folder, name), ...
+                    "copyOfSession", @(folder, name, sessionId, kind, eventId) ...
+                        LabCapture.copyOfSession(folder, name, sessionId, kind, eventId), ...
+                    "assignSubject", @(folder, name, subjectId) LabCapture.assignSubject(folder, name, subjectId)));
+            catch
+                % not registered: tried again by the next call
+            end
         end
 
         function s = offSettings()
@@ -87,55 +97,118 @@ classdef LabBridge
         end
 
         function lamp(grid, opts)
-            %lamp  The Database lamp in cell (Row, Column) of GRID: labclient.Lamp, or a grey "Database: not available" button while the client is missing.
+            %lamp  The Database lamp in cell (Row, Column) of GRID: labclient.Lamp, or a gray "Database: not available" button while the client is missing or its lamp cannot be made; never an error.
             arguments
                 grid
                 opts.Row (1,1) double = 1
                 opts.Column (1,1) double = 1
                 opts.Parent = []
             end
-            if LabBridge.available()
-                LabBridge.registerTool();
-                labclient.Lamp(grid, Row=opts.Row, Column=opts.Column, Parent=opts.Parent);
-                return
+            try
+                if LabBridge.available()
+                    LabBridge.registerTool();
+                    labclient.Lamp(grid, Row=opts.Row, Column=opts.Column, Parent=opts.Parent);
+                    return
+                end
+                why = LabBridge.missingMessage();
+            catch ME
+                why = "The lab database's lamp could not be made: " + ME.message;
             end
-            b = uibutton(grid, "Text", "Database: not available", "FontSize", 11, "Tag", "LabClientLamp", ...
-                "FontColor", [0.45 0.45 0.45], "Tooltip", char(LabBridge.missingMessage()), ...
-                "ButtonPushedFcn", @(~, ~) LabBridge.openWindow(Parent=opts.Parent));
-            b.Layout.Row = opts.Row;
-            b.Layout.Column = opts.Column;
+            try
+                delete(findobj(grid, "Tag", "LabClientLamp"));   % one the client made before it failed
+                b = uibutton(grid, "Text", "Database: not available", "FontSize", 11, "Tag", "LabClientLamp", ...
+                    "FontColor", [0.45 0.45 0.45], "Tooltip", char(why), ...
+                    "ButtonPushedFcn", @(~, ~) LabBridge.openWindow(Parent=opts.Parent));
+                b.Layout.Row = opts.Row;
+                b.Layout.Column = opts.Column;
+            catch
+                % GRID takes no button (its window was closed)
+            end
         end
 
         function openWindow(opts)
-            %openWindow  The Database window (labclient.Panel), or the reason there is none while the client is missing.
+            %openWindow  The Database window (labclient.Panel), or the reason there is none (the client is missing, or it failed); never an error.
             arguments
                 opts.Parent = []
             end
-            if LabBridge.available()
-                LabBridge.registerTool();
-                if isempty(opts.Parent) || ~isvalid(opts.Parent)
-                    labclient.Panel.open();
-                else
-                    labclient.Panel.open(Parent=opts.Parent);
+            try
+                if LabBridge.available()
+                    LabBridge.registerTool();
+                    if isempty(opts.Parent) || ~isvalid(opts.Parent)
+                        labclient.Panel.open();
+                    else
+                        labclient.Panel.open(Parent=opts.Parent);
+                    end
+                    return
                 end
-                return
+                why = LabBridge.missingMessage();
+            catch ME
+                why = "The Database window could not be opened: " + ME.message;
             end
-            if ~isempty(opts.Parent) && isvalid(opts.Parent)
-                AppDialog.alert(opts.Parent, LabBridge.missingMessage(), "Lab database", "Icon", "warning");
-            else
-                warning("LabBridge:Missing", "%s", LabBridge.missingMessage());
+            try
+                if ~isempty(opts.Parent) && isvalid(opts.Parent)
+                    AppDialog.alert(opts.Parent, why, "Lab database", "Icon", "warning");
+                    return
+                end
+            catch
+                % a window that takes no alert: a warning
             end
+            warning("LabBridge:Missing", "%s", why);
+        end
+
+        function openHelp(topic, opts)
+            %openHelp  Help about the lab database in the web browser; never an error.
+            %   LabBridge.openHelp(TOPIC, Parent=fig): "page" (default) is
+            %   this program's own wiki page (HelpPage); "lamp" and
+            %   "database_window" are the client's wiki (labclient.Help),
+            %   or this program's page while the client is missing. When no
+            %   browser opens, an alert over PARENT says where the page is.
+            arguments
+                topic (1,1) string = "page"
+                opts.Parent = []
+            end
+            try
+                if topic ~= "page" && LabBridge.available()
+                    labclient.Help.open(topic, opts.Parent);   % says itself when no browser opens
+                    return
+                end
+            catch
+                % this program's page instead
+            end
+            url = EphysPipelineApp.WikiURL + "/" + LabBridge.HelpPage;
+            why = "Could not open a web browser. The page is at:" + newline + url;
+            try
+                if web(url, "-browser") == 0; return; end
+                if ~isempty(opts.Parent) && isvalid(opts.Parent)
+                    AppDialog.alert(opts.Parent, why, "Help");
+                    return
+                end
+            catch
+                % no browser and no window for an alert: a warning
+            end
+            warning("LabBridge:Help", "%s", why);
+        end
+
+        function tf = isWindowKey(evt)
+            %isWindowKey  True when key press EVT (Key, Modifier) is Ctrl+Shift+D (Cmd on a Mac), which opens the Database window in every app.
+            mods = string(evt.Modifier);
+            tf = string(evt.Key) == "d" && any(ismember(mods, ["control" "command"])) && any(mods == "shift") ...
+                && ~any(mods == "alt");
         end
 
         function start(opts)
-            %start  The sending timer of this MATLAB (labclient.Sync.start); nothing while the client is missing.
+            %start  The sending timer of this MATLAB (labclient.Sync.start); nothing while the client is missing. Never an error.
             arguments
                 opts.Parent = []
                 opts.IfEnabled (1,1) logical = false
             end
-            if ~LabBridge.available(); return; end
-            LabBridge.registerTool();
-            labclient.Sync.start(Parent=opts.Parent, IfEnabled=opts.IfEnabled);
+            try
+                if ~LabBridge.available(); return; end
+                LabBridge.registerTool();
+                labclient.Sync.start(Parent=opts.Parent, IfEnabled=opts.IfEnabled);
+            catch
+                % no timer: the lamp says what the database's state is
+            end
         end
 
         function g = isolate()
@@ -166,9 +239,14 @@ classdef LabBridge
         end
 
         function r = suspend()
-            %suspend  No sending until R is cleared (labclient.Sync.suspend); [] while the client is missing.
-            r = [];
-            if LabBridge.available(); r = labclient.Sync.suspend(); end
+            %suspend  No sending until R is cleared (labclient.Sync.suspend); never an error.
+            %   An object whose clearing does nothing while the client is missing.
+            r = onCleanup(@() []);
+            try
+                if LabBridge.available(); r = labclient.Sync.suspend(); end
+            catch
+                % nothing was suspended
+            end
         end
 
         function res = flush(opts)
@@ -177,40 +255,59 @@ classdef LabBridge
             %   (suspend: a run of this or another program that must not be
             %   disturbed is going): labclient.Sync.flush sends whatever is
             %   suspended, so it is not called then. RES counts what waits
-            %   and its message says why nothing went.
+            %   and its message says why nothing went. Never an error: one is
+            %   the message, with nothing counted.
             arguments
                 opts.Budget (1,1) double {mustBeNonnegative} = 10
             end
-            if ~LabBridge.available()
-                res = struct("sent", 0, "pending", 0, "held", 0, "failed", 0, "message", LabBridge.missingMessage());
-                return
+            none = struct("sent", 0, "pending", 0, "held", 0, "failed", 0, "unreadable", 0, "message", "");
+            res = none;
+            try
+                if ~LabBridge.available()
+                    res.message = LabBridge.missingMessage();
+                    return
+                end
+                LabBridge.registerTool();
+                if labclient.Sync.suspended()
+                    c = labclient.Outbox.counts();
+                    res.pending = c.pending + c.claimed;
+                    res.held = c.held;
+                    res.failed = c.failed;
+                    if isfield(c, "unreadable"); res.unreadable = c.unreadable; end
+                    res.message = "A run is going in this MATLAB: what waits is sent when it ends.";
+                    return
+                end
+                res = labclient.Sync.flush(Budget=opts.Budget);
+            catch ME
+                res = none;
+                res.message = string(ME.message);
             end
-            LabBridge.registerTool();
-            if labclient.Sync.suspended()
-                c = labclient.Outbox.counts();
-                res = struct("sent", 0, "pending", c.pending + c.claimed, "held", c.held, "failed", c.failed, ...
-                    "message", "A run is going in this MATLAB: what waits is sent when it ends.");
-                return
-            end
-            res = labclient.Sync.flush(Budget=opts.Budget);
         end
 
         function b = connect(opts)
-            %connect  labclient.DB.connect (the open backend or []); [] while the client is missing.
+            %connect  labclient.DB.connect (the open backend or []); [] while the client is missing. Never an error.
             arguments
                 opts.Force (1,1) logical = false
                 opts.MaxWait (1,1) double {mustBePositive} = Inf
             end
             b = [];
-            if LabBridge.available(); b = labclient.DB.connect(Force=opts.Force, MaxWait=opts.MaxWait); end
+            try
+                if LabBridge.available(); b = labclient.DB.connect(Force=opts.Force, MaxWait=opts.MaxWait); end
+            catch
+                b = [];
+            end
         end
 
         function m = statusMessage()
-            %statusMessage  Why the database is in the state it is (labclient.DB.status().Message).
-            if LabBridge.available()
-                m = labclient.DB.status().Message;
-            else
-                m = LabBridge.missingMessage();
+            %statusMessage  Why the database is in the state it is (labclient.DB.status().Message); never an error.
+            try
+                if LabBridge.available()
+                    m = labclient.DB.status().Message;
+                else
+                    m = LabBridge.missingMessage();
+                end
+            catch ME
+                m = "The lab database's state could not be read: " + ME.message;
             end
         end
 

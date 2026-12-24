@@ -161,6 +161,39 @@ classdef test_LabDB < matlab.unittest.TestCase
             tc.verifyEqual(string(b.Text), "Database: off");
         end
 
+        function theHelpIsTheClientsWiki(tc)
+            opened = containers.Map("KeyType", "char", "ValueType", "logical");
+            restore = labclient.Help.useBrowser(@(u) keep(opened, u)); %#ok<NASGU>
+            LabBridge.openHelp("lamp");
+            LabBridge.openHelp("database_window");
+            tc.verifyEqual(sort(string(opened.keys)), ...
+                sort([labclient.Help.url("lamp"), labclient.Help.url("database_window")]));
+        end
+
+        function ctrlShiftDOpensTheWindow(tc)
+            key = @(k, mods) LabBridge.isWindowKey(struct("Key", k, "Modifier", {mods}));
+            tc.verifyTrue(key("d", {'shift', 'control'}));
+            tc.verifyTrue(key("d", {'shift', 'command'}), "Cmd on a Mac");
+            tc.verifyFalse(key("d", {}));
+            tc.verifyFalse(key("d", {'control'}));
+            tc.verifyFalse(key("d", {'shift', 'control', 'alt'}));
+            tc.verifyFalse(key("a", {'shift', 'control'}));
+        end
+
+        function theDoorDoesNotThrow(tc)
+            % the client's lamp cannot be made in a grid that is gone: nothing is raised
+            f = uifigure("Visible", "off");
+            g = uigridlayout(f, [1 1]);
+            delete(f);
+            LabBridge.lamp(g);
+            quiet = LabBridge.suspend();
+            r = LabBridge.flush(Budget=0);
+            clear quiet
+            tc.verifyEqual(sort(string(fieldnames(r))), sort(string(fieldnames(labclient.Sync.flush(Budget=0)))), ...
+                "suspended: the fields labclient.Sync.flush gives");
+            tc.verifySubstring(r.message, "A run is going");
+        end
+
         function theStampsDoNotNeedTheGoldenPath(tc)
             % what every step stamps, from the bridge: the same shapes the client gives
             tc.verifyNotEmpty(regexp(LabBridge.newId(), '^[0-9a-f]{8}-[0-9a-f]{4}-4', 'once'));
@@ -173,4 +206,11 @@ classdef test_LabDB < matlab.unittest.TestCase
             tc.verifyTrue(LabBridge.sameSnapshot(LabBridge.snapshot(f), LabBridge.snapshot(f)));
         end
     end
+end
+
+
+function status = keep(opened, url)
+%keep  Stands in for the web browser: note URL in the map OPENED.
+opened(char(url)) = true;
+status = 0;
 end

@@ -525,7 +525,7 @@ cfgX.Signals.Enabled = true; cfgX.Export.Enabled = true; cfgX.Export.Formats = "
 pipe.Config = cfgX;
 TX = pipe.plan(Steps=["signals" "export"]);
 rowX = TX.Step == "export:nwb";
-cfgX.Export.Trials = false;
+cfgX.Export.NWB.Trials = false;
 pipe.Config = cfgX;
 TX0 = pipe.plan(Steps=["signals" "export"]);
 check(nnz(rowX) == 1 && TX.Status(rowX) == "ready" && contains(TX.Note(rowX), "the trial pairing is not approved (""unreviewed"")") ...
@@ -542,7 +542,7 @@ check(B.behavior.pairing.status == "approved", 'approving after the behavior ste
 pipe.reset();
 pipe.checkBehavior();
 check(any(pipe.Results.Step == "behavior:pairing" & pipe.Results.Status == "approved"), 'an approved pairing is reused');
-cfgX.Export.Trials = true;
+cfgX.Export.NWB.Trials = true;
 pipe.Config = cfgX;
 TX = pipe.plan(Steps=["signals" "export"]);
 check(~any(contains(TX.Note, "trial pairing is not approved")), 'plan: an approved pairing puts no note on the export row');

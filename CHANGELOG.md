@@ -999,7 +999,8 @@ says how to cut a release.
   compared the states of the run's steps, of which there were none, and raised an error of its own
   ("Comparison between double and string is not supported") before the run could say what was wrong
   (`EphysPipelineApp.refreshRunDiagram`). `test_TrialPairing` set `Export.Trials`, a setting there is not, where the
-  plan reads `Export.NWB.Trials`; the plan was right.
+  plan reads `Export.NWB.Trials`; the plan was right. `test_EphysPipelineApp` 3d now puts back the last error its run
+  records on purpose, which section 4 reads.
 
 ### Changed
 

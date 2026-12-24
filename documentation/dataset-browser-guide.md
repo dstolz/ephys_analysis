@@ -217,22 +217,26 @@ The grayed line in the menu shows how much memory the loaded data take now.
 If your lab uses its database, the app can record there what it does. It is
 optional, and the app works the same without it.
 
-- **Set it up once:** **File → Lab Database...**. Tick the box, type the server
+- **Set it up once:** **File → Lab Database...** (Ctrl+Shift+D). Tick the box, type the server
   and your login, click **Set password...**, then **Test connection**.
-- **Its state**, in the Database window, is **connected**, **offline**
+- **The lamp** at the bottom right of the window says **connected**, **offline**
   (the server did not answer; keep working) or **attention** (something on
-  this computer needs fixing; point at the lamp to see what).
+  this computer needs fixing; point at the lamp to see what). Click it to
+  open the Database window.
 - **Find recordings:** **File → Open from database...**. Type a subject,
   pick a project or days, **Search**, select the sessions and **Open**: the
   folder that holds their outputs becomes the root, it is scanned, and
   those recordings are ticked.
 - **Records wait for you** when the lamp says **· N need you**: open the
   Database window and read the outbox. A folder whose subject the database
-  does not have asks for it in a small window: create the subject, or pick
-  the right one (the folder name may be misspelled; the folder is not
-  renamed).
+  does not have holds its records: click **Assign subjects...** and pick the
+  right one (the folder name may be misspelled; the folder is not renamed). A
+  new animal is entered in the lab's master log until the lab has cut over
+  from it; assign or release the record once the animal has arrived in the
+  database.
 
-See [Lab database](database.md) for the details.
+**Help** has **Lab Database Help**, **Help: the lamp** and **Help: the Database
+window**. See [Lab database](database.md) for the details.
 
 ## When something goes wrong
 

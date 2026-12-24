@@ -2,7 +2,8 @@ function onKeyPress(obj, evt)
 %onKeyPress  The figure's key presses: on the Figures tab the editor's supersections and sections, the search field, the columns, the panels and the observations.
 %   EVT is the WindowKeyPressFcn event (Key, Modifier, Character). Only
 %   with the Figures tab showing (but Escape during an Arrange drag or
-%   Set corners); Cmd instead of
+%   Set corners, and Ctrl+Shift+D, the Database window:
+%   LabBridge.isWindowKey); Cmd instead of
 %   Ctrl on a Mac; a digit on the digit row or the number pad:
 %     Alt+1 to Alt+3        a supersection: Figure, Panel, Look
 %                           (gotoFigureSuper; Option on a Mac)
@@ -63,6 +64,11 @@ function onKeyPress(obj, evt)
 %   with it is a character, not a key of the app's).
 key = string(evt.Key);
 obj.CtrlHeld = any(ismember([key string(evt.Modifier)], ["control" "command"]));
+if LabBridge.isWindowKey(evt)
+    obj.CtrlHeld = false;   % let go in the window that opens
+    LabBridge.openWindow(Parent=obj.Fig);
+    return
+end
 if key == "escape" && obj.FigureArrangeMode ~= ""
     obj.cancelArrange("");   % a drag or Set corners over the preview: nothing changes
     obj.setStatus("Arrange: canceled; the figure is unchanged.");

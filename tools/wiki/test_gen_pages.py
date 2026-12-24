@@ -156,7 +156,8 @@ class GenPages(unittest.TestCase):
 
     def test_app_help_anchors(self):
         """Every page#anchor the apps' Help opens is a heading of the page made for it: the pipeline
-        app's helpURL.m, and the analysis app's helpURL.m (its tabs) and buildMenus.m (its quick start)."""
+        app's helpURL.m, and the analysis app's helpURL.m (its tabs) and buildMenus.m (its quick start).
+        So are the pages the dataset browser and LabBridge (Lab Database Help) open."""
         pages, texts = g.load_pages(g.REPO)
         idx = g.page_index(pages, texts)
         built = {p["page"]: g.build(p, texts, idx) for p in pages}
@@ -176,6 +177,10 @@ class GenPages(unittest.TestCase):
         self.assertTrue(pages_opened, "EphysDatasetBrowser.m opens a page")
         for page in pages_opened:
             self.assertIn(page, built, f"analysis/EphysDatasetBrowser.m: {page} is made from documentation/")
+        with open(os.path.join(g.REPO, "pipeline", "LabBridge.m"), encoding="utf-8") as fid:
+            page = re.search(r'HelpPage = "([A-Za-z0-9-]+)"', fid.read())
+        self.assertTrue(page, "LabBridge.m names its wiki page")
+        self.assertIn(page.group(1), built, f"pipeline/LabBridge.m: {page.group(1)} is made from documentation/")
 
 
 if __name__ == "__main__":

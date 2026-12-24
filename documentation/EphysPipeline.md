@@ -394,6 +394,7 @@ starts a store of its own (`reset`).
 | `TransferFcn` | `TransferFcn(X)` is called with the run's `OutputTransfer` as it is made, so a caller can follow it (default none) |
 | `TransferWait` | `true` (default): `run()` waits for its transfer before it returns; `false`: it returns while the copies go on, and whoever follows the transfer polls it (the app) |
 | `TransferTimeout` | `86400` (seconds): the longest `run()` / `transferOutputs` wait for the transfer; then the log says `TIMEOUT` and it returns (the transfer goes on whenever something polls it). A batch waiting for a background sort that ended without a status no longer waits for ever either (`sortRunLive`) |
+| `FlushLabRecords` | `true` (default): `run()` ends by sending what waits for the [lab database](database.md#sending), for up to 10 s; `false`: it leaves that to the sending timer (the app) |
 | `LockedDatasets` | the datasets whose run lock the running `run()` holds ([Run locks](#run-locks)); empty outside `run()` |
 
 ### Plan

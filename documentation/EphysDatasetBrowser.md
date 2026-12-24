@@ -76,6 +76,8 @@ The **File** menu holds the [settings files](#settings):
 | **Save settings** (Ctrl+S) | writes the settings to the settings file (`B.SettingsFile`, the one last loaded or saved, named above the form); with none yet, it asks for one as **Save settings as...** does (`B.saveSettings()`) |
 | **Save settings as...** | writes the settings to a file picked in a dialog (`B.saveSettingsAs()`) |
 | **Export compute script...** | writes a script that computes these settings on the ticked datasets without the window ([Export a script](#export-a-script); `B.exportScript()`) |
+| **Lab Database...** (Ctrl+Shift+D) | the Database window: the [lab database](database.md) on this computer |
+| **Open from database...** | finds recordings in the lab database and ticks them here ([Finding recordings](database.md#finding-recordings)) |
 | **Close** | closes the window, as its close button does |
 
 The **Cache** menu says what is kept between runs, so a change of settings
@@ -104,8 +106,9 @@ The **Help** menu:
 | Item | Does |
 | --- | --- |
 | **Help for EphysDatasetBrowser** | opens this page's wiki page (`Dataset-Browser`) in the browser |
-| **Keyboard shortcuts and right-click menus** | a small window that lists the keys (Ctrl+O, Ctrl+S), what a click on the table does and what its right-click menu does (`B.showShortcuts()`) |
+| **Keyboard shortcuts and right-click menus** | a small window that lists the keys (Ctrl+O, Ctrl+S, Ctrl+Shift+D), what a click on the table does and what its right-click menu does (`B.showShortcuts()`) |
 | **Documentation home** | opens the wiki's front page |
+| **Lab Database Help**, **Help: the lamp**, **Help: the Database window** | the wiki page made from [database.md](database.md); the lab database client's own wiki about its lamp and its window |
 | **About EphysDatasetBrowser** | shows the version of the code (release number, git commit, branch, date, uncommitted changes), the MATLAB release, the last commit of `EphysDatasetBrowser.m`, `epochMatrix.m` and `DatasetRuns.m`, the versions of the result file and of the cache, and the root, the number of datasets found and the settings file. **Copy** puts the text on the clipboard, for an issue; `B.aboutText()` returns the part particular to the browser |
 
 The rows:
@@ -122,7 +125,8 @@ The rows:
 2. On the left, the filter, the count and the datasets table. On the right,
    the **Settings** panel.
 3. The progress strip.
-4. The status line.
+4. The status line, with the [lab database's lamp](database.md#the-lamp) at its
+   right end.
 
 ### The filter
 

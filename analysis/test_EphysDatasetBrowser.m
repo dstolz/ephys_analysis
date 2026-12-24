@@ -127,12 +127,14 @@ classdef test_EphysDatasetBrowser < matlab.unittest.TestCase
             help = findobj(B.Fig.Children, "flat", "Type", "uimenu", "Text", "Help");
             tc.verifyNotEmpty(help, 'A Help menu.');
             tc.verifyEqual(flip(string({help.Children.Text})), ...
-                ["Help for EphysDatasetBrowser" "Keyboard shortcuts and right-click menus" "Documentation home" "About EphysDatasetBrowser"]);
+                ["Help for EphysDatasetBrowser" "Keyboard shortcuts and right-click menus" "Documentation home" ...
+                "Lab Database Help" "Help: the lamp" "Help: the Database window" "About EphysDatasetBrowser"]);
+            tc.verifyNumElements(findobj(B.Fig, "Tag", "LabClientLamp"), 1, 'The lab database''s lamp in the status row.');
             w = B.showShortcuts();
             tc.addTeardown(@() delete(w));
             tc.verifyEqual(string(w.Name), "Dataset browser: keyboard shortcuts and right-click menus");
             txt = strjoin(string(findall(w, 'Type', 'uitextarea').Value), newline);
-            tc.verifyTrue(contains(txt, "RIGHT-CLICK THE TABLE") && contains(txt, "Details of the last run..."), txt);
+            tc.verifyTrue(contains(txt, "RIGHT-CLICK THE TABLE") && contains(txt, "+Shift+D    File > Lab Database...") && contains(txt, "Details of the last run..."), txt);
             tc.verifyEqual(EphysDatasetBrowser.WikiURL, "https://github.com/dstolz/ephys_analysis/wiki");
             L = B.aboutText();
             txt = join(L, newline);

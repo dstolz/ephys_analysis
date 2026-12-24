@@ -11,6 +11,8 @@ classdef test_LabSync < matlab.unittest.TestCase
     %   as a conflict; a subject the database does not have holds the record
     %   until it is assigned (labclient.SubjectAssignDialog: an existing subject, or a
     %   new one); a record of another login held until "Send as me"; a copied
+    %   ePsych file of a session EPsych recorded itself filed as a copy of
+    %   EPsych's event; a copied
     %   session sent before the step that read its files, and inputs sent
     %   later as an edges record; an unreachable server costs no wait and
     %   leaves the outbox as it was; no sending while suspended; a failed step
@@ -206,6 +208,7 @@ classdef test_LabSync < matlab.unittest.TestCase
             dlg = labclient.SubjectAssignDialog.open(FolderId="NEW-7", Visible=false);
             tc.addTeardown(@() dlg.cancel());
             dlg.choose("create");
+            dlg.Ctl.Project.Value = 'P1';   % none is chosen when the window opens
             dlg.Ctl.Sex.Value = 'F';
             dlg.ok();
             tc.verifyTrue(any(tc.Fake.Subjects.subject_id == "NEW-7"), "created in the database");
@@ -324,6 +327,53 @@ classdef test_LabSync < matlab.unittest.TestCase
             tc.verifyEqual([c.pending c.held c.failed], [0 0 0]);
         end
 
+        function anEpsychFileEpsychRecordedIsACopy(tc)
+            % EPsych recorded the session on the rig, at the start its file holds (Info.StartTime); the file's name
+            % says some seconds earlier. The copy's behavior record says the file's time: a copy of EPsych's event.
+            s = labclient.Settings.load();
+            t0 = datetime(2026, 7, 2, 14, 10, 4.256789);
+            name = "SYNTH-01_260702T141000.mat";
+            rig = string(fullfile(tc.Top, "rig", "SYNTH-01", name));
+            mkdir(fileparts(rig));
+            Data = struct("TrialType", {0, 1, 0}, "TrialIndex", {1, 2, 3}); %#ok<NASGU>
+            Info = struct("Subject", struct("Name", "SYNTH-01"), "StartTime", t0); %#ok<NASGU>
+            save(rig, "Data", "Info");
+            labclient.Sync.registerTool("epsych");
+            tc.addTeardown(@() labclient.Sync.unregisterTool("epsych"));
+            E = labclient.Bundles.newId();
+            zoned = t0;
+            zoned.TimeZone = s.LabTimeZone;   % the rig's zone is the lab's
+            labclient.Outbox.put(labclient.Bundles.seal(labclient.Bundles.event(Tool="epsych", EventId=E, ...
+                EventType="behavior", OccurredAt=labclient.Bundles.timeText(zoned), ...
+                Detail=struct("task", "detect", "trials_completed", 3), SubjectId="SYNTH-01", ...
+                Performer=struct("person_id", "", "person_email", ""), CapturedBy=labclient.Bundles.capturedBy(s), ...
+                Outputs=labclient.Bundles.item(rig, Role="raw", Kind="epsych", ArtifactId=labclient.Bundles.newId(), ...
+                Sha256=labclient.fileSha256(rig)))));
+            labclient.Sync.flush(Budget=10);
+            tc.assertEqual(string({tc.Fake.Events.event_id}), E, "EPsych's event, of no session");
+
+            ds = tc.dataset();
+            ep = string(fullfile(ds.Folder, name));
+            copyfile(rig, ep);
+            paths = [reshape(string(fullfile(ds.Folder, ds.Files)), 1, []), ep];
+            files = struct("path", cellstr(paths), "sha256", "", "is_epsych", num2cell(paths == ep));
+            LabCapture.copiedSession(struct("dest", ds.Folder, "subject", "SYNTH-01", "reader", "intan", ...
+                "recording_time", datetime(2026, 7, 2, 14, 12, 10), "recording_duration", 30, ...
+                "source_dir", "D:\rig", "files", files, "epsych_file", rig, ...
+                "epsych_time", datetime(2026, 7, 2, 14, 10, 0), "epsych_trials", 3, ...
+                "finished", datetime("now", "TimeZone", "local")));
+            beh = LabCapture.readSession(ds.Folder, ds.Name).behavior_event_id;
+            labclient.Hasher.work();
+            labclient.Sync.flush(Budget=20);
+            [~, st] = labclient.Outbox.read(beh);
+            tc.assertEqual(st, "done", "not held: it says what EPsych's event says");
+            tc.verifySubstring(labclient.Outbox.note(beh, "done").reason, "a copy of the behavior");
+            tc.verifyEqual(sum(string({tc.Fake.Events.event_type}) == "behavior"), 1, "no second behavior event");
+            A = tc.Fake.Artifacts;
+            tc.verifyEqual(sum(A.checksum == labclient.fileSha256(ep) & A.produced_by_event_id == E), 2, ...
+                "the rig's file and the copy, both files of EPsych's event");
+        end
+
         function aFigureRunIsRecorded(tc)
             ds = tc.dataset();
             key = @(p) EphysDataset.pathKey(string(p));
@@ -416,8 +466,8 @@ classdef test_LabSync < matlab.unittest.TestCase
             tc.verifyEqual(key([b.record.outputs.path]), key(r.RunRecordFile), "its output: the run record");
             tc.verifyEmpty(labclient.Bundles.problems(b), "a record the database takes: not held");
             lines = string(logged.values);
-            tc.verifyTrue(any(contains(lines, "Lab database: the run is noted as analysis event " + T.id(1)) ...
-                & contains(lines, "status failed")), "the Log says what was noted");
+            tc.verifyTrue(any(contains(lines, "Lab database: the run's record is kept (analysis event " + T.id(1)) ...
+                & contains(lines, "status failed")), "the Log says what is kept");
 
             % its run record under no storage root mapped here: nothing to note, and the Log names the folder left out
             away = string(tempname);
@@ -430,7 +480,7 @@ classdef test_LabSync < matlab.unittest.TestCase
             tc.verifyError(@() r2.run(Export=false, Report=false), "test_LabSync:Stopped");
             tc.assertTrue(isfile(r2.RunRecordFile));
             lines2 = string(logged2.values);
-            tc.verifyTrue(any(startsWith(lines2, "Lab database: nothing noted for this run")), "nothing noted, and said so");
+            tc.verifyTrue(any(startsWith(lines2, "Lab database: no record was kept for this run")), "no record, and said so");
             tc.verifyTrue(any(contains(lines2, "under no storage root mapped here") ...
                 & contains(lines2, string(fileparts(r2.RunRecordFile)))), "the run record's folder named as under no mapped root");
             tc.verifyEqual(height(labclient.Outbox.list(State="pending")), 1, "nothing more in the outbox");

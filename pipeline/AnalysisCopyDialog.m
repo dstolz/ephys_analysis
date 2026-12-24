@@ -292,7 +292,7 @@ classdef AnalysisCopyDialog < handle
                 k = find([obj.Datasets.Name] == b.Dataset, 1);
                 if ~isempty(k); LabCapture.transferred(obj.Datasets(k), b, X); end
             catch ME
-                obj.say("Not noted for the lab database: " + string(ME.message));
+                obj.say("Lab database: the copy of " + string(b.Dataset) + " was not recorded (" + string(ME.message) + ").");
             end
         end
 

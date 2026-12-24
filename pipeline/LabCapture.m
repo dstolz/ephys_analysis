@@ -302,6 +302,8 @@ classdef LabCapture
             %   kind), recording_time, recording_duration (seconds, NaN),
             %   source_dir, files (struct: path, sha256, is_epsych),
             %   epsych_file, epsych_time, epsych_trials, finished (datetime).
+            %   The ePsych session's time is the one its file gives
+            %   (epsychSays), else epsych_time, else the recording's.
             %   Once per session folder: one captured before (its
             %   recording_event_id in the session file) is left as it was.
             %   Nothing when the database is off here.
@@ -358,8 +360,16 @@ classdef LabCapture
             if ~isempty(ep)
                 behId = LabBridge.newId();
                 bd = struct();
-                if isfinite(info.epsych_trials); bd.trials_completed = double(info.epsych_trials); end
-                occ = LabCapture.timeOrEmpty(info.epsych_time, s);
+                started = NaT;
+                trials = double(info.epsych_trials);
+                [~, src, srcExt] = fileparts(string(info.epsych_file));
+                [~, here, hereExt] = fileparts(string(ep(1).path));
+                if strcmpi(src + srcExt, here + hereExt)   % copied as it was; a stitched file is no session ePsych recorded
+                    [started, trials] = LabCapture.epsychSays(ep(1).path, trials);
+                end
+                if isfinite(trials); bd.trials_completed = trials; end
+                occ = LabCapture.timeOrEmpty(started, s);
+                if occ == ""; occ = LabCapture.timeOrEmpty(info.epsych_time, s); end
                 if occ == ""; occ = occurred; end
                 b2 = labclient.Bundles.event(Tool=LabBridge.Tool, EventId=behId, EventType="behavior", OccurredAt=occ, ...
                     Detail=bd, Attributes=struct("captured_by_tool", "copySessions", "code_version", ver), ...
@@ -1118,6 +1128,30 @@ classdef LabCapture
             t = "";
             if isdatetime(dt) && isscalar(dt) && ~isnat(dt)
                 t = LabBridge.timeText(LabCapture.zoned(dt, s));
+            end
+        end
+
+        function [started, trials] = epsychSays(file, trials)
+            %epsychSays  When ePsych session FILE says it started (NaT when it does not), and its trial count, TRIALS elements of Data.
+            %   ePsych records the session itself with the start saved in the
+            %   file (Info.StartTime, finer than the whole seconds of the
+            %   file's name) and counts a Data of one element with nothing in
+            %   it as no trial. A copy's record must say the same, or the
+            %   client holds it as one that disagrees with ePsych's
+            %   (labclient.Sync.disagreements). Only a datetime, as ePsych
+            %   saves it, is taken: text or a number of an older file could
+            %   be read as another time, and gives NaT. A file that cannot
+            %   be read leaves TRIALS as it was; never an error.
+            started = NaT;
+            try
+                I = load(file, "Info").Info;
+                if isfield(I, "StartTime") && isdatetime(I.StartTime) && isscalar(I.StartTime); started = I.StartTime; end
+                if trials == 1
+                    D = load(file, "Data").Data;
+                    if isstruct(D) && isscalar(D) && all(structfun(@isempty, D)); trials = 0; end
+                end
+            catch
+                % the time the copy was paired by stands
             end
         end
 

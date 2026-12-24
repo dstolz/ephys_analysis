@@ -1481,7 +1481,7 @@ try
         'finished', datetime('now', 'TimeZone', 'local'));
     LabCapture.copiedSession(info);
 catch ME
-    warning('copySessions:LabCapture', 'The copy of %s was not noted for the lab database: %s', ...
+    warning('copySessions:LabCapture', 'Lab database: the copy of %s was not recorded (%s).', ...
         dest, ME.message);
 end
 end

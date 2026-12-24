@@ -995,6 +995,12 @@ says how to cut a release.
   white box), and the Spacing label of the Visualize tab for AUX now reads V, not µV.
 - `NeuroGLMExport.fit`: `F.kernelSE` is NaN at every lag of an event that never came up in the trials fitted. Its last
   lag was 0, as if the kernel were known exactly there, because neuroGLM's raised cosines are all 0 at that lag.
+- **A pipeline run asked for a step that does not exist is reported as stopped by an error.** The Run tab's diagram
+  compared the states of the run's steps, of which there were none, and raised an error of its own
+  ("Comparison between double and string is not supported") before the run could say what was wrong
+  (`EphysPipelineApp.refreshRunDiagram`). `test_TrialPairing` set `Export.Trials`, a setting there is not, where the
+  plan reads `Export.NWB.Trials`; the plan was right. `test_EphysPipelineApp` 3d now puts back the last error its run
+  records on purpose, which section 4 reads.
 
 ### Changed
 

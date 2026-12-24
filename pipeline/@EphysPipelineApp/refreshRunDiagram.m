@@ -80,11 +80,12 @@ end
 function t = headline(M)
 run = M.steps([M.steps.inRun]);
 n = numel(run);
+states = string([run.state]);   % a run with no step of its own (an unknown step name) has none: [] is no string
 switch M.phase
     case "idle"
         t = "Ready: " + plural(n, "step") + " will run";
     case "running"
-        j = find([run.state] == "running");
+        j = find(states == "running");
         if isempty(j)
             t = "Starting...";
         elseif isscalar(j)
@@ -98,12 +99,12 @@ switch M.phase
         nErr = nnz(startsWith(M.results.Status, "error"));
         if nErr > 0; t = t + ", " + plural(nErr, "error"); end
     case "canceled"
-        j = find([run.state] == "canceled", 1);
+        j = find(states == "canceled", 1);
         t = "Canceled";
         if ~isempty(j); t = t + " during " + run(j).title; end
         t = t + " after " + elapsed(M);
     otherwise
-        j = find([run.state] == "failed", 1);
+        j = find(states == "failed", 1);
         t = "Stopped by an error";
         if ~isempty(j); t = t + " in " + run(j).title; end
 end

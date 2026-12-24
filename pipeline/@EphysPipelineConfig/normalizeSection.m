@@ -10,9 +10,10 @@ function [s, unknown] = normalizeSection(section, in)
 %   Nullable Kilosort4 parameters (default []) stay [] when empty. The
 %   fields of RowFields have a scalar default but take a row too
 %   (Artifacts.FilterCutoff: 300, or [lo hi] for a band-pass), so they are
-%   kept as a row. The fields of MapFields (Sorting.SIParams) are maps:
-%   every field whose name is a valid identifier is kept, its value a
-%   string (one per SpikeInterface sorter). The fields of ListFields
+%   kept as a row. The fields of MapFields (Sorting.SIParams,
+%   Project.Filters.Tokens) are maps: every field whose name is a valid
+%   identifier is kept, its value a string (one per SpikeInterface sorter,
+%   one per name token). The fields of ListFields
 %   (Behavior.DerivedEvents) are rows of structs, each element normalized
 %   as the section ListFields names (DerivedEvent); JSON gives them as an
 %   array of objects (a struct array, or a cell array when the objects'
@@ -115,7 +116,7 @@ end
 
 function tf = isMapField(path)
 %isMapField  Struct fields whose keys are names, not fixed fields: name -> string.
-MapFields = "Sorting.SIParams";
+MapFields = ["Sorting.SIParams" "Project.Filters.Tokens"];
 tf = any(path == MapFields);
 end
 

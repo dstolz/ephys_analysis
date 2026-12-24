@@ -5,8 +5,10 @@ function P = gatherProjectSection(obj)
 %   "list" of root-relative keys; none -> "all"). Before a scan, and while
 %   the scanned project is another root's (the root was edited, or a config
 %   for another root is not scanned yet), the working config's selection is
-%   kept.
+%   kept. Filters is what the table's filter controls show (a typed value
+%   as typed; "(any)" or empty is left out).
 P = obj.Config.Project;
+P.Filters = gatherFilters(obj);
 P.Root       = string(strtrim(obj.RootPathField.Value));
 P.Recursive  = logical(obj.RecursiveCheckBox.Value);
 P.SaveScript = logical(obj.SaveScriptCheckBox.Value);
@@ -36,4 +38,32 @@ if ~isempty(obj.Project) && obj.Project.NumDatasets > 0 && obj.projectAtRoot(P.R
         end
     end
 end
+end
+
+
+function F = gatherFilters(obj)
+%gatherFilters  Project.Filters from the controls over the datasets table.
+F = EphysPipelineConfig.defaults("Project").Filters;
+for dd = obj.NameTokenFilters
+    text = filterText(dd);
+    if text ~= ""
+        F.Tokens.(dd.UserData) = text;
+    end
+end
+F.Tags        = filterText(obj.TagFilterDropDown);
+F.TagMode     = string(obj.TagFilterModeDropDown.Value);
+F.ExcludeTags = filterText(obj.NotTagFilterDropDown);
+F.Search      = string(strtrim(obj.DatasetSearchField.Value));
+for box = obj.StatusFilterChecks
+    if box.Value
+        F.Status(end+1) = string(box.UserData);
+    end
+end
+end
+
+
+function text = filterText(dd)
+%filterText  A filter dropdown's text ("" for "(any)").
+text = strtrim(string(dd.Value));
+if text == "(any)"; text = ""; end
 end

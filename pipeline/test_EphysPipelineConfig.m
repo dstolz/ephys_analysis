@@ -217,6 +217,10 @@ cfg.Project.Selection = "list";
 cfg.Project.Datasets = "only/one";
 cfg.Project.AutoTag = true;
 cfg.Project.NewDatasetTags = ["cohort-3" "pilot"];
+cfg.Project.Filters.Tokens.SubjectID = "12*, 13";
+cfg.Project.Filters.Tags = "pilot";
+cfg.Project.Filters.TagMode = "all";
+cfg.Project.Filters.Status = "unsorted";
 cfg.Sorting.Enabled = true;
 cfg.Sorting.KS4.dmin = 25;
 cfg.Sorting.KS4.tmax = 100;
@@ -261,6 +265,9 @@ check(isequal(c3.Project.Datasets, "only/one") && isequal(c3.Export.Formats, "nw
     && isequal(c3.Export.Groups, "good") && isequal(size(c3.Export.Signals), [1 0]) ...
     && isequal(c3.Behavior.SearchDirs, ["D:\beh" "E:\beh"]), 'one-element and empty string lists survive');
 check(c3.Project.AutoTag && isequal(c3.Project.NewDatasetTags, ["cohort-3" "pilot"]), 'the tags for new datasets survive');
+check(isequal(c3.Project.Filters.Tokens, struct('SubjectID', "12*, 13")) && c3.Project.Filters.Tags == "pilot" ...
+    && c3.Project.Filters.TagMode == "all" && isequal(c3.Project.Filters.Status, "unsorted"), ...
+    'the Project table''s filters survive, the token filters by token name');
 check(isequal(c3.Spikes.WindowMs, [-1 2]) && isequal(c3.Sorting.KS4.drift_smoothing, [1 2 3]) ...
     && c3.Sorting.KS4.dmin == 25 && isinf(c3.Sorting.KS4.artifact_threshold) && isempty(c3.Sorting.KS4.n_chan_bin), ...
     'rows, nullables and Inf survive');

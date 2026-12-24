@@ -568,7 +568,8 @@ A recording holds up to 12 tags, each made of letters, digits, `-`, `_`
 and `.`, stored in lowercase. Tags are edited here, in the pipeline app, and
 in the [dataset browser](dataset-browser-guide.md#pick-recordings-by-tag) (a
 click on a **Tags** cell there too); the analysis app shows them and filters
-by them.
+by them. Save the config to keep your filters: they come back when you open
+it again.
 
 **Good habits.**
 

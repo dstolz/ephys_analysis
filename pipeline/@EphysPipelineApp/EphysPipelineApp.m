@@ -1297,6 +1297,7 @@ classdef EphysPipelineApp < handle
         rejected = applyConfig(obj, cfg, opts)
         setControlValue(obj, ctrl, value, name)
         onConfigChanged(obj)
+        onFilterChanged(obj)
         updateTitle(obj)
         syncStepEnableStates(obj)
         syncTabStrip(obj)

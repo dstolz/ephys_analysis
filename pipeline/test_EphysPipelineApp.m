@@ -4596,6 +4596,35 @@ if S.sec("3e4", "Project tab: status filter")
     check(app.Project.NumDatasets == 1, 'the second recording removed again');
 end
 
+if S.sec("3e6", "Project tab: filters saved with the config")
+    cfg0 = app.gatherConfig();
+    tok = string(app.NameTokenFilters(1).UserData);
+    app.NameTokenFilters(1).Value = 're*';
+    setFilter(app, 'pilot, draft', 'all', 'rec', 'exclude');
+    setStatusFilter(app, "unsorted", "noprobe");   % its callback takes every filter into the config
+    cfgF = app.Config;
+    F = cfgF.Project.Filters;
+    check(F.Tokens.(tok) == "re*" && F.Tags == "pilot, draft" && F.TagMode == "all" && F.ExcludeTags == "exclude" ...
+        && F.Search == "rec" && isequal(F.Status, ["unsorted" "noprobe"]) && startsWith(app.Fig.Name, "*"), ...
+        'the filters are part of the config, and mark it unsaved');
+    app.applyConfig(EphysPipelineConfig());
+    check(all(string({app.NameTokenFilters.Value}) == "(any)") && string(app.TagFilterDropDown.Value) == "(any)" ...
+        && app.DatasetSearchField.Value == "" && ~any([app.StatusFilterChecks.Value]), ...
+        'a config without filters clears them');
+    app.applyConfig(cfgF);
+    check(isempty(app.Project) && string(app.NameTokenFilters(1).Value) == "re*" ...
+        && string(app.TagFilterDropDown.Value) == "pilot, draft" && app.TagFilterModeDropDown.Value == "all" ...
+        && string(app.NotTagFilterDropDown.Value) == "exclude" && app.DatasetSearchField.Value == "rec" ...
+        && isequal(string({app.StatusFilterChecks([app.StatusFilterChecks.Value]).UserData}), ["unsorted" "noprobe"]), ...
+        'opening a config restores its filters, before any scan');
+    app.onScan();
+    check(isequal(app.gatherConfig().Project.Filters, F) && contains(app.NameTokenStatusLabel.Text, "showing"), ...
+        'the scan keeps them and applies them to the table');
+    app.applyConfig(cfg0);
+    app.onScan();
+    app.selectDataset(1);
+end
+
 if S.sec("3e5", "Artifacts tab: bad channels matched by hardware channel; Suggest beside a list set by hand")
     % recB beside recA, its third channel (A-002) disabled at acquisition: its
     % rows 1-3 are recA's channels 1, 2 and 4. Removed at the end.

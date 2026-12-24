@@ -25,7 +25,14 @@ switch section
             'TokenColumns', "SubjectID", ...  % list text: tokens shown as dataset-table columns
             'SaveScript',   true, ...         % each run saves the standalone script as <Root>/pipeline_<Name>.m
             'AutoTag',      false, ...        % a scan tags each dataset it finds for the first time (no manifest yet)
-            'NewDatasetTags', string.empty(1,0));  % the tags those datasets get (TagSet rules, at most TagSet.MaxTags)
+            'NewDatasetTags', string.empty(1,0), ... % the tags those datasets get (TagSet rules, at most TagSet.MaxTags)
+            'Filters', struct( ...            % the Project table's filters: what it shows, not what a run takes
+                'Tokens',      struct(), ...  % name token -> filter text (* ? wildcards, commas separate alternatives)
+                'Tags',        "", ...        % tags picked or typed, comma-separated ("" = any)
+                'TagMode',     "any", ...     % "any" | "all" of Tags
+                'ExcludeTags', "", ...        % leave out the datasets holding any of these
+                'Search',      "", ...        % words in the name, key or tags
+                'Status',      string.empty(1,0)));  % states ticked under Status: (datasetStatus keys)
 
     case "Acquisition"
         % Reader options (EphysReader): each reader reads its own sub-struct.

@@ -11,7 +11,9 @@ classdef EphysPipelineConfig
     %                NamePattern (dataset-name tokens, see parseNameTokens),
     %                TokenColumns (tokens shown as dataset-table columns),
     %                SaveScript (each run saves its standalone script in
-    %                Root, see EphysPipeline.writeScript)
+    %                Root, see EphysPipeline.writeScript), Filters (the
+    %                app's Project table filters: Tokens, Tags, TagMode,
+    %                ExcludeTags, Search, Status; a view, no step reads them)
     %     Acquisition  reader options: OpenEphys.Recordings ("concatenate" |
     %                "separate" | "single"), OpenEphys.RecordNode,
     %                OpenEphys.Stream, OpenEphys.EventStream (the stream whose

@@ -33,7 +33,9 @@ classdef test_LabSync < matlab.unittest.TestCase
     %   (OutputTransfer): its copy registered under the step's event before
     %   the source may go, then the source recorded as moved (a copy whose
     %   record cannot be kept leaves its source); a copy that is
-    %   not its source's bytes held; a clean-up's deletion recorded; finding
+    %   not its source's bytes held; a clean-up's deletion recorded; a phy
+    %   save that phy recorded itself kept as one event (the curation's
+    %   record names the same work); finding
     %   recordings through the database (LabLocator: where a session and its
     %   outputs are here, the filters, the last answer while offline) and
     %   picking them, one or several (LabLocatorDialog).
@@ -1017,6 +1019,60 @@ classdef test_LabSync < matlab.unittest.TestCase
             o = b.record.outputs(name(string({b.record.outputs.path})) == "cluster_info.tsv");
             tc.verifyEqual(o.replaces, A.artifact_id(name(A.relative_path) == "cluster_info.tsv"), ...
                 "the file's latest version is phy's, for a later re-sort, copy or move");
+        end
+
+        function aSaveThatPhyRecordedItselfIsOneEvent(tc)
+            % phy recorded its save first, under an id of its own and the name it gives the save;
+            % the curation found at the next scan names the same work, and the database keeps one event
+            ds = tc.dataset();
+            tab = char(9);
+            ks = string(fullfile(ds.outputFolder(), "kilosort4"));
+            mkdir(ks);
+            tc.writeBytes(fullfile(ks, "params.py"), uint8('dat_path = "x.bin"'));
+            tc.writeBytes(fullfile(ks, "spike_clusters.npy"), uint8(1:40));
+            tc.writeBytes(fullfile(ks, "cluster_group.tsv"), uint8(['cluster_id' tab 'KSLabel' newline '0' tab 'good' newline]));
+            ds.setProcessing("sorting", EphysDataset.processingRecord("results_dir", ks, struct("runId", "run1"), struct("A", 1)));
+            labclient.Sync.flush(Budget=10);
+            tc.assertSize(tc.Fake.Sessions.session_id, [1 1], "the sort's record made the dataset's session");
+
+            % phy saves, and notes the save in its history
+            pause(1.1);
+            tc.writeBytes(fullfile(ks, "cluster_group.tsv"), uint8(['cluster_id' tab 'group' newline '0' tab 'mua' newline]));
+            tc.writeBytes(fullfile(ks, "cluster_info.tsv"), uint8(['cluster_id' tab 'group' newline '0' tab 'mua' newline]));
+            session = "0f8fad5b-d9cb-469f-a165-70867728950e";
+            at = "2026-12-24T22:00:00.123+00:00";
+            tc.writeBytes(fullfile(ks, "phy_curation_history.jsonl"), uint8([jsonencode(struct("event", "curation_saved", ...
+                "saved_at", at, "schema_version", 1, "session_id", session)) newline]));
+            key = "phy:" + session + ":" + at;
+
+            % phy's own record of the save reaches the database first (it names no file here)
+            be = labclient.DB.connect();
+            phyId = labclient.Bundles.newId();
+            noFiles = struct("artifact_id", {}, "storage_root_id", {}, "relative_path", {}, "checksum", {}, ...
+                "size_bytes", {}, "role", {}, "format", {}, "attributes_json", {}, "replaces", {});
+            req = struct("EventType", "analysis", "EventId", phyId, "Digest", string(repmat('a', 1, 64)), ...
+                "OccurredAt", datetime("now", "TimeZone", "local"), "SubjectId", "", ...
+                "SessionId", tc.Fake.Sessions.session_id(1), "Notes", "", "AttributesJson", "{}", ...
+                "RecordedBy", tc.Fake.PersonId, "Detail", struct("pipeline_name", "phy"), "WorkKey", key);
+            req.Inputs = struct("artifact_id", {}, "role", {});
+            req.Outputs = noFiles;
+            out = be.recordEvent(req);
+            tc.assertEqual(string(out.Outcome), "inserted");
+
+            % the scan finds the save and records it under the same name
+            id = LabCapture.curation(ds);
+            tc.assertNotEqual(id, "");
+            tc.verifyEqual(labclient.Outbox.read(id).record.event.work_key, key);
+            labclient.Sync.flush(Budget=10);
+            labclient.Sync.flush(Budget=10);   % and what follows it: the files and inputs phy's record did not name
+            E = tc.Fake.Events;
+            tc.verifyEqual(nnz(string({E.work_key}) == key), 1, "one event for the save, whoever recorded it");
+            tc.verifyFalse(any(string({E.event_id}) == id), "the record found at the scan is no second event");
+            tc.verifyEqual(labclient.Outbox.stateOf(id), "done", "and it is done: nothing of it waits for a person");
+            A = tc.Fake.Artifacts(tc.Fake.Artifacts.produced_by_event_id == phyId, :);
+            name = @(p) regexprep(string(p), '^.*[\\/]', '');
+            tc.verifyEqual(sort(name(A.relative_path)), ["cluster_group.tsv"; "cluster_info.tsv"; "phy_curation_history.jsonl"], ...
+                "the files phy changed that its own record did not name are files of its event");
         end
 
         function anAnalysisCopyIsRecorded(tc)

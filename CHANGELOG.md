@@ -10,6 +10,12 @@ says how to cut a release.
 
 ### Added
 
+- **A phy save that phy records itself is one event in the lab database.** When phy noted the save in the sort's
+  folder (`phy_curation_history.jsonl`: the phy session and the time of the save), the record of the curation found at
+  the next scan carries that name (`phy:<session>:<time>`, both as phy wrote them). A phy that sends its own record of
+  the save uses the same name, and the database then keeps one event for the two records; the files and inputs only
+  this record lists are added to that event. A save phy did not note is recorded as before. `EphysDataset.phyHistory`
+  reads the file. The client must now be of interface version 25 or later (`LabBridge.ClientVersion`).
 - **Help and a shortcut for the lab database.** The Help menu of the pipeline app, the analysis app and the dataset
   browser has **Lab Database Help** (this program's page), **Help: the lamp** and **Help: the Database window** (the
   client's own wiki). The manifest viewer has a Help menu with the same three and **Lab Database...**, which it has no

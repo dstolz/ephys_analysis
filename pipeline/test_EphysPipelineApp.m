@@ -5525,6 +5525,10 @@ if S.sec("3d", "a run that stops by an error does not read as finished")
     check(startsWith(app.RunStepLabel.Text, "Stopped by an error") && contains(app.RunStepLabel.Text, "nosuchstep") ...
         && contains(app.StatusBar.Text, "Pipeline stopped by an error") && ~contains(app.StatusBar.Text, "finished") ...
         && ~app.RunActive, 'the Run tab and the status bar say the run stopped by an error, with its cause');
+    check(isscalar(app.LastError) && contains(app.LastError.message, "nosuchstep"), ...
+        'the error the run stopped on is kept for Help > Report an issue');
+    app.LastError = MException.empty(0, 1);   % as it was: the sections after this one read it
+    app.LastErrorTime = NaT;
 end
 
 if S.sec("4", "run one step through the pipeline")

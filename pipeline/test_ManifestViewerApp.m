@@ -13,7 +13,7 @@ function test_ManifestViewerApp()
 %   refuses, and the Flow chart: PipelineDiagram.manifest at its four levels
 %   of detail (what each shows, no box over another and no arrow through one,
 %   the steps not run hidden) and its tab (drawn when shown, the level kept,
-%   saved as a file).
+%   saved as a file), and the lab database's lamp and Help menu entries.
 %
 %   Usage:  test_ManifestViewerApp
 
@@ -301,6 +301,12 @@ check(threw, 'a missing file raises ManifestViewerApp:NotFound');
 
 fprintf('\n== open from a file ==\n');
 v = ManifestViewerApp(f1);
+helpMenu = findobj(v.Fig.Children, 'flat', 'Type', 'uimenu', 'Text', 'Help');
+check(isscalar(helpMenu) && isequal(flip(string({helpMenu.Children.Text})), ...
+    ["Lab Database..." "Lab Database Help" "Help: the lamp" "Help: the Database window"]), ...
+    'the Help menu has the lab database''s window and its three Help pages');
+check(isscalar(findobj(v.Fig, 'Tag', 'LabClientLamp')) && isequal(v.StatusLabel.Parent.ColumnWidth, {'1x', 190}), ...
+    'the lab database''s lamp is in the status bar, in a column 190 pixels wide');
 check(v.FlowStale && isempty(v.FlowHTML.HTMLSource), 'the Flow chart is not drawn until its tab is shown');
 v.Tabs.SelectedTab = v.FlowTab;
 v.Tabs.SelectionChangedFcn(v.Tabs, []);

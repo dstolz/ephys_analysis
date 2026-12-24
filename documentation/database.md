@@ -205,7 +205,8 @@ of datasets wait for a MATLAB that has.
 
 Open **File → Lab Database...** (Ctrl+Shift+D) in any of the apps (the pipeline
 app, the analysis app, the dataset browser), or click the **Database** lamp at
-the right end of the status bar of an app or of the manifest viewer.
+the right end of the status bar of an app or of the manifest viewer (which
+has the entry under **Help**, having no File menu).
 
 1. Tick **Use the lab database on this computer**.
 2. Fill in the **Server**, the **Port** (5432 unless you were told otherwise)

@@ -49,6 +49,10 @@ classdef ManifestViewerApp < handle
 %   V.rewrite() does the same without asking. The viewer never edits the
 %   manifest itself.
 %
+%   The lab database's lamp is at the right end of the status bar, and the
+%   Help menu has Lab Database..., Lab Database Help, Help: the lamp and
+%   Help: the Database window (LabBridge), as in the apps.
+%
 %   V = ManifestViewerApp(SRC) returns the viewer; V.load(SRC) shows another
 %   manifest in the same window. ManifestViewerApp.summaryRows(M) returns the
 %   Summary table of a decoded manifest (Section, Field, Value, Check,
@@ -101,6 +105,7 @@ classdef ManifestViewerApp < handle
         Tree
         JsonArea
         StatusLabel
+        HelpMenu                         % Help: the lab database's window and its three Help pages
     end
 
     methods
@@ -413,6 +418,22 @@ classdef ManifestViewerApp < handle
             bar.Padding = [0 0 0 0];
             obj.StatusLabel = uilabel(bar, 'Text', 'Open a manifest to view it.', 'WordWrap', 'on');
             LabBridge.lamp(bar, Row=1, Column=2, Parent=obj.Fig);   % the lab database's state; a click opens its window
+
+            % the Help menu: the lab database's entries, worded and ordered as in the apps (the viewer has no File menu)
+            fig = obj.Fig;
+            obj.HelpMenu = uimenu(fig, 'Text', 'Help');
+            uimenu(obj.HelpMenu, 'Text', 'Lab Database...', ...
+                'Tooltip', 'Set up the lab database on this computer and see what waits to be sent.', ...
+                'MenuSelectedFcn', @(~,~) LabBridge.openWindow(Parent=fig));
+            uimenu(obj.HelpMenu, 'Text', 'Lab Database Help', 'Separator', 'on', ...
+                'Tooltip', 'What the lab database records, when it is sent and what needs you.', ...
+                'MenuSelectedFcn', @(~,~) LabBridge.openHelp("page", Parent=fig));
+            uimenu(obj.HelpMenu, 'Text', 'Help: the lamp', ...
+                'Tooltip', 'What the lamp at the bottom right says.', ...
+                'MenuSelectedFcn', @(~,~) LabBridge.openHelp("lamp", Parent=fig));
+            uimenu(obj.HelpMenu, 'Text', 'Help: the Database window', ...
+                'Tooltip', 'The window Help > Lab Database... opens.', ...
+                'MenuSelectedFcn', @(~,~) LabBridge.openHelp("database_window", Parent=fig));
         end
 
         function show(obj, note)

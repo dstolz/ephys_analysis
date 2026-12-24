@@ -12,7 +12,8 @@ says how to cut a release.
 
 - **Help and a shortcut for the lab database.** The Help menu of the pipeline app, the analysis app and the dataset
   browser has **Lab Database Help** (this program's page), **Help: the lamp** and **Help: the Database window** (the
-  client's own wiki). **Ctrl+Shift+D** opens the Database window from any tab. `LabBridge.openHelp`,
+  client's own wiki). The manifest viewer has a Help menu with the same three and **Lab Database...**, which it has no
+  File menu for. **Ctrl+Shift+D** opens the Database window from any tab of the apps. `LabBridge.openHelp`,
   `LabBridge.isWindowKey`. The client must now be of interface version 23 or later (`LabBridge.ClientVersion`).
 - **The documentation says what the lab database client does now:** [Lab database](documentation/database.md) is in
   six sections (what is recorded, when it is sent, turning it on, records that need you, working without the client,

@@ -2000,7 +2000,7 @@ pipeline's selected datasets instead of `cfg.Source`
   the figure files and report files written before the error; then the
   error is thrown again, so the caller sees it. Ctrl+C stops MATLAB
   itself, and such a run has neither: `cancel()` stops a run that is
-  recorded. With the lab database on here, `LogFcn` hears what was noted
+  recorded. With the lab database on here, `LogFcn` hears what is kept
   (the event, its status, how many files it read and wrote) and which
   files were left out: those under no storage root mapped here (by folder)
   and the ones kept from an earlier run (`KeptFiles`). A `LogFcn` that

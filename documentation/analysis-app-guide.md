@@ -305,7 +305,7 @@ change any figure yet.
 If your lab uses its database, the app can record there what it does. It is
 optional, and the app works the same without it.
 
-- **Set it up once:** **File → Lab Database...**. Tick the box, type the server
+- **Set it up once:** **File → Lab Database...** (Ctrl+Shift+D). Tick the box, type the server
   and your login, click **Set password...**, then **Test connection**.
 - **The lamp** at the bottom of the window says **connected**, **offline**
   (the server did not answer; keep working) or **attention** (something on
@@ -315,20 +315,23 @@ optional, and the app works the same without it.
   pick a project or days, **Search**, select the sessions and **Open**: the
   app shows their output folders, all ticked to run. Untick the ones to
   leave out; the ticks are saved with the config.
-- **What a run records:** each **Run** is noted with the files it read and
+- **What a run records:** a record of each **Run** is kept, with the files it read and
   the report and figure files it wrote (those under a mapped storage root).
-  A run that stops with an error is noted too, as failed, with the files it
+  A run that stops with an error is recorded too, as failed, with the files it
   wrote before. So is a run in which every figure failed. A figure file
   kept from an earlier run (**Overwrite existing** off) is not counted as
-  this run's. The **Log** tab says what was noted, and which folders hold
+  this run's. The **Log** tab says what is kept, and which folders hold
   files that were left out because no storage root is mapped there.
 - **Records wait for you** when the lamp says **· N need you**: open the
   Database window and read the outbox. A folder whose subject the database
-  does not have asks for it in a small window: create the subject, or pick
-  the right one (the folder name may be misspelled; the folder is not
-  renamed).
+  does not have holds its records: click **Assign subjects...** and pick the
+  right one (the folder name may be misspelled; the folder is not renamed). A
+  new animal is entered in the lab's master log until the lab has cut over
+  from it; assign or release the record once the animal has arrived in the
+  database.
 
-See [Lab database](database.md) for the details.
+**Help** has **Lab Database Help**, **Help: the lamp** and **Help: the Database
+window**. See [Lab database](database.md) for the details.
 
 ## When something goes wrong
 

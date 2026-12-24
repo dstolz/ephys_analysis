@@ -171,6 +171,13 @@ decoded manifest struct. `Level` is `"steps"`, `"outputs"` (the default),
 | **Open folder** | open the manifest's folder in the file browser |
 | **Rewrite** | only when opened from an `EphysDataset`. After a confirmation, `ds.writeManifest()`, then reload. The probe, exclusion, artifact, sorting and behavior entries in the file are replaced by the dataset's in-memory values. A dataset built with `EphysDataset(folder)` has none of these until `applyManifest()` or a project `refresh()` restores them. `writeManifest` never replaces a manifest it cannot read (not JSON, an unknown schema), so Rewrite then leaves the file alone and says why |
 
+## Lab database
+
+The **Database** lamp is at the right end of the status bar; a click opens the
+Database window. The **Help** menu has **Lab Database...** (the same window),
+**Lab Database Help**, **Help: the lamp** and **Help: the Database window**, as
+in the apps. See [Lab database](database.md).
+
 ## Tests
 
 [`test_ManifestViewerApp.m`](../pipeline/test_ManifestViewerApp.m) opens the

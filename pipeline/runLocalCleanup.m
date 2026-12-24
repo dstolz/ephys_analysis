@@ -139,7 +139,7 @@ end
 try
     LabCapture.cleanedUp(R, opts.Method);   % what became of the files, for the lab database
 catch ME
-    say(opts.LogFcn, "The clean-up was not noted for the lab database: " + ME.message);
+    say(opts.LogFcn, "Lab database: the clean-up was not recorded (" + ME.message + ").");
 end
 end
 

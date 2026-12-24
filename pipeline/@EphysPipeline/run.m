@@ -202,9 +202,9 @@ if ~opts.DryRun   % a dry run writes nothing, a record included
 end
 obj.Provenance = [];   % a step called on its own afterwards is not part of this run
 clear quiet
-if ~opts.DryRun && LabCapture.enabled()
+if obj.FlushLabRecords && ~opts.DryRun && LabCapture.enabled()
     % What the run recorded goes to the lab database now, for 10 s at most;
-    % what is left goes later (labclient.Sync).
+    % what is left goes later (labclient.Sync). The app leaves it to its timer.
     sent = LabBridge.flush(Budget=10);
     obj.log("Lab database: %d record(s) sent, %d waiting, %d held, %d failed%s", sent.sent, ...
         sent.pending, sent.held, sent.failed, ternary(sent.message == "", "", " (" + sent.message + ")"));

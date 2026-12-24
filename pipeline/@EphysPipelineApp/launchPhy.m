@@ -57,7 +57,7 @@ if ~isempty(ds)
     try
         LabCapture.phyOpened(ds, string(resultsDir));
     catch ME
-        warning('EphysPipelineApp:launchPhy:Note', 'The phy launch could not be noted for the lab database: %s', ME.message);
+        warning('EphysPipelineApp:launchPhy:Note', 'Lab database: the phy launch was not recorded (%s).', ME.message);
     end
 end
 end

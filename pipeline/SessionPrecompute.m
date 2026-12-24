@@ -332,10 +332,13 @@ classdef SessionPrecompute
             writeJsonFile(statusFile, st);
             logFcn("Precompute " + st.State + ": " + st.Message);
             try
-                if LabCapture.enabled()
-                    LabBridge.flush(Budget=60);   % what the steps recorded for the lab database
+                if LabCapture.enabled()   % what the steps recorded for the lab database
+                    r = LabBridge.flush(Budget=60);
+                    logFcn(sprintf("Lab database: %d record(s) sent, %d waiting, %d held, %d failed%s", ...
+                        r.sent, r.pending, r.held, r.failed, ternary(r.message == "", "", " (" + r.message + ")")));
                 end
-            catch
+            catch ME
+                logFcn("Lab database: nothing sent: " + ME.message);
             end
 
             function onProgress(fraction, message, ~)

@@ -45,7 +45,7 @@ function T = run(obj, opts)
 %   and figure files as its outputs (not the files kept from an earlier
 %   run, KeptFiles); status "succeeded", or "failed" when it was canceled,
 %   threw, or drew no figure because every one it tried failed. LogFcn
-%   hears what was noted (the event, its status, how many inputs and
+%   hears what is kept (the event, its status, how many inputs and
 %   outputs) and which files were left out: those under no storage root
 %   mapped here, and the kept ones. A LogFcn that throws on those lines
 %   (or on the run record's) is the warning EphysAnalysisRunner:LogFcn: it
@@ -274,14 +274,14 @@ if ~isempty(idx)
         [~, noted] = LabCapture.analysisRun(obj, idx, Started=started, Finished=datetime('now'), Outcome=outcome, ...
             Error=why, RunRecord=obj.RunRecordFile, Config=cfg);   % for the lab database, when it is on here: the config the run started with
     catch ME
-        warning('EphysAnalysisRunner:LabCapture', 'The run was not noted for the lab database: %s', ME.message);
-        obj.logQuietly("Lab database: the run was not noted: %s", ME.message);
+        warning('EphysAnalysisRunner:LabCapture', 'Lab database: the run was not recorded (%s).', ME.message);
+        obj.logQuietly("Lab database: the run was not recorded (%s).", ME.message);
     end
     if ~isempty(noted)
-        try   % what was noted, said in the Log: a LogFcn that throws neither hides the run's error nor fails the run
+        try   % what is kept, said in the Log: a LogFcn that throws neither hides the run's error nor fails the run
             logLabRecord(obj, noted);
         catch ME
-            warning('EphysAnalysisRunner:LogFcn', 'The run''s lab database record was noted, but the Log could not say so: %s', ME.message);
+            warning('EphysAnalysisRunner:LogFcn', 'Lab database: the run''s record is kept, but the Log could not say so (%s).', ME.message);
         end
     end
 end
@@ -299,16 +299,16 @@ end
 function logLabRecord(obj, noted)
 %logLabRecord  Say (LogFcn) what the lab database's record of the run holds: NOTED, LabCapture.analysisRun's second output.
 %   Nothing while the database is off here. The event, its status and how
-%   many inputs and outputs it has (or that nothing was noted), then the
+%   many inputs and outputs it has (or that no record was kept), then the
 %   files it leaves out: those under no storage root mapped here, by
 %   folder (their paths are in the record's unrecorded_outputs), and the
 %   figure files kept from an earlier run (kept_outputs).
 if noted.why == "off"; return; end
 if noted.id ~= ""
-    obj.logQuietly("Lab database: the run is noted as analysis event %s, status %s, %d input(s) and %d output(s); it waits in this computer's outbox until it is sent", ...
+    obj.logQuietly("Lab database: the run's record is kept (analysis event %s, status %s, %d input(s) and %d output(s)); it waits in this computer's outbox until it is sent", ...
         noted.id, noted.status, noted.inputs, noted.outputs);
 else
-    obj.logQuietly("Lab database: nothing noted for this run: it read no file and wrote none under a storage root mapped here");
+    obj.logQuietly("Lab database: no record was kept for this run (it read no file and wrote none under a storage root mapped here)");
 end
 if ~isempty(noted.unrecorded)
     obj.logQuietly("Lab database: %d file(s) the run wrote are not recorded, being under no storage root mapped here (map one in File > Lab Database...): in %s", ...

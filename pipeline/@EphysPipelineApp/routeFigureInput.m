@@ -10,10 +10,12 @@ function routeFigureInput(obj)
 %   its own, onVizButtonDown / onVizButtonUp). Key releases go to
 %   onArtViewInput on any tab (letting go of Ctrl ends its bound editing)
 %   and then always to the handler wrapped. Presses and releases also keep
-%   ArtView.mods, the modifiers held, as wheel events carry none. Called
+%   ArtView.mods, the modifiers held, as wheel events carry none.
+%   Ctrl+Shift+D (LabBridge.isWindowKey) opens the Database window on any
+%   tab and goes no further. Called
 %   when the Artifacts tab is built; wrapping itself is a no-op.
 %
-%   See also onArtViewInput, onVizInput.
+%   See also onArtViewInput, onVizInput, LabBridge.
 
 fig = obj.Fig;
 kinds = ["scroll", "key", "release", "down", "up"];
@@ -33,6 +35,13 @@ end
 function routeInput(obj, kind, src, evt)
 if kind == "key" || kind == "release"
     obj.ArtView.mods = string(evt.Modifier);
+end
+if kind == "key" && LabBridge.isWindowKey(evt)   % on any tab
+    % The keys are let go in the window that opens: as if let go here.
+    obj.ArtView.mods = strings(1, 0);
+    obj.onArtViewInput("release", struct('Key', 'control'));
+    LabBridge.openWindow(Parent=obj.Fig);
+    return
 end
 if kind == "release"
     obj.onArtViewInput(kind, evt);

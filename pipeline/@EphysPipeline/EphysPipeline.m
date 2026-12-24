@@ -103,6 +103,7 @@ classdef EphysPipeline < handle
         TransferFcn = []                       % TransferFcn(X): the run's OutputTransfer, as it is made
         TransferWait (1,1) logical = true      % run() waits at the end for its output transfer
         TransferTimeout (1,1) double = 86400   % seconds run() / transferOutputs wait for it at most (Inf: no limit)
+        FlushLabRecords (1,1) logical = true   % run() sends what waits for the lab database when it ends (10 s at most); false in the app, whose timer sends it
     end
 
     properties (SetAccess = protected)
@@ -581,7 +582,7 @@ classdef EphysPipeline < handle
                 LabCapture.failure(ds(1), kinds.(key), Outcome=outcome, Message=string(message), ...
                     Seconds=seconds, Parameters=par, Provenance=prov, RunId=runId);
             catch ME
-                obj.log("[lab database] %s %s: the failure was not noted: %s", string(step), ...
+                obj.log("Lab database: the failed %s step of %s was not recorded (%s).", string(step), ...
                     string(dataset), ME.message);
             end
         end

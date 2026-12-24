@@ -128,7 +128,8 @@ that are already sorting keep running.
     project... (see [Synthetic test project](#synthetic-test-project)), Open
     analysis app... (see [The analysis app](#the-analysis-app)), Channel
     mapper... ([`ChannelMapperApp`](ChannelMapperApp.md), as the Probe tab's
-    **Map channels...**), Close.
+    **Map channels...**), Lab Database... (Ctrl+Shift+D; see
+    [Lab database](database.md)), Close.
   - **Dataset**: one checkable item per scanned dataset; the checked one is
     the [active dataset](#which-dataset-does-an-action-act-on). **View
     manifest...** at the bottom opens the active dataset's manifest in the
@@ -143,7 +144,9 @@ that are already sorting keep running.
     Documentation home, **Keyboard shortcuts and right-click menus** (a window,
     not a wiki page: the menu shortcuts, the keys of the Visualize and
     Artifacts plots and the right-click menus), App guide, Quick start, App overview, Output files,
-    Troubleshooting and FAQ, Scripting guide, Pipeline configs. If no
+    Troubleshooting and FAQ, Scripting guide, Pipeline configs, Lab Database
+    Help (the page made from [database.md](database.md)), and Help: the lamp and
+    Help: the Database window (the lab database client's own wiki). If no
     browser opens, an alert shows the address.
     Its last two items file against the
     [repository](https://github.com/dstolz/ephys_analysis/issues) instead:

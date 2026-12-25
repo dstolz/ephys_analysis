@@ -3037,6 +3037,54 @@ classdef EphysDataset < handle
             s.modified = sum(s.counts) > 0 || s.created > 0;
         end
 
+        function h = phyHistory(resultsDir)
+            %phyHistory  The last save phy noted in the sorted-output folder RESULTSDIR.
+            %   A phy that keeps phy_curation_history.jsonl there adds one
+            %   line to it (a JSON object) after the files of each save
+            %   are written, and names the save in it: the id of the phy
+            %   session and the time of the save.
+            %   H.session_id  those two members of the file's last
+            %   H.saved_at    "curation_saved" line, as written ("" both when
+            %                 the file is absent or cannot be read, has no
+            %                 such line, or that line lacks one of them)
+            %   H.noted       the file's modification time, read as
+            %                 phyStatus reads S.saved (NaT when absent): a
+            %                 save phyStatus dates after it is one this file
+            %                 does not name
+            %   Only the end of the file is read (its last 64 KiB; a line is
+            %   well under 1 KiB). Never an error.
+            h = struct('session_id', "", 'saved_at', "", 'noted', NaT);
+            try
+                file = string(fullfile(char(resultsDir), 'phy_curation_history.jsonl'));
+                f = dir(file);
+                if ~isscalar(f) || f.isdir; return; end
+                h.noted = datetime(f.datenum, 'ConvertFrom', 'datenum');
+                lines = readNewLines(file, max(0, f.bytes - 65536));
+                for k = numel(lines):-1:1
+                    try
+                        e = jsondecode(char(lines(k)));
+                    catch
+                        continue   % the cut first line of the part read, or a line that is no JSON
+                    end
+                    if ~(isstruct(e) && isscalar(e) && isfield(e, 'event') && ischar(e.event) ...
+                            && strcmp(e.event, 'curation_saved'))
+                        continue
+                    end
+                    % the last save noted: it names the save, or nothing does
+                    if isfield(e, 'session_id') && isfield(e, 'saved_at') ...
+                            && ischar(e.session_id) && isrow(e.session_id) ...
+                            && ischar(e.saved_at) && isrow(e.saved_at)
+                        h.session_id = string(e.session_id);
+                        h.saved_at = string(e.saved_at);
+                    end
+                    return
+                end
+            catch
+                h.session_id = "";
+                h.saved_at = "";
+            end
+        end
+
         function c = labelCounts(resultsDir)
             %labelCounts  How many clusters of the sort in RESULTSDIR carry each label.
             %   The labels readPhyUnits gives the units: phy's

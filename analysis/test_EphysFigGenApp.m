@@ -8125,6 +8125,7 @@ if S.sec("6", "close")
     app.onClose();
     check(~isvalid(app.Fig) && ~dz.isOpen(), 'Close (clean config) closes the window, and the epoch diagram with it');
 end
+S.done();   % now, not when the onCleanup above fires: this workspace outlives the suite (nested functions), which timed section 6 to the end of the whole run
 
 fprintf('\n================  %d passed, %d failed  ================\n', nPass, nFail);
 if nFail > 0

@@ -634,7 +634,11 @@ file's name, and for a file in `pipeline/probes` the suites that read the
 shipped probes) and adds the code that uses them: within a class folder, or a
 private function's folder, every user in turn, so a private helper of an app
 reaches the app; elsewhere one step out. A suite runs when it uses any of
-these names or changed itself. A change to documentation, or to comments
+these names or changed itself. Of a suite that takes sections, a pull
+request runs only the sections the change reaches (`--sections`, as
+`Run-Tests.ps1 -Select` does), with the suite's fixture and what those sections
+declare they need; a hit in the suite's setup or its local functions runs the
+whole suite. A change to documentation, or to comments
 only, runs none; a change to the test runner, the workflow or its scripts runs
 all. Name matching misses a call made from a string built at run time and a
 user two steps away across folders, which the run on `main` then catches. The

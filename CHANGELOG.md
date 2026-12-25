@@ -143,7 +143,9 @@ says how to cut a release.
   (`.github/scripts/shard_suites.py`, balanced by the times in `suite_seconds.json`). A long suite that takes
   sections (`test_EphysFigGenApp`, 56 min) is cut over several jobs as runs of consecutive sections. Every suite and
   every section still runs, in exactly one job. `TestSections.done` prints once, and `test_EphysFigGenApp` calls it at
-  its end: its last section was timed to the end of the whole run.
+  its end: its last section was timed to the end of the whole run. On a pull request, a suite that takes sections
+  now runs only the sections the change reaches (`select_suites.py --sections`); a push to `main` still runs every
+  section.
 - **The lamp of the lab database is in the same corner everywhere:** the right end of the status bar, now also in the
   dataset browser (which had none) and in the manifest viewer (which had it at the top).
 - **A run started in the pipeline app no longer waits for the lab database at its end.** The app's timer sends what the

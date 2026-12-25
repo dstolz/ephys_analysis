@@ -1,7 +1,8 @@
 # MATLAB tests: the suites of pipeline/ and analysis/ through pipeline/run_all_tests.
 # - A pull request runs the suites its change can reach (.github/scripts/select_suites.py, which says
 #   why in the job summary); none when it changes only documentation or comments, all when it
-#   changes the test runner, this workflow or its scripts.
+#   changes the test runner, this workflow or its scripts. Of a suite that takes sections it runs
+#   only the sections the change reaches (--sections), when every hit lies inside sections.
 # - A push to main runs every suite.
 # - Run it by hand from the Actions tab (Run workflow) to choose suites; blank runs every suite.
 # - The suites run in parallel jobs (shards) of about equal time (.github/scripts/shard_suites.py):
@@ -58,7 +59,7 @@ jobs:
           INPUT_SUITES: ${{ inputs.suites }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            suites=$(python3 .github/scripts/select_suites.py HEAD^1 HEAD)
+            suites=$(python3 .github/scripts/select_suites.py --sections HEAD^1 HEAD)
           elif [ -n "$INPUT_SUITES" ]; then
             suites=$INPUT_SUITES
           else

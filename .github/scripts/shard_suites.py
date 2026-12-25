@@ -35,7 +35,10 @@ How it splits
   sections a named one declares it needs (Needs), so those run more than once.
   A suite is left whole when one of its S.wants guards would run under no
   named section.
-- An item given with sections ("test_X:5i") is kept as it is.
+- An item given with sections ("test_X:5i,5j", as select_suites.py --sections
+  prints on a pull request) runs those sections only, and is cut the same way
+  when it is longer than one shard's share. A chosen id under another chosen
+  one ("5h.align" with "5h") is dropped: the other runs it.
 - The items go, longest first, to the shard with the least time so far; two
   runs of one suite never share a shard (run_all_tests takes a suite once).
 """
@@ -74,15 +77,21 @@ def under(sid, parent):
     return sid == parent or sid.startswith(parent + ".")
 
 
-def section_units(text):
+def section_units(text, chosen=None):
     """[(id to name, [the section ids that run with it])] of a suite's text, in file order; [] when the
-    suite cannot be cut (it takes no sections, has fewer than two, or has an S.wants guard no named id runs)."""
+    suite cannot be cut (it takes no sections, has fewer than two, or has an S.wants guard no named id runs).
+    CHOSEN (ids, "5d" for every 5d.*) keeps to those sections, named as they were chosen."""
     if not select_suites.ACCEPTS.search(text):
         return []
     ids = SEC_CALL.findall(text) or SEC_HEADER.findall(text)
     ids = list(dict.fromkeys(ids))
-    tops = [i for i in ids if not any(i != p and under(i, p) for p in ids)]
-    if any(not any(under(w, t) for t in tops) for w in WANTS_CALL.findall(text)):
+    if chosen is None:
+        names = ids
+    else:   # in file order, by the first section each runs
+        first = {c: next((k for k, i in enumerate(ids) if under(i, c)), len(ids)) for c in dict.fromkeys(chosen)}
+        names = sorted(first, key=first.get)
+    tops = [i for i in names if not any(i != p and under(i, p) for p in names)]
+    if chosen is None and any(not any(under(w, t) for t in tops) for w in WANTS_CALL.findall(text)):
         return []
     units = [(t, [i for i in ids if under(i, t)]) for t in tops]
     return units if len(units) > 1 else []
@@ -119,7 +128,7 @@ def plan(wanted, max_shards, target):
         if suite not in files:
             sys.exit(f"shard_suites: no test suite named {suite}")
         secs = section_seconds.get(suite, {})
-        if ids:   # sections chosen by hand: kept as given
+        if ids:   # some sections only (select_suites.py --sections, or chosen by hand)
             sec_default = select_suites.median(list(secs.values())) or default
             cost = setups.get(suite, 0.0) + sum(
                 sum(t for sid, t in secs.items() if under(sid, w)) or sec_default for w in ids.split(","))
@@ -132,8 +141,9 @@ def plan(wanted, max_shards, target):
     items = []
     for item, suite, cost in known:
         pieces = None
-        if ":" not in item and cost > share and n > 1:
-            units = section_units(select_suites.read(files[suite]))
+        if cost > share and n > 1:
+            chosen = item.partition(":")[2].split(",") if ":" in item else None
+            units = section_units(select_suites.read(files[suite]), chosen)
             if units:
                 secs = section_seconds.get(suite, {})
                 sec_default = select_suites.median(list(secs.values())) or default
@@ -169,11 +179,12 @@ def check_cover(wanted, shards):
         sys.exit(f"shard_suites: the shards hold other suites than asked for: {sorted(set(held) ^ set(asked))}")
     for suite, parts in held.items():
         if parts == asked[suite]:
-            continue   # whole, or with the sections given by hand
-        if any(p == "" for p in parts) or asked[suite] != [""]:
+            continue   # as asked for: whole, or its chosen sections in one run
+        if any(p == "" for p in parts) or len(asked[suite]) != 1:
             sys.exit(f"shard_suites: {suite} is in the shards both whole and in part")
         named = [i for p in parts for i in p.split(",")]
-        tops = [t for t, _ in section_units(select_suites.read(files[suite]))]
+        chosen = asked[suite][0].split(",") if asked[suite][0] else None
+        tops = [t for t, _ in section_units(select_suites.read(files[suite]), chosen)]
         if sorted(named) != sorted(tops):
             sys.exit(f"shard_suites: the runs of {suite} do not name each of its sections once")
 

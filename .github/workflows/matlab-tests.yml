@@ -4,6 +4,11 @@
 #   changes the test runner, this workflow or its scripts.
 # - A push to main runs every suite.
 # - Run it by hand from the Actions tab (Run workflow) to choose suites; blank runs every suite.
+# - The suites run in parallel jobs (shards) of about equal time (.github/scripts/shard_suites.py):
+#   up to 8, fewer for a short run. A long suite that takes sections is cut over several shards.
+#   Every suite, and every section of a cut suite, runs in exactly one shard. The times that
+#   balance them are in .github/scripts/suite_seconds.json; refresh them now and then with
+#   shard_suites.py --learn (its header says how).
 #
 # The repository is public, so the MathWorks actions license MATLAB and the toolboxes below with no
 # secret. A private copy needs a MATLAB batch licensing token in the MLM_LICENSE_TOKEN environment
@@ -39,6 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       suites: ${{ steps.pick.outputs.suites }}
+      matrix: ${{ steps.pick.outputs.matrix }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -60,18 +66,28 @@ jobs:
           fi
           echo "Suites: $suites"
           echo "suites=$suites" >> "$GITHUB_OUTPUT"
+          if [ "$suites" = none ]; then
+            # the test job is skipped, but its matrix must still hold an entry to be valid
+            matrix='{"include":[{"shard":0,"of":0,"suites":"","minutes":0}]}'
+          else
+            matrix=$(python3 .github/scripts/shard_suites.py "$suites")
+          fi
+          echo "Shards: $matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   test:
-    name: run_all_tests (${{ matrix.os }}, ${{ matrix.release }})
+    name: run_all_tests ${{ matrix.shard }}/${{ matrix.of }} (~${{ matrix.minutes }} min of tests)
     needs: select
     if: needs.select.outputs.suites != 'none'
     strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest]
-        release: [R2025a]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 210   # every suite took 122 min on main (2026-12-22) and 148 min on a slower runner the day after
+      fail-fast: false   # a failure in one shard does not stop the others: the run reports every failed test
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    runs-on: windows-latest
+    env:
+      RELEASE: R2025a
+    # In one job every suite took 122 min on main (2026-12-22) and 148 min on a slower runner the
+    # day after; a shard holds about an eighth of that, or a whole short run.
+    timeout-minutes: 90
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -79,6 +95,7 @@ jobs:
           submodules: true   # external/CarasLabDB-client, the lab database client the Lab* suites use
 
       - name: Check the lab database client is used as its guide says
+        if: matrix.shard == 1
         run: python external/CarasLabDB-client/tools/check_integration.py .
 
       # Picard (ICA denoising with ICA.Method "picard") is bundled in toolboxes/picard_matlab,
@@ -87,7 +104,7 @@ jobs:
       - name: Set up MATLAB
         uses: matlab-actions/setup-matlab@v3
         with:
-          release: ${{ matrix.release }}
+          release: ${{ env.RELEASE }}
           products: >
             Signal_Processing_Toolbox
             Statistics_and_Machine_Learning_Toolbox
@@ -111,16 +128,16 @@ jobs:
       - name: Run tests
         uses: matlab-actions/run-command@v3
         env:
-          SUITES: ${{ needs.select.outputs.suites }}
+          SUITES: ${{ matrix.suites }}
         with:
           command: |
             disp("Screen size: " + mat2str(get(groot, "ScreenSize")));
             junit = fullfile(pwd, "test-results", "junit.xml");
             suites = strtrim(string(getenv("SUITES")));
             disp("Suites: " + suites);
-            names = string.empty(1, 0);
-            if suites ~= "all"; names = reshape(split(suites), 1, []); end
+            names = reshape(split(suites), 1, []);
             names = names(names ~= "");
+            assert(~isempty(names), "This shard names no suite.");   % no names would run every suite
             cd pipeline
             run_all_tests(names, JUnit=junit);
 
@@ -134,6 +151,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: test-results-${{ matrix.os }}-${{ matrix.release }}
+          name: test-results-windows-latest-${{ env.RELEASE }}-shard${{ matrix.shard }}
           path: test-results/
           if-no-files-found: ignore

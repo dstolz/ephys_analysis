@@ -638,12 +638,21 @@ these names or changed itself. A change to documentation, or to comments
 only, runs none; a change to the test runner, the workflow or its scripts runs
 all. Name matching misses a call made from a string built at run time and a
 user two steps away across folders, which the run on `main` then catches. The
+suites run in parallel jobs (shards) of about equal time, up to eight, fewer
+for a short run ([`shard_suites.py`](../.github/scripts/shard_suites.py)); a
+long suite that takes sections is cut over several shards as runs of
+consecutive sections. Every suite, and every section of a cut suite, runs in
+exactly one shard (the fixture of a cut suite, and the sections others declare
+they need, run in each of its shards). The seconds that balance the shards are
+in [`suite_seconds.json`](../.github/scripts/suite_seconds.json), read from the
+logs of a full run with `shard_suites.py --learn`; wrong or missing times only
+unbalance the shards. Each shard's
 tests run through `run_all_tests` on a Windows runner (its screen set to 1920x1080, as the app tests expect a
 desktop-sized screen) with MATLAB R2025a and the Signal Processing,
 Statistics and Machine Learning, and Parallel Computing toolboxes, set up by the
 MathWorks actions (`matlab-actions/setup-matlab`, `run-command`), which
-license MATLAB for a public repository with no secret. The JUnit report is
-kept as the run's `test-results-*` artifact; a failed run lists the failed
+license MATLAB for a public repository with no secret. Each shard's JUnit report is
+kept as a `test-results-*-shardN` artifact of the run; a failed shard lists the failed
 tests with their messages at the end of its log and in its job summary
 ([`junit_failures.py`](../.github/scripts/junit_failures.py)). **Run workflow** on the Actions
 tab runs chosen suites (names separated by spaces; blank runs every suite).

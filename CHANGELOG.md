@@ -17,6 +17,12 @@ says how to cut a release.
   copied or changed, and **Dataset > Unstitch recording...** undoes it. Trials are paired within each recording. Intan
   `*.rhd` recordings only. In scripts: `stitchRecordings`, `unstitchRecordings`, `recordingStitch`; `EphysDataset.Stitch`;
   `pairEpsychTrials` takes `Joins` and `TrialParts`. Suite `test_StitchRecordings`.
+- **A phy save that phy records itself is one event in the lab database.** When phy noted the save in the sort's
+  folder (`phy_curation_history.jsonl`: the phy session and the time of the save), the record of the curation found at
+  the next scan carries that name (`phy:<session>:<time>`, both as phy wrote them). A phy that sends its own record of
+  the save uses the same name, and the database then keeps one event for the two records; the files and inputs only
+  this record lists are added to that event. A save phy did not note is recorded as before. `EphysDataset.phyHistory`
+  reads the file. The client must now be of interface version 25 or later (`LabBridge.ClientVersion`).
 - **Help and a shortcut for the lab database.** The Help menu of the pipeline app, the analysis app and the dataset
   browser has **Lab Database Help** (this program's page), **Help: the lamp** and **Help: the Database window** (the
   client's own wiki). The manifest viewer has a Help menu with the same three and **Lab Database...**, which it has no
@@ -139,6 +145,14 @@ says how to cut a release.
 
 ### Changed
 
+- **CI runs the test suites in parallel jobs.** Every suite in one job took about two hours (122 to 148 min); the
+  suites are now split over up to eight jobs of about equal time, about 16 min of tests each for a full run
+  (`.github/scripts/shard_suites.py`, balanced by the times in `suite_seconds.json`). A long suite that takes
+  sections (`test_EphysFigGenApp`, 56 min) is cut over several jobs as runs of consecutive sections. Every suite and
+  every section still runs, in exactly one job. `TestSections.done` prints once, and `test_EphysFigGenApp` calls it at
+  its end: its last section was timed to the end of the whole run. On a pull request, a suite that takes sections
+  now runs only the sections the change reaches (`select_suites.py --sections`); a push to `main` still runs every
+  section.
 - **The lamp of the lab database is in the same corner everywhere:** the right end of the status bar, now also in the
   dataset browser (which had none) and in the manifest viewer (which had it at the top).
 - **A run started in the pipeline app no longer waits for the lab database at its end.** The app's timer sends what the

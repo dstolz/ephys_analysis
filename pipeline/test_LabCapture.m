@@ -15,7 +15,9 @@ classdef test_LabCapture < matlab.unittest.TestCase
     %   too large to hash at once; one that two steps' records list belongs
     %   to the newest of them); a sort stamped
     %   at launch keeps its id; a copied session's recording and behavior;
-    %   the pipeline run record's event list.
+    %   the pipeline run record's event list; a phy curation's record names
+    %   its work with the save phy noted in phy_curation_history.jsonl
+    %   (EphysDataset.phyHistory), and names none when phy noted none.
     %
     %   Usage:  runtests("test_LabCapture")
 
@@ -61,6 +63,38 @@ classdef test_LabCapture < matlab.unittest.TestCase
             fid = fopen(f, "w");
             fwrite(fid, bytes, "uint8");
             fclose(fid);
+        end
+
+        function k = lastCurationKey(~, ds)
+            %lastCurationKey  The work key the dataset's session file keeps with its last curation.
+            ses = LabCapture.readSession(ds.Folder, ds.Name);
+            k = ses.curations(end).work_key;
+        end
+
+        function b = phySave(tc, ds, ks, n, history, historyFirst)
+            %phySave  phy saves in KS for the Nth time; the record LabCapture.curation keeps of it.
+            %   The save writes its label files (N + 1 rows, so every save
+            %   has other bytes), then HISTORY as the folder's
+            %   phy_curation_history.jsonl, as phy does ("" for a phy that
+            %   keeps none: the file is removed). With HISTORYFIRST the
+            %   history is written 3.2 s before the label files: a save
+            %   later than the last one the file notes.
+            tab = char(9);
+            body = uint8(['cluster_id' tab 'group' newline sprintf('%d\tmua\n', 0:n)]);
+            hist = fullfile(ks, "phy_curation_history.jsonl");
+            if isfile(hist); delete(hist); end
+            if historyFirst
+                tc.writeBytes(hist, uint8(char(history)));
+                pause(3.2);
+            end
+            tc.writeBytes(fullfile(ks, "cluster_group.tsv"), body);
+            tc.writeBytes(fullfile(ks, "cluster_info.tsv"), body);
+            if ~historyFirst && strlength(history) > 0
+                tc.writeBytes(hist, uint8(char(history)));
+            end
+            id = LabCapture.curation(ds);
+            tc.assertNotEqual(id, "", "the save is captured");
+            b = labclient.Outbox.read(id);
         end
 
         function [ds, folder] = dataset(tc)
@@ -252,6 +286,76 @@ classdef test_LabCapture < matlab.unittest.TestCase
             tc.verifyEqual(o(names == "params.py").role, "derived");
             tc.verifyEqual(b.record.event.detail.pipeline_name, "kilosort4");
             tc.verifyEqual(b.record.event.occurred_at, r.started_at, "it occurred when it was launched");
+        end
+
+        function aPhyCurationNamesTheSavePhyNoted(tc)
+            % phy may record its own save: the two records name the work alike, so the database keeps one event
+            tc.enable();
+            ds = tc.dataset();
+            ks = string(fullfile(ds.outputFolder(), "kilosort4"));
+            mkdir(ks);
+            tc.writeBytes(fullfile(ks, "params.py"), uint8('dat_path = "x.bin"'));
+            tc.writeBytes(fullfile(ks, "spike_clusters.npy"), uint8(1:40));
+            ds.setProcessing("sorting", EphysDataset.processingRecord("results_dir", ks, struct("runId", "run1"), struct("A", 1)));
+            one = "0f8fad5b-d9cb-469f-a165-70867728950e";
+            two = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+            at1 = "2026-12-24T22:00:00.123+00:00";
+            at2 = "2026-12-24T22:41:07.008+00:00";
+            noted = @(id, at) string(jsonencode(struct("dataset_path", ks, "event", "curation_saved", ...
+                "saved_at", at, "schema_version", 1, "session_id", id))) + newline;
+            lastKey = @() tc.lastCurationKey(ds);
+            unnamed = @(b) ~isfield(b.record.event, "work_key") && ~contains(labclient.Bundles.encode(b), "work_key");
+
+            % no sign of the file: the reader says so, and never fails
+            h = EphysDataset.phyHistory(ks);
+            tc.verifyEqual([h.session_id, h.saved_at], ["" ""]);
+            tc.verifyTrue(isnat(h.noted));
+            h = EphysDataset.phyHistory(fullfile(ks, "no such folder"));
+            tc.verifyEqual([h.session_id, h.saved_at], ["" ""]);
+
+            % the save phy noted: "phy:" + its session + ":" + the time it noted, both as written
+            b = tc.phySave(ds, ks, 1, noted(one, at1), false);
+            tc.verifyEqual(b.record.event.work_key, "phy:" + one + ":" + at1);
+            tc.verifyEqual(lastKey(), "phy:" + one + ":" + at1, "kept with the curation in the session file");
+            tc.verifyTrue(labclient.Bundles.isWorkKey(b.record.event.work_key));
+
+            % the last save noted, whatever follows it: a line of another kind, a line still being written
+            other = string(jsonencode(struct("event", "session_closed", "session_id", one))) + newline;
+            more = noted(one, at1) + noted(two, at2) + other + extractBefore(noted(one, at2), 24);
+            b = tc.phySave(ds, ks, 2, more, false);
+            tc.verifyEqual(b.record.event.work_key, "phy:" + two + ":" + at2);
+            h = EphysDataset.phyHistory(ks);
+            tc.verifyEqual([h.session_id, h.saved_at], [two, at2]);
+            tc.verifyFalse(isnat(h.noted));
+
+            % a long history: only its end is read, and the last save is still the one named
+            long = join(repmat(noted(one, at1), 400, 1), "") + noted(two, at2);
+            tc.assertGreaterThan(strlength(long), 65536);
+            b = tc.phySave(ds, ks, 3, long, false);
+            tc.verifyEqual(b.record.event.work_key, "phy:" + two + ":" + at2);
+
+            % a phy that keeps no history: the record is the one it always was
+            b = tc.phySave(ds, ks, 4, "", false);
+            tc.verifyTrue(unnamed(b), "no history: no work key in the record");
+            tc.verifyEqual(lastKey(), "");
+
+            % the last save's line lacks its session: nothing names the save (never an earlier line)
+            bare = string(jsonencode(struct("event", "curation_saved", "saved_at", at2))) + newline;
+            b = tc.phySave(ds, ks, 5, noted(one, at1) + bare, false);
+            tc.verifyTrue(unnamed(b), "a line without the session id");
+
+            % what cannot be a work key is none: nothing is cut or rewritten to make one
+            b = tc.phySave(ds, ks, 6, noted("two words", at1), false);
+            tc.verifyTrue(unnamed(b), "a session id with a space");
+
+            % a file that is no JSON lines
+            b = tc.phySave(ds, ks, 7, "not json" + newline + "[1, 2" + newline, false);
+            tc.verifyTrue(unnamed(b), "an unreadable history");
+
+            % a save later than the last one phy noted (its files are newer than the history by more than 2 s)
+            b = tc.phySave(ds, ks, 8, noted(one, at1), true);
+            tc.verifyTrue(unnamed(b), "the history is older than the save");
+            tc.verifyEqual(lastKey(), "");
         end
 
         function copiedSessionRecordsRecordingAndBehavior(tc)

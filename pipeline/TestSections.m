@@ -52,6 +52,7 @@ classdef TestSections < handle
     properties (Access = private)
         Current (1,1) string = ""
         Started = []
+        Summed (1,1) logical = false   % done() has printed the times
     end
 
     methods
@@ -111,9 +112,13 @@ classdef TestSections < handle
         end
 
         function done(obj)
-            %done  Close the last section and print the sections' times, slowest first.
+            %done  Close the last section and print the sections' times, slowest first (once: a second call prints nothing).
+            %   A suite with nested functions calls it at its end as well as from its onCleanup: MATLAB can hold such a
+            %   suite's workspace, and the onCleanup in it, long after the suite returned, and the last section would be
+            %   timed to that moment.
             obj.closeSection();
-            if isempty(obj.Ran); return; end
+            if isempty(obj.Ran) || obj.Summed; return; end
+            obj.Summed = true;
             [s, order] = sort(obj.Seconds, 'descend');
             n = min(5, numel(order));
             parts = arrayfun(@(k) sprintf('%s %.1f s', obj.Ran(order(k)), s(k)), 1:n, 'UniformOutput', false);

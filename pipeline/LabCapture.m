@@ -418,8 +418,8 @@ classdef LabCapture
                 for c = LabCapture.cells(x.curations)
                     v = c{1};
                     e = struct("event_id", "", "sort_event_id", "", "results_dir", "", "saved", "", ...
-                        "files", LabCapture.noKnown());
-                    for fn = ["event_id" "sort_event_id" "results_dir" "saved"]
+                        "work_key", "", "files", LabCapture.noKnown());
+                    for fn = ["event_id" "sort_event_id" "results_dir" "saved" "work_key"]
                         if isfield(v, fn) && ~isempty(v.(fn)); e.(fn) = string(v.(fn)); end
                     end
                     if isfield(v, "files")
@@ -519,6 +519,10 @@ classdef LabCapture
             %   attributes say who opened phy on the folder from the app
             %   (opened_by, from phyOpened; started_at is then that time), or
             %   "unknown"; the event's person is who records it here. The
+            %   record names its work (Bundles.event WorkKey=) when phy
+            %   named the save itself (curationKey): phy may record its
+            %   save too, and the database then keeps one event for both
+            %   records. The
             %   session file keeps the curation (curations), so the next look
             %   finds nothing new. ID is the event's id ("" when none).
             %   Nothing when the database is off here. EphysProject.refresh
@@ -580,7 +584,7 @@ classdef LabCapture
                     "artifact_id", items(j).artifact_id, "sha256", items(j).sha256, "step", "sorting", "event_id", ev); %#ok<AGROW>
             end
             entry = struct("event_id", "", "sort_event_id", string(r.event_id), "results_dir", d, ...
-                "saved", LabBridge.timeText(saved), "files", files);
+                "saved", LabBridge.timeText(saved), "work_key", "", "files", files);
             outputs = items(keep);
             if isempty(outputs)
                 id = "";
@@ -615,9 +619,10 @@ classdef LabCapture
                 attr = struct("step", "curation", "tool", "phy", "dataset", ds.Name, "results_dir", d, ...
                     "sort_event_id", string(r.event_id), "opened_by", opened, ...
                     "phy_labels", {cellstr(st.labels)}, "phy_label_counts", st.counts, "phy_clusters", st.clusters);
+                entry.work_key = LabCapture.curationKey(d, st.saved);
                 b = labclient.Bundles.event(Tool=LabBridge.Tool, EventId=id, EventType="analysis", OccurredAt=occurred, Detail=detail, ...
                     Attributes=attr, Performer=LabCapture.performer(s), Dataset=LabCapture.datasetBlock(ds, ses, s), ...
-                    Inputs=ins, Outputs=outputs, CapturedBy=labclient.Bundles.capturedBy(s));
+                    Inputs=ins, Outputs=outputs, CapturedBy=labclient.Bundles.capturedBy(s), WorkKey=entry.work_key);
                 b = labclient.Bundles.seal(b);
             end
             % The session file first: a curation it does not keep would be
@@ -1075,7 +1080,7 @@ classdef LabCapture
         end
 
         function e = noCurations()
-            e = struct("event_id", {}, "sort_event_id", {}, "results_dir", {}, "saved", {}, "files", {});
+            e = struct("event_id", {}, "sort_event_id", {}, "results_dir", {}, "saved", {}, "work_key", {}, "files", {});
         end
 
         function k = noKnown()
@@ -1090,6 +1095,32 @@ classdef LabCapture
             for c = reshape(ses.curations, 1, [])
                 if c.sort_event_id ~= sortId; continue; end
                 known = [known, reshape(c.files, 1, [])]; %#ok<AGROW>
+            end
+        end
+
+        function key = curationKey(d, saved)
+            %curationKey  The name of the phy save in folder D that phyStatus dated SAVED, as phy itself names it ("" when it left none).
+            %   "phy:" + the phy session's id + ":" + the time phy noted for
+            %   the save, both as phy wrote them in the folder's
+            %   phy_curation_history.jsonl (EphysDataset.phyHistory), never
+            %   written again in another form: phy builds the same text when
+            %   it records its save, and the database keeps one event for
+            %   the two records (labclient.Bundles.event, WorkKey=).
+            %   "" when phy left no such line, when the save is later than
+            %   the last one it noted (SAVED, the time of the files phy
+            %   saved, more than 2 s after the history file's own time: a
+            %   file's time may be kept to the second or two, and both are
+            %   times of this folder's files, never the text in the line),
+            %   or when the text is no work key. Never an error.
+            key = "";
+            try
+                h = EphysDataset.phyHistory(d);
+                if h.session_id == "" || h.saved_at == "" || isnat(h.noted); return; end
+                if ~isnat(saved) && seconds(saved - h.noted) > 2; return; end
+                k = "phy:" + h.session_id + ":" + h.saved_at;
+                if labclient.Bundles.isWorkKey(k); key = k; end
+            catch
+                key = "";
             end
         end
 

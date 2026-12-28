@@ -40,7 +40,7 @@ classdef LabBridge
 
     properties (Constant)
         Tool = "ephys_analysis"   % the name of this program in the lab database: its outbox, its hooks, the tool of its records
-        ClientVersion = 23        % the interface version of the client this program is written for (labclient.Api.Version; 23: labclient.Help)
+        ClientVersion = 25        % the interface version of the client this program is written for (labclient.Api.Version; 25: a record names its work, Bundles.event WorkKey=)
         HelpPage = "Lab-Database" % this program's wiki page about the database (made from documentation/database.md)
     end
 

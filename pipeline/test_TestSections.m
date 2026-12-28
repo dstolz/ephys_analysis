@@ -14,6 +14,8 @@ classdef test_TestSections < matlab.unittest.TestCase
             out = evalc('S.done();');
             tc.verifyTrue(contains(out, '[suite 2:') && contains(out, 'sections: 2 run in'), 'done() closes the last and sums');
             tc.verifyEqual(S.Ran, ["1" "2"]);
+            out = evalc('S.done();');
+            tc.verifyEmpty(out, 'a second done() prints nothing');
         end
 
         function listedAndPrefixes(tc)

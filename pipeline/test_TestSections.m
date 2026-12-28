@@ -6,8 +6,8 @@ classdef test_TestSections < matlab.unittest.TestCase
             S = TestSections("suite");
             tc.verifyTrue(S.wants("1"));
             tc.verifyTrue(S.wants("5d.add"));
-            out = evalc('tf = S.sec("1", "first");');
-            tc.verifyTrue(tf);
+            out = evalc('secRuns = S.sec("1", "first");');
+            tc.verifyTrue(secRuns);
             tc.verifyTrue(contains(out, sprintf('\n== 1. first ==\n')), 'the header as before');
             out = evalc('S.sec("2", "second");');
             tc.verifyTrue(~isempty(regexp(out, '\[suite 1: [\d.]+ s\]', 'once')), 'the previous section timed');
@@ -25,8 +25,8 @@ classdef test_TestSections < matlab.unittest.TestCase
             tc.verifyFalse(S.wants("5"), 'a prefix without the dot does not count');
             tc.verifyFalse(S.wants("5e"));
             tc.verifyTrue(S.wants("6"));
-            out = evalc('tf = S.sec("5e", "skipped one");');
-            tc.verifyFalse(tf);
+            out = evalc('secRuns = S.sec("5e", "skipped one");');
+            tc.verifyFalse(secRuns);
             tc.verifyTrue(contains(out, '-- 5e. skipped one: skipped --'));
             tc.verifyEqual(S.SkippedIds, "5e");
         end

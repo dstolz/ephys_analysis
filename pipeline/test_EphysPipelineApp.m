@@ -219,6 +219,10 @@ dA = []; manMask = []; sm = []; nArt = 0; allMask = [];   % what scanned() and d
         sv.ButtonDownFcn(sv, struct('IntersectionPoint', [t 0.5 0]));
         app.Fig.WindowButtonUpFcn(app.Fig, []);
     end
+    function tf = stitchAnswer(msg, tf)
+        % A stand-in for the stitch dialogs (3e7): keeps what they ask and answers TF.
+        stitchAsked(end + 1) = msg;
+    end
     function sampleLabels()
         % 4e's sampler: the Run tab's labels while a Run waits for a Kilosort4
         % slot; ends the earlier run once both have said so (or after 60 s).
@@ -1317,12 +1321,12 @@ if S.sec("3", "scan, selection, plan")
         && contains(T.Sorting(1), "manual"), 'scan fills the table with keys and the sorting association');
     check(~T.Select(1) && app.Config.Project.Selection == "all", 'no ticks = every dataset');
     check(numel(app.DatasetTickedItems) == 1 && string(app.DatasetTickedItems.Text) == "(no datasets ticked)" ...
-        && numel(app.DatasetMenuItems) == 1 && isequal(app.DatasetMenu.Children(1:5), [app.DatasetVariablesItem; app.DatasetTagsItem; app.DatasetImpedanceItem; app.DatasetManifestItem; app.DatasetAllMenu]), ...
+        && numel(app.DatasetMenuItems) == 1 && isequal(app.DatasetMenu.Children(1:7), [app.DatasetUnstitchItem; app.DatasetStitchItem; app.DatasetVariablesItem; app.DatasetTagsItem; app.DatasetImpedanceItem; app.DatasetManifestItem; app.DatasetAllMenu]), ...
         'the Dataset menu lists no datasets while none is ticked; All datasets lists every one; View manifest and Tags at the bottom');
     app.onSelectDatasets("all");
     check(app.Config.Project.Selection == "list" && isequal(app.Config.Project.Datasets, "recA_260101_120000"), 'ticking rows selects by key');
     check(numel(app.DatasetTickedItems) == 1 && isequal(app.DatasetTickedItems.UserData, 1) && app.DatasetTickedItems.Checked ...
-        && isequal(app.DatasetMenu.Children(1:5), [app.DatasetVariablesItem; app.DatasetTagsItem; app.DatasetImpedanceItem; app.DatasetManifestItem; app.DatasetAllMenu]), ...
+        && isequal(app.DatasetMenu.Children(1:7), [app.DatasetUnstitchItem; app.DatasetStitchItem; app.DatasetVariablesItem; app.DatasetTagsItem; app.DatasetImpedanceItem; app.DatasetManifestItem; app.DatasetAllMenu]), ...
         'a ticked dataset is listed above All datasets, checked when active');
     check(all(arrayfun(@(dd) isequal(dd.ItemsData, {1}) && isequal(dd.Value, 1), app.DatasetPickers)), ...
         'every tab''s Dataset box lists the ticked datasets');
@@ -4623,6 +4627,74 @@ if S.sec("3e6", "Project tab: filters saved with the config")
     app.applyConfig(cfg0);
     app.onScan();
     app.selectDataset(1);
+end
+
+if S.sec("3e7", "Project tab: stitch recordings")
+    app.onScan();
+    n0 = app.Project.NumDatasets;
+    names7 = ["recS_260105_120000" "recS_260105_121000"];
+    for f7 = names7
+        mkdir(fullfile(proj, f7));
+        writeSyntheticRHD(fullfile(proj, f7, f7 + ".rhd"), ampRaw, digRaw, Fs, spb);
+    end
+    app.onScan();
+    byName = @(nm) find([app.Project.Datasets.Name] == nm);
+    select = @(nms) set(app.DatasetsTable, 'Selection', [find(ismember(app.DatasetsTable.Data.Name, nms)), ...
+        2 * ones(nnz(ismember(app.DatasetsTable.Data.Name, nms)), 1)]);
+    wasCapturing7 = AppDialog.capture(true);
+    restoreCapture7 = onCleanup(@() AppDialog.capture(wasCapturing7));   % its own name: replacing 3's would end the capture
+    AppDialog.captured(Clear=true);
+    stitched = "recS_260105_120000_stitched";
+    check(app.Project.NumDatasets == n0 + 2 && isempty(byName(stitched)), 'a scan never stitches: the two recordings are two datasets');
+    check(app.StitchButton.Text == "Stitch..." && isequal(app.StitchButton.BackgroundColor, app.ScanButton.BackgroundColor) ...
+        && app.DatasetStitchItem.Text == "Stitch recordings..." && app.DatasetUnstitchItem.Text == "Unstitch recording...", ...
+        'Stitch... is a primary button; the Dataset menu has it and Unstitch recording...');
+    stitchAsked = strings(1, 0);
+    select(names7(1));
+    app.onStitchRecordings(Confirm=@(m, varargin) stitchAnswer(m, true));
+    A = AppDialog.captured(Clear=true);
+    check(isempty(stitchAsked) && isscalar(A) && contains(A.Message, "at least two") && app.Project.NumDatasets == n0 + 2, 'one row selected: it asks for two');
+    select(names7);
+    app.onStitchRecordings(Confirm=@(m, varargin) stitchAnswer(m, false));
+    check(isscalar(stitchAsked) && all(contains(stitchAsked, names7)) && contains(stitchAsked, "gap of 00:10:00") ...
+        && contains(stitchAsked, "None of the recordings has an ePsych file") && ~isfolder(fullfile(proj, stitched)), ...
+        'the dialog lists the recordings, the gap and what to check; Cancel writes nothing');
+
+    T = app.DatasetsTable.Data;
+    T.Select = ismember(T.Name, names7(2));
+    app.DatasetsTable.Data = T;
+    app.onConfigChanged();
+    select(names7);
+    AppDialog.captured(Clear=true);
+    app.onStitchRecordings(Confirm=@(m, varargin) stitchAnswer(m, true));
+    i7 = byName(stitched);
+    check(isscalar(i7) && app.Project.NumDatasets == n0 + 1 && isempty(byName(names7(1))) && isempty(byName(names7(2))), ...
+        'stitched: one dataset in the table in place of the two');
+    check(app.SelectedDatasetIdx == i7 && isequal(app.tickedDatasetIndices(), i7) ...
+        && isequal(app.Config.Project.Datasets, stitched) && contains(app.StatusBar.Text, "Stitched 2 recordings"), ...
+        'it is the active dataset, and ticked as one of its recordings was');
+    A = AppDialog.captured(Clear=true);
+    check(isempty(A), 'no alert about ticked datasets that are gone');
+    d7 = app.Project.Datasets(i7);
+    m7 = readJsonFile(d7.manifestFile());
+    check(d7.NumSamples == 2 * nSamp && m7.stitch.num_recordings == 2, 'it has the samples of both, and its manifest says so');
+
+    select(stitched);
+    app.onStitchRecordings(Confirm=@(m, varargin) stitchAnswer(m, true));   % one stitched dataset selected: undo it
+    check(startsWith(stitchAsked(end), "Unstitch " + stitched) && app.Project.NumDatasets == n0 + 2 && isempty(byName(stitched)) ...
+        && isequal(sort([app.Project.Datasets(app.tickedDatasetIndices()).Name]), names7), ...
+        'unstitched: the recordings are listed, and ticked, again');
+    AppDialog.captured(Clear=true);
+    app.onUnstitchRecording(byName(names7(1)), Confirm=@(m, varargin) stitchAnswer(m, true));
+    check(isscalar(AppDialog.captured(Clear=true)), 'a recording that is not stitched cannot be unstitched');
+
+    % Back to the fixture
+    app.onSelectDatasets("none");
+    for f7 = [names7 stitched]; rmdir(fullfile(proj, f7), 's'); end
+    clear restoreCapture7
+    app.onScan();
+    app.selectDataset(1);
+    check(app.Project.NumDatasets == n0, 'the two recordings removed again');
 end
 
 if S.sec("3e5", "Artifacts tab: bad channels matched by hardware channel; Suggest beside a list set by hand")

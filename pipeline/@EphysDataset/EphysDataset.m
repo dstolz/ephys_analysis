@@ -88,6 +88,7 @@ classdef EphysDataset < handle
         PerFile      struct = struct([])         % per-file (per-part) summary (struct array)
         Gaps         struct = struct('file', {}, 'row', {}, 'samples', {})   % jumps of the acquisition clock the rows hide (EphysReader.Gaps)
         DroppedChannels struct = struct('native', {}, 'name', {}, 'file', {}, 'row', {})   % channels the files do not all hold, left out (EphysReader.DroppedChannels)
+        Stitch       struct = struct([])         % the recordings a stitched dataset joins, struct([]) for any other (EphysReader.Stitch, stitchRecordings)
     end
 
     properties
@@ -685,6 +686,7 @@ classdef EphysDataset < handle
             obj.PerFile      = r.PerFile;
             obj.Gaps         = r.Gaps;
             obj.DroppedChannels = r.DroppedChannels;
+            obj.Stitch       = r.Stitch;
             obj.Files        = r.Files;
             obj.NumFiles     = r.NumFiles;
             if ~isnat(r.AcqDate); obj.AcqDate = r.AcqDate; end
@@ -1511,6 +1513,10 @@ classdef EphysDataset < handle
                 'acq_date', acq, 'files', obj.Files, ...
                 'per_file', {num2cell(perFileSummary(obj.PerFile))}, 'gaps', {num2cell(reshape(obj.Gaps, 1, []))}, ...
                 'dropped_channels', {num2cell(reshape(obj.DroppedChannels, 1, []))});   % lists, also of one
+
+            % The recordings a stitched dataset joins (stitchRecordings); no
+            % such block in any other dataset's manifest.
+            if ~isempty(obj.Stitch); m.stitch = stitchRecord(obj.Stitch, obj.Fs); end
 
             probe = struct('file', obj.ProbeFile, 'exists', false, 'num_channels', NaN, ...
                 'num_shanks', NaN, 'depth_um', NaN, 'notes', "");
@@ -3068,8 +3074,11 @@ classdef EphysDataset < handle
 
         function k = pathKey(p)
             %pathKey  Paths as comparable keys: "/" separators, no trailing
-            %   separator, lower case on Windows (whose paths ignore case).
+            %   separator, lower case on Windows (whose paths ignore case);
+            %   "<folder>/.." is resolved (a stitched dataset's Files).
             k = EphysProject.normalizeKey(p);
+            up = contains(k, "/../");
+            if any(up); k(up) = EphysProject.normalizeKey(EphysReader.resolveDots(k(up))); end
             if ispc; k = lower(k); end
         end
 
@@ -3780,6 +3789,23 @@ classdef EphysDataset < handle
         end
     end
 
+end
+
+
+function s = stitchRecord(S, Fs)
+%stitchRecord  The manifest's stitch block: the recordings joined, where each lies in the rows and in time.
+n = numel(S.parts);
+p = cell(1, n);
+for k = 1:n
+    q = S.parts(k);
+    p{k} = struct('name', q.name, 'folder', q.folder, 'start', string(q.start, "yyyy-MM-dd HH:mm:ss"), ...
+        'first_sample', q.first_row, 'num_samples', q.num_samples, 'start_s', (q.first_row - 1) / Fs, ...
+        'duration_s', q.duration_s, 'gap_before_s', q.gap_before_s, 'num_files', q.num_files, ...
+        'behavior_file', q.behavior_file);
+end
+s = struct('file', S.file, 'created', S.created, 'num_recordings', n, 'parts', {p}, ...
+    'behavior', struct('file', S.behavior.file, 'sources', {cellstr(S.behavior.sources)}, ...
+        'recording_parts', {num2cell(S.behavior.recording_parts)}));
 end
 
 

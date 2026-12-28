@@ -45,6 +45,15 @@ classdef IntanReader < EphysReader
     %   readData) through the columns that hold the recording's channels
     %   (fileColumns).
     %
+    %   A stitched dataset (stitchRecordings: a folder with a
+    %   recording-stitch.json) is read as one traditional recording whose
+    %   Files are those of its recordings, in the order the JSON file lists
+    %   them, relative to Folder ("../<recording>/<file>"). Every recording's
+    %   clock starts at 0, so the time between two of them comes from their
+    %   start times: it is in Gaps, PerFile.gapBefore and Stitch, without a
+    %   warning. The notch filter starts anew at each recording, and a
+    %   digital line high across a join is two events (joinFileRuns).
+    %
     %   See also EphysReader, EphysDataset, READ_INTAN_RHD2000_FILE_MODIFIED.
 
     properties (Constant)
@@ -81,6 +90,10 @@ classdef IntanReader < EphysReader
         % a file that holds exactly them in order. Filled by
         % refreshMetadata and fileColumns; cleared by discoverFiles.
         pColumns = []
+        % The recording each file of a stitched dataset belongs to (index
+        % into Stitch.parts, one per element of Files); [] for any other
+        % recording. Set by discoverFiles.
+        pPart = []
     end
 
     methods
@@ -119,6 +132,8 @@ classdef IntanReader < EphysReader
             obj.pListing = [];
             obj.pNotch = [];
             obj.pColumns = [];
+            obj.pPart = [];
+            obj.Stitch = struct([]);
             obj.AcqDate = NaT;
 
             switch obj.RecordingFormat
@@ -127,6 +142,10 @@ classdef IntanReader < EphysReader
                     obj.NumFiles = 1;
 
                 case "traditional"
+                    if isfile(fullfile(obj.Folder, EphysReader.StitchFile))
+                        obj.discoverStitched();
+                        return
+                    end
                     D = dir(fullfile(obj.Folder, '*.rhd'));
                     if isempty(D)
                         obj.Files = string.empty(1,0);
@@ -236,6 +255,7 @@ classdef IntanReader < EphysReader
     end
 
     methods (Access = private)
+        discoverStitched(obj)
         X = rhdRows(obj, name, lo, hi)
         X = recordingRows(obj, a, b)
         [ev, names, native] = splitDigitalEvents(obj, nSamp)
@@ -259,6 +279,34 @@ classdef IntanReader < EphysReader
             end
         end
 
+        function part = partOf(obj, names)
+            %partOf  The recording each of the files NAMES belongs to: all 1 unless the dataset is stitched.
+            part = ones(1, numel(names));
+            if isempty(obj.pPart); return; end
+            [in, at] = ismember(string(names), obj.Files);
+            part(in) = obj.pPart(at(in));
+        end
+
+        function R = joinFileRuns(obj, runs, names)
+            %joinFileRuns  One line's runs over the files NAMES, from the cell RUNS of each file's.
+            %   A run high across a file boundary is one (EphysReader.joinRuns),
+            %   but not across the boundary of two stitched recordings: the
+            %   line was not watched in between.
+            part = obj.partOf(names);
+            R = zeros(0, 2);
+            for p = unique(part, 'stable')
+                R = [R; EphysReader.joinRuns(runs(part == p))]; %#ok<AGROW>
+            end
+        end
+
+        function f = filePath(obj, name)
+            %filePath  The path of the traditional file NAME, "<folder>/.." resolved.
+            %   One path per file, so a stitched dataset finds what the
+            %   RecordingFileIndex holds of its recordings' files.
+            f = obj.Folder + string(filesep) + string(name);   % (fullfile costs as much as the index lookup)
+            if ~isempty(obj.pPart); f = EphysReader.resolveDots(f); end
+        end
+
         function [hz, first, runFirst] = fileNotch(obj)
             %fileNotch  Each file's software notch, first row and the first row of its run.
             %   HZ(k) is the notch READ_INTAN_RHD2000_FILE_MODIFIED applies
@@ -279,10 +327,11 @@ classdef IntanReader < EphysReader
                 hdr = obj.rhdHeader(obj.PerFile(k).name);
                 hz(k) = hdr.notchFrequency * (hdr.mainVersion < 3);
             end
+            part = obj.partOf([obj.PerFile.name]);          % a stitched recording starts its own stream
             runFirst = first;
             prev = 0;                                       % the file with data before k
             for k = find(counts > 0)
-                if prev > 0 && hz(k) == hz(prev)
+                if prev > 0 && hz(k) == hz(prev) && part(k) == part(prev)
                     runFirst(k) = runFirst(prev);
                 end
                 prev = k;
@@ -371,7 +420,7 @@ classdef IntanReader < EphysReader
                 hdr = obj.pHeaders([obj.pHeaders.name] == string(name));
             end
             if isempty(hdr)
-                ffn = obj.Folder + string(filesep) + string(name);   % (fullfile costs as much as the lookup)
+                ffn = obj.filePath(name);
                 e = [];
                 if ~isempty(obj.pListing)
                     e = obj.pListing(string({obj.pListing.name}) == string(name));
@@ -387,6 +436,7 @@ classdef IntanReader < EphysReader
                 else
                     hdr.name = string(e.name);   % as the folder spells it now
                 end
+                if ~isempty(obj.pPart); hdr.name = string(name); end   % with its recording's folder, as Files has it
                 obj.pHeaders = [obj.pHeaders, hdr];
             end
             hdr = hdr(1);
@@ -398,7 +448,7 @@ classdef IntanReader < EphysReader
             %   modification time HDR was parsed at; else read and kept
             %   there, so a file whose clock jumps is read stamp by stamp
             %   once, not at every scan.
-            ffn = obj.Folder + string(filesep) + hdr.name;
+            ffn = obj.filePath(hdr.name);
             ts = RecordingFileIndex.lookup(ffn, hdr.bytes, hdr.datenum, IntanReader.ClockFacts);
             if isempty(ts)
                 ts = IntanReader.scanTimestamps(ffn, hdr.headerBytes, hdr.bytesPerBlock, ...
@@ -505,7 +555,8 @@ classdef IntanReader < EphysReader
 
         function folders = findRecordingFolders(root, recursive, options, files)
             %findRecordingFolders  Folders directly containing >=1 *.rhd file.
-            %   info.rhd matches too, so the split layouts are found as well.
+            %   info.rhd matches too, so the split layouts are found as well,
+            %   and so is a stitched dataset's folder (recording-stitch.json).
             %   FILES is listTree(ROOT, RECURSIVE), when the caller has it.
             arguments
                 root (1,1) string %#ok<INUSA>
@@ -514,7 +565,7 @@ classdef IntanReader < EphysReader
                 files struct = listTree(root, recursive)
             end
             folders = string.empty(1, 0);
-            D = matchFiles(files, "*.rhd");
+            D = matchFiles(files, ["*.rhd" EphysReader.StitchFile]);
             if isempty(D); return; end
             folders = unique(string({D.folder}), 'stable');
         end
@@ -523,12 +574,17 @@ classdef IntanReader < EphysReader
             %detectFormat  Classify a folder's Intan acquisition file layout.
             %   "one-file-per-signal"  info.rhd + amplifier.dat
             %   "one-file-per-channel" info.rhd + amp-*.dat
-            %   "traditional"          one or more *.rhd files (embedded data)
+            %   "traditional"          one or more *.rhd files (embedded data),
+            %                          or a stitched dataset of such recordings
             %   "unknown"              no recognized Intan files
             arguments
                 folder (1,1) string
             end
             folder = char(folder);
+            if isfile(fullfile(folder, EphysReader.StitchFile))
+                fmt = "traditional";
+                return
+            end
             if isfile(fullfile(folder, 'info.rhd'))
                 if isfile(fullfile(folder, 'amplifier.dat'))
                     fmt = "one-file-per-signal";

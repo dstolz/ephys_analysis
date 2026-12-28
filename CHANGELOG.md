@@ -10,6 +10,13 @@ says how to cut a release.
 
 ### Added
 
+- **Stitch an interrupted session into one dataset.** On the pipeline app's Project tab, select the recordings of a
+  session that was stopped and restarted (Intan and ePsych both) and press **Stitch...** (also **Dataset > Stitch
+  recordings...**). Every step then sees one recording with one ePsych session, and the manifest's `stitch` block
+  names the recordings, their times and the gap between them. It is never done automatically, the raw files are not
+  copied or changed, and **Dataset > Unstitch recording...** undoes it. Trials are paired within each recording. Intan
+  `*.rhd` recordings only. In scripts: `stitchRecordings`, `unstitchRecordings`, `recordingStitch`; `EphysDataset.Stitch`;
+  `pairEpsychTrials` takes `Joins` and `TrialParts`. Suite `test_StitchRecordings`.
 - **Help and a shortcut for the lab database.** The Help menu of the pipeline app, the analysis app and the dataset
   browser has **Lab Database Help** (this program's page), **Help: the lamp** and **Help: the Database window** (the
   client's own wiki). The manifest viewer has a Help menu with the same three and **Lab Database...**, which it has no

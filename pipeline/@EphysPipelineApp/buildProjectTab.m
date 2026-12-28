@@ -3,7 +3,8 @@ function buildProjectTab(obj)
 %   new datasets (under Scan: onAutoTags), name pattern,
 %   dataset table, selection helpers, the dataset tags (Tags..., a click on
 %   a Tags cell: onEditTags; the tag filter; the status filter), the dataset variables
-%   (Variables..., a click on a Variables cell: onEditVariables), the Tools panel beside the table (the
+%   (Variables..., a click on a Variables cell: onEditVariables), Stitch... (the selected
+%   recordings as one dataset: onStitchRecordings), the Tools panel beside the table (the
 %   datasets in the manifest viewer, the analysis app, phy or the file
 %   browser) with the Notes panel under it (the active dataset's note in
 %   <Name>_notes.json, DatasetNotes: syncNotesPanel, onNotesEdited), the Source settings panel under the table (the reader options of the
@@ -113,7 +114,7 @@ obj.NameTokenGrid.Padding   = [0 0 0 0];
 % --- row 2: table toolbar ----------------------------------------------------
 % Three rows, so a 1280 px window holds it all: Datasets, the Tick Datasets
 % panel (All Visible / All Selected, Clear all ticks under them; down all
-% three rows), Tags... over Variables... (the selected rows' buttons, in a
+% three rows), Tags... over Variables... over Stitch... (the selected rows' buttons, in a
 % column wide enough for their icons) and the token filters on top; under the
 % token filters the tag filter, then the names-match / "showing k of n" label
 % and the scan status on its right; under the tag filter the status filter.
@@ -156,6 +157,11 @@ obj.VariablesButton = uibutton(tb, "Text", "Variables...", "Icon", buttonIcon("v
     "Tooltip", "Record values on the datasets of the selected rows (probe depth, dose, cohort...): a row per dataset, a column per variable; every change is kept in the manifest. A click on a Variables cell edits that dataset's.", ...
     "ButtonPushedFcn", @(~,~) obj.onEditVariables());
 obj.VariablesButton.Layout.Row = 2; obj.VariablesButton.Layout.Column = 4;
+% Stitch...: the selected rows' recordings as one dataset (never done by a scan or a run).
+obj.StitchButton = uibutton(tb, "Text", "Stitch...", "Icon", buttonIcon("link"), ...
+    "Tooltip", "Join the recordings on the selected rows (Ctrl+click selects several) into one dataset, for a session that was interrupted and restarted. A dialog shows what is joined first; the raw files are not changed. With a stitched dataset selected, undo it.", ...
+    "ButtonPushedFcn", @(~,~) obj.onStitchRecordings());
+obj.StitchButton.Layout.Row = 3; obj.StitchButton.Layout.Column = 4;
 % One filter dropdown per name-pattern token (see syncTokenFilters).
 obj.NameTokenFilterGrid = uigridlayout(tb, [1 1]);
 obj.NameTokenFilterGrid.Layout.Row = 1; obj.NameTokenFilterGrid.Layout.Column = [5 7];

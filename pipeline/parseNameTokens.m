@@ -25,6 +25,10 @@ function [values, names, ok, formats] = parseNameTokens(name, pattern)
 %   Unit labels use the SubjectID, Date and Time tokens (see
 %   EphysDataset.nameIdentity).
 %
+%   A stitched dataset is named after its first recording ("<name>_stitched",
+%   "<name>_stitched2"; stitchRecordings): its tokens are that recording's,
+%   whatever the pattern, so its units carry the same subject and start.
+%
 %   NAMES = parseNameTokens("", PATTERN) just lists the tokens; an invalid
 %   pattern throws parseNameTokens:BadPattern.
 
@@ -39,7 +43,8 @@ ok = false;
 if isempty(names)
     return
 end
-tok = regexp(name, expr, 'tokens', 'once');
+tok = regexp(regexprep(name, '_stitched\d*$', ''), expr, 'tokens', 'once');
+if isempty(tok); tok = regexp(name, expr, 'tokens', 'once'); end
 if ~isempty(tok)
     ok = true;
     values = string(tok);

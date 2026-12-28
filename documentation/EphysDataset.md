@@ -192,6 +192,14 @@ this order**; the first match wins.
 For the two split layouts, `Files` is set to `"info.rhd"`, `NumFiles` is `1`,
 and the sample count comes from the `.dat` file size (see `splitLayout`).
 
+A folder with `recording-stitch.json` is a dataset
+[stitched](EphysPipeline.md#stitching-recordings) from several `"traditional"`
+recordings: it holds no `*.rhd` file, and `Files` point at theirs
+(`../<recording>/<file>.rhd`). The rows run on from one recording to the next;
+the time between them is in `Gaps` and `Stitch`. RHX's notch filter
+(`IntanReader`) starts afresh at each recording, and a digital line high on
+both sides of a join gives two events.
+
 ### Scaling to microvolts
 
 | Layout | Conversion used |
@@ -478,6 +486,7 @@ The constructor errors (`EphysDataset:NoFolder`) if the folder does not exist.
 | `PerFile` | struct array, one element per file: `name`, `bytesPerBlock`, `numDataBlocks`, `numAmplifierSamples`, `recordTime`, `numAmplifierChannels`, `numBoardDigIn`, `headerBytes`, `datenum`, `partialBlock`, `dataPresent` (Open Ephys: one per recording, plus `experiment`, `recording`, `numGaps`; TDT: plus `store`, `storage`, `numGaps`) |
 | `Gaps` | struct array, one element per jump of the acquisition clock the rows hide (`EphysReader.Gaps`): `file`, `row` (the first row after the jump) and `samples` (positive when samples are missing, negative when the clock went back); empty when there is none. Written to the manifest's `metadata.gaps` |
 | `DroppedChannels` | struct array, one element per amplifier channel the recording's files do not all hold and so left out of every read (`EphysReader.DroppedChannels`; Intan traditional files, a channel switched off or on in RHX during the recording): `native`, `name`, `file` (the first file that differs on it) and `row` (that file's first recording row); empty when the files agree. Written to the manifest's `metadata.dropped_channels` |
+| `Stitch` | for a dataset [stitched](EphysPipeline.md#stitching-recordings) from several recordings, the struct `recordingStitch` returns (`parts`, `files`, `part`, `behavior`, ...); `[]` for any other. Written to the manifest's `stitch` |
 
 ### Configuration (public)
 
@@ -3693,7 +3702,8 @@ is in [file-formats.md](file-formats.md#dataset-manifest).
   `files`, a `per_file` list of `name`, `samples`, `num_gaps` and `gap_before`
   from `PerFile` where the reader gives them, `gaps`, the jumps of the
   acquisition clock in `Gaps`, and `dropped_channels`, the channels left
-  out in `DroppedChannels`), reader, probe, exclusions,
+  out in `DroppedChannels`), `stitch`, the recordings a stitched dataset
+  was made from (from `Stitch`; only for such a dataset), reader, probe, exclusions,
   tags, manual artifact periods, `.bin` state, the Kilosort4 run in `kilosortDir()`
   (`DatasetTracker.kilosortRunAt`), the sorted-output association
   (`sortingStruct()`), how each output was made (`processingManifest()`,

@@ -970,6 +970,27 @@ if isfield(m, 'metadata') && isstruct(m.metadata)
     end
 end
 
+% The recordings a stitched dataset joins (stitchRecordings).
+if isfield(m, 'stitch') && isstruct(m.stitch) && isscalar(m.stitch)
+    S = "Stitched recordings";
+    ps = getf(m.stitch, 'parts', []);
+    if iscell(ps); ps = [ps{:}]; end
+    if ~isstruct(ps); ps = struct([]); end
+    R = addRow(R, S, "Recordings", sprintf('%d', numel(ps)), "", "stitched " + txtOf(getf(m.stitch, 'created', "")));
+    owner = reshape(getf(m.stitch, 'behavior.recording_parts', []), 1, []);
+    for k = 1:numel(ps)
+        gap = numOf(getf(ps(k), 'gap_before_s', NaN));
+        ck = "begins at sample " + fmtNum(numOf(getf(ps(k), 'first_sample', NaN)), "");
+        if ~isnan(gap); ck = ck + ", " + fmtDuration(gap) + " after the one before it ended"; end
+        R = addRow(R, S, "Recording " + k, txtOf(getf(ps(k), 'name', "")) + ", started " + txtOf(getf(ps(k), 'start', "")) ...
+            + ", " + fmtDuration(numOf(getf(ps(k), 'duration_s', NaN))), "", ck);
+        f = txtOf(getf(ps(k), 'behavior_file', ""));
+        ck = "";
+        if f ~= "" && ~ismember(k, owner); ck = "its trials are not known to be this recording's alone"; end
+        R = addRow(R, S, "Recording " + k + " ePsych file", ternary(f == "", "none", f), "", ck);
+    end
+end
+
 if isfield(m, 'probe') && isstruct(m.probe)
     S = "Probe";
     pr = m.probe;
@@ -1263,7 +1284,7 @@ if isfield(m, 'behavior') && isstruct(m.behavior)
     end
 end
 
-known = ["schema" "name" "folder" "recording_format" "reader" "updated" "metadata" "probe" ...
+known = ["schema" "name" "folder" "recording_format" "reader" "updated" "metadata" "stitch" "probe" ...
     "exclude_channels" "tags" "variables" "variable_history" "reference_exclude" "local_reference" "manual_artifacts" "artifact_adjustments" "artifacts" "bin" "kilosort" ...
     "sorting" "processing" "behavior"];
 other = setdiff(string(fieldnames(m)).', known, 'stable');

@@ -65,6 +65,19 @@ function P = pairEpsychTrials(trials, events, Fs, opts)
 %   the count-mismatch warning points them out, since they are usually what
 %   has to be cut. Without NumSamples only the recording start is checked.
 %
+%   Stitched recordings
+%   -------------------
+%   Joins gives the rows at which the later recordings of a stitched dataset
+%   begin (stitchRecordings). An interval that touches a join is partial, as
+%   at the recording's edges, and one that runs across it (only an inverted
+%   line can) is cut in two. The timing check starts over at each join, since
+%   the rows hide the time between the recordings. With TrialParts, the
+%   recording each trial was run in, the trials of a recording pair, in
+%   order, with the intervals of that recording only: a trial that was
+%   going when the first recording stopped leaves an interval without a
+%   trial there, and the trials after the join still pair with their own.
+%   The counts are then compared recording by recording.
+%
 %   Line polarity
 %   -------------
 %   EVENTS holds the HIGH runs of every line, as readers return them. Lines
@@ -87,6 +100,11 @@ function P = pairEpsychTrials(trials, events, Fs, opts)
 %                     any cut); intervals the end cuts already drop are
 %                     ignored
 %     SignalFs       struct of derived-signal rates, e.g. struct('LFP', 1000)
+%     Joins           rows at which the later recordings of a stitched
+%                     dataset begin, ascending (default none)
+%     TrialParts      [nTrials x 1] the recording each trial was run in (1 =
+%                     the first); used with Joins (default: not known, the
+%                     trials pair in order over all of them)
 %     Warn            true: a count mismatch raises pairEpsychTrials:CountMismatch
 %
 %   Output P
@@ -108,6 +126,8 @@ function P = pairEpsychTrials(trials, events, Fs, opts)
 %     partialIntervals   intervals touching the recording start or end
 %     unpairedTrials, unpairedIntervals   kept, but left without a partner
 %     nPaired, countMismatch
+%     joins           Joins; intervalPart, trialPart: the recording of each
+%                     interval and of each trial ([] unless TrialParts is given)
 %     timingMismatch  row of the first trial whose Epsych2 timestamp its
 %                     interval cannot have (0: none), timingChecked (how many
 %                     paired trials with a timestamp were checked),
@@ -142,6 +162,8 @@ arguments
     opts.CutIntervals (1,2) double {mustBeNonnegative, mustBeInteger} = [0 0]
     opts.DropIntervals (1,:) double {mustBePositive, mustBeInteger} = zeros(1, 0)
     opts.SignalFs (1,1) struct = struct()
+    opts.Joins (1,:) double {mustBePositive, mustBeInteger} = zeros(1, 0)
+    opts.TrialParts double {mustBePositive, mustBeInteger} = zeros(0, 1)
     opts.Warn (1,1) logical = true
 end
 
@@ -156,6 +178,7 @@ end
 for ln = lineNames
     iv = double(events.(ln));
     if isempty(iv); iv = zeros(0, 2); end
+    if ismember(ln, inverted); iv = cutAtJoins(iv, opts.Joins, Fs); end
     events.(ln) = iv;
 end
 trialIv = events.(opts.TrialLine);
@@ -177,6 +200,17 @@ if any(dropI > nI)
         mat2str(dropI(dropI > nI)), opts.TrialLine, nI);
 end
 
+rows = round(trialIv * Fs);
+joins = sort(opts.Joins);
+ivPart = 1 + sum(rows(:, 1) >= joins, 2);      % the stitched recording each interval lies in
+trialPart = opts.TrialParts(:);
+if isempty(joins); trialPart = zeros(0, 1); end
+byPart = ~isempty(trialPart);
+if byPart && (numel(trialPart) ~= nT || any(trialPart > numel(joins) + 1))
+    error('pairEpsychTrials:TrialParts', 'TrialParts must give one of the %d recordings for each of the %d trial(s).', ...
+        numel(joins) + 1, nT);
+end
+
 P = struct();
 P.trialLine     = opts.TrialLine;
 P.invertedLines = inverted;
@@ -194,18 +228,30 @@ P.events        = events;
 tKeep = (ct(1) + 1 : nT - ct(2)).';
 iKeep = (ci(1) + 1 : nI - ci(2)).';
 iKeep(ismember(iKeep, dropI)) = [];
-n = min(numel(tKeep), numel(iKeep));
 a = NaN(nT, 1);
-a(tKeep(1:n)) = iKeep(1:n);
+if byPart                                       % each recording's trials with its own intervals
+    nPart = zeros(numel(joins) + 1, 2);
+    for p = 1:numel(joins) + 1
+        tp = tKeep(trialPart(tKeep) == p);
+        ip = iKeep(ivPart(iKeep) == p);
+        k = min(numel(tp), numel(ip));
+        a(tp(1:k)) = ip(1:k);
+        nPart(p, :) = [numel(tp) numel(ip)];
+    end
+else
+    k = min(numel(tKeep), numel(iKeep));
+    a(tKeep(1:k)) = iKeep(1:k);
+    nPart = [numel(tKeep) numel(iKeep)];
+end
+n = nnz(~isnan(a));
 paired = ~isnan(a);
 isCut = true(nT, 1);
 isCut(tKeep) = false;
 
-rows = round(trialIv * Fs);
-atStart = rows(:, 1) <= 1;
-atEnd = false(nI, 1);
+atStart = rows(:, 1) <= 1 | ismember(rows(:, 1), joins);
+atEnd = ismember(rows(:, 2), joins - 1);
 if isfinite(opts.NumSamples) && opts.NumSamples > 0
-    atEnd = rows(:, 2) >= opts.NumSamples;
+    atEnd = atEnd | rows(:, 2) >= opts.NumSamples;
 end
 partial = find(atStart | atEnd);
 
@@ -232,10 +278,14 @@ P.flag(paired & ismember(a, partial)) = "partial";
 P.flag(isCut) = "cut";
 P.flag(~paired & ~isCut) = "unpaired";
 P.partialIntervals = partial;
-P.unpairedTrials = tKeep(n + 1:end);
-P.unpairedIntervals = iKeep(n + 1:end);
+P.unpairedTrials = tKeep(isnan(a(tKeep)));
+P.unpairedIntervals = iKeep(~ismember(iKeep, a));
 P.nPaired = n;
-P.countMismatch = numel(tKeep) ~= numel(iKeep);
+P.countMismatch = any(nPart(:, 1) ~= nPart(:, 2));
+P.joins = joins;
+P.intervalPart = zeros(0, 1);
+P.trialPart = trialPart;
+if byPart; P.intervalPart = ivPart; end
 
 % --- the count-mismatch warning ---------------------------------------------
 P.warnings = strings(1, 0);
@@ -250,6 +300,18 @@ if P.countMismatch
         msg = msg + sprintf(" and dropping interval(s) %s", strjoin(string(dropI), ", "));
     end
     msg = msg + ".";
+    if byPart
+        for p = find(nPart(:, 1) ~= nPart(:, 2)).'
+            msg = msg + sprintf(" Stitched recording %d has %d trial(s) and %d interval(s).", p, nPart(p, 1), nPart(p, 2));
+        end
+        open = P.unpairedIntervals(atEnd(P.unpairedIntervals) & ivPart(P.unpairedIntervals) <= numel(joins));
+        for i = reshape(open, 1, [])
+            msg = msg + sprintf(" Interval %d was going when recording %d stopped: a trial that was cut off, " + ...
+                "which Epsych2 did not save. It is left without a trial.", i, ivPart(i));
+        end
+        msg = msg + " The trials of each recording are paired with its own intervals, so a leftover in one does not " + ...
+            "shift the others; review the pairing and approve it if the leftovers are explained.";
+    end
     if ~isempty(iKeep) && atStart(iKeep(1))
         msg = msg + sprintf(" Interval %d begins at the first sample of the recording: the recording " + ...
             "started during a trial, or before Epsych2 had set the line to its idle level.", iKeep(1));
@@ -267,7 +329,7 @@ if P.countMismatch
 end
 
 % --- timing cross-check against the Epsych2 clock -----------------------------
-[P.timingMismatch, P.timingChecked, P.timingTolerance, side, by] = timingCheck(trials, P.onset, P.offset);
+[P.timingMismatch, P.timingChecked, P.timingTolerance, side, by] = timingCheck(trials, P.onset, P.offset, pairedPart(a, ivPart));
 if P.timingMismatch > 0 && ~P.countMismatch
     if side == "early"
         what = sprintf("at least %.1f s before its paired %s interval ended", by, opts.TrialLine);
@@ -342,7 +404,27 @@ P.summary = s;
 end
 
 
-function [bad, nChecked, tol, side, by] = timingCheck(trials, onset, offset)
+function iv = cutAtJoins(iv, joins, Fs)
+%cutAtJoins  Intervals that run across a join of two stitched recordings, cut in two there.
+for j = reshape(joins, 1, [])
+    r = round(iv * Fs);
+    x = find(r(:, 1) < j & r(:, 2) >= j);
+    if isempty(x); continue; end
+    after = [repmat(j / Fs, numel(x), 1), iv(x, 2)];
+    iv(x, 2) = (j - 1) / Fs;
+    iv = sortrows([iv; after]);
+end
+end
+
+
+function part = pairedPart(a, ivPart)
+%pairedPart  The stitched recording each trial's interval lies in (NaN for a trial without one).
+part = NaN(size(a));
+part(~isnan(a)) = ivPart(a(~isnan(a)));
+end
+
+
+function [bad, nChecked, tol, side, by] = timingCheck(trials, onset, offset, part)
 %timingCheck  First paired trial whose Epsych2 timestamp its interval cannot have (0: none).
 %   Trial i's computerTimestamp ts, on the recording's clock (ts - b for one
 %   clock offset b), lies after its interval's offset and before the next
@@ -352,7 +434,9 @@ function [bad, nChecked, tol, side, by] = timingCheck(trials, onset, offset)
 %   logged before its interval ended; "late": after the next one began) and
 %   BY by at least how many seconds. A trial without a timestamp or an
 %   interval is skipped, and without a paired next trial only the lower
-%   bound is known.
+%   bound is known. PART is the stitched recording each trial lies in: the
+%   offset b is another one after a join, so the check starts over there and
+%   a trial's next onset counts only in its own recording.
 bad = 0;
 nChecked = 0;
 tol = NaN;
@@ -367,12 +451,17 @@ end
 tol = 0.5;
 c = seconds(ts - ts(find(ok, 1)));
 nextOn = [onset(2:end); NaN];
+nextOn([part(1:end-1) ~= part(2:end); false]) = NaN;
 lo = c - nextOn - tol;
 lo(isnan(lo)) = -Inf;
 hi = c - offset(:) + tol;
 L = -Inf;
 H = Inf;
+now = NaN;
 for i = find(ok).'
+    if part(i) ~= now
+        now = part(i); L = -Inf; H = Inf;
+    end
     if hi(i) < L
         bad = i; side = "early"; by = L - hi(i) + tol;
         return

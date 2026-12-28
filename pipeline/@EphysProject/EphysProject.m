@@ -128,7 +128,9 @@ classdef EphysProject < handle
             %   recording, its folders of pipeline outputs are the datasets
             %   instead (findOutputFolders), with a warning
             %   (EphysProject:OutputsOnly): their outputs can be read, but
-            %   nothing that reads a recording runs on them.
+            %   nothing that reads a recording runs on them. A stitched
+            %   dataset (stitchRecordings) is listed in place of the
+            %   recordings it joins.
             opt = obj.ReaderOptions;
             if obj.Recursive
                 folders = EphysReader.findAllRecordingFolders(obj.Root, true, Options=opt);
@@ -140,7 +142,7 @@ classdef EphysProject < handle
                     folders = [folders, EphysReader.findAllRecordingFolders( ...
                         string(fullfile(sub(k).folder, sub(k).name)), false, Options=opt)]; %#ok<AGROW>
                 end
-                folders = unique(folders, 'stable');
+                folders = EphysReader.hideStitched(unique(folders, 'stable'));   % each folder was searched on its own
             end
             names = strings(1, numel(folders));   % "": a recording's name is its folder's
             if isempty(folders)

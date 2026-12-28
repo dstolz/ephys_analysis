@@ -123,9 +123,27 @@ classdef (Abstract) EphysReader < handle
         % file's first recording row, 1-based). A manifest writer records
         % it with Gaps.
         DroppedChannels  struct = struct('native', {}, 'name', {}, 'file', {}, 'row', {})
+
+        % The recordings a stitched dataset joins (stitchRecordings; struct([])
+        % for any other recording): a struct with file (StitchFile), created,
+        % behavior (file, sources, recording_parts; see recordingStitch) and
+        % parts, one element per recording in time order: name, folder
+        % (relative to Folder), start (datetime), first_row (the 1-based
+        % recording row it begins at), num_samples, duration_s, gap_before_s
+        % (the time between the recordings, which the rows hide; NaN for the
+        % first), num_files and behavior_file. first_row and num_samples are
+        % filled by refreshMetadata. The joins are in Gaps as well.
+        Stitch           struct = struct([])
     end
 
     properties (Constant)
+        % The file that makes a folder a stitched dataset, its schema, and
+        % its name once the stitch is undone (stitchRecordings,
+        % unstitchRecordings, recordingStitch).
+        StitchFile = "recording-stitch.json"
+        StitchSchema = "recording-stitch/1"
+        StitchUndoneFile = "recording-stitch-undone.json"
+
         % Version of the digital-event decoding (the rows, polarity and
         % inclusive-row convention every reader's events follow). It is part
         % of EphysDataset.digitalEvents' cache fingerprint: bump it when a
@@ -215,7 +233,7 @@ classdef (Abstract) EphysReader < handle
                 'Duration', obj.Duration, ...
                 'AcqDate', obj.AcqDate, 'NumFiles', obj.NumFiles, ...
                 'PerFile', obj.PerFile, 'Gaps', obj.Gaps, 'DroppedChannels', obj.DroppedChannels, ...
-                'RecordingFormat', obj.RecordingFormat);
+                'Stitch', obj.Stitch, 'RecordingFormat', obj.RecordingFormat);
         end
     end
 
@@ -268,6 +286,8 @@ classdef (Abstract) EphysReader < handle
             %   whose folder layout depends on it (Open Ephys recording modes)
             %   use it. The tree is walked once (listTree, hidden folders
             %   skipped) and every reader picks its files from that listing.
+            %   The recordings a stitched dataset joins are left out: it
+            %   stands for them (hideStitched).
             arguments
                 root (1,1) string
                 recursive (1,1) logical = true
@@ -286,6 +306,42 @@ classdef (Abstract) EphysReader < handle
                 folders = [folders, reshape(string(f), 1, [])]; %#ok<AGROW>
             end
             folders = unique(folders, 'stable');
+            J = matchFiles(files, EphysReader.StitchFile);
+            if ~isempty(J)
+                folders = EphysReader.hideStitched(folders, unique(string({J.folder}), 'stable'));
+            end
+        end
+
+        function folders = hideStitched(folders, stitched)
+            %hideStitched  FOLDERS without the recordings that the stitched datasets among them join.
+            %   STITCHED are the folders that hold a StitchFile (default: those
+            %   of FOLDERS that do). A stitch file that cannot be used hides
+            %   nothing.
+            arguments
+                folders (1,:) string
+                stitched (1,:) string = folders(isfile(fullfile(folders, EphysReader.StitchFile)))
+            end
+            for f = stitched
+                try
+                    S = recordingStitch(f);
+                catch
+                    continue   % the reader says why when it is asked for the folder
+                end
+                folders = folders(~ismember(EphysDataset.pathKey(folders), EphysDataset.pathKey([S.parts.folder])));
+            end
+        end
+
+        function p = resolveDots(p)
+            %resolveDots  Paths without "." and "<folder>/.." segments, with this system's separators.
+            %   Text only: nothing is looked up on disk.
+            p = replace(string(p), "\", "/");
+            p = regexprep(p, '/(\./)+', '/');
+            was = "";
+            while ~isequal(p, was)
+                was = p;
+                p = regexprep(p, '(^|/)(?!\.\./)[^/]+/\.\./', '$1', 'once');
+            end
+            p = replace(p, "/", filesep);
         end
 
         function iv = highSegments(x, Fs)

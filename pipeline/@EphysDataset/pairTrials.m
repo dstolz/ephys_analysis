@@ -15,6 +15,11 @@ function P = pairTrials(obj, opts)
 %   same way, with the intervals of the trial store's own event line, so
 %   they pair one to one; such a new result is "approved" (autoApproved).
 %
+%   In a stitched dataset (stitchRecordings) the trials of each recording
+%   pair with that recording's own intervals, when it is known which ePsych
+%   session was run in which recording (Stitch.behavior.recording_parts and
+%   the StitchPart the joined session gives each trial).
+%
 %   P is the pairEpsychTrials struct plus
 %     status       "approved" | "unreviewed" (recorded or new)
 %     source       "epsych2" | "epocs" (behaviorSource)
@@ -106,7 +111,8 @@ else
     end
 end
 
-P = pairEpsychTrials(trials, E.events, E.Fs, TrialLine=trialLine, ...
+[joins, trialParts] = stitchParts(obj.Stitch, trials);
+P = pairEpsychTrials(trials, E.events, E.Fs, TrialLine=trialLine, Joins=joins, TrialParts=trialParts, ...
     InvertedLines=string(tc.InvertedLines), NumSamples=E.nSamples, ...
     CutTrials=cutT, CutIntervals=cutI, DropIntervals=dropI, SignalFs=tc.SignalFs, Warn=opts.Warn);
 if recorded
@@ -126,6 +132,22 @@ P.fingerprint = fp;
 P.digInNames = E.digInNames;
 P.eventsSource = "";
 if isfield(E, 'source'); P.eventsSource = E.source; end
+end
+
+
+function [joins, part] = stitchParts(S, trials)
+%stitchParts  The rows a stitched dataset's later recordings begin at, and each trial's recording ([] when not known).
+joins = zeros(1, 0);
+part = zeros(0, 1);
+if isempty(S); return; end
+joins = [S.parts(2:end).first_row];
+of = S.behavior.recording_parts;               % the recording of each ePsych session joined
+if isscalar(of)
+    part = repmat(of, height(trials), 1);
+elseif ~isempty(of) && ismember("StitchPart", string(trials.Properties.VariableNames)) ...
+        && isnumeric(trials.StitchPart) && all(ismember(trials.StitchPart, 1:numel(of)))
+    part = reshape(of(trials.StitchPart), [], 1);
+end
 end
 
 

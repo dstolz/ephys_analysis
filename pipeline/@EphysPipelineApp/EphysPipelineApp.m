@@ -182,6 +182,8 @@ classdef EphysPipelineApp < handle
         DatasetImpedanceItem matlab.ui.container.Menu % under it: View impedance... (onViewImpedance)
         DatasetTagsItem    matlab.ui.container.Menu   % under it: Tags... (onEditTags)
         DatasetVariablesItem matlab.ui.container.Menu % under it: Variables... (onEditVariables)
+        DatasetStitchItem  matlab.ui.container.Menu   % under it: Stitch recordings... (onStitchRecordings)
+        DatasetUnstitchItem matlab.ui.container.Menu  % under it: Unstitch recording... (onUnstitchRecording)
         RunMenu            matlab.ui.container.Menu
         HelpMenu           matlab.ui.container.Menu   % wiki pages (helpURL, onHelp) + the issue items (onReportIssue)
 
@@ -312,6 +314,7 @@ classdef EphysPipelineApp < handle
         % Dataset variables (DatasetVariables): the grid dialog (onEditVariables)
         VariablesButton       matlab.ui.control.Button     % Variables...: the selected rows' datasets, the active one when none is selected
         VariableDialog = []                                % the open VariableDialog ([] when none)
+        StitchButton          matlab.ui.control.Button     % Stitch...: the selected rows' recordings as one dataset (onStitchRecordings)
         % Tags for new datasets, beside Scan: a scan tags each dataset it finds for the first time
         AutoTagCheckBox       matlab.ui.control.CheckBox   % Project.AutoTag
         AutoTagField          matlab.ui.control.EditField  % Project.NewDatasetTags, comma-separated (onAutoTags)
@@ -1443,6 +1446,9 @@ classdef EphysPipelineApp < handle
         onDatasetsTableClicked(obj, evt)
         onEditTags(obj, idx)
         onEditVariables(obj, idx)
+        onStitchRecordings(obj, idx, opts)
+        onUnstitchRecording(obj, idx, opts)
+        rescanReplaced(obj, gone, folders, text, hint)
         onAutoTags(obj, action, evt)
         onRefreshMetadata(obj)
         onSelectDatasets(obj, mode)

@@ -23,6 +23,8 @@ the readers take both. Probe maps are the exception
 ├─ <block>.tsq + .tev + .Tbk, *.sev     a TDT Synapse / OpenEx block (the folder is the block), or
 ├─ Record Node <id>/                    an Open Ephys GUI session (see below)
 ├─ <part name>/openephys-part.json      Open Ephys "separate" mode: one part folder per recording (a dataset)
+├─ recording-stitch.json                recordings stitched into one dataset: the folder points at their files
+│                                       and holds none of its own (stitchRecordings; see below)
 ├─ <session>.mat, or <first>_stitched.mat   the Epsych2 session the Copy tab put here
 ├─ <SUBJ>_<yyMMdd>_<HHmmss>_impedance.csv   the recording's Intan impedance file the Copy tab put here (readImpedance)
 ├─ session_manifest.json                where the Copy tab copied the session from (copySessions)
@@ -238,6 +240,40 @@ other modes ignore part folders.
 
 ---
 
+### Stitched recordings
+
+[`stitchRecordings`](../pipeline/stitchRecordings.m) (the pipeline app's
+[Stitch...](EphysPipelineApp.md#stitching-recordings)) makes a folder
+`<first recording>_stitched` that stands for several Intan `*.rhd`
+recordings. It holds `recording-stitch.json`:
+
+```text
+{
+  "schema":  "recording-stitch/1",
+  "name":    <the stitched dataset's name>,
+  "created": <"yyyy-MM-dd HH:mm:ss">,
+  "parts": [                                   the recordings, in time order
+    { "name": <recording folder name>, "folder": <relative, "../<recording>">,
+      "start": <"yyyy-MM-dd HH:mm:ss">, "duration_s": <s>, "num_samples": <n>,
+      "gap_before_s": <s from the end of the recording before it; null for the first>,
+      "files": [<its *.rhd files, in order>], "behavior_file": <its ePsych .mat or ""> }, ... ],
+  "behavior": { "file": <the dataset's ePsych .mat or "">, "sources": [<the files joined>],
+                "recording_parts": [<the recording of each session, 1-based>] }
+}
+```
+
+The folder is a dataset: its manifest and (without an output root) its outputs
+are written into it, and its `Files` are relative to it (`../<recording>/<file>.rhd`).
+A scan leaves out the recordings it names. The scan reads only the files the
+JSON names: one that is missing is an error
+(`IntanReader:StitchedFileMissing`), one added to a recording since is left out
+with the warning `IntanReader:StitchedFilesNew`. `unstitchRecordings` renames
+the JSON to `recording-stitch-undone.json`, which a scan ignores; stitching the
+same recordings again takes that folder up again.
+[`recordingStitch`](../pipeline/recordingStitch.m) reads the file.
+
+---
+
 ## Copy manifest (`session_manifest.json`)
 
 <a name="copied-session-folder"></a>
@@ -425,6 +461,16 @@ Schema `intan-dataset-manifest/2` (`null` where a value is `NaN`):
     "per_file": [{"name": <file>, "samples": <n>, "num_gaps": <n or null>, "gap_before": <samples or null>}, ...],
     "gaps":     [{"file": <file>, "row": <first row after the jump>, "samples": <missing (+) or back (-)>}, ...],
     "dropped_channels": [{"native": <native name>, "name": <custom name>, "file": <first file that differs>, "row": <its first row>}, ...]
+  },
+  "stitch": {                                        only for a dataset stitched from several recordings
+    "file": <recording-stitch.json>, "created": <"yyyy-MM-dd HH:mm:ss">, "num_recordings": <n>,
+    "parts": [{ "name": <recording>, "folder": <its folder>, "start": <"yyyy-MM-dd HH:mm:ss">,
+                "first_sample": <1-based row in this dataset>, "num_samples": <n>,
+                "start_s": <s in this dataset>, "duration_s": <s>,
+                "gap_before_s": <s not recorded before it, null for the first>,
+                "num_files": <n>, "behavior_file": <its ePsych .mat or ""> }, ... ],
+    "behavior": { "file": <the dataset's ePsych .mat or "">, "sources": [<the files joined>],
+                  "recording_parts": [<the recording of each session, 1-based>] }
   },
   "probe": {
     "file": <probe .json path or "">, "exists": <bool>, "num_channels": <n>, "num_shanks": <n>,
@@ -2037,4 +2083,4 @@ previous file as it was.
 | Written atomically (temporary file + rename) | Written directly |
 | --- | --- |
 | the three `.mat` outputs (`toMat`, `spikesToMat`, `behaviorToMat`) and the session figures' data `.mat` (`writeAnalysisData`) via `EphysDataset.saveAtomically`; the unit-mapping CSV (`writeUnitMapping`); the stitched Epsych2 file; the `.nwb`; the Visualize envelopes; the `.bin` (written as `.bin.partial`, renamed once whole, `toBin`) | its JSON sidecar, `settings.json`, `<Name>_events.mat`, generated scripts, analysis figures and reports |
-| through `writeJsonFile`: the dataset manifest, the artifact cache, the favorites (`<Name>_favorites.json`), `recording.json` (`writeDescriptor`), `openephys-part.json`, probe maps and the derived `_excluded` / `_spaced` probes (`writeProbeMap`), `<probe>.ks4.json`, `<probe>.chanmap.json`, hardware bank entries, pipeline and analysis configs, run records, the lab database's bundles, notes and session files, `quality_metrics.json`, `<Name>_nwbinspector.json`, `<Name>_cleanup.json`, `session_manifest.json`, the scheduled copy's `schedule.json` and `last_run.json`, and the `ks4_status.json` of a run stopped from MATLAB | everything Python writes (`ks4_status.json`, `ks4_run.log`, the sorter output), and the logs appended a line at a time (`copy_schedule.log`) |
+| through `writeJsonFile`: the dataset manifest, the artifact cache, the favorites (`<Name>_favorites.json`), `recording.json` (`writeDescriptor`), `openephys-part.json`, `recording-stitch.json`, probe maps and the derived `_excluded` / `_spaced` probes (`writeProbeMap`), `<probe>.ks4.json`, `<probe>.chanmap.json`, hardware bank entries, pipeline and analysis configs, run records, the lab database's bundles, notes and session files, `quality_metrics.json`, `<Name>_nwbinspector.json`, `<Name>_cleanup.json`, `session_manifest.json`, the scheduled copy's `schedule.json` and `last_run.json`, and the `ks4_status.json` of a run stopped from MATLAB | everything Python writes (`ks4_status.json`, `ks4_run.log`, the sorter output), and the logs appended a line at a time (`copy_schedule.log`) |

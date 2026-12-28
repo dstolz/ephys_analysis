@@ -16,7 +16,8 @@ function E = readDigitalEvents(obj, opts)
 %   Traditional recordings follow readData: the lines are the first file's,
 %   found in each later file by native name (later extra lines are ignored; a
 %   later file without a line has it low), a file without amplifier data adds
-%   no samples, and a line high across a file boundary gives one interval.
+%   no samples, and a line high across a file boundary gives one interval
+%   (two across the join of two stitched recordings).
 %
 %   See also EphysReader.readDigitalEvents, EphysDataset.digitalEvents,
 %   IntanReader.readData.
@@ -73,7 +74,7 @@ events = struct();
 if nLine > 0 && n > 0
     keys = matlab.lang.makeValidName(cellstr(native));
     for j = 1:nLine
-        events.(keys{j}) = EphysReader.joinRuns(runs(j, :)) ./ hdr1.sampleRate;
+        events.(keys{j}) = obj.joinFileRuns(runs(j, :), obj.Files) ./ hdr1.sampleRate;
     end
 end
 E = struct('events', events, 'Fs', hdr1.sampleRate, 'nSamples', n, ...

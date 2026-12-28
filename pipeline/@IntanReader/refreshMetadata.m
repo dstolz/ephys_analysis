@@ -36,6 +36,9 @@ function refreshMetadata(obj)
 %   and is listed in the reader's Gaps (file, row, samples): the rows
 %   are read as contiguous whatever the clock did, so a pause shows in no
 %   other time. A split recording's time.dat is checked the same way.
+%   A stitched dataset's recordings each start their clock at 0: the gap
+%   before the first file of one is the time between them (Stitch), listed
+%   in Gaps and PerFile.gapBefore like any other but without a warning.
 %
 %   See also IntanReader.parseIntanHeader, EphysDataset.readData.
 
@@ -87,6 +90,8 @@ if ~isempty(dropped)
 end
 warnLines(obj.Folder, hdrs);
 
+part = obj.partOf(obj.Files);                   % the stitched recording each file is of (all 1 when not stitched)
+prevPart = 1;
 prevEnd = NaN;                                  % the clock where the last file with data ended
 prevName = "";
 rowsBefore = 0;                                 % rows of the files before this one
@@ -108,7 +113,13 @@ for i = 1:obj.NumFiles
     ts = obj.rhdClock(hdr);
     gapBefore = NaN;
     if hdr.numDataBlocks > 0
-        if ~isnan(prevEnd)
+        if ~isnan(prevEnd) && part(i) ~= prevPart   % a stitched recording starts: its clock is its own
+            between = [obj.Stitch.parts(prevPart+1:part(i)).gap_before_s];
+            gapBefore = round(sum(between, 'omitnan') * hdr.sampleRate);
+            if gapBefore ~= 0
+                gaps(end+1) = struct('file', string(hdr.name), 'row', rowsBefore + 1, 'samples', gapBefore); %#ok<AGROW>
+            end
+        elseif ~isnan(prevEnd)
             gapBefore = wrapSamples(ts.first - prevEnd);
             if gapBefore ~= 0
                 gaps(end+1) = struct('file', string(hdr.name), 'row', rowsBefore + 1, 'samples', gapBefore); %#ok<AGROW>
@@ -123,6 +134,7 @@ for i = 1:obj.NumFiles
         end
         prevEnd = ts.end;
         prevName = hdr.name;
+        prevPart = part(i);
     end
     rowsBefore = rowsBefore + hdr.numAmplifierSamples;
 
@@ -143,7 +155,17 @@ obj.Gaps     = gaps;
 obj.pNotch   = [];
 obj.fileNotch();                                % kept for the window reads
 obj.Duration = sum([pf.recordTime]);
-obj.AcqDate  = obj.startTime();
+if isempty(obj.Stitch)
+    obj.AcqDate = obj.startTime();
+else                                            % where each recording lies in the rows
+    obj.AcqDate = obj.Stitch.parts(1).start;
+    row = 1;
+    for k = 1:numel(obj.Stitch.parts)
+        obj.Stitch.parts(k).first_row = row;
+        obj.Stitch.parts(k).num_samples = sum([pf(part == k).numAmplifierSamples]);
+        row = row + obj.Stitch.parts(k).num_samples;
+    end
+end
 
 end
 

@@ -51,7 +51,7 @@ function data = readData(obj, opts)
 %   Each later file's lines are matched to them by native name (its extra
 %   lines are ignored, a line it lacks is low), contiguous high runs are
 %   found file by file and joined across file boundaries (EphysReader.highRuns
-%   / joinRuns), and times are reported in seconds on the original Fs grid.
+%   / joinRuns; not across the join of two stitched recordings), and times are reported in seconds on the original Fs grid.
 %
 %   Files saved before version 3.0 with the software notch on are filtered
 %   here (notchFilter, the kept channels only) as one stream over the
@@ -217,7 +217,7 @@ if opts.Concatenate && ndid > 0 && sum(fileSampleCounts) > 0
         for i = find(fileSampleCounts > 0)
             runs{i} = EphysReader.highRuns(digCell{i}(:, j), offsets(i));
         end
-        events.(names{j}) = EphysReader.joinRuns(runs) ./ Fs;
+        events.(names{j}) = obj.joinFileRuns(runs, fileList) ./ Fs;
     end
 end
 

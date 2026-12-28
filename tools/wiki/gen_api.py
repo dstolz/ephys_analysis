@@ -1003,6 +1003,7 @@ PIPE_GROUPS = [
                                      "matchEpsychSession", "pairEpsychTrials", "digitalLinePolarity",
                                      "stitchEpsychSessions", "deriveEvents", "tableFilterFcn", "respCodeBits",
                                      "containingTrial"]),
+    ("Stitching an interrupted session", ["stitchRecordings", "unstitchRecordings", "recordingStitch"]),
     ("Copying sessions from the source", ["findCopySessions", "stitchCopySessions", "copySessions"]),
     ("Electrode impedance (Intan impedance files)", ["readImpedance", "impedanceFiles"]),
     ("Freeing local disk space (Clean up tab)", ["planLocalCleanup", "cleanupMoveTargets", "runLocalCleanup"]),

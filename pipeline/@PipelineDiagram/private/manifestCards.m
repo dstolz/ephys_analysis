@@ -63,6 +63,8 @@ if ~isnan(dur)
     parts(end+1) = string(duration(0, 0, dur, 'Format', 'hh:mm:ss'));
 end
 if any(parts ~= ""); c.lines(end+1) = joinParts(parts); end
+nStitched = ManifestText.number(ManifestText.field(m, 'stitch.num_recordings', NaN));
+if ~isnan(nStitched); c.lines(end+1) = sprintf("%d recordings stitched", nStitched); end
 tags = TagSet.toText(tagsOf(m), TagSet.DisplayDelimiter);
 if tags ~= ""; c.lines(end+1) = "tags: " + tags; end
 vars = DatasetVariables.toText(DatasetVariables.parse(ManifestText.field(m, 'variables', [])));

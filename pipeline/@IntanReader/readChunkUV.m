@@ -35,6 +35,9 @@ switch chunk.kind
     case "rhd"
         [~, stem, ext] = fileparts(chunk.file);
         name = string(stem) + string(ext);
+        if ~isempty(obj.Stitch)               % a stitched dataset's file names hold their recording's folder
+            name = obj.Files(find(fullfile(obj.Folder, obj.Files) == string(chunk.file), 1));
+        end
         hdr = obj.rhdHeader(name);
         if hdr.numAmplifierChannels == 0 || hdr.numAmplifierSamples == 0
             X = zeros(0, 0);

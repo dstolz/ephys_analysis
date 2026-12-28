@@ -32,9 +32,10 @@ else
     end
 end
 
-% New items land below "All datasets", "View manifest...", "View impedance...", "Tags..."
-% and "Variables...": move those back to the bottom (Children lists the menu bottom-up).
-obj.DatasetMenu.Children = [obj.DatasetVariablesItem; obj.DatasetTagsItem; obj.DatasetImpedanceItem; obj.DatasetManifestItem; ...
+% New items land below "All datasets", "View manifest...", "View impedance...", "Tags...",
+% "Variables..." and the two stitch items: move those back to the bottom (Children lists
+% the menu bottom-up).
+obj.DatasetMenu.Children = [obj.DatasetUnstitchItem; obj.DatasetStitchItem; obj.DatasetVariablesItem; obj.DatasetTagsItem; obj.DatasetImpedanceItem; obj.DatasetManifestItem; ...
     obj.DatasetAllMenu; flipud(obj.DatasetTickedItems(:))];
 
 if ~isempty(obj.TickPanel)   % the menus are built before the Project tab

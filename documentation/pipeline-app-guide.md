@@ -632,6 +632,33 @@ files, the analysis tables (a `var_probeDepth` column) and the reports. They
 never change any processing. The analysis app and the dataset browser edit
 them the same way.
 
+## Join a recording that was interrupted
+
+If a session stopped early and you started both the recording and ePsych
+again, the project lists two recordings. You can make them one.
+
+1. On the Project tab, press **Scan**.
+2. Click the first recording's row, then Ctrl+click the second one's.
+3. Press **Stitch...**. A window lists the recordings with their start
+   times, the time between them and their ePsych files. Read what it says
+   under *Check first*, then press **Stitch**.
+4. The table now shows one dataset, with a name ending in `_stitched`. Work
+   on it as on any other.
+5. Look at its trials on the Trials tab. The trial that was going when the
+   recording stopped usually has no partner; that is fine.
+
+The app never does this by itself. Your recordings are not copied or
+changed, but the stitched dataset reads them, so **keep their folders**. The
+time between the recordings is not in the signals; the manifest notes how
+long it was.
+
+To undo it, click the stitched dataset's row and choose **Dataset > Unstitch
+recording...**. Nothing is deleted.
+
+It works for Intan `.rhd` recordings. If only ePsych was restarted and the
+recording kept going, use **Stitch selected rows** on the Copy tab instead.
+[More](EphysPipelineApp.md#stitching-recordings)
+
 ## Write notes on a recording
 
 The **Notes** box on the Project tab, under **Tools**, is for anything you
@@ -656,6 +683,7 @@ any processing.
 | process new recordings the same way as before | **File → Open recent**, pick the config, **Scan**, tick the new datasets, **Run pipeline** |
 | have new sessions ready to curate, without waiting | Copy tab, **Precompute for curation** panel: tick **Trial pairing**, **ICA fit**, **Artifact detection** and **Overview envelope**, and leave **Config** blank to use the config you curate with (save it first). After **Copy selected**, a hidden MATLAB does that work while you go on; the panel shows how far it is, and **Stop** stops it. Press **Save schedule** too, and the scheduled copy does it after each copy. Later, the Trials tab, the ICA components window and the Artifacts tab open at once: the Artifacts tab shows the artifacts found, without **Detect / Preview**. [More](EphysPipelineApp.md#precompute-for-curation) |
 | check the electrode impedances of a recording | click its row on the Project tab, then **Impedance** in the Tools panel on the right (or **Dataset → View impedance...**). The button is gray when the recording has no impedance file. A window shows the impedance file Intan RHX saved that day: a table of the channels (click a header to sort it), the probe with each site colored by its impedance, and a histogram. Click a row to find its site, or a site to find its row. **Histogram: Each shank** compares the shanks, and **Color the table rows** colors the table too. The Copy tab copies each recording's impedance file with it (its **Impedance** column). To list the recordings that have one, tick **Has impedance** in the **Status:** boxes above the Project table. A recording without one opens an empty window; **Open...** picks any impedance file. [More](ImpedanceViewer.md) |
+| make one dataset of a session that was interrupted and restarted | Project tab: select the rows of its recordings (Ctrl+click), then **Stitch...**. [The task](#join-a-recording-that-was-interrupted) |
 | see what a run would do, without changing anything | Run tab: **Show plan** lists it and runs nothing |
 | go through the steps without writing output files | Run tab: **Rehearse (no files)**. The steps do run; only the files are left out, except that the Sorting step still writes its run files (its config and script) and does not sort |
 | choose which datasets a run takes | tick them in the Project table, or use the **Tick Datasets** buttons above it: **All Visible** ticks every row the filters show, **All Selected** ticks the rows you selected (Shift / Ctrl+click for several) and keeps the ticks you have, **Clear all ticks** unticks every row. The title above the buttons shows how many are ticked, such as **Tick Datasets (2 of 5)**. With no row ticked a run takes all the datasets |
@@ -904,6 +932,9 @@ window**. See [Lab database](database.md) for the details.
   components...** again. The fit then keeps its components as they are, and
   the window says the fit did not converge. Some of them may be mixed, so
   look at each one before you tick it for removal.
+- **A stitched dataset cannot be read, or a scan says a file of it is
+  missing.** It reads the recordings it was made from. Put their folders back
+  where they were, next to the stitched one, then press **Scan**.
 - **A channel was switched off in RHX during a recording.** The recording is
   read as if that channel had been off from the start: its channels are the
   ones every file of the recording holds. **Dataset → View manifest...**

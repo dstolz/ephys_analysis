@@ -438,6 +438,7 @@ that recording again by its folder.
 | Trials: Prefetch ticked; Probe and Artifacts: Apply to ticked datasets | the rows **ticked** in the Project table; with none ticked it asks you to tick some |
 | Probe: Assign to ticked datasets | the rows **ticked** in the Project table, or the **active dataset** when none are ticked |
 | Project: Tags... (and Dataset → Tags...) | the rows **selected** (highlighted) in the Project table, ticked or not, or the **active dataset** when none is selected |
+| Project: Stitch... (and Dataset → Stitch recordings...) | the rows **selected** (highlighted) in the Project table, ticked or not: two or more recordings, or one stitched dataset to undo it |
 | Project: a click on a Tags cell | that row's dataset (it becomes the active one) |
 | Probe: Assign to all datasets | every dataset |
 
@@ -989,6 +990,7 @@ with its Epsych2 session.
 | Filter | (right of **Tags...**) one editable dropdown per name-pattern token, listing the values found (`-` = the name does not match). Rows whose token does not match are hidden; type `*` / `?` wildcards or comma-separated alternatives (case-insensitive). Filters are a view only (no step reads them), [saved with the config](#saved-filters); ticks on hidden rows stay in the selection (the label shows `showing k of n (m ticked hidden)`) |
 | **Tick Datasets**: **All Visible**, **All Selected**, **Clear all ticks** | **All Visible** ticks every shown row (the filters hide the others); **All Selected** ticks the rows selected in the table (Shift / Ctrl+click selects several; the active dataset's row when none is) and leaves every other tick as it is; **Clear all ticks** unticks every row, shown or hidden, and with no row ticked a run, a plan and every step take all the datasets. After a scan the panel's title counts the ticked datasets out of all of them, rows the filters hide included: **Tick Datasets (2 of 5)** |
 | **Tags...** | edits the tags of the datasets on the selected rows (Shift / Ctrl+click selects several), ticked or not, or of the active dataset when no row is selected; also **Dataset → Tags...** ([Dataset tags](#dataset-tags)) |
+| **Stitch...** | makes the recordings on the selected rows (Shift / Ctrl+click selects several) one dataset, for a session that was interrupted and restarted; with one stitched dataset selected, undoes it. Also **Dataset → Stitch recordings...** and **Unstitch recording...** ([Stitching recordings](#stitching-recordings)) |
 | Tags: filter | (under the token filters) the tags picked or typed (**any of** / **all of** them), the tags to leave out (**not**) and a search over the name, key and tags, all applied, as in the [dataset browser](EphysDatasetBrowser.md) ([Dataset tags](#dataset-tags)). A view only, like the token filters, and [saved with the config](#saved-filters); ticks on hidden rows stay in the selection |
 | Status: filter | (under the **Tags:** filter) a box per state a dataset can be in; ticked, only the datasets in that state show ([Status filter](#status-filter)). A view only, like the other filters, and [saved with the config](#saved-filters) |
 | **Source settings** panel (under the table) | the reader options of the **active dataset's** recording system (the [`Acquisition` section](EphysPipeline.md#acquisition)); the panel's title names the system and only its controls show. They are the config's, so they apply to every dataset of that system in the project, and a change rescans the project. **Open Ephys** ([Open Ephys sessions](#open-ephys-sessions)): what a session with several recordings is (**join recordings** = one dataset, **one dataset per recording** = part folders created in the session folder, **single recording only** = refused), **Record node**, **Stream** and **Event stream** (blank = automatic; the event stream is the stream whose TTL events to use when they are recorded on another stream than the continuous data, an NI-DAQ beside Neuropixels). **TDT (Synapse)**: **Stream** (`Acquisition.TDT.Stream`: an editable list of the active block's stream stores, or a typed name; **automatic** = the stream with the most channels, the highest rate among those) and **Gain (µV per unit)** (`Acquisition.TDT.GainToMicrovolts`: blank = 1e6 for float streams, which TDT stores in volts; needed for a stream stored as integers; a value that is not a number is refused in the status bar), and a line saying what the active block reads (its tooltip lists the block's streams). Intan and binary recordings have no source settings; without an active dataset the panel says so. The Open Ephys options therefore show only once an Open Ephys dataset is scanned and active (a config file can set them before a scan) |
@@ -1291,6 +1293,85 @@ when each variable changed. The **Variables** column shows them in one line
 and cannot be edited while a run is going. See
 [EphysDataset: Variables](EphysDataset.md#variables).
 
+### Stitching recordings
+
+When a session was interrupted and both the recording and ePsych were
+started again, the project lists two datasets for it. **Stitch...** makes
+them one: every step, the Trials tab and the analysis then see a single
+recording with a single ePsych session. (When only ePsych was restarted, the
+Copy tab's [Stitch selected rows](#stitching-epsych-files) is the tool.)
+
+Nothing is ever stitched on its own: no scan, run, copy or schedule does it.
+
+1. **Scan**, then select the rows of the recordings (Ctrl+click), ticked or
+   not, and press **Stitch...** (or **Dataset → Stitch recordings...**).
+2. The window that opens lists the recordings in time order, whatever order
+   you selected them in: when each started, how long it lasted, its ePsych
+   file and the time between them. Under *Check first* it names what needs a
+   look. Press **Stitch**, or **Cancel** to change nothing.
+3. The project is scanned again. `<first recording>_stitched` is listed in
+   place of the recordings, is active, and is ticked when one of them was.
+4. Review its pairing on the Trials tab.
+
+**What it writes.** A folder `<first recording>_stitched` next to the first
+recording, with
+[`recording-stitch.json`](file-formats.md#stitched-recordings) (which
+recordings, their files and times), the joined ePsych session
+`<first ePsych file>_stitched.mat`
+([`stitchEpsychSessions`](EphysPipeline.md#epsych2-sessions)) and the dataset's
+manifest. The recordings are not copied, moved or changed: the stitched
+dataset reads their files where they are, so **keep their folders**. The
+project can be moved as a whole. Outputs already made from the single
+recordings are left alone and not used.
+
+**In the manifest.** The `stitch` block names each recording with its folder,
+start, length, first sample in the stitched dataset, the gap before it and
+its ePsych file, and the files the joined session was made from
+([schema](file-formats.md#dataset-manifest)). The
+[manifest viewer](ManifestViewerApp.md) shows it under *Stitched recordings*.
+
+**Time.** The samples run on from one recording to the next: the time between
+them is not in the signals or the event times, and nothing is filled in. It
+is in the manifest. A stretch of signal across a join is not continuous in
+real time, and a filter may ring there; mark it under **Manual periods...**
+when it matters.
+
+**Trials.** Trials are paired within each recording: the first ePsych
+session's with the first recording's intervals, and so on, so a miscount in
+one cannot shift the trials of the next. Two cases need your eye on the
+Trials tab:
+
+- The trial that was going when the recording stopped has an interval but
+  often no ePsych trial. It is left unpaired and the count mismatch says so;
+  approve the pairing if that is all it says.
+- Trials that ePsych ran before the second recording was started have no
+  interval. The cuts drop trials from the start or the end of the whole
+  session only, so these cannot be cut on the tab, and that recording's
+  trials pair from its first interval, which is then wrong. Unstitch the
+  recordings and process them as two datasets.
+
+**Carried over**: the probe (when the recordings agree), the excluded
+channels, the tags and the variables on which they do not disagree. Manual
+artifact periods, ICA components, bad channels set by hand and local
+references are not: they belong to one recording's own times and models, and
+the window says which ones to set again.
+
+**Refused**: recordings that are not Intan `*.rhd` files (the recordings of an
+Open Ephys session are joined by the [Source settings](#open-ephys-sessions)),
+that belong to different subjects, have different sample rates, share no
+channel, overlap in time or are on different disks. A channel that only some
+of the recordings have is left out of the stitched dataset, as for a channel
+switched off during a recording. Nothing is stitched while a run is going.
+
+**To undo it**, select the stitched dataset and choose **Dataset → Unstitch
+recording...** (or **Stitch...**). The recordings are listed again. Nothing is
+deleted: the stitched folder, its manifest and outputs stay, and stitching
+the same recordings again brings them back.
+
+[Clean up](#clean-up) does not list the recordings' raw files under the
+stitched dataset. In scripts:
+[`stitchRecordings`, `unstitchRecordings`](EphysPipeline.md#stitching-recordings).
+
 #### Tags for new datasets
 
 **Tag new datasets** (under **Scan**) tags every recording as it arrives,
@@ -1461,6 +1542,9 @@ line you [name](#naming-digital-lines) `InTrial`). The rule
 - **Cuts resolve a mismatch.** Trials or intervals are dropped from the start
   or the end before pairing (**Resolve a count mismatch**). Cuts belong to the
   dataset: they are saved in its manifest, not in the config.
+- **Stitched recordings.** In a [stitched dataset](#stitching-recordings) the
+  trials of each ePsych session pair with the intervals of their own
+  recording, and the counts and the timestamps are checked for each.
 - **Edge intervals.** An interval that begins at the first sample of the
   recording, or ends at the last, is partial: the line was already on when
   the recording started, or still on when it stopped. Partial intervals are
@@ -5326,6 +5410,7 @@ preference: its settings live in its own file, which its Windows task reads.
 | `<output root, else project root>/pipeline_runs/<runId>_<config name>.json` | each run (not a dry run): its run record |
 | `<Folder>/<Name>_manifest.json` | scan, probe assignment, exclusion change, manual artifact edit, **ICA components...** **Save** (its `ica` block: the components removed, who chose them and the model they were chosen on; also written when a suggestion is made or a choice voided), sorting / behavior association, **Approve pairing** / **Mark unreviewed** (and an automatic approval), each sorting launch and completion |
 | `%LOCALAPPDATA%\ephys_analysis\recording_index.mat`: what was read from each recording file, so the next scan does not open it ([What Scan does](#what-scan-does)) | scan and **Refresh metadata**, when a file was read that the index did not hold |
+| `<first recording>_stitched/`: `recording-stitch.json` (`recording-stitch-undone.json` once undone), `<first ePsych file>_stitched.mat`, `<Name>_manifest.json` | **Stitch...** ([Stitching recordings](#stitching-recordings)) |
 | Open Ephys part folders (`openephys-part.json`) inside a session folder | a scan with **one dataset per recording** |
 | `<outputFolder>/<Name>_events.mat` | Trials **Load** or **Prefetch ticked** (a cache of the digital lines) |
 | `<outputFolder>/<Name>_behavior.mat` | the behavior step, or Trials **Write behavior .mat** |
@@ -5393,6 +5478,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `refreshLineNoisePanel.m`, `gatherLineNoiseSection.m`, `applyLineNoiseSection.m`, `gatherDenoiseSection.m`, `applyDenoiseSection.m`, `private/orderDenoiseTabs.m` | Artifacts tab: the Line noise tab (its enable states and the status line, which asks `removeLineNoise` for the active dataset's rate) and the **Denoise order** (the config's `Denoise.Order`; `orderDenoiseTabs` puts the Line noise, ICA and Reference tabs in that order) |
 | `onLocalReference.m`, `saveLocalReference.m`, `refreshReferencePanel.m`; `pipeline/LocalReferenceDialog.m`, `analysis/ProbePicker.m` | Artifacts tab: the [local reference](#local-reference) (the window on the active dataset's probe, saving the map on it or on the ticked datasets, the Reference tab's line); the window draws the probe with the analysis app's `ProbePicker` (its `OnClick` hook and `paintGroups` colors) |
 | `onICAComponents.m`, `onICAFitTicked.m`, `refreshICAPanel.m`, `refreshArtifactICA.m`, `private/icaReviewProblems.m`, `private/prepareICAInDialog.m`, `private/vizWithoutICA.m`, `private/icaDialogOn.m`, `private/closeICADialog.m`, `private/artICAModel.m`, `private/artICASignal.m`, `private/artICAKey.m`, `private/artICADialogFilter.m`, `private/icaActivity.m`; `pipeline/ICAComponentsDialog.m`, `pipeline/icaSpikeLike.m`, `analysis/ProbePicker.m` | Artifacts tab: the [ICA denoising](#artifacts) tab and the [ICA components window](#ica-components) on the active dataset (the model fitted under a progress dialog, the choice saved on the dataset and its manifest, the tab's line, what a preview or a run would stop on); the window draws the weights with `ProbePicker`; the Artifacts plot's ICA view follows its ticks and the component it shows (`refreshArtifactICA`, from the window read as stored: `artICASignal`), and goes back to the saved choice when the app closes the window (`closeICADialog`); a model the plot must fit is fitted under a progress dialog with Cancel (`artICAModel`); the heatmap under the plot's lanes is `drawArtifactView`'s; the strip's lines of where ICA is active come from the components' envelope (`drawArtifactOverview`, `icaActivity`, `EphysTraceSource.components`), which **Go to peak** searches (`onICAComponents`); the window's neuron warning is `icaSpikeLike`'s; the window draws its time course filtered as the plot is (`artICADialogFilter`) |
+| `onStitchRecordings.m`, `onUnstitchRecording.m`, `rescanReplaced.m`, `private/askStitch.m`, `private/stitchRefused.m`; `pipeline/stitchRecordings.m`, `unstitchRecordings.m`, `recordingStitch.m` | Project tab **Stitch...** and Dataset menu: joining recordings into one dataset, undoing it, the scan that follows |
 | `routeFigureInput.m` | shares the figure's wheel, key and button callbacks between the Artifacts tab's plot and the Visualize viewer |
 | `onOptimizeKS4ForProbe.m`, `onResetKS4Params.m`, `onUseSortingFolder.m`, `onUseAutoSorting.m`, `refreshSortingLabel.m`, `pollKSRuns.m`, `onLaunchPhy.m`, `launchPhy.m` | Sorting tab and phy |
 | `queueKSRun.m`, `onStopKSQueue.m`, `onStopKSRuns.m`, `stopKSRuns.m`, `markKSResult.m` | background sorting runs: the queue the monitor starts from, Stop queue, Stop runs..., restating a run's result row |

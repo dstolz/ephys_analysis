@@ -1303,6 +1303,37 @@ association row still reports the Epsych2 outcome (`no session`,
 `unmatched`). There are no response codes: a response selection raises
 `selectTrials:NoRespCode`. The app's Trials tab loads and pairs them too.
 
+### Stitching recordings
+
+A session interrupted and restarted leaves two recordings and two Epsych2
+sessions. `stitchRecordings` makes them one dataset, which every step then
+reads as one recording. Only this call (or **Stitch...** in the
+[pipeline app](EphysPipelineApp.md#stitching-recordings)) does it: no scan or
+run stitches on its own.
+
+```matlab
+P = EphysProject("D:\Data");
+i = P.findByKey(["SUBJ-ID-1_261220_143732" "SUBJ-ID-1_261220_144533"]);
+S = stitchRecordings(P.Datasets(i), DryRun=true);   % checks only
+disp(S.warnings.')
+stitchRecordings(P.Datasets(i));
+P.discover(); P.refresh();                          % lists the stitched dataset instead
+d = P.Datasets(P.findByKey("SUBJ-ID-1_261220_143732_stitched"));
+struct2table(d.Stitch.parts)                        % each recording: start, length, gap before it
+```
+
+| Function | Does |
+| --- | --- |
+| `S = stitchRecordings(datasets, DryRun=, Parent=)` | checks the recordings (datasets or folders, any order), joins their Epsych2 sessions and writes the folder `<first recording>_stitched`. `S`: `name`, `folder`, `parts`, `behavior`, `warnings`, `reused`, `written`. Intan `*.rhd` recordings only; its errors are in the function's help |
+| `folders = unstitchRecordings(folderOrDataset)` | undoes it and returns the recordings' folders; deletes nothing |
+| `S = recordingStitch(folder)` | what a stitched folder joins, `[]` for any other folder |
+
+The raw files stay where they are and are read from there. The time between
+the recordings is not in the rows: it is in the dataset's `Gaps` and
+`Stitch` and in the [manifest](file-formats.md#dataset-manifest)'s `stitch`.
+A dataset's trials are paired within each recording (`Joins`, `TrialParts`
+[below](#pairing-trials-with-the-trial-line)).
+
 ### Digital-line names
 
 Readers name digital lines by their native names (`DIGITAL-IN-04` on Intan,
@@ -1361,6 +1392,15 @@ universal events struct:
   drops single intervals from the middle of the list (a glitch pulse on the
   line), numbered as in `P.intervals`; that is how a mismatch is resolved,
   and the only adjustment there is.
+- **Stitched recordings.** `Joins` gives the first row of each recording after
+  the first and `TrialParts` the recording of each trial;
+  `EphysDataset.pairTrials` sets both for a
+  [stitched dataset](#stitching-recordings). Each recording's trials then pair
+  with its own intervals, in order, an interval that spans a join is cut
+  there, the counts are compared for each recording and the timing check
+  starts afresh at each join. `P.joins`, `P.intervalPart` and `P.trialPart`
+  report them. The cuts still count from the start and the end of the whole
+  session, so extra trials at the start of a later recording cannot be cut.
 - **Timing cross-check.** Pairing by order alone cannot tell a good pairing
   from one thrown off by a glitch pulse plus a missing last pulse (the counts
   still agree, and every trial after the glitch is paired with the next
@@ -1507,6 +1547,7 @@ warning, and the rest are still made.
 | [`test_TDTReader.m`](../pipeline/test_TDTReader.m) | TDT Synapse blocks: samples from TEV and SEV, stream choice and gain, epocs and their rows, `Acquisition.TDT`; trials from the epocs of a block without an Epsych2 session, through the behavior step; synthetic TDT recordings and projects |
 | [`test_UnitLabels.m`](../pipeline/test_UnitLabels.m) | `parseNameTokens` formats; `nameIdentity` (literal prefix, non-matching names, pattern, subject and date errors, dates and times with separators), class and id padding, identity columns, peak site and template center, `writeUnitNotes` / `readUnitNotes`, `readSortedUnits` identity errors, `EphysProject` pattern push and `unitIdentities` collisions, `unitTable` (columns, filtering, quality-metric columns, duplicates, files, refreshed notes) |
 | [`test_EpsychSession.m`](../pipeline/test_EpsychSession.m) | synthetic `Data` / `Info` files: `epsychSessionMeta` / `readEpsychSession` (`NotEpsych`, `NotFound`), `findEpsychSessions` (recursive or not, missing folders), `matchEpsychSession` (by prefix, by time within the tolerance, ambiguity, the longest stem); `stitchEpsychSessions` (trials in time order, `TrialIndex` renumbered, missing parameters, the parts under `Info.Stitch`, `OutFile`, and its refusals); two Epsych2 files in one session folder associate neither |
+| [`test_StitchRecordings.m`](../pipeline/test_StitchRecordings.m) | `stitchRecordings` on synthetic `*.rhd` recordings: samples, events and gaps across the join, what is carried over, each refusal, the manifest's `stitch` block, discovery in place of the recordings, pairing within each recording, undoing and stitching again, a pipeline run |
 | [`test_PipelineAnalysisStep.m`](../analysis/test_PipelineAnalysisStep.m) | the Analysis step over a synthetic project: its validation (the analysis config's own issues under `Figures.<id>.<field>`, its `Source` ignored, a missing file, a version 1 config's single migration warning, nothing written, background sorting feeding unit figures), plan rows per dataset and figure, a session figure's row and the report row, a dry run writing nothing, a run writing every dataset's figures, the report and both run records with progress that only grows, cancel, a `list` selection with one report per dataset, and both scripts (the standalone one carries the analysis config and writes the report again) |
 
 Run everything with [`run_all_tests.m`](../pipeline/run_all_tests.m).

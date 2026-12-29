@@ -604,7 +604,8 @@ T = findCopySessions("SUBJ-ID-12*", "260916");                  % every subject 
 T = findCopySessions("", "260916");                             % every subject
 R = copySessions(T(T.Status == "paired", :));               % dry run (the default)
 R = copySessions(T(T.Status == "paired", :), DryRun=false, Verify="hash");
-T = stitchCopySessions(T, [2 3]);                               % one recording, two ePsych files
+T = pairCopySessions(T, [2 3]);                                 % one recording, one ePsych file, by hand
+T = stitchCopySessions(T, [4 5]);                               % one recording, two ePsych files
 
 [R, job] = copySessions(T, DryRun=false, Background=true);   % returns at once
 while ~job.Done
@@ -617,7 +618,8 @@ not a folder (the source drive is not mounted, say), and with
 `findCopySessions:Canceled` once its `CancelFcn` (asked before each subject,
 folder and header read) returns true. `copySessions` is a dry
 run unless `DryRun=false`. It copies `recording_only` and `epsych_only` rows
-only with `IncludeUnpaired=true`, never copies an ambiguous row, and with
+only with `IncludeUnpaired=true` and `ambiguous` rows only with
+`IncludeAmbiguous=true`, and with
 `MinQuietTime` skips a row whose source changed less than that long ago.
 
 | Control | Meaning |
@@ -631,8 +633,9 @@ only with `IncludeUnpaired=true`, never copies an ambiguous row, and with
 | Find sessions | pair by name, using the **Duration** of each recording (from its headers: Intan `.rhd` headers and `.dat` sizes, the Open Ephys sample counts of every recording in the session) for the minimum; then read the **Trials** (elements of the ePsych file's `Data`) of the listed sessions. A header that cannot be read is logged and leaves the cell blank. **Format** says which reader reads the folder (Intan, Open Ephys, Binary; blank when none does). **Cancel** in its progress window stops the search at the next subject, folder or header, and leaves the table as it was |
 | Verify | checked once a session has been copied. `size`: every copy has its source's size and modified time (to 2 s): robocopy gives a file its full size as soon as it starts it and the source's time only once it has finished it, so the size alone would pass a file stopped part way; `hash`: also a SHA-256 checksum of the source and the copy (reads every file twice more, in the engine), not read again for a session whose manifest already records matching checksums |
 | If it exists | a destination folder that exists, is not empty and does not match the source (by size and time): `resume` (default) completes it, copying only the files that are missing or differ, also over a file here that is newer than its source (so keep a changed file elsewhere first; the Preview says so); `skip` leaves it alone; `error` reports it as `failed`. One that already matches is reported `already_present`. A file that is not in the source is never touched. A row whose session folder already holds another behavior file (the other pairing's: stitched against not stitched) fails whatever this says: remove that file by hand to copy the row. So does a row whose session folder would be its own recording folder, or lie inside it: choose another **Destination** |
+| Pair selected rows | makes the selected recording row and ePsych row (click, then Ctrl-click) one `paired` session, copied into one folder: exactly one recording folder and one ePsych file. See [Pairing by hand](#pairing-by-hand) |
 | Stitch selected rows | merges the selected rows (click, then Ctrl- or Shift-click) into one `stitched` session: they must hold exactly one recording folder and at least two ePsych files. See [Stitching](#stitching-epsych-files) |
-| Unstitch | puts the selected stitched rows back as Find sessions paired them |
+| Unpair / unstitch | puts the selected rows that you paired or stitched back as Find sessions listed them; a row it paired itself is left alone |
 | Preview (dry run) | reports what a copy would do, including a free-space check, how much of a partial copy is already there and how much is left to copy; writes nothing |
 | Copy selected | copies the ticked rows **in the background**: the app stays usable, a progress panel opens above the table and the table's **Result** column tracks each row (see [Watching a copy](#watching-a-copy)). The button becomes **Cancel copy**, which stops at once: robocopy is ended, or the SHA-256 being taken stops part way, and the row becomes `canceled`. The file being copied or checksummed is left part way; what has been copied is kept, and **Copy selected** (`resume`) completes it later. With steps ticked on the [Precompute for curation](#precompute-for-curation) panel, the copied sessions are then precomputed in the background |
 | After copying, open the copied sessions as the project | after a batch in which no session failed, sets the Project root to the folder holding the copied (and already present) sessions, scans it and makes the first copied session the active dataset (for an Open Ephys session split into one dataset per recording, its first part folder). When the copy ends while a pipeline run is under way, the project stays as it is, and the status bar and the tab's log say which folder to set as the Project root and scan once the run has finished |
@@ -697,10 +700,17 @@ recordings: it is copied whole, and its duration is that of all of them.
 
 | Status | Row color | Ticked after Find | Copied |
 | --- | --- | --- | --- |
-| `paired` | white | yes | yes |
+| `paired` | white | yes (also when you pair it) | yes |
 | `stitched` | blue | yes, when stitched | yes, with its ePsych files stitched into one |
 | `recording_only`, `epsych_only` | orange | no (tick by hand) | only when ticked |
-| `ambiguous` | red | no; cannot be ticked | never: pair these files by hand, or stitch them |
+| `ambiguous` | red | no (tick by hand) | only when ticked |
+
+A ticked `ambiguous` row is copied on its own, to the folder in its
+**Destination** column: the recording without an ePsych file, and each ePsych
+file into a folder of its own. The app does not choose between the candidates
+named in **Note**. To copy the recording with one of them, [pair the two
+rows](#pairing-by-hand) first. If the recording's ePsych files belong together,
+[stitch them](#stitching-epsych-files) instead.
 
 **Copying.** Nothing in the source tree is modified, renamed, moved or deleted.
 Before anything is copied, the free space under Destination is checked against
@@ -760,6 +770,22 @@ how many files were already present, `ifExists`, for a stitched session the
 stitched file and each source ePsych file with its trial count
 (`epsych.stitch`), the copy start and finish times, the host, the user, and the
 function version and git commit.
+
+### Pairing by hand
+
+When the times do not decide which ePsych file belongs to a recording
+(`ambiguous` rows), or lie too far apart to be paired (`recording_only` and
+`epsych_only` rows), pair them yourself. Click the recording's row, Ctrl-click
+the row of its ePsych file, and press **Pair selected rows**
+([`pairCopySessions`](../pipeline/pairCopySessions.m)). The two rows become one
+`paired` row, ticked, that is copied into one session folder like any other
+pair. The times are not checked; **Note** says *paired by hand* and how far
+apart they are. A candidate you did not pick keeps its own row, still
+`ambiguous`.
+
+Pairing only changes the table. **Unpair / unstitch** puts the rows back, and
+so does **Find sessions**. A session folder that already holds another
+behavior file fails the row: remove that file by hand first.
 
 ### Stitching ePsych files
 
@@ -902,7 +928,7 @@ log and on the status line:
 | Status | Session |
 | --- | --- |
 | `already_present` | a session copied before: its `session_manifest.json` records a finished copy, or Clean up removed files from it (`<Name>_cleanup.json`). It is left as it is even when files are missing from it: copying files back is done on the Copy tab. A recording copied on its own before its ePsych file existed is the exception: once it pairs, the run adds the ePsych file |
-| `ambiguous` | an ambiguous pairing, never copied automatically (as on the Copy tab) |
+| `ambiguous` | an ambiguous pairing, never copied automatically: [pair it by hand](#pairing-by-hand) on the Copy tab |
 | `unpaired` | recording only or ePsych only |
 | `needs_stitching` | a paired recording with another ePsych file that starts during it: ePsych was restarted. Stitch the files on the Copy tab and copy it from there |
 | `stitched_by_hand` | a session copied by hand with stitched ePsych files (its `session_manifest.json` says so), also when a later ePsych file starts during the recording: copying its paired row would add a second behavior file to the folder |
@@ -5488,7 +5514,7 @@ app.KSQueue                       % prepared runs waiting for a slot (Queue the 
 | `buildAnalysisTab.m`, `gatherAnalysisSection.m`, `applyAnalysisSection.m`, `onAnalysisControlsChanged.m`, `onBrowseAnalysisConfig.m`, `onOpenAnalysisConfig.m`, `refreshAnalysisSummary.m`, `onOpenAnalysisOutput.m` | Analysis tab (the analysis config, its summary, Open in the analysis app, Open report / figures folder) |
 | `onPlotVisualization.m`, `applyVizSettings.m`, `onVizControlsChanged.m`, `onVizViewChanged.m`, `onVizInput.m`, `onVizButtonDown/Up.m`, `refreshVizShading.m`, `vizDetectedIntervals.m`, `updateVizArtStatus.m`, `syncVizDataset.m`, `loadVizEvents.m`, `onVizReadEvents.m`, `onVizSaveSVG.m`, `showVizHelp.m`; `pipeline/EphysTraceViewer.m`, `pipeline/EphysTraceOverview.m`, `pipeline/EphysTraceSource.m`, `pipeline/EphysTraceEnvelope.m`, `pipeline/private/setupTraceAxes.m`, `pipeline/private/plotPixels.m` | Visualize tab: loading the active dataset's signals and spikes, the controls, the wheel / keys / drags, the shading (`vizDetectedIntervals`: the Artifacts preview's intervals the plot shades, or why none; `updateVizArtStatus`: their counts, and whether the last run's match the current settings); the digital-input events and Read events; Save view as SVG; the "?" window of mouse and key controls; the viewer, its overview strip (`EphysTraceOverview`, also under the Artifacts plot), the windowed sources behind it and their envelopes (min / max cached on disk, built in the background) |
 | `buildFlowTab.m`, `refreshFlowChart.m`, `flowChartHTML.m`, `flowOverviewHTML.m`, `onFlowViewChanged.m`, `onFlowLayoutChanged.m`, `onSaveFlowChart.m`, `onOpenFlowChartInBrowser.m`, `onFlowNavigate.m`, `flowNavControls.m`, `clearFlowHighlight.m` | Diagram tab: the page in the view picked, drawn by [`PipelineDiagram`](../pipeline/@PipelineDiagram/PipelineDiagram.m), a plain class the app calls (`detail`: every parameter; `overview`: the data flow; `manifest`: a dataset's manifest, for the manifest viewer; `private/grid*`: the grid those two share, laid out and routed there; `zoomFrame`: the zoom and pan, kept per view by the app), save / open, a box's click |
-| `buildCopyTab.m`, `onCopyFind.m`, `onCopyRun.m`, `refreshCopyTable.m`, `onCopyTableEdited.m`, `onCopyStitch.m`, `onCopyUnstitch.m`, `onBrowseCopyFolder.m`, `copyLog.m`, `onCopyCancel.m`, `startCopyMonitor.m`, `stopCopyMonitor.m`, `pollCopyJob.m`, `setCopyRunning.m`, `applyCopyResult.m`, `finishCopyRun.m`, `showCopyProgress.m`, `copySummaryText.m`, `refreshCopySchedule.m`, `onCopyScheduleSave.m`, `onCopyScheduleRemove.m`, `onCopyScheduleRunNow.m`, `onCopyScheduleLog.m`; `pipeline/findCopySessions.m`, `pipeline/stitchCopySessions.m`, `pipeline/copySessions.m`, `pipeline/copy_engine.ps1`, `pipeline/stitchEpsychSessions.m`, `pipeline/CopySchedule.m` | Copy tab, the pairing / stitching / copy functions it calls, the detached copy engine, and the scheduled copy (its Windows task and what each run does) |
+| `buildCopyTab.m`, `onCopyFind.m`, `onCopyRun.m`, `refreshCopyTable.m`, `onCopyTableEdited.m`, `onCopyPair.m`, `onCopyStitch.m`, `mergeCopyRows.m`, `onCopyUnstitch.m`, `onBrowseCopyFolder.m`, `copyLog.m`, `onCopyCancel.m`, `startCopyMonitor.m`, `stopCopyMonitor.m`, `pollCopyJob.m`, `setCopyRunning.m`, `applyCopyResult.m`, `finishCopyRun.m`, `showCopyProgress.m`, `copySummaryText.m`, `refreshCopySchedule.m`, `onCopyScheduleSave.m`, `onCopyScheduleRemove.m`, `onCopyScheduleRunNow.m`, `onCopyScheduleLog.m`; `pipeline/findCopySessions.m`, `pipeline/pairCopySessions.m`, `pipeline/stitchCopySessions.m`, `pipeline/copySessions.m`, `pipeline/copy_engine.ps1`, `pipeline/stitchEpsychSessions.m`, `pipeline/CopySchedule.m` | Copy tab, the pairing / stitching / copy functions it calls, the detached copy engine, and the scheduled copy (its Windows task and what each run does) |
 | `loadReviewResults.m`, `renderReviewPlots.m`, `syncReviewDataset.m`, `showReviewSorts.m`, `onReviewSortEdited.m`, `reviewSortChoice.m`, `onReviewUseSort.m`, `private/reviewSorts.m`, `private/sorterOfSort.m`, `showReviewUnits.m`, `refreshReviewDatasets.m`, `onReviewDatasetSelected.m` | Review tab (`refreshReviewDatasets`: the Datasets table, each dataset's sort read once and kept; `onReviewDatasetSelected`: a row click makes its dataset active, reading nothing; `syncReviewDataset`: the active dataset's sort named, read only with `Load=true`, **Load dataset**; `reviewSorts`: the active dataset's sorts and the one to show; `onReviewSortEdited` / `reviewSortChoice`: a row's Sort cell picks which of the dataset's sorts **Load dataset** reads, kept per dataset, for review only; `showReviewSorts`: whether Use this sort is on; `onReviewUseSort`: the sort shown made the dataset's own; `showReviewUnits`: the units table in its sort, the selected unit's row kept) |
 | `buildSyntheticTab.m`, `onSynthPreview.m`, `renderSynthPreview.m`, `onSynthGenerate.m`, `generateSynthetic.m`, `onSynthDesign.m`, `onSynthControlsChanged.m`, `syncSynthControls.m`, `gather/applySynthDesign.m`, `synthColumns.m`, `synthSourceLists.m`, `synthGeneratorArgs.m`, `synthOutputRoot.m`, `synthOutputFolder.m`; `pipeline/SyntheticDesign.m`, `pipeline/syntheticModel.m`, `pipeline/syntheticTaskSchedule.m`, `pipeline/makeSyntheticRecording.m` | Synthetic tab (`generateSynthetic`: Generate without its questions; `synthGeneratorArgs`: the options Preview and Generate share) and the generator |
 | `buildCleanupTab.m`, `onCleanupPreview.m`, `onCleanupRun.m`, `runCleanup.m`, `onCleanupMethodChanged.m`, `onCleanupBrowseDest.m`, `onCleanupSettingsChanged.m`, `refreshCleanupScope.m`, `refreshCleanupTable.m`, `refreshCleanupMove.m`, `private/cleanupMoveSentence.m`; `pipeline/planLocalCleanup.m`, `pipeline/cleanupMoveTargets.m`, `pipeline/runLocalCleanup.m` | Clean up tab and the functions that decide and remove |
@@ -5619,7 +5645,8 @@ one-to-one, unpaired files on either side, exact and near ties, clock skew
 and the lead limit, midnight, durations and trial counts from the headers, a
 recording shorter than the minimum, similar subject IDs, subject patterns and
 every subject, malformed names, Open Ephys sessions under a second root, TDT
-blocks, and the errors for a missing root, a bad date and a bad pattern) and
+blocks, and the errors for a missing root, a bad date and a bad pattern),
+pairing by hand (`pairCopySessions`) and
 stitching (`stitchCopySessions` joining rows in time order and refusing bad
 rows). It checks copying: a dry run writes nothing; a hash-verified copy
 writes its manifest; an Open Ephys session is copied whole; an existing
@@ -5642,7 +5669,7 @@ polling the job carries it through to `copied`, options passed with a job
 are refused, and every `ProgressFcn` call carries the fraction, a message and
 the `info` behind it (phase, session, sessions, bytes) with a fraction that
 never steps back. It also drives the Copy tab from Find through a background
-copy to the finished table, Stitch and Unstitch, and the recent-folder
+copy to the finished table, Pair, Stitch and undoing them, and the recent-folder
 lists. It checks that a session whose source changed within the quiet time
 (a file, or a folder a file was taken out of) is left for later, and that
 one another batch is writing is left alone until that batch has gone quiet,

@@ -1,6 +1,6 @@
 function refreshCopyTable(obj)
 %refreshCopyTable  Show CopySessions with the Copy ticks, the last copy results and row colors.
-%   Unpaired rows are orange, ambiguous rows red (and cannot be ticked),
+%   Unpaired rows are orange, ambiguous rows red,
 %   stitched rows blue (their ePsych files joined by " + "); a failed copy
 %   result is red, a copied / already present one green. The row a background
 %   copy is inside says how far through it is (showCopyProgress), so a long

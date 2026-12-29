@@ -296,7 +296,7 @@ holds a clean-up record) as it is, except a recording copied on its own
 {
   "manifestVersion": 3,
   "subject": <subject ID>,
-  "pairingStatus": "paired" | "stitched" | "recording_only" | "epsych_only",
+  "pairingStatus": "paired" | "stitched" | "recording_only" | "epsych_only" | "ambiguous",
   "deltaT_s": <ePsych start - recording start, s; null when unpaired>,
   "recording": {
     "reader": "intan" | "openephys" | "binary" | "tdt" | "",   the reader that read the folder (findCopySessions' Reader column)

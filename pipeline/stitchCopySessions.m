@@ -38,30 +38,14 @@ function [T, row, kept] = stitchCopySessions(T, rows)
 %     T = stitchCopySessions(T, [2 3]);      % a recording and a second ePsych file
 %     R = copySessions(T, DryRun=false);
 %
-%   See also findCopySessions, copySessions, stitchEpsychSessions.
+%   See also findCopySessions, pairCopySessions, copySessions, stitchEpsychSessions.
 
 arguments
     T table
     rows {mustBeVector}
 end
 
-if islogical(rows)
-    rows = find(rows);
-end
-rows = unique(double(rows(:)));
-if numel(rows) < 2 || any(rows < 1 | rows > height(T) | rows ~= round(rows))
-    error('stitchCopySessions:BadRows', 'Pick at least two rows of the session table to stitch.');
-end
-S = T(rows, :);
-subjects = unique(S.Subject);
-if numel(subjects) > 1
-    error('stitchCopySessions:BadRows', 'The rows belong to different subjects: %s.', strjoin(subjects, ", "));
-end
-row = rows(S.RecordingDir ~= "");
-if numel(row) ~= 1
-    error('stitchCopySessions:BadRows', 'The rows must hold exactly one recording folder; they hold %d.', numel(row));
-end
-
+[rows, row, S] = pickedCopyRows(T, rows, 'stitchCopySessions', 'stitch');
 files = [S.EpsychFile; vertcat(S.StitchFiles{:})];
 files = unique(files(files ~= ""));
 if numel(files) < 2

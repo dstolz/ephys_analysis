@@ -85,7 +85,7 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifyEqual(T.DestDir(1), string(fullfile(tc.Dest, tc.Subj, tc.Subj + "_260916T090000")));
         end
 
-        function equidistantIsAmbiguousAndNeverCopied(tc)
+        function equidistantIsAmbiguousAndCopiedOnlyWhenAsked(tc)
             tc.addIntan(tc.Subj, "260916_120000");
             tc.addEpsych(tc.Subj, "260916T115900");
             tc.addEpsych(tc.Subj, "260916T120100");
@@ -98,6 +98,23 @@ classdef test_CopySessions < matlab.unittest.TestCase
             R = copySessions(T, DestRoot=tc.Dest, DryRun=false, IncludeUnpaired=true, LogFcn=@(~) []);
             tc.verifyEqual(R.CopyStatus, repmat("skipped", 3, 1));
             tc.verifyFalse(isfolder(tc.Dest));
+
+            both = T(T.RecordingDir ~= "", :);
+            both.EpsychFile = T.EpsychFile(find(T.EpsychFile ~= "", 1));
+            R = copySessions(both, DestRoot=tc.Dest, IncludeAmbiguous=true, LogFcn=@(~) []);
+            tc.verifyEqual(R.CopyStatus, "failed", "an ambiguous row holds one side only");
+
+            tc.assumeTrue(ispc, "robocopy needs Windows");
+            R = copySessions(T, DestRoot=tc.Dest, DryRun=false, IncludeAmbiguous=true, LogFcn=@(~) []);
+            tc.verifyEqual(R.CopyStatus, repmat("copied", 3, 1), strjoin(R.Message, "; "));
+            tc.verifyEqual(R.Status, T.Status, "still marked ambiguous");
+            tc.verifyEqual(R.DestDir, T.DestDir, "each row to the folder the table shows");
+            for r = 1:3
+                m = jsondecode(fileread(R.ManifestFile(r)));
+                tc.verifyEqual(m.pairingStatus, 'ambiguous');
+                hasEpsych = ~isempty(dir(fullfile(R.DestDir(r), "*.mat")));
+                tc.verifyEqual(hasEpsych, T.EpsychFile(r) ~= "", "no ePsych file is paired for you");
+            end
         end
 
         function nearTieWithinMarginIsAmbiguous(tc)
@@ -498,6 +515,46 @@ classdef test_CopySessions < matlab.unittest.TestCase
 
             T = tc.find(tc.Subj, "260916", CancelFcn=@() false);
             tc.verifyEqual(T.Status, "paired");
+        end
+
+        % ---------------------------------------------------------------- pairing by hand
+        function pairMergesARecordingAndAnEpsychFile(tc)
+            i = tc.addIntan(tc.Subj, "260916_120000");
+            tc.addEpsych(tc.Subj, "260916T115900");
+            e2 = tc.addEpsych(tc.Subj, "260916T120100");
+            T = tc.find(tc.Subj, "260916");
+            tc.verifyEqual(T.Status, repmat("ambiguous", 3, 1));
+            rec = find(T.RecordingDir == i);
+            ep = find(T.EpsychFile == e2);
+
+            [S, row, kept] = pairCopySessions(T, [ep rec]);   % any order
+            tc.verifyEqual(height(S), 2);
+            tc.verifyEqual(find(~kept), ep);
+            tc.verifyEqual([S.Status(row), S.RecordingDir(row), S.EpsychFile(row)], ["paired", i, e2]);
+            tc.verifyEqual(S.DeltaT(row), seconds(60));
+            tc.verifyEqual(S.EpsychTime(row), T.EpsychTime(ep));
+            tc.verifyEqual(S.DestDir(row), T.DestDir(rec));
+            tc.verifySubstring(char(S.Note(row)), 'paired by hand: SUBJ-ID-1255_260916T120100.mat (+60 s)');
+            tc.verifyEqual(S.Status(setdiff(1:2, row)), "ambiguous", "the file not picked stays as it was");
+
+            tc.assumeTrue(ispc, "robocopy needs Windows");
+            R = copySessions(S, DestRoot=tc.Dest, DryRun=false, LogFcn=@(~) []);
+            tc.verifyEqual(R.CopyStatus(row), "copied", R.Message(row));
+            [~, n, x] = fileparts(e2);
+            tc.verifyEqual(string({dir(fullfile(S.DestDir(row), "*.mat")).name}), n + x, "one session folder holds both");
+        end
+
+        function pairRefusesBadRows(tc)
+            tc.addPair("260916T110742", "260916_110907");
+            tc.addPair("260916T140000", "260916_140130");
+            tc.addEpsych(tc.Subj, "260916T114000");
+            T = tc.find(tc.Subj, "260916");
+            tc.verifyEqual(T.Status, ["paired"; "epsych_only"; "paired"]);
+            tc.verifyError(@() pairCopySessions(T, 1), 'pairCopySessions:BadRows');
+            tc.verifyError(@() pairCopySessions(T, [1 3]), 'pairCopySessions:BadRows', "two recording folders");
+            tc.verifyError(@() pairCopySessions(T, [1 2]), 'pairCopySessions:BadRows', "two ePsych files");
+            T.EpsychFile(1:2) = "";
+            tc.verifyError(@() pairCopySessions(T, [1 2]), 'pairCopySessions:BadRows', "no ePsych file");
         end
 
         % ---------------------------------------------------------------- stitching
@@ -983,8 +1040,8 @@ classdef test_CopySessions < matlab.unittest.TestCase
         end
 
         function appFindPreviewCopy(tc)
-            % The Copy tab end to end: find, ambiguous rows refuse a tick,
-            % dry run writes nothing, copy writes the ticked session.
+            % The Copy tab end to end: find, tick an ambiguous row,
+            % dry run writes nothing, copy writes the ticked sessions.
             g = EphysPipelineApp.PrefGroup;
             tc.applyFixture(AppPrefsFixture);   % preferences in a temporary file, never the user's
 
@@ -1027,14 +1084,15 @@ classdef test_CopySessions < matlab.unittest.TestCase
 
             amb = find(T.Status == "ambiguous", 1);
             app.onCopyTableEdited(struct('Indices', [amb 1], 'NewData', true));
-            tc.verifyFalse(app.CopyTicked(amb), "an ambiguous row cannot be ticked");
+            tc.verifyTrue(app.CopyTicked(amb), "an ambiguous row can be ticked by hand");
             app.onCopyTableEdited(struct('Indices', [5 1], 'NewData', true));
             tc.verifyTrue(app.CopyTicked(5), "an unpaired row can be ticked by hand");
             app.onCopyTableEdited(struct('Indices', [5 1], 'NewData', false));
 
             app.onCopyRun(true);
-            tc.verifyEqual(app.CopyStatus(1), "planned");
-            tc.verifyEqual(app.CopyStatus(2:end), strings(4, 1));
+            others = setdiff(1:5, [1 amb]);
+            tc.verifyEqual(app.CopyStatus([1 amb]), ["planned"; "planned"]);
+            tc.verifyEqual(app.CopyStatus(others), strings(3, 1), "only the ticked rows");
             tc.verifyFalse(isfolder(tc.Dest), "preview writes nothing");
 
             tc.assumeTrue(ispc, "robocopy needs Windows");
@@ -1047,6 +1105,8 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifyEqual(string(app.CopyRunButton.Text), "Copy selected");
             tc.verifyEqual(string(app.CopyFindButton.Enable), "on");
             tc.verifyEqual(app.CopyStatus(1), "copied", app.CopyMessage(1));
+            tc.verifyEqual(app.CopyStatus(amb), "copied", app.CopyMessage(amb));
+            tc.verifyTrue(isfile(fullfile(T.DestDir(amb), "session_manifest.json")));
             tc.verifyTrue(isfile(fullfile(tc.Dest, tc.Subj, tc.Subj + "_260916_110907", "session_manifest.json")));
             tc.verifyEqual(app.CopyTable.Data.Result(1), "copied");
             p = AppPrefs.getpref(g, 'CopyOptions');
@@ -1126,6 +1186,45 @@ classdef test_CopySessions < matlab.unittest.TestCase
             tc.verifyEqual(app.CopySessions.EpsychFile, found.EpsychFile);
             tc.verifyEqual(app.CopyTicked, [true; false; false]);
             tc.verifyEqual(app.CopyStatus, strings(3, 1));
+        end
+
+        function appPairAndUnpair(tc)
+            % Select an ambiguous recording and one of its ePsych files, Pair, then Unpair.
+            tc.applyFixture(AppPrefsFixture);   % preferences in a temporary file, never the user's
+            tc.addPair("260916T110742", "260916_110907");
+            i = tc.addIntan(tc.Subj, "260916_150000");
+            tc.addEpsych(tc.Subj, "260916T145900");
+            e2 = tc.addEpsych(tc.Subj, "260916T150100");
+
+            app = EphysPipelineApp;
+            tc.addTeardown(@() delete(app.Fig));
+            app.selectTab(app.TabCopy);
+            app.CopySubjectField.Value = char(tc.Subj);
+            app.CopyFromDatePicker.Value = datetime(2026, 9, 16);
+            app.CopyToDatePicker.Value = NaT;
+            app.CopyEpsychRootField.Value = char(tc.Epsych);
+            app.CopyRecordingRootsField.Value = char(tc.Intan);
+            app.CopyDestRootField.Value = char(tc.Dest);
+            app.onCopyFind();
+            found = app.CopySessions;
+            tc.verifyEqual(found.Status, ["paired"; repmat("ambiguous", 3, 1)]);
+
+            app.CopyTable.Selection = [find(found.RecordingDir == i), find(found.EpsychFile == e2)];
+            app.CopyPairButton.ButtonPushedFcn(app.CopyPairButton, []);
+            r = find(app.CopySessions.RecordingDir == i);
+            tc.verifyEqual(app.CopySessions.EpsychFile(r), e2);
+            tc.verifyEqual(sort(app.CopySessions.Status), ["ambiguous"; "paired"; "paired"]);
+            tc.verifyEqual(app.CopyTicked, app.CopySessions.Status == "paired", "the paired row is ticked");
+            tc.verifyEqual(app.CopyTable.Selection, r);
+
+            app.onCopyRun(true);
+            tc.verifyEqual(app.CopyStatus(r), "planned", app.CopyMessage(r));
+
+            app.CopyTable.Selection = [1 r];   % row 1 was paired by Find sessions: left alone
+            app.onCopyUnstitch();
+            tc.verifyEqual(sort(app.CopySessions.EpsychFile), sort(found.EpsychFile));
+            tc.verifyEqual(app.CopySessions.Status, found.Status);
+            tc.verifyEqual(app.CopyTicked, found.Status == "paired");
         end
 
         function appRemembersRecentFolders(tc)

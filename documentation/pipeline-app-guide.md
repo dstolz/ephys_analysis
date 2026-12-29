@@ -815,6 +815,13 @@ window**. See [Lab database](database.md) for the details.
   as it can, here just `S`.) It is the same setting as the
   Project tab's **Name pattern**, so the project reads the copies the same
   way. If you use the scheduled copy, press **Save schedule** again.
+- **Find sessions marks rows red, as *ambiguous*.** Two or more files start at
+  nearly the same time, so the app cannot tell which belong together. The
+  **Note** column names them. Click the recording's row, hold Ctrl and click
+  the row of the right ePsych file, then press **Pair selected rows**. The two
+  become one ticked row, and **Copy selected** puts both in one folder.
+  **Unpair / unstitch** undoes it. A red row you tick without pairing is copied
+  on its own.
 - **Find sessions finds your recordings but no ePsych files** (every row is
   *recording_only*). Set **ePsych root** to the folder that holds one folder
   per subject, such as `S:\RIG2_Backup_2025\epsych_files\Data`, not to a

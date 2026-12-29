@@ -23,7 +23,12 @@ function [R, job] = copySessions(T, varargin)
 %     recording_only / epsych_only   only with IncludeUnpaired=true (an
 %                                ePsych-only row goes to
 %                                <DestRoot>/<Subject>/<file name without .mat>)
-%     ambiguous                  never
+%     ambiguous                  only with IncludeAmbiguous=true. Each row is
+%                                copied on its own, as an unpaired one is: a
+%                                recording folder without an ePsych file, an
+%                                ePsych file to a folder of its own. Nothing
+%                                is paired for you (pairCopySessions pairs
+%                                two rows by hand)
 %   Pass only the rows you want (e.g. T(sel, :)).
 %
 %   Stitched rows. The recording folder is copied as usual, but the row's ePsych
@@ -137,6 +142,7 @@ function [R, job] = copySessions(T, varargin)
 %     DryRun           (default true) report what would happen, write nothing
 %     IfExists         "resume" (default) | "skip" | "error"
 %     IncludeUnpaired  (default false)
+%     IncludeAmbiguous (default false)
 %     Verify           "size" (default) | "hash" (SHA-256 checksum of each file)
 %     MinQuietTime     duration (default 0: off). Skip a row whose source
 %                      changed less than this long ago (see above)
@@ -189,7 +195,7 @@ function [R, job] = copySessions(T, varargin)
 %     R = copySessions(T(3, :), DryRun=false, IncludeUnpaired=true);
 %     R = copySessions(stitchCopySessions(T, [1 2]), DryRun=false);
 %
-%   See also findCopySessions, stitchCopySessions, stitchEpsychSessions,
+%   See also findCopySessions, pairCopySessions, stitchCopySessions, stitchEpsychSessions,
 %   CopySchedule, copy_engine.ps1.
 
 % The options are parsed by copyOptions rather than by an arguments block here:
@@ -247,6 +253,7 @@ arguments
     opts.DryRun (1,1) logical = true
     opts.IfExists (1,1) string {mustBeMember(opts.IfExists, ["resume", "skip", "error"])} = "resume"
     opts.IncludeUnpaired (1,1) logical = false
+    opts.IncludeAmbiguous (1,1) logical = false
     opts.Verify (1,1) string {mustBeMember(opts.Verify, ["size", "hash"])} = "size"
     opts.MinQuietTime (1,1) duration = seconds(0)
     opts.Background (1,1) logical = false
@@ -335,15 +342,23 @@ for r = 1:n
         R.DestDir(r) = string(fullfile(opts.DestRoot, R.Subject(r), name));
 
         st = R.Status(r);
-        if st == "ambiguous"
-            [R.CopyStatus(r), R.Message(r)] = deal("skipped", "ambiguous pairing: resolve it by hand, never copied");
+        if st == "ambiguous" && ~opts.IncludeAmbiguous
+            [R.CopyStatus(r), R.Message(r)] = deal("skipped", "ambiguous row (IncludeAmbiguous is false)");
             continue
         elseif any(st == ["recording_only", "epsych_only"]) && ~opts.IncludeUnpaired
             [R.CopyStatus(r), R.Message(r)] = deal("skipped", st + " row (IncludeUnpaired is false)");
             continue
-        elseif ~any(st == ["paired", "stitched", "recording_only", "epsych_only"])
+        elseif ~any(st == ["paired", "stitched", "recording_only", "epsych_only", "ambiguous"])
             [R.CopyStatus(r), R.Message(r)] = deal("skipped", "unknown pairing status """ + st + """");
             continue
+        end
+        if st == "ambiguous"   % one side of a pairing nobody decided: copied like an unpaired row
+            if R.RecordingDir(r) ~= "" && R.EpsychFile(r) ~= ""
+                [R.CopyStatus(r), R.Message(r)] = deal("failed", "the row's paths do not match its status " + st);
+                continue
+            end
+            st = "epsych_only";
+            if R.RecordingDir(r) ~= ""; st = "recording_only"; end
         end
         parts = string(R.StitchFiles{r});
         if (st == "paired" && (R.RecordingDir(r) == "" || R.EpsychFile(r) == "")) ...

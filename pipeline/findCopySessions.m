@@ -54,7 +54,7 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %   When, at an assignment, the recording or the ePsych file has another
 %   unassigned candidate whose |DeltaT| is within AmbiguityMargin, the whole
 %   set is marked ambiguous: none of its files are paired, and copySessions
-%   never copies them.
+%   copies them only with IncludeAmbiguous=true.
 %
 %   A recording shorter than MinRecordingDuration (from its headers) takes
 %   no part in the pairing: it is never a candidate, so it can neither claim
@@ -152,7 +152,7 @@ function [T, skipped] = findCopySessions(subjects, dateSpec, opts)
 %     T = findCopySessions("", ["260914" "260916"]);        % every subject
 %     R = copySessions(T(T.Status == "paired", :), DryRun=true);
 %
-%   See also copySessions, stitchCopySessions, findEpsychSessions,
+%   See also copySessions, pairCopySessions, stitchCopySessions, findEpsychSessions,
 %   matchEpsychSession, impedanceFiles.
 
 arguments

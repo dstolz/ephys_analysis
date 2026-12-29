@@ -5,7 +5,7 @@ function setCopyRunning(obj, running)
 %   it is disabled. The rest of the app is left alone on purpose: the point of
 %   the background copy is that it can be used. The Copy tab button goes busy so
 %   that the copy is visible from the tab the user has moved on to.
-others = [obj.CopyFindButton, obj.CopyPreviewButton, obj.CopyStitchButton, obj.CopyUnstitchButton];
+others = [obj.CopyFindButton, obj.CopyPreviewButton, obj.CopyPairButton, obj.CopyStitchButton, obj.CopyUnstitchButton];
 others = others(isvalid(others));
 if running
     set(others, "Enable", "off");

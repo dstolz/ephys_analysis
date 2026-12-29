@@ -12,8 +12,9 @@ classdef EphysPipelineApp < handle
     %     Copy       find one subject's sessions on the source for a day or range,
     %                pair each recording (Intan RHX folder, Open Ephys GUI
     %                session) with its ePsych file by the times in their
-    %                names (findCopySessions), stitch the
-    %                ePsych files of one recording picked by hand
+    %                names (findCopySessions), pair a recording and an
+    %                ePsych file picked by hand (pairCopySessions) or stitch
+    %                several ePsych files of one recording
     %                (stitchCopySessions), preview and
     %                copy the ticked sessions to <destination>/<subject>/<recording
     %                folder> with verification and a manifest (copySessions),
@@ -235,6 +236,7 @@ classdef EphysPipelineApp < handle
         CopyIfExistsDropDown  matlab.ui.control.DropDown
         CopyPreviewButton     matlab.ui.control.Button
         CopyRunButton         matlab.ui.control.Button
+        CopyPairButton        matlab.ui.control.Button     % Pair selected rows (onCopyPair)
         CopyStitchButton      matlab.ui.control.Button
         CopyUnstitchButton    matlab.ui.control.Button
         CopySummaryLabel      matlab.ui.control.Label
@@ -1176,8 +1178,8 @@ classdef EphysPipelineApp < handle
         TrialsDerivedDialog = []             % the open DerivedEventsDialog ([] when none)
 
         % --- Copy tab state (in memory) ---
-        CopyFound = []                                  % findCopySessions table as found (Unstitch restores rows from it)
-        CopySessions = []                               % the table shown: CopyFound after stitching (DestDir updated by a copy)
+        CopyFound = []                                  % findCopySessions table as found (Unpair / unstitch restores rows from it)
+        CopySessions = []                               % the table shown: CopyFound after pairing and stitching by hand (DestDir updated by a copy)
         CopyTicked (:,1) logical = false(0, 1)          % Copy ticks, one per row
         CopyStatus (:,1) string = strings(0, 1)         % last copySessions CopyStatus per row
         CopyMessage (:,1) string = strings(0, 1)        % ... and its Message
@@ -1414,7 +1416,9 @@ classdef EphysPipelineApp < handle
         refreshCopyTable(obj)
         onCopyTableEdited(obj, evt)
         onCopySorted(obj, evt)
+        onCopyPair(obj)
         onCopyStitch(obj)
+        M = mergeCopyRows(obj, title, ask, mergeFcn)
         onCopyUnstitch(obj)
         onBrowseCopyFolder(obj, field)
         rememberCopyFolder(obj, field)

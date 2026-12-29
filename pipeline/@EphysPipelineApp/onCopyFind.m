@@ -2,8 +2,8 @@ function onCopyFind(obj)
 %onCopyFind  List and pair the subjects' source sessions for the chosen days (findCopySessions).
 %   The Subject ID field holds IDs and patterns (SUBJ-ID-12*) as
 %   findCopySessions takes them; blank is every subject. Paired rows are
-%   ticked; unpaired rows can be ticked by hand; ambiguous rows cannot be
-%   ticked. Recording folders are matched with the Project tab's Name
+%   ticked; unpaired and ambiguous rows can be ticked by hand.
+%   Recording folders are matched with the Project tab's Name
 %   pattern first, then with the recording formats' default patterns.
 %   The progress dialog's Cancel stops the search at its next subject,
 %   folder or header (findCopySessions' CancelFcn) and leaves the table as
@@ -62,7 +62,7 @@ obj.refreshCopyTable();
 nAmb = nnz(T.Status == "ambiguous");
 hint = "Tick the sessions to copy, then Preview or Copy selected.";
 if nAmb > 0
-    hint = sprintf("%d ambiguous row(s) cannot be copied; pair them by hand.", nAmb);
+    hint = sprintf("%d ambiguous row(s) are not ticked: pair them by hand, or tick the ones to copy.", nAmb);
 end
 obj.setStatus(sprintf("Copy: %s", obj.CopySummaryLabel.Text), hint);
 end

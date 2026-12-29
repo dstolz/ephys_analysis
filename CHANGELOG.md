@@ -10,6 +10,10 @@ says how to cut a release.
 
 ### Added
 
+- **Pair a recording with its ePsych file by hand.** On the pipeline app's Copy tab, select a recording's row and an
+  ePsych file's row and press **Pair selected rows**: they become one paired session, copied into one folder. For
+  ambiguous rows, and for files too far apart in time to be paired. **Unstitch** is now **Unpair / unstitch** and undoes
+  both. In scripts: `pairCopySessions`.
 - **Stitch an interrupted session into one dataset.** On the pipeline app's Project tab, select the recordings of a
   session that was stopped and restarted (Intan and ePsych both) and press **Stitch...** (also **Dataset > Stitch
   recordings...**). Every step then sees one recording with one ePsych session, and the manifest's `stitch` block
@@ -145,6 +149,10 @@ says how to cut a release.
 
 ### Changed
 
+- **Ambiguous sessions can be copied.** On the pipeline app's Copy tab, a row marked *ambiguous* can now be ticked
+  and copied like any other. It is still marked, and still not ticked for you. Each such row is copied on its own: the
+  recording without an ePsych file, an ePsych file into its own folder. In scripts, `copySessions` takes
+  `IncludeAmbiguous=true` (default false). A scheduled copy still leaves ambiguous sessions alone.
 - **CI runs the test suites in parallel jobs.** Every suite in one job took about two hours (122 to 148 min); the
   suites are now split over up to eight jobs of about equal time, about 16 min of tests each for a full run
   (`.github/scripts/shard_suites.py`, balanced by the times in `suite_seconds.json`). A long suite that takes

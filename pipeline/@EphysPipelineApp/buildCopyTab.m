@@ -3,8 +3,9 @@ function buildCopyTab(obj)
 %   recording (Intan RHX folder or Open Ephys GUI session) with its ePsych
 %   file by the times in their names
 %   (findCopySessions), and copy the ticked sessions to local session folders
-%   (copySessions). Rows picked by hand can be stitched into one recording
-%   with several ePsych files (stitchCopySessions). The Precompute panel
+%   (copySessions). Rows picked by hand can be paired (pairCopySessions) or
+%   stitched into one recording with several ePsych files
+%   (stitchCopySessions). The Precompute panel
 %   names the slow work of curation to do right after a copy, by Copy
 %   selected (in a hidden MATLAB) and by the scheduled copy
 %   (SessionPrecompute). The Scheduled copy panel
@@ -114,7 +115,7 @@ lbl.Layout.Row = 1; lbl.Layout.Column = 3;
 obj.CopyMaxLagField = uieditfield(bar, "numeric", "Value", 2, "Limits", [0 Inf], "Tooltip", lbl.Tooltip);
 obj.CopyMaxLagField.Layout.Row = 1; obj.CopyMaxLagField.Layout.Column = 4;
 lbl = uilabel(bar, "Text", "Ambiguity margin (s):", "Tooltip", ...
-    "Candidates whose time differences are closer than this make the pairing ambiguous; ambiguous rows are never copied.");
+    "Candidates whose time differences are closer than this make the pairing ambiguous; ambiguous rows are copied only when you tick them.");
 lbl.Layout.Row = 1; lbl.Layout.Column = 5;
 obj.CopyMarginField = uieditfield(bar, "numeric", "Value", 30, "Limits", [0 Inf], "Tooltip", lbl.Tooltip);
 obj.CopyMarginField.Layout.Row = 1; obj.CopyMarginField.Layout.Column = 6;
@@ -154,20 +155,23 @@ buildProgressPanel(obj, g);
 buildPrecomputePanel(obj, g);
 buildSchedulePanel(obj, g);
 
-% --- stitching ------------------------------------------------------------------------
-st = uigridlayout(g, [1 3]);
+% --- pairing and stitching by hand ------------------------------------------------------------------------
+st = uigridlayout(g, [1 4]);
 st.Layout.Row = 6;
 st.RowHeight   = {30};
-st.ColumnWidth = {'fit', 'fit', '1x'};
+st.ColumnWidth = {'fit', 'fit', 'fit', '1x'};
 st.Padding     = [0 0 0 0];
+obj.CopyPairButton = uibutton(st, "Text", "Pair selected rows", "Icon", buttonIcon("assign"), ...
+    "Tooltip", "Pair the selected recording folder with the selected ePsych file (one of each, whatever their status); they are then copied together into one session folder.", ...
+    "ButtonPushedFcn", @(~,~) obj.onCopyPair());
 obj.CopyStitchButton = uibutton(st, "Text", "Stitch selected rows", "Icon", buttonIcon("link"), ...
     "Tooltip", "Merge the selected rows (one recording folder and its ePsych files) into one session; copying joins the ePsych files, in chronological order, into one file.", ...
     "ButtonPushedFcn", @(~,~) obj.onCopyStitch());
-obj.CopyUnstitchButton = uibutton(st, "Text", "Unstitch", "Icon", buttonIcon("unlink"), ...
-    "Tooltip", "Put the selected stitched rows back as Find sessions paired them.", ...
+obj.CopyUnstitchButton = uibutton(st, "Text", "Unpair / unstitch", "Icon", buttonIcon("unlink"), ...
+    "Tooltip", "Put the selected rows you paired or stitched back as Find sessions listed them.", ...
     "ButtonPushedFcn", @(~,~) obj.onCopyUnstitch());
 uilabel(st, "FontColor", [0.4 0.4 0.4], "Text", ...
-    "To stitch ePsych files: select the recording folder's row and the rows of its ePsych files (Ctrl-click), then Stitch.");
+    "Select a recording's row and its ePsych file's (Ctrl-click), then Pair. With several ePsych files, Stitch.");
 
 % --- sessions table ------------------------------------------------------------------
 obj.CopyTable = uitable(g, "RowName", {}, ...

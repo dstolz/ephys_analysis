@@ -36,7 +36,7 @@ classdef CopySchedule
     %                       copied on its own before its ePsych file existed
     %                       is not: once it pairs, the run adds the ePsych file
     %     ambiguous         a pairing that is ambiguous (never copied
-    %                       automatically, as on the Copy tab)
+    %                       automatically; pair it on the Copy tab)
     %     needs_stitching   a paired recording with another ePsych file that
     %                       starts during it: ePsych was restarted, and the
     %                       files are to be stitched by hand on the Copy tab

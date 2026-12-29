@@ -9,8 +9,9 @@ so that each update repeats the last one instead of rebuilding it.
 | `gen_pages.py`, `pages.json` | Generates the prose pages from `documentation/`, the one source: `pages.json` says which page is made from which file or sections. It needs no MATLAB, and `test_gen_pages.py` tests it, along with the page anchors the pipeline and analysis apps' Help opens (their `helpURL.m`, and the analysis app's `buildMenus.m`). |
 | `wiki_toc.py` | Adds a table of contents, before the first section, to every page with more than one section. `gen_pages.py` and `gen_api.py` call it; run it on a wiki clone for the hand-written pages. Rerunning replaces the list (it sits between `<!-- toc -->` and `<!-- /toc -->`). |
 | `check_links.py` | Checks every page's links, anchors and images before a push. |
-| `wikiScreenshots.m` | Takes the pipeline app's screenshots headlessly over a synthetic project, and runs it. |
-| `wikiToolScreenshots.m` | Takes the other windows' screenshots (probe designer, channel mapper, manifest viewer, analysis app) over that project. |
+| `wikiScreenshots.m` | Takes the pipeline app's screenshots headlessly over a synthetic project, and runs it, or over a copy of a real one. |
+| `wikiToolScreenshots.m` | Takes the other windows' screenshots (probe designer, channel mapper, manifest viewer, impedance viewer, analysis app, dataset browser) over that project. |
+| `wikiLightTheme.m` | Sets the light theme for the MATLAB that takes the pictures (both scripts call it), so they look alike whatever the computer's theme. |
 | `restoreAppPrefs.m` | Puts back preferences from a backup an older version of the screenshot scripts left behind. The scripts now use a temporary preference store (`AppPrefs`), so a killed run leaves your preferences as they were. |
 
 ## Updating the wiki
@@ -127,7 +128,8 @@ git clone https://github.com/dstolz/ephys_analysis.wiki.git C:\temp\wiki
      results), Visualize (traces, heatmap), Review (unit, notes) and Clean
      up tabs.
    - `wikiToolScreenshots`: `probe-designer`, `channel-mapper`,
-     `manifest-viewer`, the analysis app's four tabs (`analysis-*-tab`),
+     `manifest-viewer`, `impedance-viewer` (a real project's, when it has an
+     impedance file), the analysis app's four tabs (`analysis-*-tab`),
      the three example figures its run writes (`analysis-example-*`) and
      the dataset browser after a compute (`dataset-browser`).
 
@@ -137,12 +139,28 @@ git clone https://github.com/dstolz/ephys_analysis.wiki.git C:\temp\wiki
    script writes to the project as it does to the synthetic one (Review
    notes, the ICA choice, trial pairings, a Run), so give it a copy: the
    config's Root, OutputRoot and Sorting.BinDir and the manifests' paths
-   pointing into the copy, with Transfer and AnalysisCopy off. A `Project=` folder that already holds a synthetic project is
+   pointing into the copy, with Transfer and AnalysisCopy off, and
+   Sorting.SkipExisting on so that its Run sorts nothing again. Turn on
+   Spikes and Behavior.WriteFile, which the Visualize shots and the
+   analysis app read. The Quick Start's pictures (`quickstart-*`) and
+   `app-synthetic-tab` stay on the synthetic project, which that page
+   describes. Then `wikiToolScreenshots(..., Project='<copy's output
+   root>', Dataset='<Name>', Unit=<id>, Window=[-0.5 1])` shows that
+   dataset and a unit of your choice; `Filter='Depth <= -12 | Depth == 0'`
+   keeps the trials of the levels with enough trials, and `Python=` names
+   the Python the probe designer runs. Look at each picture before it goes
+   to the wiki, which is public: no person's, computer's or share's name.
+
+   Two calls can run at once in two MATLABs, each with its own shots; on
+   one project, give each its own `Work=` folder. Take the Run shots in a
+   MATLAB of their own, as `exportapp` can hang after them.
+
+   A `Project=` folder that already holds a synthetic project is
    reused, so a subset of Visualize or Review shots needs no new run; the
    Run shots always run it. `wikiToolScreenshots` needs a project that has
    been run.
 
-   For `flow-full.png`, open the project's `synthetic_pipeline.json` in the
+   For `flow-full.png`, open the project's config in the
    app, write `app.flowChartHTML(View='detail', Layout='steps')` to a file
    (the tree layout is wider than the page and gets clipped), capture it
    with headless Edge, and crop the blank bottom:

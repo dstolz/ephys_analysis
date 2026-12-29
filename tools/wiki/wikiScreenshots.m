@@ -36,8 +36,8 @@ function files = wikiScreenshots(outFolder, opts)
 %     app-sorting-tab.png   Sorting tab
 %     app-signals-tab.png   Signals tab
 %     app-spikes-tab.png    Spikes tab after its Preview
-%     app-export-tab.png    Export tab with NWB ticked (off again after
-%                           the shot)
+%     app-export-tab.png    Export tab, the step on with NWB ticked, and its
+%                           plan (as it was again after the shot)
 %     app-analysis-tab.png  Analysis tab: the step on, an analysis config
 %                           like wikiToolScreenshots' (a figure of each
 %                           kind and a session figure) chosen, its figures
@@ -83,18 +83,26 @@ function files = wikiScreenshots(outFolder, opts)
 %              config's and the manifests' paths pointing into the copy and
 %              Transfer and AnalysisCopy off. Each shot that changes a
 %              setting puts it back (ICA, the probe's excluded channels);
-%              the Trials shots use the second dataset's own pairing, and
+%              the Trials shots use the first dataset whose pairing needed
+%              cuts, the Copy shot the subject with the most sessions, and
 %              the Probe shot the first dataset's own excluded channels
 %              (channel 13 only when it has none)
+%     Work     folder for the Copy tab's source and the probe files, made
+%              for the run and removed at its end (default:
+%              wiki_shots_work beside the project). Give two calls that
+%              share a project one each
 %     Wait     seconds to let the page render before each shot (default 2;
 %              the results shot waits 10x as long). On a busy machine
 %              exportapp can capture a stale frame, so run it when no other
 %              MATLAB is working
 %
 %   The pipeline runs when app-run-results is wanted, or when a Visualize or
-%   Review shot is and the project has no run outputs yet. The run leaves
+%   Review shot is and the synthetic project has no run outputs yet (a real
+%   project's are shown as they are). The run leaves
 %   the project processed; the Review notes are written to its sorted
 %   output (cluster_notes.tsv).
+%
+%   Every shot is in the light theme (wikiLightTheme).
 %
 %   The app keeps its preferences in a temporary file for the run
 %   (AppPrefs.useTemporary), so every shot shows the defaults and your own
@@ -115,6 +123,7 @@ arguments
         "app-review-tab.png" "app-review-notes.png" "app-cleanup-tab.png"]
     opts.Project (1,1) string = ""
     opts.Config (1,1) string = ""
+    opts.Work (1,1) string = ""
     opts.Wait (1,1) double {mustBeNonnegative} = 2
 end
 realData = opts.Config ~= "";   % a real project's copy, not the synthetic one
@@ -138,12 +147,14 @@ else
     cfgFile = fullfile(proj, 'synthetic_pipeline.json');
 end
 reuse = realData || isfile(cfgFile);
-work = fullfile(fileparts(proj), "wiki_shots_work");   % the Copy tab's source and the probe folder, removed at the end
+work = opts.Work;   % the Copy tab's source and the probe folder, removed at the end
+if work == ""; work = fullfile(fileparts(proj), "wiki_shots_work"); end
 if ~isfolder(work); mkdir(work); end
 removeWork = onCleanup(@() rmdir(work, 's'));
 files = strings(1, 0);
 
 restorePrefs = AppPrefs.useTemporary(); %#ok<NASGU> the app starts from no preferences; yours are untouched
+wikiLightTheme();   % the wiki's pictures are light, whatever this computer's theme
 
 app = EphysPipelineApp;
 closeApp = onCleanup(@() closeIt(app));
@@ -190,6 +201,12 @@ if want("app-copy-tab.png")
     % only) in nas/intan_files/<subject>/, plus one ePsych file two hours
     % later that no recording pairs with.
     subj = string(app.Project.Datasets(1).Name).extractBefore("_");
+    if realData   % the subject with the most sessions: a fuller table
+        all = extractBefore(string({app.Project.Datasets.Name}), "_");
+        [u, ~, k] = unique(all);
+        [~, m] = max(accumarray(k(:), 1));
+        subj = u(m);
+    end
     ep = fullfile(work, "nas", "epsych_files", subj);
     mkdir(ep);
     E = dir(fullfile(proj, subj, subj + "_*", subj + "_*.mat"));
@@ -344,18 +361,29 @@ if want("app-spikes-tab.png")
     shot("app-spikes-tab.png", 1);
 end
 app.selectTab(app.TabExport);
-% NWB ticked for the shot only: the run needs no Python with pynwb
-app.ExpNWBCheckBox.Value = true;
-app.ExpNWBCheckBox.ValueChangedFcn(app.ExpNWBCheckBox, []);
-shot("app-export-tab.png", 1);
-app.ExpNWBCheckBox.Value = false;
-app.ExpNWBCheckBox.ValueChangedFcn(app.ExpNWBCheckBox, []);
+if want("app-export-tab.png")
+    % The step on with NWB ticked, so its plan shows, for the shot only: the
+    % run needs no Python with pynwb.
+    exp0 = [app.ExpEnableCheckBox.Value app.ExpNWBCheckBox.Value];
+    app.ExpEnableCheckBox.Value = true;
+    app.ExpNWBCheckBox.Value = true;
+    app.ExpNWBCheckBox.ValueChangedFcn(app.ExpNWBCheckBox, []);
+    app.refreshStepPlan("export");
+    shot("app-export-tab.png", 1);
+    app.ExpEnableCheckBox.Value = exp0(1);
+    app.ExpNWBCheckBox.Value = exp0(2);
+    app.ExpNWBCheckBox.ValueChangedFcn(app.ExpNWBCheckBox, []);
+end
 if want("app-analysis-tab.png")
     % wikiToolScreenshots' "Synthetic quick look", saved in the work folder.
     % The step is switched off again, so the run does not draw it.
     a = EphysAnalysisConfig();
     a.Name = "Synthetic quick look";
-    if realData; a.Name = "Quick look"; end
+    file = fullfile(work, "synthetic_quicklook.json");
+    if realData
+        a.Name = "Quick look";
+        file = fullfile(work, "quicklook.json");
+    end
     a.Description = "A figure of each kind, grouped by Depth";
     a.Defaults.Selection.groupBy = "Depth";
     a.Export.Formats = "png";
@@ -367,10 +395,10 @@ if want("app-analysis-tab.png")
     a = a.addFigure("continuous", Id="lfp");
     a = a.addFigure("rasterPsth", Id="unit_days");   % drawn once across the sessions: "across sessions" in the table
     a.Figures(end).sessions.enabled = true;
-    a.save(fullfile(work, "synthetic_quicklook.json"));
+    a.save(file);
     app.AnaEnableCheckBox.Value = true;
     app.onAnalysisControlsChanged("enable");
-    app.AnaConfigField.Value = char(fullfile(work, "synthetic_quicklook.json"));
+    app.AnaConfigField.Value = char(file);
     app.onAnalysisControlsChanged("file");
     app.selectTab(app.TabAnalysis);
     app.refreshStepPlan("analysis");
@@ -395,7 +423,7 @@ if want("app-synthetic-tab.png")
 end
 
 afterRun = ["app-visualize-traces.png" "app-visualize-heatmap.png" "app-review-tab.png" "app-review-notes.png"];
-needRun = want("app-run-results.png") || (any(ismember(afterRun, opts.Shots)) && ~hasOutputs(app.Project));
+needRun = want("app-run-results.png") || (~realData && any(ismember(afterRun, opts.Shots)) && ~hasOutputs(app.Project));
 if want("app-run-plan.png") || needRun
     app.RunParallelCheckBox.Value = false;   % a serial run
     app.onParallelControlsChanged();
@@ -475,7 +503,7 @@ if want("app-review-tab.png") || want("app-review-notes.png")
     app.ReviewUnitsTable.Selection = u;
     app.onReviewUnitSelected(struct('Indices', [u 1]));
     shot("app-review-tab.png", 2);
-    notes = ["clear refractory period" "check the waveform in phy"];
+    notes = ["look at it again in phy" "compare with the next unit"];   % true of any unit, a real one too
     for r = 1:2
         app.onReviewNoteEdited(struct('Indices', [r 11], 'NewData', notes(r)));
     end

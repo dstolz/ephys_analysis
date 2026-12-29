@@ -1489,7 +1489,7 @@ ticked dataset in one go, and with **Auto approve when the counts match** on,
 every pairing that needs no cuts is approved on the way. Only the ones left
 need a look here.
 
-<!-- wiki: ![The Trials tab with an approved pairing: 12 trials, 12 intervals](images/app-trials-clean.png) -->
+<!-- wiki: ![The Trials tab with an approved pairing: as many trials as intervals](images/app-trials-clean.png) -->
 
 The buttons take two rows. The first reads: the Dataset box, **Load** and
 **Prefetch ticked**, and at the right end the two **... to workspace**
@@ -1524,7 +1524,7 @@ numbers of trials and intervals differ, naming any partial intervals.
 Changing a setting or a cut re-pairs at once. Cuts are not saved until you
 press **Approve pairing** (or **Mark unreviewed**).
 
-<!-- wiki: ![The Trials tab with a count mismatch: 12 trials, 10 intervals, the first partial](images/app-trials-mismatch.png) -->
+<!-- wiki: ![The Trials tab with a count mismatch, before any cut](images/app-trials-mismatch.png) -->
 
 ### How trials are paired
 
@@ -1576,7 +1576,7 @@ line you [name](#naming-digital-lines) `InTrial`). The rule
 The [synthetic test project](#synthetic-test-project) has one dataset of each
 of the first three kinds, and a clean one.
 
-<!-- wiki: ![The Trials tab after cutting three trials and one interval from the start](images/app-trials-resolved.png) -->
+<!-- wiki: ![The Trials tab after the cuts that resolve the mismatch, approved](images/app-trials-resolved.png) -->
 
 ### Auto approval
 
@@ -1703,7 +1703,7 @@ The Probe tab manages Kilosort4 probe maps: it picks the probe of each
 recording, sets the config's default probe and probe rules, and marks the bad
 channels to leave out.
 
-<!-- wiki: ![The Probe tab with the synthetic project's probe and one excluded channel](images/app-probe-tab.png) -->
+<!-- wiki: ![The Probe tab with a project's probe and one excluded channel](images/app-probe-tab.png) -->
 
 ### Probe maps
 
@@ -4035,9 +4035,9 @@ printed page shows the whole diagram at 100%.
 default web browser, same as **Save as HTML...** but without the save dialog.
 
 <!-- wiki
-The synthetic project's config, every parameter, as **Save as HTML...** writes it:
+A project's config, every parameter, as **Save as HTML...** writes it:
 
-![Every parameter of the synthetic project's config](images/flow-full.png)
+![Every parameter of a project's config](images/flow-full.png)
 -->
 
 ## Run
@@ -4450,7 +4450,7 @@ data** finds them again after a run has written new files. While the tab is
 hidden the plot keeps the dataset it shows; the status line then names both
 datasets.
 
-<!-- wiki: ![The Visualize tab: the recording around a manual and an automatic artifact period, with sorted units, detected spikes and TTL rows](images/app-visualize-traces.png) -->
+<!-- wiki: ![The Visualize tab: part of a recording, with its sorted units, detected spikes and TTL rows](images/app-visualize-traces.png) -->
 
 The controls are in the panel on the left, but for the lanes drawn
 (**Channels**, **Lanes**, **Shanks**, **Order channels by probe layout**),

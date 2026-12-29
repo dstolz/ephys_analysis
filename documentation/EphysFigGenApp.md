@@ -154,7 +154,7 @@ that folder here as a project root: `EphysFigGenApp("<folder>")`.
 
 ### Data tab
 
-<!-- wiki: ![Data tab: a scanned synthetic project and the active dataset's lines and parameters](images/analysis-data-tab.png) -->
+<!-- wiki: ![Data tab: a scanned project and the active dataset's lines and parameters](images/analysis-data-tab.png) -->
 
 The left side says where the datasets are; the right side describes the
 active dataset.
@@ -2670,9 +2670,9 @@ that is a figure's setting, not a panel type.
 
 <!-- wiki: ![A unit's raster over its PSTH, groups by Depth](images/analysis-example-unit-card.png) -->
 
-<!-- wiki: ![A heat map of the units' response, one tile per Depth group](images/analysis-example-heatmap.png) -->
+<!-- wiki: ![A heat map of the units' response in one Depth group, a row per unit](images/analysis-example-heatmap.png) -->
 
-<!-- wiki: ![Unit correlation matrices, one per Depth group, on the blueWhiteRed scale](images/analysis-example-corrmap.png) -->
+<!-- wiki: ![The units' correlation matrix over every epoch, on the blueWhiteRed scale](images/analysis-example-corrmap.png) -->
 
 ## Menus
 

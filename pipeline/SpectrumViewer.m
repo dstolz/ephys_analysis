@@ -1236,7 +1236,7 @@ classdef SpectrumViewer < handle
             warn = warn(warn ~= "");
             color = obj.Gray;
             if ~isempty(warn)
-                txt = txt + " " + strjoin(warn, "; ") + ".";
+                txt = txt + " " + strjoin(strip(warn, "right", "."), "; ") + ".";
                 color = obj.Amber;
             end
             obj.say(txt, color);

@@ -3,7 +3,8 @@ classdef test_SpectrumViewer < matlab.unittest.TestCase
     %   channelSpectra is checked against what is known of the signal: the
     %   power under a density is the variance, a sine of amplitude A carries
     %   A^2 / 2 at its frequency, a tone that starts halfway is in the map
-    %   only then. The window is built hidden (Visible=false) and driven
+    %   only then. The window is built hidden (Visible=false; shown
+    %   for the pointer's test, so that it is laid out) and driven
     %   through its methods, the paths its controls take, or by placing the
     %   figure's pointer. The preferences are a temporary file
     %   (AppPrefs.useTemporary). The wavelet test runs with the Wavelet
@@ -187,7 +188,7 @@ classdef test_SpectrumViewer < matlab.unittest.TestCase
 
         function aSignalThatCannotBeReadIsSaid(tc)
             S = [SpectrumViewer.matrixSignals(tc.X, tc.Fs, Name="Good"), ...
-                SpectrumViewer.signal("Broken", tc.Fs, 20000, 1:3, @(varargin) error('test:Broken', 'no such file'))];
+                SpectrumViewer.signal("Broken", tc.Fs, 20000, 1:3, @brokenRead)];
             v = tc.open(Source=S, Show=["Good" "Broken"]);
             tc.verifyEqual(v.Results(1).error, "");
             tc.verifyEqual(v.Results(2).error, "no such file");
@@ -286,11 +287,20 @@ classdef test_SpectrumViewer < matlab.unittest.TestCase
         end
 
         function thePointerMeasures(tc)
-            v = tc.open(Width=20);
+            % shown: a hidden window's plots are not laid out, and lie over each other
+            v = tc.open(Width=20, Visible=true);
             v.set("LogFrequency", false);
             v.set("FreqRange", [0 200]);
             ax = v.SpectrumAxes;
-            drawnow;
+            t = tic;
+            while toc(t) < 20   % until the window is laid out
+                drawnow;
+                pause(0.1);
+                p = tc.place(v.MapAxes(1), 0.5, 1);
+                q = tc.place(ax, 0.5, 0);
+                if p(2) < q(2); break; end
+            end
+            tc.assertLessThan(p(2), q(2), 'the spectrogram lies under the spectrum, not over it');
             at = @(f) tc.place(ax, (f - ax.XLim(1)) / diff(ax.XLim), 0.5);
             v.Fig.CurrentPoint = at(50);
             v.Fig.WindowButtonDownFcn(v.Fig, []);
@@ -380,9 +390,10 @@ classdef test_SpectrumViewer < matlab.unittest.TestCase
                 opts.Width (1,1) double = 5
                 opts.Show (1,:) string = string.empty(1, 0)
                 opts.Remember (1,1) logical = true
+                opts.Visible (1,1) logical = false
             end
             args = {'Channel', opts.Channel, 'Start', opts.Start, 'Width', opts.Width, 'Show', opts.Show, ...
-                'Remember', opts.Remember, 'Visible', false};
+                'Remember', opts.Remember, 'Visible', opts.Visible};
             if isempty(opts.Source)
                 v = SpectrumViewer(tc.X, 'Fs', tc.Fs, args{:});
             else
@@ -398,4 +409,10 @@ classdef test_SpectrumViewer < matlab.unittest.TestCase
             p = b(1:2) + [x y] .* b(3:4);
         end
     end
+end
+
+
+function x = brokenRead(varargin) %#ok<STOUT>
+%brokenRead  A signal's read that fails.
+error('test:Broken', 'no such file');
 end

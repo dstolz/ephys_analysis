@@ -48,6 +48,8 @@ function test_ICAComponentsDialog()
 %        open)
 %    10. Go to peak: the button with and without OnGoTo, on only while a
 %        component is picked; goToPeak calls OnGoTo, shows its error
+%   10b. Spectrum...: the button with and without OnSpectrum; openSpectrum
+%        gives it the channel with the component's largest weight
 %    11. the time panel's second view, the average around artifact onsets
 %        (ArtifactsFcn): the mean against a recomputation, one read per
 %        usable onset, kept across components, dropped by Fit again, at most
@@ -118,6 +120,7 @@ nReads = 0;
 lastRead = [];   % the offset and length readX was last asked for
 saved = {};
 gotPd = {};
+asked = {};      % the channels OnSpectrum got (noteSpectrum)
 seen = struct('remove', {}, 'selected', {}, 'open', {});   % what OnChange saw (noteChange)
 closeSeen = {};                                              % what OnClose got (noteClose)
 victim = [];                                                 % the window fitWhileGone deletes or closes
@@ -687,6 +690,19 @@ dlg.OnGoTo = @(k) noteGoTo(k);
 check(string(dlg.Ctl.GoToPeak.Visible) == "on", 'OnGoTo set after opening: the button appears');
 windows = {};
 
+fprintf('\n== 10b. Spectrum...: the channel carrying most of the component shown ==\n');
+asked = {};
+dlg = openDlg(st, ReadFcn=@readX, Rules=rules);
+check(string(dlg.Ctl.Spectrum.Visible) == "off", 'no OnSpectrum: no button');
+dlg = openDlg(st, ReadFcn=@readX, Rules=rules, OnSpectrum=@noteSpectrum);
+dlg.openSpectrum();
+dlg.select(3);
+dlg.openSpectrum();
+[~, iMost] = max(abs(A(:, 3)));
+check(string(dlg.Ctl.Spectrum.Visible) == "on" && isequal(asked, {ch(1), ch(iMost)}), ...
+    'the first channel fitted with no component shown, else the one with the largest weight');
+windows = {};
+
 fprintf('\n== 11. the average around artifact onsets ==\n');
 iv = [0.01 0.2; 3 3.5; 6.2 6.4; 9 9.1; 12.5 13; 16 17];   % the first is too close to the start: skipped
 dlg = openDlg(st, ReadFcn=@readX, ArtifactsFcn=@() iv);
@@ -964,6 +980,10 @@ end
         nReads = nReads + 1;
         lastRead = [o, k];
         X = Xall(o + (1:k), :);
+    end
+
+    function noteSpectrum(c)
+        asked{end + 1} = c;
     end
 
     function noteGoTo(k)

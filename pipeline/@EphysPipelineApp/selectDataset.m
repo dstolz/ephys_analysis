@@ -94,6 +94,7 @@ else
 end
 obj.ArtStatusLabel.Text = "";
 obj.ArtView.summary = [];
+obj.SpectrumChannel = NaN;       % a lane picked belonged to that dataset
 obj.ArtView.layout = [];         % read again (syncArtProbeControls)
 obj.refreshArtChannelTable();
 obj.ArtView.intervals = zeros(0, 2);

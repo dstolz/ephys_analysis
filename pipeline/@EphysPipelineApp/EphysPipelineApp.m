@@ -409,6 +409,7 @@ classdef EphysPipelineApp < handle
         VizShankAllButton  matlab.ui.control.Button       % All, after them (two shanks or more): every shank shown
         VizTraceColorDropDown matlab.ui.control.DropDown
         VizShadingCheckBox matlab.ui.control.CheckBox
+        VizSpectrumButton  matlab.ui.control.Button       % Spectrum of a channel...: a window that follows the plot (onSpectrum)
         VizSaveSVGButton   matlab.ui.control.Button       % save the view as an SVG (onVizSaveSVG)
         VizArtEditButton   matlab.ui.control.Button       % go to the Artifacts tab, where the periods are marked
         VizArtStatusLabel  matlab.ui.control.Label
@@ -504,6 +505,7 @@ classdef EphysPipelineApp < handle
         ArtManualOnTopCheckBox matlab.ui.control.CheckBox        % in the window: Keep on top of the app (WindowStyle alwaysontop)
         ArtManualLabel      matlab.ui.control.Label              % in the window: whose periods, how many
         ArtMarkButton       matlab.ui.control.StateButton        % in the window: Mark artifacts: drag over the plot to mark a manual period
+        ArtSpectrumButton   matlab.ui.control.Button             % Spectrum...: one channel's spectrum, following the plot (onSpectrum)
         ArtMeasureButton    matlab.ui.control.StateButton        % Measure: drag over the plot to score a stretch (measureArtifactSelection)
         ArtResultTabs       matlab.ui.container.TabGroup         % right column: Preview | Selection (hidden at the start: showArtResults)
         ArtResultsButton    matlab.ui.control.StateButton        % Preview / Selection: shows / hides the right column
@@ -1075,6 +1077,15 @@ classdef EphysPipelineApp < handle
         % (EphysTraceViewer.eventLines) and eventsNote (where they came from).
         VizData = []
         VizHelpFig = []            % the "?" window (showVizHelp)
+        % The spectrum window (onSpectrum): the SpectrumViewer, the plot it
+        % follows, what its signals were made for (spectrumView), the channel
+        % picked on a plot (NaN = none) and the listener on the Artifacts
+        % plot's time limits.
+        Spectrum = []
+        SpectrumFrom (1,1) string = ""     % "visualize" | "artifacts"
+        SpectrumKind (1,1) string = ""
+        SpectrumChannel (1,1) double = NaN
+        SpectrumListener = []
         VizSourceKind (1,1) string = "recording"   % the kind shown, kept across datasets
         VizShankKey (1,1) string = ""              % the probe file the Shanks row and probe order are for: the same keeps them (syncVizShanks)
         VizGesture (1,1) string = ""               % "pan" | "seek" while a button is held
@@ -1567,6 +1578,9 @@ classdef EphysPipelineApp < handle
         onVizReadEvents(obj)
         onVizEventJump(obj, direction)
         onVizSaveSVG(obj, file)
+        V = onSpectrum(obj, which, opts)   % opts: Channel, Show
+        followSpectrum(obj, which, ch)
+        pickSpectrumChannel(obj, which, ch)
         showVizHelp(obj)
 
         % --- Probe tab ---

@@ -24,6 +24,8 @@ end
 obj.VizStartField.Value = v.TStart;
 obj.VizDurField.Value = v.TWidth;
 obj.VizSpacingField.Value = v.Spacing;
+markSpectrumLane(obj, "visualize");   % the channel picked for the spectrum window,
+obj.followSpectrum("visualize");      % which goes along when it follows this plot
 
 if isempty(active) || shown ~= active
     txt = "The plot shows " + shown.Name + ".";

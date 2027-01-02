@@ -155,6 +155,7 @@ if isempty(w) || isfield(w, 'error')
     set(ax, 'XLim', [0 1], 'YLim', [0 1], 'XTick', [], 'YTick', []);
     text(ax, 0.5, 0.5, msg, 'HorizontalAlignment', 'center', ...
         'Color', [0.45 0.45 0.45], 'Interpreter', 'none');
+    markSpectrumLane(obj, "artifacts");   % no lane: the band goes
     return
 end
 
@@ -471,6 +472,8 @@ if heat ~= "off"                             % the microvolts at full color (CLi
 end
 ylabel(ax, scaleText, 'Interpreter', 'none');
 syncArtPosition(obj);                        % the strip's box, a stretch's title and Go to
+markSpectrumLane(obj, "artifacts");          % the channel picked for the spectrum window,
+obj.followSpectrum("artifacts");             % which goes along when it follows this plot
 end
 
 

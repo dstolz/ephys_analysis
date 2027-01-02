@@ -107,6 +107,10 @@ end
 if ~isempty(obj.ICADialog) && isvalid(obj.ICADialog)
     delete(obj.ICADialog);
 end
+if ~isempty(obj.SpectrumListener) && isvalid(obj.SpectrumListener); delete(obj.SpectrumListener); end
+if ~isempty(obj.Spectrum) && isvalid(obj.Spectrum)
+    delete(obj.Spectrum);              % its timer goes with it
+end
 closeManualArtifactsDialog(obj);   % where it was left kept for the next session
 if ~isempty(obj.TagDialog) && isvalid(obj.TagDialog)
     delete(obj.TagDialog);

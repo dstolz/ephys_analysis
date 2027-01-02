@@ -10,6 +10,15 @@ says how to cut a release.
 
 ### Added
 
+- **See a channel's spectrum and spectrogram beside the plot.** Press **F** over a lane of the pipeline app's
+  Visualize or Artifacts plot, or click a lane and press **Spectrum...**: a window shows the channel's power spectrum
+  (Welch, multitaper or one FFT) and spectrogram (short-time FFT, multitaper, or a wavelet scalogram with the Wavelet
+  Toolbox) over the stretch the plot shows, and follows it as you pan, zoom, filter or click another lane, until you
+  **Lock** it. Tick several signals to compare them: what the plot draws, the recording at each denoising step, the
+  Sorting `.bin`, LFP, MUA, SPIKE. The ICA components window's **Spectrum...** compares before and after the ticked
+  components. Click or drag to measure the power at a point or in a region. The settings are kept between sessions. In
+  scripts: `SpectrumViewer` for any signal, `channelSpectra` for the numbers. `logFrequencyRows` and
+  `logFrequencyTicks` moved from `analysis/private` to `analysis`. Suite `test_SpectrumViewer`.
 - **Pair a recording with its ePsych file by hand.** On the pipeline app's Copy tab, select a recording's row and an
   ePsych file's row and press **Pair selected rows**: they become one paired session, copied into one folder. For
   ambiguous rows, and for files too far apart in time to be paired. **Unstitch** is now **Unpair / unstitch** and undoes

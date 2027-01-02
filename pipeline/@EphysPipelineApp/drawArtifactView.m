@@ -155,6 +155,7 @@ if isempty(w) || isfield(w, 'error')
     set(ax, 'XLim', [0 1], 'YLim', [0 1], 'XTick', [], 'YTick', []);
     text(ax, 0.5, 0.5, msg, 'HorizontalAlignment', 'center', ...
         'Color', [0.45 0.45 0.45], 'Interpreter', 'none');
+    markSpectrumLane(obj, "artifacts");   % no lane: the band goes
     return
 end
 

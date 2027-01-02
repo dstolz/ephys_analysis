@@ -2,7 +2,8 @@ function markSpectrumLane(obj, which)
 %markSpectrumLane  A faint band over the lane of the channel picked for the spectrum window, on the plot WHICH.
 %   WHICH is "visualize" or "artifacts". The channel is SpectrumChannel
 %   (pickSpectrumChannel); no band when none is picked or its lane is not
-%   drawn. Called after each draw of the plot and after each pick.
+%   drawn. Called after each draw of the plot (an empty one too: the band
+%   is hidden from cla) and after each pick.
 %
 %   See also pickSpectrumChannel, drawArtifactView, onVizViewChanged.
 ch = obj.SpectrumChannel;
@@ -29,7 +30,7 @@ if isempty(y)
     delete(h);
 elseif isempty(h)
     yregion(ax, y(1), y(2), "FaceColor", [0.15 0.45 0.80], "FaceAlpha", 0.12, "Tag", "spectrumLane", ...
-        "HitTest", "off");   % visible, so the Artifacts plot's cla clears it
+        "HitTest", "off", "HandleVisibility", "off");   % not one of the plot's shadings, and findobj does not take it for one
 elseif ~isequal(reshape(h(1).Value, 1, []), y)
     h(1).Value = y;
 end

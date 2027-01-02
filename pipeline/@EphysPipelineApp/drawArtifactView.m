@@ -471,6 +471,8 @@ if heat ~= "off"                             % the microvolts at full color (CLi
 end
 ylabel(ax, scaleText, 'Interpreter', 'none');
 syncArtPosition(obj);                        % the strip's box, a stretch's title and Go to
+markSpectrumLane(obj, "artifacts");          % the channel picked for the spectrum window,
+obj.followSpectrum("artifacts");             % which goes along when it follows this plot
 end
 
 

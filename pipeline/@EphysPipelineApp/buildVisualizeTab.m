@@ -36,7 +36,7 @@ g.Padding     = [10 10 10 10];
 ctrl = uipanel(g, "Title", "Display options (never change the data)");
 ctrl.Layout.Column = 1;
 
-nRows = 32;
+nRows = 33;
 cg = uigridlayout(ctrl, [nRows 4]);
 cg.RowHeight   = [repmat({'fit'}, 1, nRows - 1), {'1x'}];
 cg.ColumnWidth = {84, 80, 66, 80};   % fixed: wrapped labels never widen the panel
@@ -277,6 +277,15 @@ obj.VizSaveSVGButton = uibutton(cg, "Text", "Save view as SVG...", "Icon", butto
         "The shaded artifact periods and the overview strip are left out."], ...
     "ButtonPushedFcn", @(~, ~) obj.onVizSaveSVG());
 obj.VizSaveSVGButton.Layout.Row = row; obj.VizSaveSVGButton.Layout.Column = [1 4];
+cg.RowHeight{row} = 30;
+
+row = row + 1;
+obj.VizSpectrumButton = uibutton(cg, "Text", "Spectrum of a channel...", "Icon", buttonIcon("waveform"), ...
+    "Tooltip", ["The power spectrum and spectrogram of one channel over the stretch shown, for the signal " ...
+        "drawn and at every step of the pipeline, in a window that follows this plot. Click a lane to pick " ...
+        "its channel (the top lane otherwise); F over the plot takes the lane under the pointer."], ...
+    "ButtonPushedFcn", @(~, ~) obj.onSpectrum("visualize"));
+obj.VizSpectrumButton.Layout.Row = row; obj.VizSpectrumButton.Layout.Column = [1 4];
 cg.RowHeight{row} = 30;
 
 row = row + 1;

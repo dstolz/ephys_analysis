@@ -33,6 +33,9 @@ function tf = onArtViewInput(obj, kind, evt)
 %                                  back to the view shown before it (its
 %                                  UserData; ICA removed at first), while
 %                                  the list is on
+%     f .......................... the spectrum of the lane under the pointer
+%                                  (onSpectrum); a click on a lane picks its
+%                                  channel for that window (pickSpectrumChannel)
 %     h .......................... hide the controls above the plot, or show
 %                                  them again (showPlotControls), with or
 %                                  without a window drawn
@@ -225,6 +228,8 @@ switch kind
                 setMarking(obj, ~(M.on && M.kind == "measure"), "measure");
             case "i"
                 if ~flipICAView(obj); return; end
+            case "f"
+                obj.onSpectrum("artifacts", Channel=artLaneChannel(obj));
             otherwise
                 return
         end
@@ -567,7 +572,9 @@ function tf = finishPan(obj)
 tf = ~isempty(obj.ArtView.pan);
 if ~tf; return; end
 panTo(obj);
+clicked = ~obj.ArtView.pan.moved && ~obj.ArtView.pan.strip;
 dropPan(obj);
+if clicked; obj.pickSpectrumChannel("artifacts"); end   % a click on a lane: the spectrum window's channel
 end
 
 

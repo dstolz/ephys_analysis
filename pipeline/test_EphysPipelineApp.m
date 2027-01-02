@@ -6993,6 +6993,34 @@ if S.sec("6", "a config for another root; a rescan; the Visualize tab")
     hid = ~vizBlock.Visible;
     vKey('h', {});
     check(hid && vizBlock.Visible, 'H over the plot hides the toolbar and the lanes'' row, and H again shows them');
+    % The spectrum window: F over a lane opens it on that lane's channel, and it follows the plot.
+    vKey('f', {});
+    V = app.Spectrum;
+    okF = isa(V, 'SpectrumViewer') && V.isOpen() && app.SpectrumFrom == "visualize" && V.Channel == app.SpectrumChannel ...
+        && abs(V.Start - app.Viewer.TStart) < 1e-9 && abs(V.Width - app.Viewer.TWidth) < 1e-9 ...
+        && V.Signals(1).Name == "As plotted" && ismember("As recorded", string({V.Signals.Name}));
+    V.Delay = 0;
+    vKey('p', {});
+    okPan = abs(V.Start - app.Viewer.TStart) < 1e-9;
+    V.lock(true);
+    vKey('n', {});
+    okLock = abs(V.Start - app.Viewer.TStart) > 1e-9;
+    V.lock(false);
+    okBack = abs(V.Start - app.Viewer.TStart) < 1e-9;
+    a0 = round(V.Start * Fs);
+    nV = round(V.Width * Fs);
+    xShown = app.Viewer.shownSamples(a0, nV, app.Viewer.Channels(app.Viewer.Source.RecordingChannels(app.Viewer.Channels) == V.Channel));
+    sgs = V.Signals;
+    okSame = isequal(sgs(1).Read(a0, nV, V.Channel), xShown);
+    hasMark = ~isempty(findall(app.VizAxes, 'Tag', 'spectrumLane'));
+    app.onVizButtonDown();   % a click on the same lane lets its channel go
+    app.onVizButtonUp();
+    check(okF, 'F over the Visualize plot opens the spectrum window on the lane under the pointer and the stretch shown');
+    check(okPan && okLock && okBack && okSame, ...
+        'the spectrum window follows the plot, stays while locked, catches up when unlocked, and reads what the lanes draw');
+    check(hasMark && isnan(app.SpectrumChannel) && isempty(findall(app.VizAxes, 'Tag', 'spectrumLane')), ...
+        'the lane picked is marked; a click on it again lets it go');
+    delete(V);
     checkPlotControls(app, "visualize", app.VizControlsButton, app.VizAxes, app.VizStatusLabel, app.VizHelpButton);
     app.Fig.CurrentPoint = [1 1];
     w2 = app.Viewer.TWidth;
@@ -7080,6 +7108,19 @@ if S.sec("6", "a config for another root; a rescan; the Visualize tab")
     app.ArtMinChannelsField.Value = 1;
     app.onArtifactControlsChanged();
     app.onDetectArtifacts();
+    V = app.onSpectrum("artifacts");   % the Artifacts tab's Spectrum... button
+    wA = app.ArtView.win;
+    okArt = isa(V, 'SpectrumViewer') && app.SpectrumFrom == "artifacts" && V.Channel == app.ArtView.drawn.ch(1) ...
+        && V.Start >= wA.s0 / wA.Fs - 1e-9;
+    if okArt
+        sgs = V.Signals;
+        okArt = isequal(sgs(1).Read(wA.s0, 5, V.Channel), double(wA.X(1:5, V.Channel)));
+        V.Delay = 0;
+        app.ArtViewAxes.XLim = app.ArtView.drawn.span(1) + [0 0.5] * diff(app.ArtView.drawn.span);   % a zoom inside the window
+        okArt = okArt && abs(V.Width - diff(app.ArtViewAxes.XLim)) < 1e-9;
+        delete(V);
+    end
+    check(okArt, 'Spectrum... on the Artifacts tab shows the top lane''s channel from the window drawn, and follows a zoom');
     app.selectTab(app.TabVisualize);   % the overlay follows the preview
     iv = app.vizDetectedIntervals();
     tMid = (tSpike + 0.5) / Fs;   % inside the spike's sample, [tSpike tSpike+1) / Fs

@@ -120,6 +120,11 @@ classdef ICAComponentsDialog < handle
     %                  where that component is largest ([] = no button). An
     %                  error it raises (e.g. while the recording is still
     %                  being read) is shown beside the buttons, never thrown
+    %     OnSpectrum   OnSpectrum(CH): the Spectrum... button calls it with
+    %                  the recording channel that carries most of the
+    %                  component shown (openSpectrum); the caller shows its
+    %                  spectrum before and after the ticked components are
+    %                  taken out ([] = no button)
     %     ArtifactsFcn IV = ArtifactsFcn(): the artifact periods the caller
     %                  has now, detected and manual, [n x 2] onset and
     %                  offset in recording seconds, possibly empty ([] = the
@@ -174,7 +179,7 @@ classdef ICAComponentsDialog < handle
     %   Properties (read-only): Fig, Ctl (the controls: Intro, Table,
     %   Summary, Warnings, Problems, WeightsMode, WeightsTitle, WeightAxes,
     %   TimeMode, TimeAxes, SpectrumAxes, Message, Suggest, Clear, FitAgain,
-    %   GoToPeak, Cancel, Save), Picker (the
+    %   GoToPeak, Spectrum, Cancel, Save), Picker (the
     %   ProbePicker, [] without a probe), Plots (the lines drawn: Weights
     %   (the stem, without a probe), TimeLine, SpectrumLine (filtered with a
     %   Filter), SpectrumUnfiltered (the gray one under it; [] without a
@@ -202,10 +207,11 @@ classdef ICAComponentsDialog < handle
     %   the fit sample; NaN for a model fitted before that measure, which Fit
     %   again fills); the cells of the components in SpikeLike are amber.
     %   Settable: OnSave, FitFcn, ChoiceFcn, ReadFcn, Rules, OnChange, OnClose, OnGoTo,
+    %   OnSpectrum (its button is there only when it was given at open),
     %   ArtifactsFcn.
     %   Methods, the paths the controls take: tick(K, TF), toggleSelected
     %   (the R key: Remove flipped on the component shown), select(K),
-    %   showWeights(MODE), showTime(MODE), goToPeak, suggest, clear, remove
+    %   showWeights(MODE), showTime(MODE), goToPeak, openSpectrum, suggest, clear, remove
     %   (the ticked numbers), setStretch(TIME, WINDOW) (setStretch(TIME,
     %   WINDOW, Filter=F) takes filter F too, in one draw), setFilter(F) (as
     %   the option Filter; one that is not is said in the window and the
@@ -254,6 +260,7 @@ classdef ICAComponentsDialog < handle
         OnChange = []                              % OnChange(): the ticks, the component shown or the model changed, or the window closed
         OnClose = []                               % OnClose(POSITION): the window went, from POSITION
         OnGoTo = []                                % OnGoTo(K): show the recording where component K is largest
+        OnSpectrum = []                            % OnSpectrum(CH): the spectrum of recording channel CH, before and after the removal
         ArtifactsFcn = []                          % IV = ArtifactsFcn(): the artifact periods now, [n x 2] seconds
     end
 
@@ -309,6 +316,7 @@ classdef ICAComponentsDialog < handle
                 opts.OnClose = []
                 opts.OnGoTo = []
                 opts.ArtifactsFcn = []
+                opts.OnSpectrum = []
                 opts.Parent = []
                 opts.Visible (1,1) logical = true
                 opts.Message (1,1) string = ""
@@ -329,6 +337,7 @@ classdef ICAComponentsDialog < handle
             obj.OnClose = opts.OnClose;
             obj.OnGoTo = opts.OnGoTo;
             obj.ArtifactsFcn = opts.ArtifactsFcn;
+            obj.OnSpectrum = opts.OnSpectrum;
             obj.State = st;
             obj.Sites = ProbePicker.sitesOf(opts.Probe);
             [obj.Filter, why] = ICAComponentsDialog.usableFilter(opts.Filter, obj.fs());
@@ -478,6 +487,24 @@ classdef ICAComponentsDialog < handle
                 obj.showMessage("");
             catch ME
                 obj.showMessage("Go to peak: " + string(ME.message));
+            end
+        end
+
+        function openSpectrum(obj)
+            %openSpectrum  Ask the caller (OnSpectrum) for the spectrum of the channel carrying most of the component shown.
+            %   With none shown, of the first one ticked, else of the first
+            %   channel fitted. An error is shown, never thrown.
+            if obj.Done || isempty(obj.OnSpectrum); return; end
+            k = [obj.Selected, obj.remove()];
+            ch = double(obj.State.channels(1));
+            if ~isempty(k)
+                [~, i] = max(abs(double(obj.State.A(:, k(1)))));
+                ch = double(obj.State.channels(i));
+            end
+            try
+                obj.OnSpectrum(ch);
+            catch ME
+                obj.showMessage("The spectrum could not be shown: " + string(ME.message));
             end
         end
 
@@ -771,7 +798,7 @@ classdef ICAComponentsDialog < handle
             c.SpectrumAxes.Layout.Column = 2;
 
             % --- the buttons
-            fg = uigridlayout(g, [1 7], "ColumnWidth", {90, 90, 110, 100, '1x', 90, 90}, "RowHeight", {30}, ...
+            fg = uigridlayout(g, [1 8], "ColumnWidth", {90, 90, 110, 100, 110, '1x', 90, 90}, "RowHeight", {30}, ...
                 "Padding", [0 0 0 0]);
             c.Suggest = uibutton(fg, "Text", "Suggest", "ButtonPushedFcn", @(~, ~) obj.suggest(), ...
                 "Tooltip", "Tick the components the rules suggest (the Suggested column), in place of the ticks " + ...
@@ -796,17 +823,23 @@ classdef ICAComponentsDialog < handle
                 "Tooltip", "Show, in the Artifacts plot, the stretch of the recording where the selected " + ...
                 "component is largest.");
             c.GoToPeak.Layout.Column = 4;
+            c.Spectrum = uibutton(fg, "Text", "Spectrum...", "ButtonPushedFcn", @(~, ~) obj.openSpectrum(), ...
+                "Visible", matlab.lang.OnOffSwitchState(~isempty(obj.OnSpectrum)), ...
+                "Tooltip", "The spectrum and spectrogram of one channel before and after the ticked components are " + ...
+                "taken out, over the stretch the Artifacts plot shows and under its Filter. It follows the ticks. " + ...
+                "The channel is the one that carries most of the selected component.");
+            c.Spectrum.Layout.Column = 5;
             c.Message = uilabel(fg, "Text", "", "WordWrap", "on", "FontColor", red);
-            c.Message.Layout.Column = 5;
+            c.Message.Layout.Column = 6;
             c.Cancel = uibutton(fg, "Text", "Cancel", "ButtonPushedFcn", @(~, ~) obj.cancel(), ...
                 "Tooltip", "Close, saving nothing.");
-            c.Cancel.Layout.Column = 6;
+            c.Cancel.Layout.Column = 7;
             c.Save = uibutton(fg, "Text", "Save", "ButtonPushedFcn", @(~, ~) obj.save(), ...
                 "Tooltip", "Keep the ticked components as this dataset's choice, in its manifest, and close. " + ...
                 "Every step then removes them." + newline + ...
                 "Script name: ds.ICARemove (ds.ICARemoveSource = ""manual"")");
-            c.Save.Layout.Column = 7;
-            styleButton([c.Suggest, c.Clear, c.FitAgain, c.GoToPeak, c.Cancel]);
+            c.Save.Layout.Column = 8;
+            styleButton([c.Suggest, c.Clear, c.FitAgain, c.GoToPeak, c.Spectrum, c.Cancel]);
             styleButton(c.Save, "confirm");
             obj.Ctl = c;
 

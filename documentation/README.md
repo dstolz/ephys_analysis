@@ -40,6 +40,7 @@ organized by event.
 | [ChannelMapperApp](ChannelMapperApp.md) | mapping probe sites through the package and headstage (NeuroNexus packages, Intan headstages, the `pipeline/hardware` bank) to recording rows; copying the map; exporting the Kilosort4 probe `.json` (`ChannelMap`, `HardwareBank`) |
 | [ManifestViewerApp](ManifestViewerApp.md) | viewing one dataset manifest, with its paths checked on disk and a flow chart of how its outputs were made |
 | [ImpedanceViewer](ImpedanceViewer.md) | viewing one Intan impedance file: a sortable table, the probe colored by impedance, a histogram of every channel or of each shank (`readImpedance`, `impedanceFiles`) |
+| [SpectrumViewer](SpectrumViewer.md) | one channel's power spectrum and spectrogram, of any signal or of a dataset at each step of the pipeline; follows the Visualize or the Artifacts plot, measures with the pointer (`channelSpectra`) |
 | [Visualize](EphysPipelineApp.md#visualize) | `EphysTraceSource` (the recording, the Sorting `.bin` or a derived signal, read a window at a time), `EphysTraceEnvelope` (its min / max at several block sizes, cached on disk and built in the background, for views wider than one read) and `EphysTraceViewer` (stacked lanes with sorted units and detected spikes over them), behind the app's Visualize tab; `EphysTraceOverview`, the strip of the whole recording under the plot there and under the Artifacts tab's plot |
 | [intan2matlab](intan2matlab.md) | `intan2matlab` / `deriveSignals` / `toMat`: LFP, MUA, SPIKE and digital events |
 | [ChronuxDataset](ChronuxDataset.md) | connector that hands recordings, trials and spike trains to the Chronux toolbox |
@@ -375,7 +376,9 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   `filtfilt` (through `EphysDataset.filterContinuous`) for the zero-phase
   high-pass, low-pass or band-pass of the fit sample (`EphysDataset.prepareICA`),
   and for the display filters of the Artifacts plot (its **Filter**) and of the
-  time course and spectrum the ICA components window draws; `dpss`, the Slepian tapers of a
+  time course and spectrum the ICA components window draws; `pwelch`, `pmtm`,
+  `dpss`, `periodogram`, `spectrogram` and `hann` for the spectrum window
+  (`channelSpectra`, `SpectrumViewer`); `dpss`, the Slepian tapers of a
   phase coherence (ITPC) panel, `phaseCoherence` (which needs no Chronux).
 - Statistics and Machine Learning Toolbox (`mad` in automatic
   derived-signal bad-channel detection, a robust z of each channel's RMS,
@@ -407,6 +410,8 @@ read again, a progress callback, a best-effort clean-up) stay quiet.
   95% bands; `ecdf` for a trial histogram's cumulative distribution,
   `drawTrialHistPanel`; `quantile` for the level of random phases and `tinv`
   for the jackknife band of a phase coherence (ITPC) panel, `phaseCoherence`).
+- Wavelet Toolbox (optional; `cwt` and `cwtfreqbounds` for the spectrum
+  window's scalogram, `channelSpectra`: without it that choice is not offered).
 - Image Processing Toolbox (`padarray` in the mTRF-Toolbox packaging,
   `mTRFExport.resample`, which mirrors a signal past its ends so that
   `resample` does not filter them against zeros; `imresize` in the analysis
@@ -749,6 +754,7 @@ suite's temporary preferences, so close it before the run ends.
 | `test_LocalCleanup` | `planLocalCleanup` / `cleanupMoveTargets` / `runLocalCleanup`: raw files go only with a verified source copy, the kinds (Visualize's envelopes, a partial file under an hour old kept) and pipeline steps, outputs found by their contents, a hand-picked sort kept, delete, move (layout kept; a file already there skipped, overwritten, or the dataset's files put in a `_v2` version folder; a folder never replaced) and the Recycle Bin, cancel, the clean-up record |
 | `test_EphysTraceViewer` | the Visualize viewer without the app: every source kind reads exactly the rows asked for (the `.bin` scale and its integer min / max, HDF5 windows, `-v7` extracts, recording channels); timing of samples and bins; drawing from memory; spike layers as ticks, recolored traces (on a unit's footprint too) and stored waveforms; the export figure and SVG (a line per lane and per unit, no shading); the wheel, keys and drags; the envelope (every level equal to the full-rate min / max per block, a stale cache rebuilt, a removed cache file noticed, builds on a thread, on a timer and canceled, a whole-recording view without a full-rate read, the overview's signal) |
 | `test_ImpedanceViewer` | Intan impedance files: `readImpedance` (columns, switched-off channels, two ports numbered by position, refusals), `impedanceFiles` (times from names and files, the nearest of a day), and the impedance viewer, hidden (the table, the probe's colors, the histograms, row colors, the scales, rows and sites selecting each other, a folder's file) |
+| `test_SpectrumViewer` | `channelSpectra` against signals of known power (Welch, multitaper, one FFT, the spectrograms, the scalogram with the Wavelet Toolbox), and the spectrum window: views and scales, several signals on one color scale, following a plot, its lock and its wait, measuring by method and by pointer, the settings kept between sessions, a dataset's signals at each step |
 | `test_ManifestViewerApp` | the manifest viewer, headless: the Summary checks, opening from a file, a folder or a dataset, the plots, the default probe, Rewrite, the flow chart at each level of detail, the Variables rows and tab (the latest values, the history without values) |
 | `test_DatasetVariables` | `DatasetVariables`, `writeManifestVariables` and `EphysDataset.setVariables`: names suggested from labels, values read from text (a comma is never part of a number), create / update / rename / remove logged without values, the `var_` columns (a warning when the units differ) and the vocabulary, a file, folder or dataset as the target with only `variables`, `variable_history` and `updated` changed, a request that changes nothing writing nothing, the refusals, two writers merged variable by variable |
 | `test_VariableDialog` | `VariableDialog`, hidden: the grid from the targets' sets, the name following the label until typed, types, values per target, Fill column, Use existing, rename, remove, the refusals, OK without a change, each target's own units, label and description kept, a typed cell, `describe`, `mergeEdits` |

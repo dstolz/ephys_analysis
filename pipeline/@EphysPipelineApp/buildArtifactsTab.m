@@ -424,9 +424,9 @@ obj.ArtViewEventLinesButton = uibutton(sc, "Text", "Lines...", "Icon", buttonIco
 % artifacts) one width, which holds their longest text ("Measure: ON", and
 % the bold of a toggle that is on), so that nothing moves when one is
 % pressed; then Reset view, "?" and, at the right end, Hide controls.
-pb = uigridlayout(ctl, [1 6]);
+pb = uigridlayout(ctl, [1 7]);
 pb.Padding = [0 0 0 0]; pb.ColumnSpacing = 6;
-pb.ColumnWidth = {136, 136, 'fit', '1x', 30, 30};
+pb.ColumnWidth = {136, 136, 'fit', 'fit', '1x', 30, 30};
 obj.ArtMeasureButton = uibutton(pb, "state", "Text", "Measure: off", "Icon", buttonIcon("measure"), ...
     "Value", false, "Enable", "off", ...
     "Tooltip", "Drag over the plot to select a stretch and score it with every detection method " + ...
@@ -442,6 +442,11 @@ obj.ArtViewResetButton = uibutton(pb, "Text", "Reset view", "Icon", buttonIcon("
     "Tooltip", "Show the whole window at the Scale fit, with the largest channels (R over the plot). Moved away " + ...
     "from the artifact, the plot goes back to it.", ...
     "ButtonPushedFcn", @(~,~) obj.onArtViewInput("reset", []));
+obj.ArtSpectrumButton = uibutton(pb, "Text", "Spectrum...", "Icon", buttonIcon("waveform"), ...
+    "Tooltip", "The power spectrum and spectrogram of one channel over the stretch shown, before and after ICA and " + ...
+    "at every step of the pipeline, in a window that follows this plot. Click a lane to pick its channel " + ...
+    "(the top lane otherwise); F over the plot takes the lane under the pointer.", ...
+    "ButtonPushedFcn", @(~,~) obj.onSpectrum("artifacts"));
 uilabel(pb, "Text", "");
 obj.ArtViewHelpButton = uibutton(pb, "Text", "", "Icon", buttonIcon("help"), ...
     "Tooltip", "Help: the plot's mouse and keys, and what its colors mean.", ...
@@ -542,6 +547,7 @@ s = join([
     "- Ctrl+wheel, " + ua + " / " + da + " or + / " + char(8722) + " scale the voltage (and the heatmap's colors). A fits it again (auto scale), S shades, R resets."
     "- Shift+wheel or Shift+" + ua + " / " + da + " scrolls the lanes through the other channels; a drag then moves them too. R goes back to the largest ones."
     "- I switches ICA to Original (no ICA) and back to the view shown before."
+    "- A click on a lane picks its channel for the spectrum window (Spectrum..., or F over the lane); a click on it again lets it go."
     "- H hides the controls above the plot, so that the plot takes their height, and shows them again (as the button at the right end of the plot's buttons)."
     "- PgDn / N and PgUp / P: the next and previous artifact (Shift: ten); End and Home: the last and first. " + ...
         "On a stretch shown with Go to (s) they page through the recording."
@@ -645,7 +651,7 @@ function laneMenu(obj, menu)
 % lane under the pointer bad, or not (its Bad field, onBadChannelsEdited).
 delete(menu.Children);
 d = obj.currentDataset();
-k = laneChannel(obj);
+k = artLaneChannel(obj);
 if isempty(d) || isempty(k)
     uimenu(menu, "Text", "No channel here", "Enable", "off");
 else
@@ -656,26 +662,6 @@ else
         txt = sprintf("Mark ch %d (%s) as bad", k, name);
     end
     uimenu(menu, "Text", txt, "MenuSelectedFcn", @(~,~) toggleBad(obj, k));
-end
-end
-
-
-function k = laneChannel(obj)
-% The channel of the lane under the figure's pointer, [] when none: read
-% through the axes' inner box, as onArtViewInput reads the time.
-k = [];
-w = obj.ArtView.win;
-D = obj.ArtView.drawn;
-if isempty(w) || isfield(w, 'error') || isempty(D.key) || isempty(D.ch); return; end
-ax = obj.ArtViewAxes;
-pp = getpixelposition(ax, true);
-box = [pp(1:2) + ax.InnerPosition(1:2) - ax.OuterPosition(1:2), ax.InnerPosition(3:4)];
-f = (obj.Fig.CurrentPoint - box(1:2)) ./ max(box(3:4), 1);
-if any(f < 0 | f > 1); return; end
-y = ax.YLim(1) + f(2) * diff(ax.YLim);
-i = numel(D.ch) - round(y / D.spacing);   % lane i sits at (n - i) * spacing
-if i >= 1 && i <= numel(D.ch)
-    k = D.ch(i);
 end
 end
 

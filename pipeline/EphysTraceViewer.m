@@ -631,6 +631,37 @@ classdef EphysTraceViewer < handle
             obj.setView(D.t0 - d(1) * D.secPerPix, obj.TWidth);
         end
 
+        function k = laneAt(obj, y)
+            %laneAt  The trace lane drawn at Y on the axes (an index into Channels), [] when none is.
+            k = 1 - round(y);   % lane k is at -(k - 1)
+            if k < max(1, obj.FirstLane) || k > min(numel(obj.Channels), obj.FirstLane + obj.VisibleLanes - 1)
+                k = [];
+            end
+        end
+
+        function x = shownSamples(obj, r0, n, col)
+            %shownSamples  N samples of source column COL from row R0 (0-based), as the lanes draw them.
+            %   At full rate, with the display reference and filter; not
+            %   centered (RemoveOffset). From the samples kept for the plot
+            %   when they hold the rows, else read.
+            r0 = max(0, round(r0));
+            z = min(obj.Source.NumSamples, r0 + round(n));
+            C = obj.Cache;
+            if ~isempty(C) && C.key == obj.dataKey() && ismember(col, C.set) && C.r0 <= r0 && C.r0 + size(C.X, 1) >= z
+                x = double(C.X(r0 - C.r0 + 1 : z - C.r0, C.set == col));
+                return
+            end
+            set = col;
+            if obj.Reference ~= "none"; set = unique([obj.Channels, col]); end   % it is over the channels shown
+            X = obj.readPieces(r0, z, set);
+            x = double(X(:, set == col));
+        end
+
+        function k = shownKey(obj)
+            %shownKey  Changes whenever shownSamples of the same rows would.
+            k = string(obj.dataKey());
+        end
+
         function moved = endDrag(obj)
             %endDrag  Finish a pan; MOVED is false for a click that did not move.
             moved = ~isempty(obj.Drag) && obj.Drag.moved;
@@ -1435,6 +1466,16 @@ classdef EphysTraceViewer < handle
             end
             mn = mn(1:k, :);
             mx = mx(1:k, :);
+        end
+
+        function X = readPieces(obj, a, z, set)
+            % readProcessed in pieces of PieceSamples, so a long stretch never holds every channel at once.
+            P = max(1, floor(obj.PieceSamples / obj.Source.NumChannels));
+            X = zeros(max(0, z - a), numel(set), 'single');
+            for p = a:P:z - 1
+                q = min(p + P, z);
+                X(p - a + 1 : q - a, :) = obj.readProcessed(p, q, set);
+            end
         end
 
         function X = readProcessed(obj, a, z, set)

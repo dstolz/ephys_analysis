@@ -10,6 +10,8 @@ function tf = onVizInput(obj, kind, evt)
 %     Ctrl+wheel ....... scale the voltage
 %     Shift+wheel ...... scroll the lanes
 %     s ................ shading on / off (Shade artifact periods)
+%     f ................ the spectrum of the lane under the pointer
+%                        (onSpectrum)
 %     h ................ hide the toolbar and the lanes' row above the
 %                        plot, or show them again (showPlotControls), with
 %                        or without a dataset loaded
@@ -42,6 +44,11 @@ switch kind
             if strcmp(cb.Enable, 'off'); return; end
             cb.Value = ~cb.Value;
             obj.onVizControlsChanged("shading");
+            tf = true;
+            return
+        end
+        if string(evt.Key) == "f" && isempty(mods)
+            obj.onSpectrum("visualize", Channel=vizLaneChannel(obj));
             tf = true;
             return
         end
